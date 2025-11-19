@@ -1,0 +1,42 @@
+/**
+ * Admin Menu Styles
+ * Styles for WordPress admin menu items
+ *
+ * @package OptiBehavior
+ */
+
+/* Menu icon sizing for all opti-behavior menu items */
+#adminmenu .toplevel_page_opti-behavior-analytics .dashicons,
+#adminmenu .menu-icon-opti-behavior .dashicons {
+	font-size: 16px !important;
+	width: 16px !important;
+	height: 16px !important;
+}
+
+/* Submenu Dashicons styling */
+#adminmenu .opti-behavior-menu-icon.dashicons {
+	font-size: 16px !important;
+	width: 16px !important;
+	height: 16px !important;
+	vertical-align: middle;
+	margin-right: 6px;
+}
+
+/* Specific menu item icons */
+.dashicons-dashboard.opti-behavior-menu-icon,
+.dashicons-chart-area.opti-behavior-menu-icon,
+.dashicons-video-alt3.opti-behavior-menu-icon,
+.dashicons-admin-settings.opti-behavior-menu-icon,
+.dashicons-lightbulb.opti-behavior-menu-icon {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+}
+
+/* Menu icon image sizing (for custom SVG/PNG icons) */
+#toplevel_page_opti-behavior-analytics .wp-menu-image img {
+	width: 18px !important;
+	height: 18px !important;
+	padding: 6px 0 !important;
+}
+

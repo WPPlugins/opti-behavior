@@ -1,0 +1,780 @@
+<?php
+/**
+ * File Storage Manager for Opti-Behavior Heatmap
+ *
+ * Handles file-based storage for recordings and events to prevent database bloat
+ * on high-traffic sites. Organizes data by date/hour with compression.
+ *
+ * @package opti-behavior-heatmap
+ * @copyright 2025 Opti-User
+ * @version 1.0.0
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Opti_Behavior_Heatmap_File_Storage
+ */
+class Opti_Behavior_Heatmap_File_Storage {
+
+	/**
+	 * Storage base directory
+	 *
+	 * @var string
+	 */
+	private $base_dir;
+
+	/**
+	 * Storage base URL
+	 *
+	 * @var string
+	 */
+	private $base_url;
+
+	/**
+	 * Storage settings
+	 *
+	 * @var array
+	 */
+	private $settings;
+
+	/**
+	 * Debug manager instance
+	 *
+	 * @var Opti_Behavior_Heatmap_Debug_Manager|null
+	 */
+	private $debug_manager = null;
+
+	/**
+	 * Constructor
+	 *
+	 * @param Opti_Behavior_Heatmap_Debug_Manager|null $debug_manager Optional debug manager instance.
+	 */
+	public function __construct( $debug_manager = null ) {
+		$this->debug_manager = $debug_manager;
+		$this->load_settings();
+		$this->init_storage_directory();
+	}
+
+	/**
+	 * Log a debug message
+	 *
+	 * @param string $message Message to log.
+	 * @param string $level   Log level (error, warning, info, debug).
+	 */
+	private function log( $message, $level = 'info' ) {
+		if ( $this->debug_manager ) {
+			$this->debug_manager->log( $message, $level, 'file-storage' );
+		}
+	}
+
+	/**
+	 * Load storage settings
+	 */
+	private function load_settings() {
+		$defaults = array(
+			'enabled'           => true,
+			'storage_mode'      => 'file', // 'file' or 'database'
+			'compression'       => true,
+			'retention_days'    => 30,
+			'max_storage_mb'    => 5000, // 5GB default
+			'auto_cleanup'      => true,
+		);
+
+		$this->settings = wp_parse_args( 
+			get_option( 'opti_behavior_file_storage_settings', array() ), 
+			$defaults 
+		);
+	}
+
+	/**
+	 * Initialize storage directory
+	 */
+	private function init_storage_directory() {
+		$upload_dir = wp_upload_dir();
+		$this->base_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
+		$this->base_url = trailingslashit( $upload_dir['baseurl'] ) . 'opti-behavior-data/';
+
+		// Create base directory if it doesn't exist
+		if ( ! file_exists( $this->base_dir ) ) {
+			wp_mkdir_p( $this->base_dir );
+			
+			// Add .htaccess to protect data files
+			$this->create_htaccess();
+			
+			// Add index.php to prevent directory listing
+			$this->create_index_file();
+		}
+	}
+
+	/**
+	 * Create .htaccess file to protect data
+	 */
+	private function create_htaccess() {
+		$htaccess_file = $this->base_dir . '.htaccess';
+		if ( ! file_exists( $htaccess_file ) ) {
+			$content = "# Opti-Behavior Data Protection\n";
+			$content .= "Order deny,allow\n";
+			$content .= "Deny from all\n";
+			$content .= "<FilesMatch '\.(json|gz)$'>\n";
+			$content .= "  Deny from all\n";
+			$content .= "</FilesMatch>\n";
+			
+			file_put_contents( $htaccess_file, $content );
+		}
+	}
+
+	/**
+	 * Create index.php to prevent directory listing
+	 */
+	private function create_index_file() {
+		$index_file = $this->base_dir . 'index.php';
+		if ( ! file_exists( $index_file ) ) {
+			file_put_contents( $index_file, "<?php\n// Silence is golden.\n" );
+		}
+	}
+
+	/**
+	 * Get directory path for specific date/hour
+	 *
+	 * @param string $type Type of data (recordings, events, sessions).
+	 * @param int    $timestamp Timestamp for organization.
+	 * @return string Directory path.
+	 */
+	private function get_data_directory( $type, $timestamp = null ) {
+		if ( null === $timestamp ) {
+			$timestamp = current_time( 'timestamp' );
+		}
+
+		$year  = gmdate( 'Y', $timestamp );
+		$month = gmdate( 'm', $timestamp );
+		$day   = gmdate( 'd', $timestamp );
+		$hour  = gmdate( 'H', $timestamp );
+
+		$dir = $this->base_dir . "{$type}/{$year}/{$month}/{$day}/{$hour}/";
+
+		// Create directory if it doesn't exist
+		if ( ! file_exists( $dir ) ) {
+			wp_mkdir_p( $dir );
+			
+			// Add index.php to each directory
+			file_put_contents( $dir . 'index.php', "<?php\n// Silence is golden.\n" );
+		}
+
+		return $dir;
+	}
+
+	/**
+	 * Save recording to file
+	 *
+	 * @param string $session_id Session ID.
+	 * @param array  $data Recording data.
+	 * @return array Result with file_path and file_size.
+	 */
+	public function save_recording( $session_id, $data ) {
+		// Check if file storage is enabled
+		if ( 'database' === $this->settings['storage_mode'] ) {
+			return array( 'error' => 'File storage is disabled' );
+		}
+
+		$timestamp = current_time( 'timestamp' );
+		$dir = $this->get_data_directory( 'recordings', $timestamp );
+		
+		// Generate unique filename
+		$filename = $session_id . '_' . $timestamp . '.json';
+		$filepath = $dir . $filename;
+
+		// Prepare data
+		$json_data = wp_json_encode( $data );
+
+		// Compress if enabled
+		if ( $this->settings['compression'] ) {
+			$compressed = gzcompress( $json_data, 9 );
+			$filepath .= '.gz';
+			$written = file_put_contents( $filepath, $compressed );
+		} else {
+			$written = file_put_contents( $filepath, $json_data );
+		}
+
+		if ( false === $written ) {
+			return array( 'error' => 'Failed to write file' );
+		}
+
+		return array(
+			'success'   => true,
+			'file_path' => str_replace( $this->base_dir, '', $filepath ),
+			'file_size' => filesize( $filepath ),
+			'timestamp' => $timestamp,
+		);
+	}
+
+	/**
+	 * Update an existing recording file
+	 *
+	 * @param string $file_path Relative file path (from database)
+	 * @param array  $data Recording data to save
+	 * @return array Result with file_path and file_size or error
+	 */
+	public function update_recording( $file_path, $data ) {
+		// Check if file storage is enabled
+		if ( 'database' === $this->settings['storage_mode'] ) {
+			return array( 'error' => 'File storage is disabled' );
+		}
+
+		// Get full file path
+		$full_path = $this->base_dir . $file_path;
+
+		// Check if file exists
+		if ( ! file_exists( $full_path ) ) {
+			return array( 'error' => 'File does not exist: ' . $file_path );
+		}
+
+		// Read existing file data
+		$existing_data = $this->read_recording( $file_path );
+
+		if ( ! $existing_data || ! isset( $existing_data['events'] ) ) {
+			$this->log( 'Failed to read existing recording, will overwrite: ' . $file_path, 'warning' );
+			$merged_data = $data;
+		} else {
+			// Merge events from existing file with new events
+			$existing_events = $existing_data['events'];
+			$new_events = isset( $data['events'] ) ? $data['events'] : array();
+
+			// Combine events and sort by timestamp
+			$merged_events = array_merge( $existing_events, $new_events );
+
+			// Sort events by timestamp (rrweb events have a 'timestamp' property)
+			usort( $merged_events, function( $a, $b ) {
+				$time_a = isset( $a['timestamp'] ) ? $a['timestamp'] : 0;
+				$time_b = isset( $b['timestamp'] ) ? $b['timestamp'] : 0;
+				return $time_a - $time_b;
+			});
+
+			// Merge other data (use new data, but keep events merged)
+			$merged_data = array_merge( $existing_data, $data );
+			$merged_data['events'] = $merged_events;
+
+			// Use the duration from the new data (sent from frontend)
+			// The frontend calculates duration from actual elapsed time (Date.now() - pageStartTime)
+			// This is more accurate than calculating from event timestamps, which only shows
+			// when interactions happened, not the total time user spent on page
+			// For multi-page sessions, the frontend sends cumulative duration
+			if ( isset( $data['duration'] ) && $data['duration'] > 0 ) {
+				$merged_data['duration'] = (int) $data['duration'];
+				$this->log( 'Using duration from frontend: ' . $merged_data['duration'] . 's', 'debug' );
+			} else {
+				// Fallback: calculate from event timestamps if no duration provided
+				if ( count( $merged_events ) > 0 ) {
+					$first_event = $merged_events[0];
+					$last_event = $merged_events[ count( $merged_events ) - 1 ];
+					$first_timestamp = isset( $first_event['timestamp'] ) ? $first_event['timestamp'] : 0;
+					$last_timestamp = isset( $last_event['timestamp'] ) ? $last_event['timestamp'] : 0;
+					$merged_data['duration'] = (int) floor( ( $last_timestamp - $first_timestamp ) / 1000 );
+					$this->log( 'Fallback: Calculated duration from event timestamps: ' . $merged_data['duration'] . 's', 'debug' );
+				}
+			}
+
+			$this->log( 'Merged events: ' . count( $existing_events ) . ' existing + ' . count( $new_events ) . ' new = ' . count( $merged_events ) . ' total', 'info' );
+		}
+
+		// Prepare merged data
+		$json_data = wp_json_encode( $merged_data );
+
+		// Compress if enabled (check if original file was compressed)
+		if ( substr( $file_path, -3 ) === '.gz' ) {
+			$compressed = gzcompress( $json_data, 9 );
+			$written = file_put_contents( $full_path, $compressed );
+		} else {
+			$written = file_put_contents( $full_path, $json_data );
+		}
+
+		if ( false === $written ) {
+			return array( 'error' => 'Failed to write file' );
+		}
+
+		return array(
+			'success'   => true,
+			'file_path' => $file_path,
+			'file_size' => filesize( $full_path ),
+			'timestamp' => current_time( 'timestamp' ),
+			'duration'  => isset( $merged_data['duration'] ) ? $merged_data['duration'] : 0,
+		);
+	}
+
+	/**
+	 * Save events batch to file
+	 *
+	 * @param array $events Array of events.
+	 * @return array Result with file_path and file_size.
+	 */
+	public function save_events_batch( $events ) {
+		$this->log( 'save_events_batch called with ' . count( $events ) . ' events', 'debug' );
+
+		if ( empty( $events ) ) {
+			$this->log( 'No events to save', 'warning' );
+			return array( 'error' => 'No events to save' );
+		}
+
+		// Check if file storage is enabled
+		if ( 'database' === $this->settings['storage_mode'] ) {
+			$this->log( 'File storage is disabled (mode: ' . $this->settings['storage_mode'] . ')', 'warning' );
+			return array( 'error' => 'File storage is disabled' );
+		}
+
+		$timestamp = current_time( 'timestamp' );
+		$dir = $this->get_data_directory( 'events', $timestamp );
+
+		$this->log( 'Directory: ' . $dir, 'debug' );
+
+		// Generate unique filename with microtime for uniqueness
+		$filename = 'events_' . $timestamp . '_' . uniqid() . '.json';
+		$filepath = $dir . $filename;
+
+		// Prepare data
+		$json_data = wp_json_encode( $events );
+
+		// Compress if enabled
+		if ( $this->settings['compression'] ) {
+			$compressed = gzcompress( $json_data, 9 );
+			$filepath .= '.gz';
+			$written = file_put_contents( $filepath, $compressed );
+		} else {
+			$written = file_put_contents( $filepath, $json_data );
+		}
+
+		if ( false === $written ) {
+			$this->log( 'Failed to write file: ' . $filepath, 'error' );
+			return array( 'error' => 'Failed to write file' );
+		}
+
+		$this->log( 'Successfully saved ' . count( $events ) . ' events to: ' . $filepath, 'info' );
+
+		return array(
+			'success'   => true,
+			'file_path' => str_replace( $this->base_dir, '', $filepath ),
+			'file_size' => filesize( $filepath ),
+			'count'     => count( $events ),
+		);
+	}
+
+	/**
+	 * Read recording from file
+	 *
+	 * @param string $file_path Relative file path.
+	 * @return array|false Recording data or false on failure.
+	 */
+	public function read_recording( $file_path ) {
+		$full_path = $this->base_dir . $file_path;
+
+		if ( ! file_exists( $full_path ) ) {
+			return false;
+		}
+
+		$content = file_get_contents( $full_path );
+
+		if ( false === $content ) {
+			return false;
+		}
+
+		// Decompress if needed
+		if ( substr( $file_path, -3 ) === '.gz' ) {
+			$content = gzuncompress( $content );
+		}
+
+		return json_decode( $content, true );
+	}
+
+	/**
+	 * Get storage statistics
+	 *
+	 * @return array Storage stats.
+	 */
+	public function get_storage_stats() {
+		$stats = array(
+			'total_size'       => 0,
+			'file_count'       => 0,
+			'recordings_size'  => 0,
+			'recordings_count' => 0,
+			'events_size'      => 0,
+			'events_count'     => 0,
+		);
+
+		// Calculate recordings size
+		$recordings_dir = $this->base_dir . 'recordings/';
+		if ( file_exists( $recordings_dir ) ) {
+			$stats['recordings_size'] = $this->get_directory_size( $recordings_dir );
+			$stats['recordings_count'] = $this->count_files( $recordings_dir );
+		}
+
+		// Calculate events size
+		$events_dir = $this->base_dir . 'events/';
+		if ( file_exists( $events_dir ) ) {
+			$stats['events_size'] = $this->get_directory_size( $events_dir );
+			$stats['events_count'] = $this->count_files( $events_dir );
+		}
+
+		$stats['total_size'] = $stats['recordings_size'] + $stats['events_size'];
+		$stats['file_count'] = $stats['recordings_count'] + $stats['events_count'];
+
+		return $stats;
+	}
+
+	/**
+	 * Get directory size recursively
+	 *
+	 * @param string $directory Directory path.
+	 * @return int Size in bytes.
+	 */
+	private function get_directory_size( $directory ) {
+		$size = 0;
+		
+		if ( ! is_dir( $directory ) ) {
+			return 0;
+		}
+
+		foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $directory, RecursiveDirectoryIterator::SKIP_DOTS ) ) as $file ) {
+			$size += $file->getSize();
+		}
+
+		return $size;
+	}
+
+	/**
+	 * Count files in directory recursively
+	 *
+	 * @param string $directory Directory path.
+	 * @return int File count.
+	 */
+	private function count_files( $directory ) {
+		$count = 0;
+		
+		if ( ! is_dir( $directory ) ) {
+			return 0;
+		}
+
+		foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $directory, RecursiveDirectoryIterator::SKIP_DOTS ) ) as $file ) {
+			if ( $file->isFile() && $file->getFilename() !== 'index.php' && $file->getFilename() !== '.htaccess' ) {
+				$count++;
+			}
+		}
+
+		return $count;
+	}
+
+	/**
+	 * Get settings
+	 *
+	 * @return array Settings.
+	 */
+	public function get_settings() {
+		return $this->settings;
+	}
+
+	/**
+	 * Update settings
+	 *
+	 * @param array $new_settings New settings.
+	 * @return bool Success.
+	 */
+	public function update_settings( $new_settings ) {
+		$this->settings = wp_parse_args( $new_settings, $this->settings );
+		return update_option( 'opti_behavior_file_storage_settings', $this->settings );
+	}
+
+	/**
+	 * Get base directory path
+	 *
+	 * @return string
+	 */
+	public function get_base_dir() {
+		return $this->base_dir;
+	}
+
+	/**
+	 * Read events from file storage for a specific page and event type
+	 *
+	 * @param int    $page_id Page ID.
+	 * @param int    $event_id Event ID (16=click_pc, 17=click_mobile, etc.).
+	 * @param int    $limit Maximum number of events to return (0 = no limit).
+	 * @param string $start_date Optional start date filter (Y-m-d format).
+	 * @param string $end_date Optional end date filter (Y-m-d format).
+	 * @return array Array of event objects matching the criteria.
+	 */
+	public function read_events( $page_id, $event_id, $limit = 0, $start_date = null, $end_date = null ) {
+		$events_dir = $this->base_dir . 'events/';
+
+		if ( ! file_exists( $events_dir ) ) {
+			return array();
+		}
+
+		$all_events = array();
+
+		// Determine date range to scan
+		if ( $start_date && $end_date ) {
+			$start_timestamp = strtotime( $start_date );
+			$end_timestamp = strtotime( $end_date . ' 23:59:59' );
+		} else {
+			// Scan all files if no date range specified
+			$start_timestamp = 0;
+			$end_timestamp = PHP_INT_MAX;
+		}
+
+		// Recursively scan events directory
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $events_dir, RecursiveDirectoryIterator::SKIP_DOTS )
+		);
+
+		foreach ( $iterator as $file ) {
+			if ( ! $file->isFile() || $file->getFilename() === 'index.php' || $file->getFilename() === '.htaccess' ) {
+				continue;
+			}
+
+			// Check if file is within date range (based on file modification time)
+			$file_time = $file->getMTime();
+			if ( $file_time < $start_timestamp || $file_time > $end_timestamp ) {
+				continue;
+			}
+
+			// Read and decompress file
+			$content = file_get_contents( $file->getPathname() );
+			if ( false === $content ) {
+				continue;
+			}
+
+			// Decompress if needed
+			if ( substr( $file->getFilename(), -3 ) === '.gz' ) {
+				$content = gzuncompress( $content );
+				if ( false === $content ) {
+					continue;
+				}
+			}
+
+			// Decode JSON
+			$file_events = json_decode( $content, true );
+			if ( ! is_array( $file_events ) ) {
+				continue;
+			}
+
+			// Filter events by page_id and event_id
+			foreach ( $file_events as $event ) {
+				if ( isset( $event['page_id'] ) && isset( $event['event'] ) ) {
+					if ( intval( $event['page_id'] ) === intval( $page_id ) && intval( $event['event'] ) === intval( $event_id ) ) {
+						$all_events[] = $event;
+					}
+				}
+			}
+
+			// Stop if we've reached the limit
+			if ( $limit > 0 && count( $all_events ) >= $limit ) {
+				break;
+			}
+		}
+
+		// Sort by insert_at descending (most recent first)
+		usort( $all_events, function( $a, $b ) {
+			$time_a = isset( $a['insert_at'] ) ? strtotime( $a['insert_at'] ) : 0;
+			$time_b = isset( $b['insert_at'] ) ? strtotime( $b['insert_at'] ) : 0;
+			return $time_b - $time_a;
+		});
+
+		// Apply limit
+		if ( $limit > 0 && count( $all_events ) > $limit ) {
+			$all_events = array_slice( $all_events, 0, $limit );
+		}
+
+		return $all_events;
+	}
+
+	/**
+	 * Count events from file storage for a specific page and event type
+	 *
+	 * @param int    $page_id Page ID.
+	 * @param int    $event_id Event ID (16=click_pc, 17=click_mobile, etc.).
+	 * @param string $start_date Optional start date filter (Y-m-d format).
+	 * @param string $end_date Optional end date filter (Y-m-d format).
+	 * @return int Count of events matching the criteria.
+	 */
+	public function count_events( $page_id, $event_id, $start_date = null, $end_date = null ) {
+		$events = $this->read_events( $page_id, $event_id, 0, $start_date, $end_date );
+		return count( $events );
+	}
+
+	/**
+	 * Get total count of all click events (event 16 and 17) from file storage
+	 *
+	 * @param string $start_date Optional start date filter (Y-m-d format).
+	 * @param string $end_date Optional end date filter (Y-m-d format).
+	 * @return int Total count of click events.
+	 */
+	public function get_total_clicks( $start_date = null, $end_date = null ) {
+		$events_dir = $this->base_dir . 'events/';
+
+		if ( ! file_exists( $events_dir ) ) {
+			return 0;
+		}
+
+		$total_count = 0;
+
+		// Determine date range to scan
+		if ( $start_date && $end_date ) {
+			$start_timestamp = strtotime( $start_date );
+			$end_timestamp = strtotime( $end_date . ' 23:59:59' );
+		} else {
+			// Scan all files if no date range specified
+			$start_timestamp = 0;
+			$end_timestamp = PHP_INT_MAX;
+		}
+
+		// Recursively scan events directory
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $events_dir, RecursiveDirectoryIterator::SKIP_DOTS )
+		);
+
+		foreach ( $iterator as $file ) {
+			if ( ! $file->isFile() || $file->getFilename() === 'index.php' || $file->getFilename() === '.htaccess' ) {
+				continue;
+			}
+
+			// Check if file is within date range (based on file modification time)
+			$file_time = $file->getMTime();
+			if ( $file_time < $start_timestamp || $file_time > $end_timestamp ) {
+				continue;
+			}
+
+			// Read and decompress file
+			$content = file_get_contents( $file->getPathname() );
+			if ( false === $content ) {
+				continue;
+			}
+
+			// Decompress if needed
+			if ( substr( $file->getFilename(), -3 ) === '.gz' ) {
+				$content = gzuncompress( $content );
+				if ( false === $content ) {
+					continue;
+				}
+			}
+
+			// Decode JSON
+			$file_events = json_decode( $content, true );
+			if ( ! is_array( $file_events ) ) {
+				continue;
+			}
+
+			// Count click events (16 = click_pc, 17 = click_mobile)
+			foreach ( $file_events as $event ) {
+				if ( isset( $event['event'] ) && ( intval( $event['event'] ) === 16 || intval( $event['event'] ) === 17 ) ) {
+					$total_count++;
+				}
+			}
+		}
+
+		return $total_count;
+	}
+
+	/**
+	 * Get pages with heatmap data from file storage
+	 *
+	 * @return array Array of page data with event counts.
+	 */
+	public function get_pages_with_heatmap_data() {
+		$events_dir = $this->base_dir . 'events/';
+
+		if ( ! file_exists( $events_dir ) ) {
+			return array();
+		}
+
+		$pages_data = array();
+
+		// Recursively scan events directory
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $events_dir, RecursiveDirectoryIterator::SKIP_DOTS )
+		);
+
+		foreach ( $iterator as $file ) {
+			if ( ! $file->isFile() || $file->getFilename() === 'index.php' || $file->getFilename() === '.htaccess' ) {
+				continue;
+			}
+
+			// Read and decompress file
+			$content = file_get_contents( $file->getPathname() );
+			if ( false === $content ) {
+				continue;
+			}
+
+			// Decompress if needed
+			if ( substr( $file->getFilename(), -3 ) === '.gz' ) {
+				$content = gzuncompress( $content );
+				if ( false === $content ) {
+					continue;
+				}
+			}
+
+			// Decode JSON
+			$file_events = json_decode( $content, true );
+			if ( ! is_array( $file_events ) ) {
+				continue;
+			}
+
+			// Aggregate events by page
+			foreach ( $file_events as $event ) {
+				if ( ! isset( $event['page_id'] ) || ! isset( $event['event'] ) ) {
+					continue;
+				}
+
+				$page_id = intval( $event['page_id'] );
+				$event_id = intval( $event['event'] );
+
+				// Initialize page data if not exists
+				if ( ! isset( $pages_data[ $page_id ] ) ) {
+					$pages_data[ $page_id ] = array(
+						'page_id'          => $page_id,
+						'click_pc'         => 0,
+						'click_mobile'     => 0,
+						'breakaway_pc'     => 0,
+						'breakaway_mobile' => 0,
+						'attention_pc'     => 0,
+						'attention_mobile' => 0,
+						'last_event_time'  => isset( $event['insert_at'] ) ? $event['insert_at'] : '',
+					);
+				}
+
+				// Count events by type
+				switch ( $event_id ) {
+					case 16:
+						$pages_data[ $page_id ]['click_pc']++;
+						break;
+					case 17:
+						$pages_data[ $page_id ]['click_mobile']++;
+						break;
+					case 32:
+						$pages_data[ $page_id ]['breakaway_pc']++;
+						break;
+					case 33:
+						$pages_data[ $page_id ]['breakaway_mobile']++;
+						break;
+					case 48:
+						$pages_data[ $page_id ]['attention_pc']++;
+						break;
+					case 49:
+						$pages_data[ $page_id ]['attention_mobile']++;
+						break;
+				}
+
+				// Update last event time
+				if ( isset( $event['insert_at'] ) ) {
+					$event_time = $event['insert_at'];
+					if ( empty( $pages_data[ $page_id ]['last_event_time'] ) ||
+						 strtotime( $event_time ) > strtotime( $pages_data[ $page_id ]['last_event_time'] ) ) {
+						$pages_data[ $page_id ]['last_event_time'] = $event_time;
+					}
+				}
+			}
+		}
+
+		return array_values( $pages_data );
+	}
+}
+

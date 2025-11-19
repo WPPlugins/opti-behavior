@@ -1,0 +1,635 @@
+<?php
+/**
+ * Frontend Class
+ *
+ * Handles frontend functionality and script enqueuing.
+ *
+ * @package opti-behavior
+ * @copyright 2025 Opti-User
+ * @version 1.0.3
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Frontend Class
+ *
+ * Provides frontend functionality and script management.
+ *
+ * @since 1.0.0
+ */
+class Opti_Behavior_Heatmap_Frontend {
+
+	/**
+	 * Core instance.
+	 *
+	 * @since 1.0.0
+	 * @var Opti_Behavior_Heatmap_Core
+	 */
+	private $core;
+
+	/**
+	 * Current user for heatmap viewing.
+	 *
+	 * @since 1.0.0
+	 * @var WP_User
+	 */
+	protected $user = null;
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.0.0
+	 * @param Opti_Behavior_Heatmap_Core $core Core instance.
+	 */
+	public function __construct( $core ) {
+		$this->core = $core;
+		$this->init_hooks();
+		$this->handle_heatmap_viewing();
+	}
+
+	/**
+	 * Initialize hooks.
+	 *
+	 * @since 1.0.0
+	 */
+	private function init_hooks() {
+		add_action( 'wp_enqueue_scripts', array( $this, 'register_scripts' ) );
+		add_action( 'wp_enqueue_scripts', array( $this, 'wp_enqueue_scripts' ) );
+	}
+
+	/**
+	 * Handle heatmap viewing mode.
+	 *
+	 * @since 1.0.0
+	 */
+	private function handle_heatmap_viewing() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET parameter used for heatmap viewing mode (read-only check)
+		if ( ! is_admin() && isset( $_GET['opti-behavior'] ) ) {
+			// If an administrator is viewing, keep the current user to preserve capability checks
+			if ( current_user_can( 'manage_options' ) ) {
+				return;
+			}
+			// Legacy behavior: for non-admin viewers (now effectively disabled by permissions),
+			// temporarily drop current user to prevent affecting analytics sessions
+			$this->user = wp_get_current_user();
+			add_action(
+				'wp',
+				function () {
+					wp_set_current_user( 0 );
+				}
+			);
+			add_action(
+				'shutdown',
+				function () {
+					wp_set_current_user( $this->user->ID );
+				},
+				0
+			);
+		}
+	}
+
+	/**
+	 * Register scripts and styles.
+	 *
+	 * @since 1.0.0
+	 */
+	public function register_scripts() {
+		$version = OPTI_BEHAVIOR_HEATMAP_VERSION;
+
+		// Register debug script (must be first)
+		wp_register_script(
+			'opti-behavior-debug',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-debug.js',
+			array(),
+			$version,
+			false
+		);
+
+		// Localize debug configuration
+		wp_localize_script(
+			'opti-behavior-debug',
+			'opti_behaviorDebugConfig',
+			$this->core->get_debug_manager()->get_js_debug_config()
+		);
+
+		// Register heatmap.js library (bundled locally, MIT licensed)
+		wp_register_script(
+			'heatmap-js',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/heatmap.min.js',
+			array(),
+			OPTI_BEHAVIOR_HEATMAP_VERSION,
+			true
+		);
+
+		// Register main heatmap script (depends on debug script and heatmap.js)
+		// The minified version handles both viewer and reporter modes
+		wp_register_script(
+			'opti-behavior',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-heatmap.min.js',
+			array( 'opti-behavior-debug', 'heatmap-js' ),
+			$version,
+			true
+		);
+
+		// Register simple reporter script (for click tracking only)
+		wp_register_script(
+			'opti-behavior-reporter',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-heatmap-simple.js',
+			array( 'opti-behavior-debug' ),
+			$version,
+			true
+		);
+
+		// Session recorder script moved to PRO plugin
+		// No longer registered in free version
+
+		// Register frontend mobile simulator script
+		wp_register_script(
+			'opti-behavior-frontend-mobile-simulator',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/frontend-mobile-simulator.js',
+			array(),
+			OPTI_BEHAVIOR_HEATMAP_VERSION, // Version bump to force cache refresh for iframe detection fix
+			true
+		);
+
+		// Register frontend page title override script
+		wp_register_script(
+			'opti-behavior-frontend-page-title',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/frontend-page-title.js',
+			array( 'opti-behavior-reporter' ),
+			$version,
+			true
+		);
+
+		// Register main heatmap style
+		wp_register_style(
+			'opti-behavior',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/style.css',
+			array(),
+			$version
+		);
+	}
+
+	/**
+	 * Enqueue frontend scripts and styles.
+	 *
+	 * @since 1.0.0
+	 */
+	public function wp_enqueue_scripts() {
+		if ( ! $this->should_enqueue_scripts() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET parameter used for heatmap viewing mode (read-only check)
+		if ( ( isset( $_GET['opti-behavior'] ) || isset( $_GET['opti_behavior_heatmap'] ) ) && $this->core->can_view() ) {
+			$this->enqueue_view_scripts();
+		} elseif ( $this->is_reporting_page() ) {
+			$this->enqueue_report_scripts();
+		}
+	}
+
+	/**
+	 * Check if scripts should be enqueued.
+	 *
+	 * @since 1.0.0
+	 * @return bool True if scripts should be enqueued.
+	 */
+	private function should_enqueue_scripts() {
+		// Don't enqueue on admin pages
+		if ( is_admin() ) {
+			return false;
+		}
+
+		// Don't enqueue for bots
+		if ( $this->is_bot() ) {
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Check if current request is from a bot.
+	 *
+	 * @since 1.0.0
+	 * @return bool True if request is from a bot.
+	 */
+	private function is_bot() {
+		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+		$bot_patterns = array(
+			'bot', 'crawl', 'spider', 'slurp', 'search', 'index',
+			'facebook', 'twitter', 'linkedin', 'pinterest',
+		);
+
+		foreach ( $bot_patterns as $pattern ) {
+			if ( stripos( $user_agent, $pattern ) !== false ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Check if current page should be reported.
+	 *
+	 * @since 1.0.0
+	 * @return bool True if page should be reported.
+	 */
+	private function is_reporting_page() {
+		$options = $this->core->get_options();
+
+		// Check if reporting is enabled
+		if ( ! $options['report_non_singular'] && ! is_singular() && ! is_front_page() ) {
+			return false;
+		}
+
+		// Check excluded categories
+		if ( is_single() && ! empty( $options['exclude_categories'] ) ) {
+			$post_categories = wp_get_post_categories( get_the_ID() );
+			if ( array_intersect( $post_categories, $options['exclude_categories'] ) ) {
+				return false;
+			}
+		}
+
+		// Check excluded user roles
+		if ( is_user_logged_in() && ! empty( $options['exclude_roles'] ) ) {
+			$user = wp_get_current_user();
+			if ( array_intersect( $user->roles, $options['exclude_roles'] ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Enqueue scripts for heatmap viewing.
+	 *
+	 * @since 1.0.0
+	 */
+	private function enqueue_view_scripts() {
+		wp_enqueue_script( 'opti-behavior' );
+		wp_enqueue_style( 'opti-behavior' );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameter used for heatmap event display (read-only)
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotValidated -- Validated with isset() check above
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
+		// Support both parameter names for backward compatibility
+		$event_name = isset( $_GET['opti_behavior_heatmap'] )
+			? sanitize_text_field( $_GET['opti_behavior_heatmap'] )
+			: sanitize_text_field( $_GET['opti-behavior'] );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+
+		// Extract page ID from event name (e.g., "click_pc-1" -> page_id = 1)
+		$page_id = 0;
+		if ( preg_match( '/^(click_pc|click_mobile)-(\d+)$/', $event_name, $matches ) ) {
+			$event_type = $matches[1];
+			$page_id = intval( $matches[2] );
+		} else {
+			$event_type = $event_name;
+		}
+
+		$analytics = $this->core->get_analytics();
+		$heatmap_data = array();
+
+		// Try to fetch by explicit page_id from the query parameter first
+		if ( $page_id && in_array( $event_type, array( 'click_pc', 'click_mobile' ), true ) ) {
+			$event_id = Opti_Behavior_Heatmap_Core::EVENT_NAMES[ $event_type ];
+			$heatmap_data = $analytics->get_click_heatmap( $page_id, $event_id );
+		}
+
+		// Fallback: if no data found (or no id provided), resolve the page id from the current permalink
+		if ( ( empty( $heatmap_data ) || ! is_array( $heatmap_data ) ) && in_array( $event_type, array( 'click_pc', 'click_mobile' ), true ) ) {
+			$event_id = isset( $event_id ) ? $event_id : Opti_Behavior_Heatmap_Core::EVENT_NAMES[ $event_type ];
+			$fallback_url   = function_exists( 'get_permalink' ) ? get_permalink() : '';
+			if ( ! empty( $fallback_url ) ) {
+				$fallback_page_id = $analytics->get_or_create_page_id( $fallback_url, '' );
+				if ( $fallback_page_id ) {
+					$page_id = $fallback_page_id; // keep for localized data below
+					$heatmap_data = $analytics->get_click_heatmap( $fallback_page_id, $event_id );
+				}
+			}
+		}
+
+		// Transform data to match heatmap.js library expectations
+		$points = array();
+		$page_height = 0;
+
+		// Extract simple x,y points and calculate page dimensions
+		foreach ( $heatmap_data as $point ) {
+			$points[] = array(
+				'x' => (int) $point['x'],
+				'y' => (int) $point['y']
+			);
+			$page_height = max( $page_height, (int) $point['y'] );
+		}
+
+		// Create intensity counts array (40px segments)
+		$segment_height = 40;
+		// For mobile simulator, we need to ensure bars cover the full scrollable page
+		// Use a minimum page height to ensure adequate coverage
+		$min_page_height = 3000; // Minimum height to ensure full page coverage
+		$effective_page_height = max( $page_height, $min_page_height );
+		$segments_count = max( 1, ceil( $effective_page_height / $segment_height ) );
+		$counts = array_fill( 0, $segments_count, 0 );
+
+		// Count points in each segment
+		foreach ( $points as $point ) {
+			$segment = floor( $point['y'] / $segment_height );
+			if ( $segment >= 0 && $segment < $segments_count ) {
+				$counts[ $segment ]++;
+			}
+		}
+
+		// Prepare data in the format expected by heatmap.js
+		$heatmap_js_data = array(
+			'points' => $points,
+			'counts' => $counts
+		);
+
+		// Detect mobile heatmap requests for viewport simulation
+		$is_mobile_heatmap = strpos( $event_type, '_mobile' ) !== false;
+		$mobile_viewport = false;
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameters used for mobile viewport display (read-only)
+		if ( $is_mobile_heatmap || isset( $_GET['mobile_view'] ) ) {
+			$mobile_viewport = array(
+				'width' => isset( $_GET['vw'] ) ? intval( wp_unslash( $_GET['vw'] ) ) : 375,
+				'height' => isset( $_GET['vh'] ) ? intval( wp_unslash( $_GET['vh'] ) ) : 667,
+				'device_name' => 'Mobile Device'
+			);
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		// Get count_bar setting from options
+		$options = $this->core->get_options();
+		$count_bar_enabled = isset($options['count_bar']) ? intval($options['count_bar']) : 1;
+
+		// Set up the main opti_behavior_heatmap global that the JavaScript expects
+		$opti_behavior_config = array(
+			'_mode'      => 'viewer',
+			'event'      => $event_type, // Use clean event type (e.g., "click_pc")
+			'page_id'    => $page_id,
+			'url'        => function_exists( 'get_permalink' ) ? get_permalink() : '',
+			'width'      => $mobile_viewport ? $mobile_viewport['width'] : 1250,
+			'count_bar'  => $count_bar_enabled, // Use setting from database
+			'data'       => wp_json_encode( $heatmap_js_data ), // Properly formatted data
+			'ajax_url'   => admin_url( 'admin-ajax.php' ),
+			'nonce'      => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+		);
+
+		// Add mobile viewport configuration if needed
+		if ( $mobile_viewport ) {
+			$opti_behavior_config['mobile_viewport'] = $mobile_viewport;
+		}
+
+		wp_localize_script( 'opti-behavior', 'opti_behavior_heatmap', $opti_behavior_config );
+
+		// Add mobile simulator functionality if needed
+		if ( $mobile_viewport ) {
+			$this->add_mobile_simulator_script( $mobile_viewport );
+		}
+
+		// Also set opti_behaviorHeatmapView for backward compatibility
+		wp_localize_script( 'opti-behavior', 'opti_behaviorHeatmapView', array(
+			'event'     => $event_name,
+			'event_type' => isset( $event_type ) ? $event_type : $event_name,
+			'page_id'   => $page_id,
+			'data'      => $heatmap_data,
+			'ajax_url'  => admin_url( 'admin-ajax.php' ),
+			'nonce'     => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+		) );
+
+
+	}
+
+	/**
+	 * Enqueue scripts for data reporting.
+	 *
+	 * @since 1.0.0
+	 */
+	private function enqueue_report_scripts() {
+		// Use simple reporter script for click tracking (more reliable than minified version)
+		wp_enqueue_script( 'opti-behavior-reporter' );
+
+		// Session recorder moved to PRO plugin - no longer enqueued in free version
+
+		$options = $this->core->get_options();
+		$session = $this->core->get_session();
+
+		$config = array(
+			'ajax_url'         => admin_url( 'admin-ajax.php' ),
+			'nonce'            => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+			'session_id'       => $session->get_session_id(),
+			'visitor_id'       => $session->get_visitor_id(),
+			'ajax_delay_time'  => $options['ajax_delay_time'],
+			'ajax_interval'    => $options['ajax_interval'],
+			'ajax_bulk'        => $options['ajax_bulk'],
+			'page_url'         => get_permalink(),
+			'page_title'       => '', // Will be set by JavaScript using document.title
+			'is_mobile'        => wp_is_mobile(),
+			'screen_width'     => 0, // Will be set by JavaScript
+			'screen_height'    => 0, // Will be set by JavaScript
+			'user_agent'       => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+			'referrer'         => isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '',
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- UTM parameters for frontend tracking (no authentication required)
+			'utm_source'       => isset( $_GET['utm_source'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_source'] ) ) : '',
+			'utm_medium'       => isset( $_GET['utm_medium'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_medium'] ) ) : '',
+			'utm_campaign'     => isset( $_GET['utm_campaign'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_campaign'] ) ) : '',
+			'utm_term'         => isset( $_GET['utm_term'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_term'] ) ) : '',
+			'utm_content'      => isset( $_GET['utm_content'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_content'] ) ) : '',
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		);
+
+		wp_localize_script( 'opti-behavior-reporter', 'optiBehaviorHeatmapConfig', $config );
+
+		// Provide opti_behavior_heatmap configuration for the reporter script
+		$opti_behavior_config = array(
+			'_mode'           => 'reporter',
+			'ajax_url'        => admin_url( 'admin-ajax.php' ),
+			'action'          => 'opti_behavior_heatmap',
+			'reports'         => 'click_pc,click_mobile,breakaway_pc,breakaway_mobile,attention_pc,attention_mobile',
+			'debug'           => 0,
+			'ajax_delay_time' => intval( $options['ajax_delay_time'] ),
+			'ajax_interval'   => intval( $options['ajax_interval'] ),
+			'ajax_bulk'       => intval( $options['ajax_bulk'] ),
+			'nonce'           => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+		);
+		wp_localize_script( 'opti-behavior-reporter', 'opti_behavior_heatmap', $opti_behavior_config );
+
+		// Enqueue page title override script (moved to external file: assets/js/frontend-page-title.js)
+		wp_enqueue_script( 'opti-behavior-frontend-page-title' );
+	}
+
+	/**
+	 * Check if user is in descendant category.
+	 *
+	 * @since 1.0.0
+	 * @param array   $cats Category IDs to check.
+	 * @param WP_Post $_post Post object.
+	 * @return bool True if in descendant category.
+	 */
+	public function in_descendant_category( $cats, $_post = null ) {
+		if ( empty( $cats ) ) {
+			return false;
+		}
+
+		if ( ! $_post ) {
+			global $post;
+			$_post = $post;
+		}
+
+		if ( ! $_post ) {
+			return false;
+		}
+
+		$post_categories = wp_get_post_categories( $_post->ID );
+
+		foreach ( $post_categories as $cat_id ) {
+			if ( in_array( $cat_id, $cats ) ) {
+				return true;
+			}
+
+			// Check parent categories
+			$ancestors = get_ancestors( $cat_id, 'category' );
+			if ( array_intersect( $ancestors, $cats ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Add content end marker for unread detection.
+	 *
+	 * @since 1.0.0
+	 * @param string $content Post content.
+	 * @return string Modified content.
+	 */
+	public function add_content_end_marker( $content ) {
+		$options = $this->core->get_options();
+
+		if ( ! $options['content_end_marker'] ) {
+			return $content;
+		}
+
+		if ( ! is_singular() ) {
+			return $content;
+		}
+
+		$marker = '<div class="optibehavior-content-end-marker"></div>';
+		return $content . $marker;
+	}
+
+	/**
+	 * Get device-specific view width.
+	 *
+	 * @since 1.0.0
+	 * @return int View width.
+	 */
+	public function get_view_width() {
+		if ( wp_is_mobile() ) {
+			return Opti_Behavior_Heatmap_Core::VIEW_WIDTH[ Opti_Behavior_Heatmap_Core::FROM_MOBILE ];
+		}
+		return Opti_Behavior_Heatmap_Core::VIEW_WIDTH[ Opti_Behavior_Heatmap_Core::FROM_PC ];
+	}
+
+	/**
+	 * Get current event ID based on device.
+	 *
+	 * @since 1.0.0
+	 * @return int Event ID.
+	 */
+	public function get_current_event_id() {
+		if ( wp_is_mobile() ) {
+			return Opti_Behavior_Heatmap_Core::CLICK_MOBILE;
+		}
+		return Opti_Behavior_Heatmap_Core::CLICK_PC;
+	}
+
+	/**
+	 * Generate heatmap visualization HTML.
+	 *
+	 * @since 1.0.0
+	 * @param array $data Heatmap data.
+	 * @return string Heatmap HTML.
+	 */
+	public function generate_heatmap_html( $data ) {
+		if ( empty( $data ) ) {
+			return '<div class="optibehavior-no-data">No heatmap data available for this page.</div>';
+		}
+
+		$html = '<div class="optibehavior-heatmap-container">';
+		$html .= '<canvas id="heatmapCanvas" class="optibehavior-heatmap-canvas"></canvas>';
+		$html .= '<div class="optibehavior-heatmap-controls">';
+		$html .= '<button id="optibehavior-toggle-heatmap" class="button">Toggle Heatmap</button>';
+		$html .= '<div class="optibehavior-heatmap-legend">';
+		$html .= '<span class="optibehavior-legend-low">Low Activity</span>';
+		$html .= '<span class="optibehavior-legend-high">High Activity</span>';
+		$html .= '</div>';
+		$html .= '</div>';
+		$html .= '</div>';
+
+		return $html;
+	}
+
+	/**
+	 * Get heatmap JavaScript configuration.
+	 *
+	 * @since 1.0.0
+	 * @param array $data Heatmap data.
+	 * @return array JavaScript configuration.
+	 */
+	public function get_heatmap_js_config( $data ) {
+		return array(
+			'points'      => $data,
+			'radius'      => 25,
+			'maxOpacity'  => 0.8,
+			'minOpacity'  => 0.1,
+			'blur'        => 0.75,
+			'gradient'    => array(
+				'0.0' => 'blue',
+				'0.3' => 'cyan',
+				'0.5' => 'lime',
+				'0.7' => 'yellow',
+				'1.0' => 'red',
+			),
+		);
+	}
+
+	/**
+	 * Add mobile simulator JavaScript functionality.
+	 *
+	 * NOTE: JavaScript code has been moved to external file: assets/js/frontend-mobile-simulator.js
+	 * This method now enqueues the external file and passes device dimensions via wp_localize_script().
+	 *
+	 * @since 1.0.0
+	 * @param array $mobile_viewport Mobile viewport configuration.
+	 */
+	private function add_mobile_simulator_script( $mobile_viewport ) {
+		$mobile_width = $mobile_viewport['width'];
+		$mobile_height = $mobile_viewport['height'];
+
+		// Enqueue the external mobile simulator script
+		wp_enqueue_script( 'opti-behavior-frontend-mobile-simulator' );
+
+		// Pass device dimensions to JavaScript
+		wp_localize_script(
+			'opti-behavior-frontend-mobile-simulator',
+			'opti_behaviorMobileSimulator',
+			array(
+				'deviceWidth'  => $mobile_width,
+				'deviceHeight' => $mobile_height,
+			)
+		);
+
+		// All JavaScript code has been moved to assets/js/frontend-mobile-simulator.js
+	}
+}

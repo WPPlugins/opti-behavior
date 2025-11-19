@@ -1,0 +1,3033 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Opti-Behavior 1.0.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2025-11-11 19:27+0100\n"
+"PO-Revision-Date: 2025-11-11 13:13:14+0000\n"
+"Last-Translator: Opti-Behavior Team\n"
+"Language-Team: French\n"
+"Language: fr_FR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"X-Generator: Opti-Behavior Translation Generator\n"
+"X-Domain: opti-behavior\n"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:61
+#: admin/class-opti-behavior-heatmap-admin-settings.php:160
+msgid "opti-behavior Heatmap Settings"
+msgstr "Paramètres carte de chaleur opti-behavior"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:62
+msgid "opti-behavior Heatmap"
+msgstr "Carte de chaleur opti-behavior"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:92
+msgid "Settings saved."
+msgstr "Paramètres enregistrés."
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:96
+msgid "All heatmap data deleted."
+msgstr "Toutes les données de carte de chaleur supprimées."
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:188
+#: admin/class-opti-behavior-heatmap-dashboard.php:184
+#: admin/class-opti-behavior-heatmap-dashboard.php:185
+#: includes/trait-opti-behavior-settings-views.php:121
+msgid "Settings"
+msgstr "Paramètres"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:192
+msgid "Help"
+msgstr "Aide"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:227
+msgid "Data Settings"
+msgstr "Paramètres de données"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:230
+msgid "Accuracy"
+msgstr "Précision"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:234
+msgid "High accuracy"
+msgstr "Haute précision"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:238
+#: includes/trait-opti-behavior-settings-views.php:266
+msgid "Standard"
+msgstr "Standard"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:243
+msgid "Non-singular Pages"
+msgstr "Pages non singulières"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:247
+msgid "Report"
+msgstr "Signaler"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:251
+msgid "Do not report"
+msgstr "Ne pas signaler"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:256
+msgid "AJAX Delay Time (ms)"
+msgstr "Délai AJAX (ms)"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:263
+msgid "Display Settings"
+msgstr "Paramètres d'affichage"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:266
+msgid "Drawing Points"
+msgstr "Points de dessin"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:269
+#: includes/trait-opti-behavior-settings-views.php:319
+#: includes/trait-opti-behavior-settings-views.php:421
+msgid "Unlimited"
+msgstr "Illimité"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:277
+msgid "Count Bar"
+msgstr "Barre de comptage"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:281
+msgid "Show"
+msgstr "Afficher"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:285
+msgid "Hide"
+msgstr "Masquer"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:293
+msgid "Save settings?"
+msgstr "Enregistrer les paramètres ?"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:295
+msgid "Delete all heatmap data? This cannot be undone."
+msgstr ""
+"Supprimer toutes les données de carte de chaleur ? Cette action est "
+"irréversible."
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:308
+msgid "opti-behavior Heatmap Help"
+msgstr "Aide carte de chaleur opti-behavior"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:311
+msgid "Getting Started"
+msgstr "Commencer"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:312
+msgid ""
+"opti-behavior Heatmap automatically starts collecting user interaction data "
+"once activated. No additional configuration is required for basic "
+"functionality."
+msgstr ""
+"La carte de chaleur opti-behavior commence automatiquement à collecter les "
+"données d'interaction des utilisateurs une fois activée. Aucune "
+"configuration supplémentaire n'est requise pour les fonctionnalités de base."
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:316
+msgid "Viewing Heatmaps"
+msgstr "Visualisation des cartes de chaleur"
+
+#: admin/class-opti-behavior-heatmap-admin-settings.php:317
+msgid ""
+"To view heatmaps for any page, add \"?opti-behavior=click_pc\" or \"?opti-"
+"behavior=click_mobile\" to the page URL."
+msgstr ""
+"Pour afficher les cartes de chaleur de n'importe quelle page, ajoutez \"?"
+"opti-behavior=click_pc\" ou \"?opti-behavior=click_mobile\" à l'URL de la "
+"page."
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:99
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:666
+msgid "Invalid nonce"
+msgstr "Nonce invalide"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:109
+msgid "Invalid data"
+msgstr "Données invalides"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:671
+msgid "No data provided"
+msgstr "Aucune donnée fournie"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:684
+msgid "Invalid JSON data"
+msgstr "Données JSON invalides"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:703
+msgid "Invalid session data"
+msgstr "Données de session invalides"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:777
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:913
+#: includes/trait-opti-behavior-ajax-handlers.php:583
+#: includes/trait-opti-behavior-settings-views.php:40
+#: includes/trait-opti-behavior-settings-views.php:46
+#: includes/trait-opti-behavior-settings-views.php:52
+#: includes/trait-opti-behavior-settings-views.php:58
+#: includes/trait-opti-behavior-settings-views.php:64
+#: includes/trait-opti-behavior-settings-views.php:80
+#: includes/trait-opti-behavior-settings-views.php:88
+#: includes/trait-opti-behavior-settings-views.php:94
+#: includes/trait-opti-behavior-settings-views.php:1594
+#: includes/trait-opti-behavior-settings-views.php:1663
+msgid "Insufficient permissions"
+msgstr "Permissions insuffisantes"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1339
+msgid "No visitor ID"
+msgstr "Aucun ID de visiteur"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1496
+msgid "Session started"
+msgstr "Session démarrée"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1511
+msgid "No events data"
+msgstr "Aucune donnée d'événement"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1796
+#, php-format
+msgid "Events processed: %d"
+msgstr "Événements traités : %d"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1811
+msgid "No URL provided"
+msgstr "Aucune URL fournie"
+
+#: admin/class-opti-behavior-heatmap-ajax-handler.php:1833
+msgid "Page load recorded"
+msgstr "Chargement de page enregistré"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:139
+#: admin/class-opti-behavior-heatmap-dashboard.php:140
+msgid "Opti-Behavior "
+msgstr "Opti-Behavior "
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:150
+#: admin/class-opti-behavior-heatmap-dashboard.php:151
+#: admin/class-opti-behavior-heatmap-dashboard.php:238
+msgid "Dashboard"
+msgstr "Tableau de bord"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:159
+#: admin/class-opti-behavior-heatmap-dashboard.php:160
+#: includes/trait-opti-behavior-heatmaps-views.php:35
+msgid "Heatmaps"
+msgstr "Cartes de chaleur"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:169
+#: admin/class-opti-behavior-heatmap-dashboard.php:248
+#: admin/recordings-page.php:19
+#: includes/trait-opti-behavior-sessions-views.php:36
+#: includes/trait-opti-behavior-settings-views.php:158
+msgid "Session Recordings"
+msgstr "Enregistrements de session"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:170
+#: admin/recordings-page.php:288
+msgid "Recordings"
+msgstr "Enregistrements"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:198
+#: admin/class-opti-behavior-heatmap-dashboard.php:199
+msgid "AI Insights"
+msgstr "Analyses IA"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:239
+#: admin/class-opti-behavior-heatmap-dashboard.php:394
+#: admin/class-opti-behavior-heatmap-dashboard.php:778
+#: includes/trait-opti-behavior-dashboard-views.php:90
+#: includes/trait-opti-behavior-dashboard-views.php:239
+#: views/dashboard-views.php:245
+msgid "Sessions"
+msgstr "Sessions"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:240
+#: includes/trait-opti-behavior-dashboard-views.php:81
+msgid "Visitors"
+msgstr "Visiteurs"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:241
+#: includes/trait-opti-behavior-dashboard-views.php:99
+msgid "Page Views"
+msgstr "Pages vues"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:242
+#: includes/trait-opti-behavior-dashboard-views.php:126
+msgid "Bounce Rate"
+msgstr "Taux de rebond"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:243
+#: includes/trait-opti-behavior-dashboard-views.php:108
+msgid "Avg. Session Time"
+msgstr "Temps de session moyen"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:244
+#: includes/trait-opti-behavior-dashboard-views.php:264
+msgid "Top Pages"
+msgstr "Pages principales"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:245
+msgid "Countries"
+msgstr "Pays"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:246
+#: includes/trait-opti-behavior-dashboard-views.php:364
+msgid "Browsers"
+msgstr "Navigateurs"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:247
+#: admin/class-opti-behavior-heatmap-dashboard.php:431
+#: includes/trait-opti-behavior-dashboard-views.php:170
+msgid "Real-time Visitors"
+msgstr "Visiteurs en temps réel"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:249
+#: views/sessions-views.php:87
+msgid "Duration"
+msgstr "Durée"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:250
+#: views/sessions-views.php:88
+msgid "Pages"
+msgstr "Pages"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:251
+#: admin/class-opti-behavior-heatmap-dashboard.php:396
+#: admin/recordings-page.php:103
+#: includes/trait-opti-behavior-dashboard-views.php:241
+#: views/dashboard-views.php:247
+msgid "Country"
+msgstr "Pays"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:252
+#: admin/recordings-page.php:346 views/sessions-views.php:85
+msgid "Device"
+msgstr "Appareil"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:253
+#: admin/recordings-page.php:355
+msgid "Browser"
+msgstr "Navigateur"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:254
+msgid "View Recording"
+msgstr "Voir l'enregistrement"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:255
+#: admin/recordings-page.php:34
+#: includes/trait-opti-behavior-dashboard-views.php:46
+msgid "Today"
+msgstr "Aujourd'hui"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:256
+#: admin/recordings-page.php:35
+#: includes/trait-opti-behavior-dashboard-views.php:47
+msgid "Yesterday"
+msgstr "Hier"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:257
+#: admin/class-opti-behavior-heatmap-post-metabox.php:230
+#: admin/recordings-page.php:36
+#: includes/trait-opti-behavior-dashboard-views.php:48
+msgid "Last 7 Days"
+msgstr "Les 7 derniers jours"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:258
+#: admin/class-opti-behavior-heatmap-post-metabox.php:231
+#: admin/recordings-page.php:37
+#: includes/trait-opti-behavior-dashboard-views.php:49
+msgid "Last 30 Days"
+msgstr "Les 30 derniers jours"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:259
+#: includes/trait-opti-behavior-dashboard-views.php:50
+msgid "This Month"
+msgstr "Ce mois-ci"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:260
+msgid "Last Month"
+msgstr "Le mois dernier"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:261
+msgid "Loading..."
+msgstr "Chargement..."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:262
+#: includes/trait-opti-behavior-dashboard-views.php:447
+#: includes/trait-opti-behavior-dashboard-views.php:661
+#: includes/trait-opti-behavior-dashboard-views.php:791
+#: includes/trait-opti-behavior-dashboard-views.php:1139
+msgid "No data available"
+msgstr "Aucune donnée disponible"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:263
+msgid "Error loading data"
+msgstr "Erreur lors du chargement des données"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:382
+#: includes/trait-opti-behavior-dashboard-views.php:227
+#: views/dashboard-views.php:233
+msgid "Top Engaged Users"
+msgstr "Utilisateurs les plus engagés"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:390
+#: includes/trait-opti-behavior-dashboard-views.php:235
+#: views/dashboard-views.php:241 views/sessions-views.php:84
+msgid "Visitor"
+msgstr "Visiteur"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:391
+#: includes/trait-opti-behavior-dashboard-views.php:236
+msgid "Average sessions per active day"
+msgstr "Sessions moyennes par jour actif"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:391
+#: includes/trait-opti-behavior-dashboard-views.php:236
+msgid "Daily Freq"
+msgstr "Fréq. quotidienne"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:392
+#: includes/trait-opti-behavior-dashboard-views.php:237
+msgid "Average time per session"
+msgstr "Temps moyen par session"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:392
+#: includes/trait-opti-behavior-dashboard-views.php:237
+msgid "Avg Session"
+msgstr "Session moy."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:393
+#: includes/trait-opti-behavior-dashboard-views.php:238
+#: views/dashboard-views.php:244
+msgid "Total Time"
+msgstr "Temps total"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:395
+#: includes/trait-opti-behavior-dashboard-views.php:240
+msgid "Pages per session"
+msgstr "Pages par session"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:395
+#: includes/trait-opti-behavior-dashboard-views.php:240
+msgid "Pages/Sess"
+msgstr "Pages/Sess"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:397
+#: includes/trait-opti-behavior-dashboard-views.php:242
+#: views/dashboard-views.php:248
+msgid "Last Seen"
+msgstr "Dernière visite"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:404
+#: includes/trait-opti-behavior-dashboard-views.php:249
+#: views/dashboard-views.php:255
+msgid "Loading top users…"
+msgstr "Chargement des meilleurs utilisateurs…"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:430
+#: includes/trait-opti-behavior-dashboard-views.php:169
+msgid "Live"
+msgstr "En direct"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:449
+#: includes/trait-opti-behavior-dashboard-views.php:188
+msgid "No active visitors right now"
+msgstr "Aucun visiteur actif pour le moment"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:450
+#: includes/trait-opti-behavior-dashboard-views.php:189
+msgid "Traffic updates in real-time."
+msgstr "Le trafic se met à jour en temps réel."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:463
+#: includes/trait-opti-behavior-dashboard-views.php:202
+msgid "Interactive world map of live visitors"
+msgstr "Carte du monde interactive des visiteurs en direct"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:491
+#: includes/trait-opti-behavior-dashboard-views.php:272
+msgid "No page views yet"
+msgstr "Aucune page vue pour le moment"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:492
+msgid "Once visitors view pages, you’ll see them here."
+msgstr "Une fois que les visiteurs consultent des pages, vous les verrez ici."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:503
+#, php-format
+msgid "Open PC heatmap for %s"
+msgstr "Ouvrir la carte de chaleur PC pour %s"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:504
+#, php-format
+msgid "Open Mobile heatmap for %s"
+msgstr "Ouvrir la carte de chaleur mobile pour %s"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:565
+#: includes/trait-opti-behavior-sessions-views.php:123
+msgid "Recording ID & Date"
+msgstr "ID d'enregistrement et date"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:566
+#: includes/trait-opti-behavior-sessions-views.php:124
+msgid "Duration (mm:ss)"
+msgstr "Durée (mm:ss)"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:567
+#: includes/trait-opti-behavior-sessions-views.php:125
+msgid "Alarming Be..."
+msgstr "Comport. alarmant..."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:568
+#: includes/trait-opti-behavior-sessions-views.php:126
+msgid "Visited Pages"
+msgstr "Pages visitées"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:569
+#: includes/trait-opti-behavior-sessions-views.php:127
+msgid "Visitor Details"
+msgstr "Détails du visiteur"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:570
+#: admin/recordings-page.php:337
+#: includes/trait-opti-behavior-sessions-views.php:128
+msgid "Referrer"
+msgstr "Référent"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:571
+#: includes/trait-opti-behavior-sessions-views.php:129
+msgid "Recording Details"
+msgstr "Détails de l'enregistrement"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:572
+#: admin/class-opti-behavior-heatmap-dashboard.php:781
+#: admin/recordings-page.php:292
+#: includes/trait-opti-behavior-sessions-views.php:130
+#: views/heatmaps-views.php:112 views/sessions-views.php:90
+msgid "Actions"
+msgstr "Actions"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:632
+#: includes/trait-opti-behavior-sessions-views.php:190
+msgid "View Details"
+msgstr "Voir les détails"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:635
+#: includes/trait-opti-behavior-sessions-views.php:193
+msgid "Download"
+msgstr "Télécharger"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:638
+#: includes/trait-opti-behavior-sessions-views.php:196
+msgid "Share"
+msgstr "Partager"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:645
+#: includes/trait-opti-behavior-sessions-views.php:203
+msgid "Play Recording"
+msgstr "Lire l'enregistrement"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:648
+#: includes/trait-opti-behavior-sessions-views.php:206
+msgid "More Options"
+msgstr "Plus d'options"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:705
+msgid "Heatmap data deleted."
+msgstr "Données de carte de chaleur supprimées."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:714
+msgid "Loading analytics data..."
+msgstr "Chargement des données d'analyse..."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:775
+#: admin/recordings-page.php:287 views/heatmaps-views.php:108
+msgid "Page"
+msgstr "Page"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:777
+msgid "Interactions"
+msgstr "Interactions"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:779
+#: admin/class-opti-behavior-heatmap-post-metabox.php:193
+msgid "Device Split"
+msgstr "Répartition des appareils"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:780
+#: admin/class-opti-behavior-heatmap-post-metabox.php:197
+msgid "Last Updated"
+msgstr "Dernière mise à jour"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:797
+msgid "Open desktop heatmap"
+msgstr "Ouvrir la carte de chaleur bureau"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:797
+#, php-format
+msgid "Desktop (%s)"
+msgstr "Bureau (%s)"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:798
+msgid "Open mobile heatmap"
+msgstr "Ouvrir la carte de chaleur mobile"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:798
+#, php-format
+msgid "Mobile (%s)"
+msgstr "Mobile (%s)"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:805
+msgid "No heatmaps available."
+msgstr "Aucune carte de chaleur disponible."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:813
+#, php-format
+msgid "Showing %1$s–%2$s of %3$s · Page %4$s / %5$s"
+msgstr "Affichage de %1$s–%2$s sur %3$s · Page %4$s / %5$s"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:815
+msgid "First"
+msgstr "Première"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:816
+msgid "Prev"
+msgstr "Préc"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:830
+msgid "Next"
+msgstr "Suiv"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:831
+msgid "Last"
+msgstr "Dernière"
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:2025
+msgid "Selected heatmap data deleted."
+msgstr "Données de carte de chaleur sélectionnées supprimées."
+
+#: admin/class-opti-behavior-heatmap-dashboard.php:2031
+msgid "Search page"
+msgstr "Rechercher une page"
+
+#: admin/class-opti-behavior-heatmap-list.php:72
+#: admin/class-opti-behavior-heatmap-list.php:127
+#: admin/class-opti-behavior-heatmap-list.php:162
+msgctxt "List_Table"
+msgid "Page"
+msgstr "Page"
+
+#: admin/class-opti-behavior-heatmap-list.php:128
+#: admin/class-opti-behavior-heatmap-list.php:163
+msgctxt "List_Table"
+msgid "PC Click"
+msgstr "Clic PC"
+
+#: admin/class-opti-behavior-heatmap-list.php:129
+#: admin/class-opti-behavior-heatmap-list.php:164
+msgctxt "List_Table"
+msgid "PC Breakaway"
+msgstr "Rupture PC"
+
+#: admin/class-opti-behavior-heatmap-list.php:130
+#: admin/class-opti-behavior-heatmap-list.php:165
+msgctxt "List_Table"
+msgid "PC Attention"
+msgstr "Attention PC"
+
+#: admin/class-opti-behavior-heatmap-list.php:131
+#: admin/class-opti-behavior-heatmap-list.php:166
+msgctxt "List_Table"
+msgid "Mobile Click"
+msgstr "Clic mobile"
+
+#: admin/class-opti-behavior-heatmap-list.php:132
+#: admin/class-opti-behavior-heatmap-list.php:167
+msgctxt "List_Table"
+msgid "Mobile Breakaway"
+msgstr "Rupture mobile"
+
+#: admin/class-opti-behavior-heatmap-list.php:133
+#: admin/class-opti-behavior-heatmap-list.php:168
+msgctxt "List_Table"
+msgid "Mobile Attention"
+msgstr "Attention mobile"
+
+#: admin/class-opti-behavior-heatmap-list.php:193
+msgctxt "List_Table"
+msgid "Delete"
+msgstr "Supprimer"
+
+#: admin/class-opti-behavior-heatmap-list.php:315
+msgid "no title"
+msgstr "sans titre"
+
+#: admin/class-opti-behavior-heatmap-list.php:321
+msgid "sorry, unknown URL"
+msgstr "désolé, URL inconnue"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:72
+msgid "🔥 Heatmap Analytics"
+msgstr "🔥 Analyses de carte de chaleur"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:163
+msgid "Entry Sources"
+msgstr "Sources d'entrée"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:164
+msgid "How visitors arrive"
+msgstr "Comment les visiteurs arrivent"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:168
+msgid "Loading referrer data..."
+msgstr "Chargement des données de référence..."
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:170
+msgid "No referrer data available for this page."
+msgstr "Aucune donnée de référence disponible pour cette page."
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:179
+msgid "Visitor Behavior"
+msgstr "Comportement du visiteur"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:180
+msgid "On-page analytics"
+msgstr "Analyses sur la page"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:185
+msgid "Avg Time on Page"
+msgstr "Temps moyen sur la page"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:189
+msgid "Total Interactions"
+msgstr "Interactions totales"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:208
+msgid "Exit Behavior"
+msgstr "Comportement de sortie"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:209
+msgid "Where visitors go"
+msgstr "Où vont les visiteurs"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:213
+msgid "Loading outbound click data..."
+msgstr "Chargement des données de clics sortants..."
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:215
+msgid "No outbound clicks recorded for this page."
+msgstr "Aucun clic sortant enregistré pour cette page."
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:225
+#: includes/trait-opti-behavior-dashboard-views.php:284
+msgid "PC"
+msgstr "PC"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:226
+#: admin/recordings-page.php:115
+#: includes/trait-opti-behavior-dashboard-views.php:285
+#: includes/trait-opti-behavior-dashboard-views.php:567
+msgid "Mobile"
+msgstr "Mobile"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:229
+msgid "Last 24 Hours"
+msgstr "Dernières 24 heures"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:232
+msgid "Last 3 Months"
+msgstr "Les 3 derniers mois"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:233
+msgid "All Time"
+msgstr "Tout le temps"
+
+#: admin/class-opti-behavior-heatmap-post-metabox.php:237
+msgid "No heatmap data yet for this page."
+msgstr "Aucune donnée de carte de chaleur pour cette page pour le moment."
+
+#: admin/recordings-page.php:22
+msgid ""
+"Watch real user sessions to understand behavior patterns and identify UX "
+"issues."
+msgstr ""
+"Regardez de vraies sessions d'utilisateurs pour comprendre les modèles de "
+"comportement et identifier les problèmes UX."
+
+#: admin/recordings-page.php:32
+msgid "Date Range:"
+msgstr "Plage de dates :"
+
+#: admin/recordings-page.php:38
+#: includes/trait-opti-behavior-dashboard-views.php:51
+msgid "Custom Range"
+msgstr "Plage personnalisée"
+
+#: admin/recordings-page.php:41
+msgid "Duration:"
+msgstr "Durée :"
+
+#: admin/recordings-page.php:43
+msgid "All Durations"
+msgstr "Toutes les durées"
+
+#: admin/recordings-page.php:44
+msgid "< 30 seconds"
+msgstr "< 30 secondes"
+
+#: admin/recordings-page.php:45
+msgid "30s - 2 min"
+msgstr "30s - 2 min"
+
+#: admin/recordings-page.php:46
+msgid "> 2 minutes"
+msgstr "> 2 minutes"
+
+#: admin/recordings-page.php:49
+msgid "Show:"
+msgstr "Afficher :"
+
+#: admin/recordings-page.php:51
+msgid "10 entries"
+msgstr "10 entrées"
+
+#: admin/recordings-page.php:52
+msgid "25 entries"
+msgstr "25 entrées"
+
+#: admin/recordings-page.php:53
+msgid "50 entries"
+msgstr "50 entrées"
+
+#: admin/recordings-page.php:54
+msgid "100 entries"
+msgstr "100 entrées"
+
+#: admin/recordings-page.php:59
+#: includes/trait-opti-behavior-dashboard-views.php:61
+msgid "Refresh"
+msgstr "Actualiser"
+
+#: admin/recordings-page.php:64
+msgid "Advanced Filters"
+msgstr "Filtres avancés"
+
+#: admin/recordings-page.php:69
+msgid "Clear All"
+msgstr "Tout effacer"
+
+#: admin/recordings-page.php:76
+msgid "From:"
+msgstr "De :"
+
+#: admin/recordings-page.php:80
+msgid "To:"
+msgstr "À :"
+
+#: admin/recordings-page.php:84
+#: includes/trait-opti-behavior-dashboard-views.php:57
+msgid "Apply"
+msgstr "Appliquer"
+
+#: admin/recordings-page.php:93
+msgid "Visitor Attributes"
+msgstr "Attributs du visiteur"
+
+#: admin/recordings-page.php:96
+msgid "Browser Name"
+msgstr "Nom du navigateur"
+
+#: admin/recordings-page.php:98
+msgid "All Browsers"
+msgstr "Tous les navigateurs"
+
+#: admin/recordings-page.php:105
+msgid "All Countries"
+msgstr "Tous les pays"
+
+#: admin/recordings-page.php:110
+msgid "Device Type"
+msgstr "Type d'appareil"
+
+#: admin/recordings-page.php:112
+msgid "All Devices"
+msgstr "Tous les appareils"
+
+#: admin/recordings-page.php:113
+#: includes/trait-opti-behavior-dashboard-views.php:559
+msgid "Desktop"
+msgstr "Bureau"
+
+#: admin/recordings-page.php:114
+#: includes/trait-opti-behavior-dashboard-views.php:575
+msgid "Tablet"
+msgstr "Tablette"
+
+#: admin/recordings-page.php:120 admin/recordings-page.php:364
+msgid "Operating System"
+msgstr "Système d'exploitation"
+
+#: admin/recordings-page.php:122
+msgid "All OS"
+msgstr "Tous les OS"
+
+#: admin/recordings-page.php:127
+msgid "Visitor Type"
+msgstr "Type de visiteur"
+
+#: admin/recordings-page.php:129
+msgid "All Visitors"
+msgstr "Tous les visiteurs"
+
+#: admin/recordings-page.php:130
+msgid "New Visitor"
+msgstr "Nouveau visiteur"
+
+#: admin/recordings-page.php:131
+msgid "Returning Visitor"
+msgstr "Visiteur récurrent"
+
+#: admin/recordings-page.php:138
+msgid "Session Attributes"
+msgstr "Attributs de session"
+
+#: admin/recordings-page.php:141
+msgid "Recording ID"
+msgstr "ID d'enregistrement"
+
+#: admin/recordings-page.php:142
+msgid "Enter recording ID"
+msgstr "Entrer l'ID d'enregistrement"
+
+#: admin/recordings-page.php:146
+msgid "Min Duration (seconds)"
+msgstr "Durée minimale (secondes)"
+
+#: admin/recordings-page.php:151
+msgid "Max Duration (seconds)"
+msgstr "Durée maximale (secondes)"
+
+#: admin/recordings-page.php:156
+msgid "Min Page Count"
+msgstr "Nombre minimum de pages"
+
+#: admin/recordings-page.php:161
+msgid "Max Page Count"
+msgstr "Nombre maximum de pages"
+
+#: admin/recordings-page.php:166
+msgid "Watched Status"
+msgstr "Statut de visionnage"
+
+#: admin/recordings-page.php:168
+msgid "All Recordings"
+msgstr "Tous les enregistrements"
+
+#: admin/recordings-page.php:169
+msgid "Watched"
+msgstr "Regardé"
+
+#: admin/recordings-page.php:170
+msgid "Not Watched"
+msgstr "Non regardé"
+
+#: admin/recordings-page.php:177
+msgid "Pages & Traffic"
+msgstr "Pages et trafic"
+
+#: admin/recordings-page.php:180
+msgid "Contains Page"
+msgstr "Contient la page"
+
+#: admin/recordings-page.php:181
+msgid "e.g., /product"
+msgstr "ex., /produit"
+
+#: admin/recordings-page.php:185
+msgid "Does Not Contain Page"
+msgstr "Ne contient pas la page"
+
+#: admin/recordings-page.php:186
+msgid "e.g., /checkout"
+msgstr "ex., /checkout"
+
+#: admin/recordings-page.php:190
+msgid "Entry Page"
+msgstr "Page d'entrée"
+
+#: admin/recordings-page.php:191
+msgid "e.g., /home"
+msgstr "ex., /home"
+
+#: admin/recordings-page.php:195
+msgid "Exit Page"
+msgstr "Page de sortie"
+
+#: admin/recordings-page.php:196
+msgid "e.g., /thank-you"
+msgstr "ex., /merci"
+
+#: admin/recordings-page.php:200
+msgid "Referrer URL"
+msgstr "URL du référent"
+
+#: admin/recordings-page.php:201
+msgid "e.g., google.com"
+msgstr "ex., google.com"
+
+#: admin/recordings-page.php:205
+msgid "Traffic Channel"
+msgstr "Canal de trafic"
+
+#: admin/recordings-page.php:207
+msgid "All Channels"
+msgstr "Tous les canaux"
+
+#: admin/recordings-page.php:208
+msgid "Direct Visit"
+msgstr "Visite directe"
+
+#: admin/recordings-page.php:209
+msgid "Organic Search"
+msgstr "Recherche organique"
+
+#: admin/recordings-page.php:210
+msgid "Paid Ads"
+msgstr "Publicités payantes"
+
+#: admin/recordings-page.php:211
+msgid "Social Media"
+msgstr "Médias sociaux"
+
+#: admin/recordings-page.php:212
+msgid "Email"
+msgstr "Email"
+
+#: admin/recordings-page.php:213
+msgid "Referrals"
+msgstr "Références"
+
+#: admin/recordings-page.php:220
+msgid "UTM Parameters"
+msgstr "Paramètres UTM"
+
+#: admin/recordings-page.php:223
+msgid "UTM Campaign"
+msgstr "Campagne UTM"
+
+#: admin/recordings-page.php:225
+msgid "All Campaigns"
+msgstr "Toutes les campagnes"
+
+#: admin/recordings-page.php:230
+msgid "UTM Source"
+msgstr "Source UTM"
+
+#: admin/recordings-page.php:232
+msgid "All Sources"
+msgstr "Toutes les sources"
+
+#: admin/recordings-page.php:237
+msgid "UTM Medium"
+msgstr "Médium UTM"
+
+#: admin/recordings-page.php:239
+msgid "All Mediums"
+msgstr "Tous les médiums"
+
+#: admin/recordings-page.php:248
+msgid "Apply Filters"
+msgstr "Appliquer les filtres"
+
+#: admin/recordings-page.php:252
+msgid "Reset"
+msgstr "Réinitialiser"
+
+#: admin/recordings-page.php:261
+msgid "List View"
+msgstr "Vue liste"
+
+#: admin/recordings-page.php:265
+msgid "Table View (By Page)"
+msgstr "Vue tableau (par page)"
+
+#: admin/recordings-page.php:274 admin/recordings-page.php:299
+msgid "Loading recordings..."
+msgstr "Chargement des enregistrements..."
+
+#: admin/recordings-page.php:289
+msgid "Total Duration"
+msgstr "Durée totale"
+
+#: admin/recordings-page.php:290
+msgid "Avg Duration"
+msgstr "Durée moyenne"
+
+#: admin/recordings-page.php:291
+msgid "Last Recorded"
+msgstr "Dernier enregistrement"
+
+#: admin/recordings-page.php:321
+msgid "CREATION"
+msgstr "CRÉATION"
+
+#: admin/recordings-page.php:328
+msgid "COUNTRY"
+msgstr "PAYS"
+
+#: admin/recordings-page.php:373
+#: includes/trait-opti-behavior-dashboard-views.php:396
+msgid "Screen Resolution"
+msgstr "Résolution d'écran"
+
+#: admin/recordings-page.php:387
+msgid "Loading recording..."
+msgstr "Chargement de l'enregistrement..."
+
+#: admin/recordings-page.php:420
+msgid "Speed:"
+msgstr "Vitesse :"
+
+#: admin/recordings-page.php:431
+msgid "Skip Inactive"
+msgstr "Ignorer les inactifs"
+
+#: admin/recordings-page.php:439
+msgid "Session Timeline"
+msgstr "Chronologie de session"
+
+#: admin/recordings-page.php:445
+msgid "Loading timeline..."
+msgstr "Chargement de la chronologie..."
+
+#: clear-cache.php:14
+msgid "You do not have permission to access this page."
+msgstr "Vous n'avez pas la permission d'accéder à cette page."
+
+#: includes/class-opti-behavior-session-encryption.php:406
+msgid "Opti-Behavior: Monthly Quota Exceeded"
+msgstr "Opti-Behavior : Quota mensuel dépassé"
+
+#: includes/class-opti-behavior-session-encryption.php:407
+msgid ""
+"You have reached the free tier limit of 500 session recordings per month. "
+"Please upgrade to continue recording sessions."
+msgstr ""
+"Vous avez atteint la limite gratuite de 500 enregistrements de session par "
+"mois. Veuillez mettre à niveau pour continuer à enregistrer des sessions."
+
+#: includes/trait-opti-behavior-ai-insights-views.php:53
+msgid "AI-Powered Analytics Insights"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:54
+msgid "The Future of Website Optimization is Here"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:58
+msgid "Coming Soon"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:96
+msgid "Next-Level Analytics with Artificial Intelligence"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:98
+msgid ""
+"This is a revolutionary new project that will take your Analytics to the "
+"next level by using AI to analyze everything happening on your website. We "
+"help you understand what works well to optimize it and achieve more "
+"performance in your business."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:106
+msgid "Smart Analysis"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:107
+msgid ""
+"AI identifies patterns and trends in user behavior that humans might miss, "
+"providing actionable insights automatically."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:112
+msgid "Issue Detection"
+msgstr "Détection de bot"
+
+#: includes/trait-opti-behavior-ai-insights-views.php:113
+msgid ""
+"Automatically detect problems affecting user experience, conversion rates, "
+"and engagement before they impact your business."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:118
+msgid "Auto-Fix & Suggestions"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:119
+msgid ""
+"Get intelligent recommendations and automatic fixes to improve traffic, "
+"sales, engagement time, and overall performance."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:124
+msgid "Performance Optimization"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:125
+msgid ""
+"Optimize your website for maximum conversions, longer session times, and "
+"increased revenue with AI-driven strategies."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:130
+msgid "UX Enhancement"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:131
+msgid ""
+"Improve user experience based on real behavioral data and AI predictions of "
+"what will work best for your audience."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:136
+msgid "Predictive Insights"
+msgstr "Analyses IA"
+
+#: includes/trait-opti-behavior-ai-insights-views.php:137
+msgid ""
+"Forecast trends and user behavior to stay ahead of the curve and make data-"
+"driven decisions with confidence."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:143
+msgid "What Our AI Will Analyze"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:147
+msgid "Traffic Patterns"
+msgstr "Enregistrer les paramètres de trafic"
+
+#: includes/trait-opti-behavior-ai-insights-views.php:151
+msgid "Sales Funnels"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:155
+msgid "Engagement Time"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:159
+msgid "Click Behavior"
+msgstr "Comportement de sortie"
+
+#: includes/trait-opti-behavior-ai-insights-views.php:163
+msgid "Device Performance"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:167
+msgid "Geographic Trends"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:171
+msgid "User Journeys"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:175
+msgid "Revenue Impact"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:184
+msgid "Help Shape the Future!"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:186
+msgid ""
+"We're building this amazing AI-powered feature and we'd love to hear from "
+"you! Your experience and feedback are invaluable in making this the best "
+"analytics tool possible."
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:191
+msgid "Share Your Ideas"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:199
+#, php-format
+msgid ""
+"%1$sEarly adopters%2$s who share feedback will get %3$sexclusive early "
+"access%4$s when we launch! 🎉"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:212
+msgid "Development Roadmap"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:217
+msgid "Phase 1: Foundation"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:218
+msgid "Advanced analytics data collection and processing infrastructure"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:224
+msgid "Phase 2: AI Integration"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:225
+msgid "Machine learning models for pattern recognition and insights"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:231
+msgid "Phase 3: Auto-Optimization"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:232
+msgid "Automated fixes and intelligent recommendations engine"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:238
+msgid "Phase 4: Launch"
+msgstr ""
+
+#: includes/trait-opti-behavior-ai-insights-views.php:239
+msgid "Full AI-powered analytics suite with predictive capabilities"
+msgstr ""
+
+#: includes/trait-opti-behavior-ajax-handlers.php:88
+#: includes/trait-opti-behavior-ajax-handlers.php:108
+#: includes/trait-opti-behavior-ajax-handlers.php:129
+#: includes/trait-opti-behavior-ajax-handlers.php:150
+msgid "Unauthorized"
+msgstr ""
+
+#: includes/trait-opti-behavior-ajax-handlers.php:339
+#: includes/trait-opti-behavior-ajax-handlers.php:422
+#: includes/trait-opti-behavior-ajax-handlers.php:503
+msgid "Permission denied"
+msgstr "Chronologie de session"
+
+#: includes/trait-opti-behavior-ajax-handlers.php:344
+msgid "Invalid date"
+msgstr "Données invalides"
+
+#: includes/trait-opti-behavior-ajax-handlers.php:353
+msgid "Invalid date format"
+msgstr "Données invalides"
+
+#: includes/trait-opti-behavior-ajax-handlers.php:427
+msgid "Invalid duration"
+msgstr "Données invalides"
+
+#: includes/trait-opti-behavior-ajax-handlers.php:534
+msgid "Recordings directory not found"
+msgstr ""
+
+#: includes/trait-opti-behavior-assets.php:236
+msgid "Sunday"
+msgstr "Dimanche"
+
+#: includes/trait-opti-behavior-assets.php:237
+msgid "Monday"
+msgstr "Lundi"
+
+#: includes/trait-opti-behavior-assets.php:238
+msgid "Tuesday"
+msgstr "Mardi"
+
+#: includes/trait-opti-behavior-assets.php:239
+msgid "Wednesday"
+msgstr "Mercredi"
+
+#: includes/trait-opti-behavior-assets.php:240
+msgid "Thursday"
+msgstr "Jeudi"
+
+#: includes/trait-opti-behavior-assets.php:241
+msgid "Friday"
+msgstr "Vendredi"
+
+#: includes/trait-opti-behavior-assets.php:242
+msgid "Saturday"
+msgstr "Samedi"
+
+#: includes/trait-opti-behavior-assets.php:244
+#: includes/trait-opti-behavior-dashboard-views.php:947
+msgid "visits"
+msgstr "Visiteurs"
+
+#: includes/trait-opti-behavior-assets.php:245
+msgid "High"
+msgstr "Élevé"
+
+#: includes/trait-opti-behavior-assets.php:246
+msgid "Low"
+msgstr "Faible"
+
+#: includes/trait-opti-behavior-dashboard-views.php:39
+msgid "Analytics Dashboard"
+msgstr "Tableau de bord analytique"
+
+#: includes/trait-opti-behavior-dashboard-views.php:41
+msgid "Real-time insights and user behavior analytics"
+msgstr ""
+"Informations en temps réel et analyses du comportement des utilisateurs"
+
+#: includes/trait-opti-behavior-dashboard-views.php:73
+msgid "% vs last period"
+msgstr "% vs période précédente"
+
+#: includes/trait-opti-behavior-dashboard-views.php:117
+msgid "Avg. Scroll Depth"
+msgstr "Profondeur de défilement moy."
+
+#: includes/trait-opti-behavior-dashboard-views.php:199
+msgid "Real-time Visitor Map"
+msgstr "Carte des visiteurs en temps réel"
+
+#: includes/trait-opti-behavior-dashboard-views.php:214
+msgid "Traffic Overview"
+msgstr "Aperçu du trafic"
+
+#: includes/trait-opti-behavior-dashboard-views.php:273
+msgid "Once visitors view pages, you'll see them here."
+msgstr "Une fois que les visiteurs consultent des pages, vous les verrez ici."
+
+#: includes/trait-opti-behavior-dashboard-views.php:299
+msgid "Visitor Activity Heatmap"
+msgstr "Carte de chaleur de l'activité des visiteurs"
+
+#: includes/trait-opti-behavior-dashboard-views.php:306
+msgid "Loading heatmap…"
+msgstr "Chargement de la carte de chaleur…"
+
+#: includes/trait-opti-behavior-dashboard-views.php:332
+msgid "User Intent"
+msgstr "Intention de l'utilisateur"
+
+#: includes/trait-opti-behavior-dashboard-views.php:344
+msgid "Top Referrers"
+msgstr "Principaux référents"
+
+#: includes/trait-opti-behavior-dashboard-views.php:354
+msgid "Top Countries"
+msgstr "Principaux pays"
+
+#: includes/trait-opti-behavior-dashboard-views.php:376
+msgid "Device Types"
+msgstr "Types d'appareils"
+
+#: includes/trait-opti-behavior-dashboard-views.php:386
+msgid "Operating Systems"
+msgstr "Systèmes d'exploitation"
+
+#: includes/trait-opti-behavior-dashboard-views.php:448
+#: includes/trait-opti-behavior-dashboard-views.php:662
+#: includes/trait-opti-behavior-dashboard-views.php:792
+#: includes/trait-opti-behavior-dashboard-views.php:1140
+msgid "Try broadening the date range or check back later."
+msgstr "Essayez d'élargir la plage de dates ou revenez plus tard."
+
+#: includes/trait-opti-behavior-dashboard-views.php:459
+msgid "Low intent"
+msgstr "Faible intention"
+
+#: includes/trait-opti-behavior-dashboard-views.php:461
+#: includes/trait-opti-behavior-dashboard-views.php:467
+#: includes/trait-opti-behavior-dashboard-views.php:473
+#: includes/trait-opti-behavior-dashboard-views.php:561
+#: includes/trait-opti-behavior-dashboard-views.php:569
+#: includes/trait-opti-behavior-dashboard-views.php:577
+#: includes/trait-opti-behavior-dashboard-views.php:677
+#: includes/trait-opti-behavior-dashboard-views.php:826
+#: includes/trait-opti-behavior-dashboard-views.php:832
+#: includes/trait-opti-behavior-dashboard-views.php:838
+#: includes/trait-opti-behavior-dashboard-views.php:1155
+msgid "sessions"
+msgstr "Sessions"
+
+#: includes/trait-opti-behavior-dashboard-views.php:465
+msgid "Medium intent"
+msgstr "Intention moyenne"
+
+#: includes/trait-opti-behavior-dashboard-views.php:471
+msgid "High intent"
+msgstr "Forte intention"
+
+#: includes/trait-opti-behavior-dashboard-views.php:780
+#: includes/trait-opti-behavior-dashboard-views.php:815
+#: includes/trait-opti-behavior-settings-views.php:1747
+msgid "Traffic Classification"
+msgstr "Classification du trafic"
+
+#: includes/trait-opti-behavior-dashboard-views.php:824
+msgid "Human Traffic"
+msgstr "Trafic humain"
+
+#: includes/trait-opti-behavior-dashboard-views.php:830
+#: includes/trait-opti-behavior-dashboard-views.php:856
+msgid "Automated"
+msgstr "Automatisé"
+
+#: includes/trait-opti-behavior-dashboard-views.php:836
+msgid "Spam Traffic"
+msgstr "Trafic spam"
+
+#: includes/trait-opti-behavior-dashboard-views.php:856
+msgid "Human"
+msgstr ""
+
+#: includes/trait-opti-behavior-dashboard-views.php:856
+msgid "Spam"
+msgstr ""
+
+#: includes/trait-opti-behavior-dashboard-views.php:916
+#: includes/trait-opti-behavior-dashboard-views.php:944
+msgid "Bot Traffic"
+msgstr "Trafic de bots"
+
+#: includes/trait-opti-behavior-dashboard-views.php:927
+msgid "No bot visits detected"
+msgstr "Aucune visite de bot détectée"
+
+#: includes/trait-opti-behavior-dashboard-views.php:928
+msgid "Bot visits will appear here when detected."
+msgstr "Les visites de bots apparaîtront ici lorsqu'elles seront détectées."
+
+#: includes/trait-opti-behavior-heatmaps-views.php:37
+msgid "View and analyze user interaction heatmaps"
+msgstr "Visualiser et analyser les cartes de chaleur d'interaction des utilisateurs"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:58
+msgid "Total Heatmaps"
+msgstr "Cartes de chaleur"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:59
+msgid "this week"
+msgstr "cette semaine"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:67
+msgid "Total Clicks"
+msgstr "Total des clics"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:68
+msgid "vs last period"
+msgstr "vs période précédente"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:76
+msgid "Mobile Traffic"
+msgstr "Trafic mobile"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:77
+msgid "mobile vs desktop"
+msgstr "mobile vs bureau"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:85
+msgid "Avg. Time on Page"
+msgstr "Temps moyen sur la page"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:86
+msgid "improvement"
+msgstr "amélioration"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:94
+msgid "Hottest Page"
+msgstr "Dernière page"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:103
+msgid "Click-through Rate"
+msgstr "Taux de clics"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:104
+msgid "this month"
+msgstr "Ce mois-ci"
+
+#: includes/trait-opti-behavior-heatmaps-views.php:124
+msgid "Available Heatmaps"
+msgstr "Visualisation des cartes de chaleur"
+
+#: includes/trait-opti-behavior-maintenance.php:88
+msgid "All opti-behavior Analytics tables were emptied successfully."
+msgstr ""
+
+#: includes/trait-opti-behavior-maintenance.php:141
+msgid "Logs within the selected date range were deleted."
+msgstr "Supprimer les journaux dans la plage de dates sélectionnée ?"
+
+#: includes/trait-opti-behavior-sessions-views.php:40
+msgid "Recordings (incl. Alarming Behavior) Remaining:"
+msgstr ""
+
+#: includes/trait-opti-behavior-sessions-views.php:41
+msgid "Click for details"
+msgstr "Détails du visiteur"
+
+#: includes/trait-opti-behavior-sessions-views.php:49
+msgid "Active"
+msgstr "Actions"
+
+#: includes/trait-opti-behavior-sessions-views.php:57
+msgid "Install Date → Today"
+msgstr ""
+
+#: includes/trait-opti-behavior-sessions-views.php:76
+msgid "Session Recordings Overview"
+msgstr "Enregistrements de session"
+
+#: includes/trait-opti-behavior-sessions-views.php:82
+msgid "Select ∨"
+msgstr ""
+
+#: includes/trait-opti-behavior-sessions-views.php:83
+msgid "Select All"
+msgstr "Tout effacer"
+
+#: includes/trait-opti-behavior-sessions-views.php:84
+msgid "Select None"
+msgstr ""
+
+#: includes/trait-opti-behavior-sessions-views.php:90
+msgid "Shown Entries"
+msgstr "Pays"
+
+#: includes/trait-opti-behavior-settings-views.php:39
+#: includes/trait-opti-behavior-settings-views.php:45
+#: includes/trait-opti-behavior-settings-views.php:51
+#: includes/trait-opti-behavior-settings-views.php:57
+#: includes/trait-opti-behavior-settings-views.php:63
+#: includes/trait-opti-behavior-settings-views.php:79
+#: includes/trait-opti-behavior-settings-views.php:87
+#: includes/trait-opti-behavior-settings-views.php:93
+#: includes/trait-opti-behavior-settings-views.php:798
+#: includes/trait-opti-behavior-settings-views.php:1589
+#: includes/trait-opti-behavior-settings-views.php:1658
+msgid "Security check failed"
+msgstr "Échec de la vérification de sécurité"
+
+#: includes/trait-opti-behavior-settings-views.php:83
+msgid "Uninstall settings saved successfully."
+msgstr "Paramètres de stockage de fichiers enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:123
+msgid "Configure opti-behavior: Heatmap, tracking, Data and display options"
+msgstr ""
+"Configurer opti-behavior : Carte de chaleur, suivi, données et options "
+"d'affichage"
+
+#: includes/trait-opti-behavior-settings-views.php:148
+#: includes/trait-opti-behavior-settings-views.php:1736
+msgid "Dashboard Settings"
+msgstr "Paramètres du tableau de bord"
+
+#: includes/trait-opti-behavior-settings-views.php:153
+#: includes/trait-opti-behavior-settings-views.php:246
+msgid "Heatmap Settings"
+msgstr "Paramètres de carte de chaleur"
+
+#: includes/trait-opti-behavior-settings-views.php:163
+msgid "License & Quota"
+msgstr "Licence et quota"
+
+#: includes/trait-opti-behavior-settings-views.php:168
+msgid "Data Protection"
+msgstr "Protection des données"
+
+#: includes/trait-opti-behavior-settings-views.php:173
+msgid "Language"
+msgstr "Langue"
+
+#: includes/trait-opti-behavior-settings-views.php:178
+msgid "Debug & Logging"
+msgstr "Débogage et journalisation"
+
+#: includes/trait-opti-behavior-settings-views.php:183
+msgid "Danger Zone"
+msgstr "Zone dangereuse"
+
+#: includes/trait-opti-behavior-settings-views.php:188
+#: includes/trait-opti-behavior-settings-views.php:588
+msgid "Uninstall Settings"
+msgstr "Paramètres de désinstallation"
+
+#: includes/trait-opti-behavior-settings-views.php:248
+msgid "Configure how heatmap data is collected, tracked, and displayed"
+msgstr ""
+"Configurer comment les données de carte de chaleur sont collectées, suivies "
+"et affichées"
+
+#: includes/trait-opti-behavior-settings-views.php:254
+msgid "Tracking Accuracy"
+msgstr "Précision du suivi"
+
+#: includes/trait-opti-behavior-settings-views.php:255
+msgid "Controls which screen sizes are tracked for heatmap data"
+msgstr ""
+"Contrôle quelles tailles d'écran sont suivies pour les données de carte de "
+"chaleur"
+
+#: includes/trait-opti-behavior-settings-views.php:261
+msgid "High Accuracy"
+msgstr "Haute précision"
+
+#: includes/trait-opti-behavior-settings-views.php:262
+msgid "PC: 700-1920px | Mobile: 320-600px"
+msgstr "PC : 700-1920px | Mobile : 320-600px"
+
+#: includes/trait-opti-behavior-settings-views.php:267
+msgid "PC: 600-2560px | Mobile: 280-768px"
+msgstr "PC : 600-2560px | Mobile : 280-768px"
+
+#: includes/trait-opti-behavior-settings-views.php:275
+msgid "Non-Singular Pages"
+msgstr "Pages non singulières"
+
+#: includes/trait-opti-behavior-settings-views.php:276
+msgid "Track category pages, archives, and other non-singular pages"
+msgstr ""
+"Suivre les pages de catégorie, archives et autres pages non singulières"
+
+#: includes/trait-opti-behavior-settings-views.php:284
+msgid "Track All Pages"
+msgstr "Suivre toutes les pages"
+
+#: includes/trait-opti-behavior-settings-views.php:286
+msgid "Include category and archive pages"
+msgstr "Inclure les pages de catégorie et d'archive"
+
+#: includes/trait-opti-behavior-settings-views.php:290
+msgid "Posts & Pages Only"
+msgstr "Articles et pages uniquement"
+
+#: includes/trait-opti-behavior-settings-views.php:291
+msgid "Track only individual posts and pages"
+msgstr "Suivre uniquement les articles et pages individuels"
+
+#: includes/trait-opti-behavior-settings-views.php:299
+msgid "Ajax Delay Time"
+msgstr "Délai Ajax"
+
+#: includes/trait-opti-behavior-settings-views.php:300
+msgid "Delay before sending tracking data to server"
+msgstr "Délai avant l'envoi des données de suivi au serveur"
+
+#: includes/trait-opti-behavior-settings-views.php:305
+#: includes/trait-opti-behavior-settings-views.php:2078
+msgid "ms"
+msgstr "ms"
+
+#: includes/trait-opti-behavior-settings-views.php:312
+#: includes/trait-opti-behavior-settings-views.php:414
+msgid "Drawing Points Limit"
+msgstr "Limite de points de dessin"
+
+#: includes/trait-opti-behavior-settings-views.php:313
+#: includes/trait-opti-behavior-settings-views.php:415
+msgid "Maximum number of data points to display on heatmaps"
+msgstr ""
+"Nombre maximum de points de données à afficher sur les cartes de chaleur"
+
+#: includes/trait-opti-behavior-settings-views.php:320
+#: includes/trait-opti-behavior-settings-views.php:422
+msgid "Show all data points"
+msgstr "Afficher tous les points de données"
+
+#: includes/trait-opti-behavior-settings-views.php:324
+#: includes/trait-opti-behavior-settings-views.php:426
+msgid "10,000 Points"
+msgstr "10 000 points"
+
+#: includes/trait-opti-behavior-settings-views.php:325
+#: includes/trait-opti-behavior-settings-views.php:427
+msgid "High detail, good performance"
+msgstr "Haute précision, bonne performance"
+
+#: includes/trait-opti-behavior-settings-views.php:329
+#: includes/trait-opti-behavior-settings-views.php:431
+msgid "3,000 Points"
+msgstr "3 000 points"
+
+#: includes/trait-opti-behavior-settings-views.php:330
+#: includes/trait-opti-behavior-settings-views.php:432
+msgid "Balanced detail and speed"
+msgstr "Détail et vitesse équilibrés"
+
+#: includes/trait-opti-behavior-settings-views.php:334
+#: includes/trait-opti-behavior-settings-views.php:436
+msgid "1,000 Points"
+msgstr "1 000 points"
+
+#: includes/trait-opti-behavior-settings-views.php:335
+#: includes/trait-opti-behavior-settings-views.php:437
+msgid "Fast loading, basic detail"
+msgstr "Chargement rapide, détail de base"
+
+#: includes/trait-opti-behavior-settings-views.php:343
+#: includes/trait-opti-behavior-settings-views.php:445
+msgid "Count Bar Display"
+msgstr "Affichage de la barre de comptage"
+
+#: includes/trait-opti-behavior-settings-views.php:344
+#: includes/trait-opti-behavior-settings-views.php:446
+msgid "Show interaction count information on heatmaps"
+msgstr ""
+"Afficher les informations de comptage d'interaction sur les cartes de chaleur"
+
+#: includes/trait-opti-behavior-settings-views.php:358
+#: includes/trait-opti-behavior-settings-views.php:461
+msgid "URL Hash Handling"
+msgstr "Gestion des hachages d'URL"
+
+#: includes/trait-opti-behavior-settings-views.php:359
+#: includes/trait-opti-behavior-settings-views.php:462
+msgid "How to handle URLs with hash fragments (#section)"
+msgstr "Comment gérer les URL avec des fragments de hachage (#section)"
+
+#: includes/trait-opti-behavior-settings-views.php:365
+#: includes/trait-opti-behavior-settings-views.php:468
+msgid "Integrated Display"
+msgstr "Affichage intégré"
+
+#: includes/trait-opti-behavior-settings-views.php:366
+#: includes/trait-opti-behavior-settings-views.php:469
+msgid "Combine data from all hash variations"
+msgstr "Combiner les données de toutes les variations de hachage"
+
+#: includes/trait-opti-behavior-settings-views.php:372
+#: includes/trait-opti-behavior-settings-views.php:475
+msgid "Individual Display"
+msgstr "Affichage individuel"
+
+#: includes/trait-opti-behavior-settings-views.php:374
+#: includes/trait-opti-behavior-settings-views.php:477
+msgid "Separate data for each hash variation"
+msgstr "Données séparées pour chaque variation de hachage"
+
+#: includes/trait-opti-behavior-settings-views.php:385
+#: includes/trait-opti-behavior-settings-views.php:488
+msgid "Save Settings"
+msgstr "Enregistrer les paramètres"
+
+#: includes/trait-opti-behavior-settings-views.php:406
+msgid "Display Options"
+msgstr "Options d'affichage"
+
+#: includes/trait-opti-behavior-settings-views.php:408
+msgid "Customize how heatmaps are displayed and rendered"
+msgstr "Personnaliser comment les cartes de chaleur sont affichées et rendues"
+
+#: includes/trait-opti-behavior-settings-views.php:453
+msgid "Show count bar"
+msgstr "Afficher la barre de comptage"
+
+#: includes/trait-opti-behavior-settings-views.php:522
+msgid "Danger Zone - Data Reset"
+msgstr "Zone dangereuse - Réinitialisation des données"
+
+#: includes/trait-opti-behavior-settings-views.php:525
+msgid ""
+"Permanently delete analytics data from your database. These actions cannot "
+"be undone."
+msgstr ""
+"Supprimer définitivement les données d'analyse de votre base de données. Ces "
+"actions ne peuvent pas être annulées."
+
+#: includes/trait-opti-behavior-settings-views.php:530
+#: includes/trait-opti-behavior-settings-views.php:1495
+msgid "Warning:"
+msgstr "Avertissement :"
+
+#: includes/trait-opti-behavior-settings-views.php:530
+msgid ""
+"This will permanently delete ALL analytics data from your database. This "
+"cannot be undone."
+msgstr ""
+"Cela supprimera définitivement TOUTES les données d'analyse de votre base de "
+"données. Cela ne peut pas être annulé."
+
+#: includes/trait-opti-behavior-settings-views.php:532
+msgid "All user interaction records (events)"
+msgstr "Tous les enregistrements d'interaction utilisateur (événements)"
+
+#: includes/trait-opti-behavior-settings-views.php:533
+msgid "All sessions and pageview logs"
+msgstr "Toutes les sessions et journaux de pages vues"
+
+#: includes/trait-opti-behavior-settings-views.php:534
+msgid "All visitor/device/geography analytics"
+msgstr "Toutes les analyses de visiteur/appareil/géographie"
+
+#: includes/trait-opti-behavior-settings-views.php:535
+msgid "All stored page mappings"
+msgstr "Tous les mappages de pages stockés"
+
+#: includes/trait-opti-behavior-settings-views.php:540
+msgid ""
+"This will permanently delete ALL analytics data. Are you absolutely sure?"
+msgstr ""
+"Cela supprimera définitivement TOUTES les données analytiques. Êtes-vous "
+"absolument sûr ?"
+
+#: includes/trait-opti-behavior-settings-views.php:544
+msgid "Delete All Analytics Data"
+msgstr "Supprimer toutes les données d'analyse"
+
+#: includes/trait-opti-behavior-settings-views.php:550
+msgid "Delete Data by Date Range"
+msgstr "Supprimer les données par plage de dates"
+
+#: includes/trait-opti-behavior-settings-views.php:551
+msgid "Delete logs within the selected date range?"
+msgstr "Supprimer les journaux dans la plage de dates sélectionnée ?"
+
+#: includes/trait-opti-behavior-settings-views.php:559
+msgid "Start Date:"
+msgstr "Date de début :"
+
+#: includes/trait-opti-behavior-settings-views.php:563
+msgid "End Date:"
+msgstr "Date de fin :"
+
+#: includes/trait-opti-behavior-settings-views.php:569
+msgid "Delete Logs in Date Range"
+msgstr "Supprimer les journaux dans la plage de dates"
+
+#: includes/trait-opti-behavior-settings-views.php:591
+msgid ""
+"Configure what happens when you uninstall this plugin. Choose whether to "
+"keep or remove all data and database tables."
+msgstr ""
+"Configurer ce qui se passe lorsque vous désinstallez ce plugin. Choisissez "
+"de conserver ou de supprimer toutes les données et tables de base de données."
+
+#: includes/trait-opti-behavior-settings-views.php:596
+msgid "Important:"
+msgstr "Important :"
+
+#: includes/trait-opti-behavior-settings-views.php:596
+msgid "These settings determine what happens when you uninstall the plugin."
+msgstr ""
+"Ces paramètres déterminent ce qui se passe lorsque vous désinstallez le "
+"plugin."
+
+#: includes/trait-opti-behavior-settings-views.php:597
+msgid ""
+"If you enable \"Delete on Uninstall\", the following will be permanently "
+"removed:"
+msgstr ""
+"Si vous activez \"Supprimer lors de la désinstallation\", les éléments "
+"suivants seront définitivement supprimés :"
+
+#: includes/trait-opti-behavior-settings-views.php:599
+msgid "All database tables (events, pages, sessions, analytics)"
+msgstr ""
+"Toutes les tables de base de données (événements, pages, sessions, analyses)"
+
+#: includes/trait-opti-behavior-settings-views.php:600
+msgid "All plugin settings and configurations"
+msgstr "Tous les paramètres et configurations du plugin"
+
+#: includes/trait-opti-behavior-settings-views.php:601
+msgid "All collected analytics data"
+msgstr "Toutes les données d'analyse collectées"
+
+#: includes/trait-opti-behavior-settings-views.php:602
+msgid "All heatmap recordings"
+msgstr "Tous les enregistrements de carte de chaleur"
+
+#: includes/trait-opti-behavior-settings-views.php:617
+msgid "Delete all data and tables on plugin uninstall"
+msgstr ""
+"Supprimer toutes les données et tables lors de la désinstallation du plugin"
+
+#: includes/trait-opti-behavior-settings-views.php:621
+msgid ""
+"When enabled, all plugin data and database tables will be permanently "
+"deleted when you uninstall the plugin. Leave unchecked if you plan to "
+"reinstall the plugin later and want to keep your data."
+msgstr ""
+"Lorsqu'activé, toutes les données du plugin et les tables de base de données "
+"seront définitivement supprimées lorsque vous désinstallez le plugin. "
+"Laissez décoché si vous prévoyez de réinstaller le plugin plus tard et "
+"souhaitez conserver vos données."
+
+#: includes/trait-opti-behavior-settings-views.php:628
+msgid "Save Uninstall Settings"
+msgstr "Enregistrer les paramètres de désinstallation"
+
+#: includes/trait-opti-behavior-settings-views.php:651
+msgid "English (United States)"
+msgstr "Anglais (États-Unis)"
+
+#: includes/trait-opti-behavior-settings-views.php:652
+msgid "French (France)"
+msgstr "Français (France)"
+
+#: includes/trait-opti-behavior-settings-views.php:660
+msgid "Language Settings"
+msgstr "Paramètres de langue"
+
+#: includes/trait-opti-behavior-settings-views.php:663
+msgid ""
+"Select your preferred language for the Opti-Behavior plugin admin interface."
+msgstr ""
+"Sélectionnez votre langue préférée pour l'interface d'administration du "
+"plugin Opti-Behavior."
+
+#: includes/trait-opti-behavior-settings-views.php:672
+#: includes/trait-opti-behavior-settings-views.php:741
+msgid ""
+"Language settings saved successfully. The new language will be applied on "
+"the next page load."
+msgstr ""
+"Paramètres de langue enregistrés avec succès. La nouvelle langue sera "
+"appliquée au prochain chargement de page."
+
+#: includes/trait-opti-behavior-settings-views.php:679
+msgid "Admin Language"
+msgstr "Langue d'administration"
+
+#: includes/trait-opti-behavior-settings-views.php:680
+msgid "Choose the language for plugin menus, settings, and messages"
+msgstr "Choisissez la langue pour les menus, paramètres et messages du plugin"
+
+#: includes/trait-opti-behavior-settings-views.php:696
+msgid "Note:"
+msgstr "Remarque :"
+
+#: includes/trait-opti-behavior-settings-views.php:697
+msgid ""
+"This setting only affects the Opti-Behavior plugin admin interface. It does "
+"not change the language of your WordPress admin or other plugins."
+msgstr ""
+"Ce paramètre affecte uniquement l'interface d'administration du plugin Opti-"
+"Behavior. Il ne modifie pas la langue de votre administration WordPress ou "
+"d'autres plugins."
+
+#: includes/trait-opti-behavior-settings-views.php:704
+msgid "Save Language Settings"
+msgstr "Enregistrer les paramètres de langue"
+
+#: includes/trait-opti-behavior-settings-views.php:851
+#, fuzzy, php-format
+msgid "Settings saved successfully! Rebuilt %s page URLs."
+msgstr "Paramètres d'enregistrement enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:855
+msgid "Settings saved successfully!"
+msgstr "Paramètres d'enregistrement enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:875
+msgid "✅ Data Recovery Completed!"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:876
+#, php-format
+msgid "Found and recovered: %s events, %s accessible heatmaps."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:878
+#, php-format
+msgid "Issues fixed: %s"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:886
+msgid "✅ Data Check Completed!"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:887
+#, php-format
+msgid "No issues detected. Your data is healthy with %s events."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:917
+msgid "Data Protection & Auto-Recovery"
+msgstr "Protection des données"
+
+#: includes/trait-opti-behavior-settings-views.php:920
+msgid ""
+"This plugin includes automatic data protection that prevents data loss when "
+"the plugin is disabled, renamed, or moved. The system runs integrity checks "
+"and automatically recovers your data if any issues are detected."
+msgstr ""
+"Ce plugin inclut une protection automatique des données qui empêche la perte de données "
+"lorsque le plugin est désactivé, renommé ou déplacé. Le système effectue des vérifications "
+"d'intégrité et récupère automatiquement vos données si des problèmes sont détectés."
+
+#: includes/trait-opti-behavior-settings-views.php:926
+msgid "Total Events"
+msgstr "Total des événements"
+
+#: includes/trait-opti-behavior-settings-views.php:931
+msgid "Total Pages"
+msgstr "Total des pages"
+
+#: includes/trait-opti-behavior-settings-views.php:936
+msgid "Last Check"
+msgstr "Dernière vérification"
+
+#: includes/trait-opti-behavior-settings-views.php:940
+#, php-format
+msgid "%s ago"
+msgstr "Il y a %s"
+
+#: includes/trait-opti-behavior-settings-views.php:942
+msgid "Never"
+msgstr "Jamais"
+
+#: includes/trait-opti-behavior-settings-views.php:949
+msgid "Status"
+msgstr "Statut"
+
+#: includes/trait-opti-behavior-settings-views.php:951
+msgid "✅ Auto-Fixed"
+msgstr "✅ Corrigé automatiquement"
+
+#: includes/trait-opti-behavior-settings-views.php:951
+msgid "✅ Healthy"
+msgstr "✅ Sain"
+
+#: includes/trait-opti-behavior-settings-views.php:958
+msgid "✅ Auto-Recovery Completed:"
+msgstr "✅ Récupération automatique terminée :"
+
+#: includes/trait-opti-behavior-settings-views.php:972
+msgid "Run Manual Data Check"
+msgstr "Exécuter une vérification manuelle des données"
+
+#: includes/trait-opti-behavior-settings-views.php:976
+msgid ""
+"Click this button if you suspect data integrity issues. The system will scan "
+"and automatically fix any problems."
+msgstr ""
+"Cliquez sur ce bouton si vous suspectez des problèmes d'intégrité des données. "
+"Le système analysera et corrigera automatiquement tous les problèmes."
+
+#: includes/trait-opti-behavior-settings-views.php:998
+msgid "Debug & Logging Settings"
+msgstr "Débogage et journalisation"
+
+#: includes/trait-opti-behavior-settings-views.php:1001
+msgid ""
+"Configure debug logging for PHP and JavaScript. Enable debugging to "
+"troubleshoot issues and monitor plugin behavior. Logs are stored securely "
+"and can be viewed or downloaded below."
+msgstr ""
+"Configurez la journalisation de débogage pour PHP et JavaScript. Activez le débogage "
+"pour résoudre les problèmes et surveiller le comportement du plugin. Les journaux sont "
+"stockés en toute sécurité et peuvent être consultés ou téléchargés ci-dessous."
+
+#: includes/trait-opti-behavior-settings-views.php:1012
+msgid "PHP Debug Settings"
+msgstr "Paramètres de débogage PHP"
+
+#: includes/trait-opti-behavior-settings-views.php:1018
+msgid "Enable PHP Debug Logging"
+msgstr "Activer la journalisation de débogage PHP"
+
+#: includes/trait-opti-behavior-settings-views.php:1021
+msgid "Log PHP errors, warnings, and debug messages to custom log file"
+msgstr "Enregistrer les erreurs PHP, les avertissements et les messages de débogage dans un fichier journal personnalisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1026
+msgid "Log Level"
+msgstr "Niveau de journalisation"
+
+#: includes/trait-opti-behavior-settings-views.php:1028
+msgid "Error Only"
+msgstr "Erreurs uniquement"
+
+#: includes/trait-opti-behavior-settings-views.php:1029
+msgid "Warning & Error"
+msgstr "Avertissements et erreurs"
+
+#: includes/trait-opti-behavior-settings-views.php:1030
+msgid "Info, Warning & Error"
+msgstr "Info, avertissements et erreurs"
+
+#: includes/trait-opti-behavior-settings-views.php:1031
+msgid "Debug (All Messages)"
+msgstr "Débogage (tous les messages)"
+
+#: includes/trait-opti-behavior-settings-views.php:1034
+msgid "Higher levels include more detailed logging"
+msgstr "Les niveaux supérieurs incluent une journalisation plus détaillée"
+
+#: includes/trait-opti-behavior-settings-views.php:1041
+msgid "Log to File"
+msgstr "Enregistrer dans un fichier"
+
+#: includes/trait-opti-behavior-settings-views.php:1048
+msgid "Log to Browser Console (AJAX)"
+msgstr "Enregistrer dans la console du navigateur (AJAX)"
+
+#: includes/trait-opti-behavior-settings-views.php:1056
+msgid "JavaScript Debug Settings"
+msgstr "Paramètres de débogage JavaScript"
+
+#: includes/trait-opti-behavior-settings-views.php:1062
+msgid "Enable JavaScript Debug Logging"
+msgstr "Activer la journalisation de débogage JavaScript"
+
+#: includes/trait-opti-behavior-settings-views.php:1065
+msgid "Output debug messages to browser console with timestamps and formatting"
+msgstr "Afficher les messages de débogage dans la console du navigateur avec horodatage et formatage"
+
+#: includes/trait-opti-behavior-settings-views.php:1073
+msgid "Log File Settings"
+msgstr "Paramètres du fichier journal"
+
+#: includes/trait-opti-behavior-settings-views.php:1077
+msgid "Custom Log Path"
+msgstr "Chemin du journal personnalisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1081
+msgid "Leave empty to use default uploads directory. Must be an absolute path."
+msgstr "Laissez vide pour utiliser le répertoire de téléchargement par défaut. Doit être un chemin absolu."
+
+#: includes/trait-opti-behavior-settings-views.php:1086
+msgid "Log Folder Name"
+msgstr "Nom du dossier de journaux"
+
+#: includes/trait-opti-behavior-settings-views.php:1089
+msgid "Folder name within the log path where logs will be stored"
+msgstr "Nom du dossier dans le chemin du journal où les journaux seront stockés"
+
+#: includes/trait-opti-behavior-settings-views.php:1094
+msgid "Max Log File Size (MB)"
+msgstr "Taille maximale du fichier journal (Mo)"
+
+#: includes/trait-opti-behavior-settings-views.php:1097
+msgid "Log file will be rotated when it exceeds this size"
+msgstr "Le fichier journal sera pivoté lorsqu'il dépasse cette taille"
+
+#: includes/trait-opti-behavior-settings-views.php:1104
+msgid "Auto-Cleanup Old Logs"
+msgstr "Nettoyage automatique des anciens journaux"
+
+#: includes/trait-opti-behavior-settings-views.php:1109
+msgid "Cleanup After (Days)"
+msgstr "Nettoyer après (jours)"
+
+#: includes/trait-opti-behavior-settings-views.php:1112
+msgid "Automatically delete log files older than this many days"
+msgstr "Supprimer automatiquement les fichiers journaux plus anciens que ce nombre de jours"
+
+#: includes/trait-opti-behavior-settings-views.php:1117
+msgid "Current Log File:"
+msgstr "Fichier journal actuel :"
+
+#: includes/trait-opti-behavior-settings-views.php:1122
+msgid "Size:"
+msgstr "Taille :"
+
+#: includes/trait-opti-behavior-settings-views.php:1131
+msgid "Save Debug Settings"
+msgstr "Enregistrer les paramètres de débogage"
+
+#: includes/trait-opti-behavior-settings-views.php:1138
+msgid "Log Management"
+msgstr "Gestion des journaux"
+
+#: includes/trait-opti-behavior-settings-views.php:1143
+msgid "View Log"
+msgstr "Voir le journal"
+
+#: includes/trait-opti-behavior-settings-views.php:1147
+msgid "Download Log"
+msgstr "Télécharger le journal"
+
+#: includes/trait-opti-behavior-settings-views.php:1149
+msgid "Are you sure you want to clear the debug log?"
+msgstr "Êtes-vous sûr de vouloir effacer le journal de débogage ?"
+
+#: includes/trait-opti-behavior-settings-views.php:1153
+msgid "Clear Log"
+msgstr "Effacer le journal"
+
+#: includes/trait-opti-behavior-settings-views.php:1163
+msgid "Debug Log Viewer"
+msgstr "Visionneuse de journal de débogage"
+
+#: includes/trait-opti-behavior-settings-views.php:1164
+msgid "✕ Close"
+msgstr "✕ Fermer"
+
+#: includes/trait-opti-behavior-settings-views.php:1203
+msgid "Debug settings saved successfully!"
+msgstr "Paramètres d'enregistrement enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:1215
+msgid "Debug log cleared successfully!"
+msgstr "Paramètres de stockage de fichiers enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:1227
+#: includes/trait-opti-behavior-settings-views.php:1524
+msgid "File storage system not available."
+msgstr "Système de stockage de fichiers non disponible."
+
+#: includes/trait-opti-behavior-settings-views.php:1243
+msgid "Storage Health"
+msgstr "Santé du stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1245
+msgid "Current storage usage and system status"
+msgstr "Utilisation actuelle du stockage et état du système"
+
+#: includes/trait-opti-behavior-settings-views.php:1253
+msgid "Total Storage Used"
+msgstr "Stockage total utilisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1260
+msgid "Total Files"
+msgstr "Total des fichiers"
+
+#: includes/trait-opti-behavior-settings-views.php:1267
+msgid "Recording Files"
+msgstr "Fichiers d'enregistrement"
+
+#: includes/trait-opti-behavior-settings-views.php:1274
+msgid "Event Files"
+msgstr "Fichiers d'événements"
+
+#: includes/trait-opti-behavior-settings-views.php:1284
+msgid "Database Recordings"
+msgstr "Enregistrements en base de données"
+
+#: includes/trait-opti-behavior-settings-views.php:1291
+msgid "File-Based Recordings"
+msgstr "Enregistrements basés sur fichiers"
+
+#: includes/trait-opti-behavior-settings-views.php:1297
+#: includes/trait-opti-behavior-settings-views.php:1304
+msgid "Not scheduled"
+msgstr "Non planifié"
+
+#: includes/trait-opti-behavior-settings-views.php:1298
+msgid "Next Cleanup"
+msgstr "Prochain nettoyage"
+
+#: includes/trait-opti-behavior-settings-views.php:1305
+msgid "Next Storage Check"
+msgstr "Prochaine vérification du stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1316
+msgid "Storage Mode"
+msgstr "Mode de stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1318
+msgid "Choose how to store recordings and events data"
+msgstr ""
+"Choisir comment stocker les enregistrements et les données d'événements"
+
+#: includes/trait-opti-behavior-settings-views.php:1324
+msgid "Storage Type"
+msgstr "Type de stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1325
+msgid "File storage recommended for high-traffic sites (30K+ visits/day)"
+msgstr ""
+"Stockage de fichiers recommandé pour les sites à fort trafic (30K+ visites/"
+"jour)"
+
+#: includes/trait-opti-behavior-settings-views.php:1331
+msgid "File Storage"
+msgstr "Stockage de fichiers"
+
+#: includes/trait-opti-behavior-settings-views.php:1332
+msgid "Store data in organized files (Recommended)"
+msgstr "Stocker les données dans des fichiers organisés (Recommandé)"
+
+#: includes/trait-opti-behavior-settings-views.php:1336
+msgid "Database Storage"
+msgstr "Stockage en base de données"
+
+#: includes/trait-opti-behavior-settings-views.php:1337
+msgid "Store data in MySQL database (Legacy)"
+msgstr "Stocker les données dans la base de données MySQL (Ancien)"
+
+#: includes/trait-opti-behavior-settings-views.php:1345
+msgid "Compression"
+msgstr "Compression"
+
+#: includes/trait-opti-behavior-settings-views.php:1346
+msgid "Enable gzip compression (saves 80-90% disk space)"
+msgstr "Activer la compression gzip (économise 80-90% d'espace disque)"
+
+#: includes/trait-opti-behavior-settings-views.php:1365
+msgid "Data Retention"
+msgstr "Rétention des données"
+
+#: includes/trait-opti-behavior-settings-views.php:1367
+msgid "Configure how long to keep data before automatic deletion"
+msgstr ""
+"Configurer la durée de conservation des données avant suppression automatique"
+
+#: includes/trait-opti-behavior-settings-views.php:1373
+msgid "Retention Period"
+msgstr "Période de rétention"
+
+#: includes/trait-opti-behavior-settings-views.php:1374
+msgid "Data older than this will be automatically deleted"
+msgstr "Les données plus anciennes seront automatiquement supprimées"
+
+#: includes/trait-opti-behavior-settings-views.php:1379
+msgid "days"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1386
+msgid "Auto Cleanup"
+msgstr "Nettoyage automatique"
+
+#: includes/trait-opti-behavior-settings-views.php:1387
+msgid "Automatically delete old files daily"
+msgstr "Supprimer automatiquement les anciens fichiers quotidiennement"
+
+#: includes/trait-opti-behavior-settings-views.php:1406
+msgid "Storage Limits"
+msgstr "Limites de stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1408
+msgid "Prevent unlimited storage growth"
+msgstr "Empêcher la croissance illimitée du stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1414
+msgid "Maximum Storage Size"
+msgstr "Taille maximale de stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1415
+msgid "Delete oldest files when this limit is exceeded"
+msgstr ""
+"Supprimer les fichiers les plus anciens lorsque cette limite est dépassée"
+
+#: includes/trait-opti-behavior-settings-views.php:1420
+msgid "MB"
+msgstr "Mo"
+
+#: includes/trait-opti-behavior-settings-views.php:1432
+msgid "Manual Cleanup"
+msgstr "Nettoyage manuel"
+
+#: includes/trait-opti-behavior-settings-views.php:1434
+msgid "Manually clean up old recording files"
+msgstr "Nettoyer manuellement les anciens fichiers d'enregistrement"
+
+#: includes/trait-opti-behavior-settings-views.php:1440
+msgid "Delete Recordings Before Date"
+msgstr "Supprimer les enregistrements avant la date"
+
+#: includes/trait-opti-behavior-settings-views.php:1441
+msgid "Remove all recordings created before this date"
+msgstr "Supprimer tous les enregistrements créés avant cette date"
+
+#: includes/trait-opti-behavior-settings-views.php:1447
+msgid "Delete Old Recordings"
+msgstr "Supprimer les anciens enregistrements"
+
+#: includes/trait-opti-behavior-settings-views.php:1454
+#: includes/trait-opti-behavior-settings-views.php:1464
+msgid "Delete Short Recordings"
+msgstr "Supprimer les enregistrements courts"
+
+#: includes/trait-opti-behavior-settings-views.php:1455
+msgid "Remove recordings shorter than specified duration"
+msgstr "Supprimer les enregistrements plus courts que la durée spécifiée"
+
+#: includes/trait-opti-behavior-settings-views.php:1460
+#: includes/trait-opti-behavior-settings-views.php:1829
+#: includes/trait-opti-behavior-settings-views.php:2065
+msgid "seconds"
+msgstr "secondes"
+
+#: includes/trait-opti-behavior-settings-views.php:1478
+msgid "Orphaned Files Cleanup"
+msgstr "Nettoyage des fichiers orphelins"
+
+#: includes/trait-opti-behavior-settings-views.php:1480
+msgid "Clean up recording files that have no database records"
+msgstr ""
+"Nettoyer les fichiers d'enregistrement qui n'ont pas d'enregistrements en "
+"base de données"
+
+#: includes/trait-opti-behavior-settings-views.php:1486
+#: includes/trait-opti-behavior-settings-views.php:1492
+msgid "Delete Orphaned Files"
+msgstr "Supprimer les fichiers orphelins"
+
+#: includes/trait-opti-behavior-settings-views.php:1487
+msgid ""
+"Remove all recording files that don't have corresponding database entries"
+msgstr ""
+"Supprimer tous les fichiers d'enregistrement qui n'ont pas d'entrées "
+"correspondantes en base de données"
+
+#: includes/trait-opti-behavior-settings-views.php:1495
+msgid ""
+"This will permanently delete all .json.gz files in the recordings directory "
+"that don't have matching database records."
+msgstr ""
+"Cela supprimera définitivement tous les fichiers .json.gz dans le répertoire "
+"des enregistrements qui n'ont pas d'enregistrements correspondants en base "
+"de données."
+
+#: includes/trait-opti-behavior-settings-views.php:1508
+#: includes/trait-opti-behavior-settings-views.php:2126
+msgid "Save Recording Settings"
+msgstr "Enregistrer les paramètres d'enregistrement"
+
+#: includes/trait-opti-behavior-settings-views.php:1544
+msgid "File storage settings saved successfully!"
+msgstr "Paramètres de stockage de fichiers enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:1556
+msgid "Pro Feature"
+msgstr "Fonctionnalité Pro"
+
+#: includes/trait-opti-behavior-settings-views.php:1558
+msgid "This feature is available in"
+msgstr "Cette fonctionnalité est disponible dans"
+
+#: includes/trait-opti-behavior-settings-views.php:1558
+msgid "Opti-Behavior Pro"
+msgstr "Opti-Behavior Pro"
+
+#: includes/trait-opti-behavior-settings-views.php:1558
+msgid "Upgrade to unlock advanced file storage capabilities including:"
+msgstr ""
+"Mettre à niveau pour débloquer les capacités avancées de stockage de "
+"fichiers, notamment :"
+
+#: includes/trait-opti-behavior-settings-views.php:1561
+msgid "File-based storage to prevent database bloat"
+msgstr ""
+"Stockage basé sur fichiers pour éviter le gonflement de la base de données"
+
+#: includes/trait-opti-behavior-settings-views.php:1562
+msgid "Automatic compression (saves 80-90% disk space)"
+msgstr "Compression automatique (économise 80-90% d'espace disque)"
+
+#: includes/trait-opti-behavior-settings-views.php:1563
+msgid "Hierarchical file organization by date/hour"
+msgstr "Organisation hiérarchique des fichiers par date/heure"
+
+#: includes/trait-opti-behavior-settings-views.php:1564
+msgid "Manual cleanup tools (by date or duration)"
+msgstr "Outils de nettoyage manuel (par date ou durée)"
+
+#: includes/trait-opti-behavior-settings-views.php:1565
+msgid "Storage health monitoring dashboard"
+msgstr "Tableau de bord de surveillance de la santé du stockage"
+
+#: includes/trait-opti-behavior-settings-views.php:1566
+msgid "Automatic retention and cleanup policies"
+msgstr "Politiques de rétention et de nettoyage automatiques"
+
+#: includes/trait-opti-behavior-settings-views.php:1567
+msgid "Support for high-traffic sites (30K+ visits/day)"
+msgstr "Support pour les sites à fort trafic (30K+ visites/jour)"
+
+#: includes/trait-opti-behavior-settings-views.php:1571
+#: includes/trait-opti-behavior-settings-views.php:2250
+#: includes/trait-opti-behavior-settings-views.php:2267
+msgid "Upgrade to Pro"
+msgstr "Mettre à niveau vers Pro"
+
+#: includes/trait-opti-behavior-settings-views.php:1574
+msgid "Learn More"
+msgstr "En savoir plus"
+
+#: includes/trait-opti-behavior-settings-views.php:1647
+msgid "Traffic classification settings saved successfully."
+msgstr "Paramètres de classification du trafic enregistrés avec succès."
+
+#: includes/trait-opti-behavior-settings-views.php:1721
+msgid "User intent rules saved successfully."
+msgstr "Règles d'intention utilisateur enregistrées avec succès."
+
+#: includes/trait-opti-behavior-settings-views.php:1739
+msgid ""
+"Configure dashboard behavior, traffic classification, and user intent "
+"detection rules."
+msgstr ""
+"Configurer le comportement du tableau de bord, la classification du trafic "
+"et les règles de détection d'intention utilisateur."
+
+#: includes/trait-opti-behavior-settings-views.php:1756
+msgid "User Intent Rules"
+msgstr "Règles d'intention utilisateur"
+
+#: includes/trait-opti-behavior-settings-views.php:1789
+msgid "Configure how Opti-Behavior classifies different types of traffic."
+msgstr ""
+"Configurer comment Opti-Behavior classe les différents types de trafic."
+
+#: includes/trait-opti-behavior-settings-views.php:1793
+msgid "Bot Detection"
+msgstr "Détection de bot"
+
+#: includes/trait-opti-behavior-settings-views.php:1797
+msgid "Enable bot traffic detection"
+msgstr "Activer la détection de trafic de bot"
+
+#: includes/trait-opti-behavior-settings-views.php:1799
+msgid ""
+"Detect and classify legitimate bots (search engines, social crawlers, SEO "
+"tools)."
+msgstr ""
+"Détecter et classer les bots légitimes (moteurs de recherche, robots "
+"sociaux, outils SEO)."
+
+#: includes/trait-opti-behavior-settings-views.php:1804
+msgid "Automated Traffic Detection"
+msgstr "Détection de trafic automatisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1808
+msgid "Enable automated traffic detection"
+msgstr "Activer la détection de trafic automatisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1810
+msgid ""
+"Detect headless browsers, automation tools, and scripts (Selenium, "
+"Puppeteer, curl, etc.)."
+msgstr ""
+"Détecter les navigateurs sans tête, outils d'automatisation et scripts "
+"(Selenium, Puppeteer, curl, etc.)."
+
+#: includes/trait-opti-behavior-settings-views.php:1815
+msgid "Spam Traffic Detection"
+msgstr "Détection de trafic spam"
+
+#: includes/trait-opti-behavior-settings-views.php:1819
+msgid "Enable spam traffic detection"
+msgstr "Activer la détection de trafic spam"
+
+#: includes/trait-opti-behavior-settings-views.php:1821
+msgid "Detect low-quality traffic based on session behavior patterns."
+msgstr ""
+"Détecter le trafic de faible qualité basé sur les modèles de comportement de "
+"session."
+
+#: includes/trait-opti-behavior-settings-views.php:1826
+msgid "Spam Duration Threshold"
+msgstr "Seuil de durée de spam"
+
+#: includes/trait-opti-behavior-settings-views.php:1830
+msgid "Sessions shorter than this duration may be classified as spam."
+msgstr ""
+"Les sessions plus courtes que cette durée peuvent être classées comme spam."
+
+#: includes/trait-opti-behavior-settings-views.php:1835
+msgid "Spam Bounce Threshold"
+msgstr "Seuil de rebond de spam"
+
+#: includes/trait-opti-behavior-settings-views.php:1839
+msgid "Bounce rate threshold for spam detection (100% = immediate exit)."
+msgstr ""
+"Seuil de taux de rebond pour la détection de spam (100% = sortie immédiate)."
+
+#: includes/trait-opti-behavior-settings-views.php:1844
+msgid "Custom Bot Patterns"
+msgstr "Modèles de bot personnalisés"
+
+#: includes/trait-opti-behavior-settings-views.php:1847
+msgid ""
+"Enter custom user agent patterns to detect as bots (one per line). Example: "
+"MyCustomBot"
+msgstr ""
+"Entrez des modèles d'agent utilisateur personnalisés à détecter comme bots "
+"(un par ligne). Exemple : MonBotPersonnalisé"
+
+#: includes/trait-opti-behavior-settings-views.php:1852
+msgid "Save Traffic Settings"
+msgstr "Enregistrer les paramètres de trafic"
+
+#: includes/trait-opti-behavior-settings-views.php:1886
+msgid ""
+"Define rules for classifying user intent levels based on engagement metrics."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1892
+msgid "Low Intent"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1896
+#: includes/trait-opti-behavior-settings-views.php:1933
+#: includes/trait-opti-behavior-settings-views.php:1970
+msgid "Time Spent (seconds)"
+msgstr "Durée minimale (secondes)"
+
+#: includes/trait-opti-behavior-settings-views.php:1901
+msgid "Maximum time spent on page for low intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1905
+#: includes/trait-opti-behavior-settings-views.php:1942
+#: includes/trait-opti-behavior-settings-views.php:1979
+msgid "Number of Clicks"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1910
+msgid "Maximum number of clicks for low intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1914
+#: includes/trait-opti-behavior-settings-views.php:1951
+#: includes/trait-opti-behavior-settings-views.php:1988
+msgid "Scroll Depth (%)"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1919
+msgid "Maximum scroll depth percentage for low intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1929
+msgid "Medium Intent"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1938
+msgid "Minimum time spent on page for medium intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1947
+msgid "Minimum number of clicks for medium intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1956
+msgid "Minimum scroll depth percentage for medium intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1966
+msgid "High Intent"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1975
+msgid "Minimum time spent on page for high intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1984
+msgid "Minimum number of clicks for high intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1993
+msgid "Minimum scroll depth percentage for high intent classification."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:1999
+msgid "Save User Intent Rules"
+msgstr "Règles d'intention utilisateur"
+
+#: includes/trait-opti-behavior-settings-views.php:2027
+msgid "Recording settings saved successfully!"
+msgstr "Paramètres d'enregistrement enregistrés avec succès !"
+
+#: includes/trait-opti-behavior-settings-views.php:2038
+msgid "Session Recording Settings"
+msgstr "Paramètres d'enregistrement de session"
+
+#: includes/trait-opti-behavior-settings-views.php:2040
+msgid "Configure how session recordings are captured and stored"
+msgstr ""
+"Configurer comment les enregistrements de session sont capturés et stockés"
+
+#: includes/trait-opti-behavior-settings-views.php:2046
+msgid "Enable Session Recording"
+msgstr "Activer l'enregistrement de session"
+
+#: includes/trait-opti-behavior-settings-views.php:2047
+msgid "Record user sessions for playback and analysis"
+msgstr "Enregistrer les sessions utilisateur pour la lecture et l'analyse"
+
+#: includes/trait-opti-behavior-settings-views.php:2059
+msgid "Max Recording Duration"
+msgstr "Durée maximale d'enregistrement"
+
+#: includes/trait-opti-behavior-settings-views.php:2060
+msgid "Maximum duration for each recording session (in seconds)"
+msgstr "Durée maximale pour chaque session d'enregistrement (en secondes)"
+
+#: includes/trait-opti-behavior-settings-views.php:2072
+msgid "Mouse Movement Sample Rate"
+msgstr "Taux d'échantillonnage du mouvement de la souris"
+
+#: includes/trait-opti-behavior-settings-views.php:2073
+msgid "How often to capture mouse movements (lower = more data)"
+msgstr ""
+"À quelle fréquence capturer les mouvements de souris (plus bas = plus de "
+"données)"
+
+#: includes/trait-opti-behavior-settings-views.php:2089
+msgid "Privacy Settings"
+msgstr "Paramètres de confidentialité"
+
+#: includes/trait-opti-behavior-settings-views.php:2091
+msgid "Control what data is captured during recordings"
+msgstr "Contrôler quelles données sont capturées pendant les enregistrements"
+
+#: includes/trait-opti-behavior-settings-views.php:2097
+msgid "Mask All Input Fields"
+msgstr "Masquer tous les champs de saisie"
+
+#: includes/trait-opti-behavior-settings-views.php:2098
+msgid "Hide all user input for privacy (recommended)"
+msgstr ""
+"Masquer toutes les saisies utilisateur pour la confidentialité (recommandé)"
+
+#: includes/trait-opti-behavior-settings-views.php:2110
+msgid "Record Canvas Elements"
+msgstr "Enregistrer les éléments Canvas"
+
+#: includes/trait-opti-behavior-settings-views.php:2111
+msgid "Capture canvas and WebGL content"
+msgstr "Capturer le contenu canvas et WebGL"
+
+#: includes/trait-opti-behavior-settings-views.php:2153
+msgid "License Status"
+msgstr "Licence et quota"
+
+#: includes/trait-opti-behavior-settings-views.php:2155
+msgid "Your current license and registration status"
+msgstr "Votre statut de licence et d'enregistrement actuel"
+
+#: includes/trait-opti-behavior-settings-views.php:2162
+msgid "Registered"
+msgstr "Enregistré"
+
+#: includes/trait-opti-behavior-settings-views.php:2166
+msgid "Installation ID:"
+msgstr "ID d'installation :"
+
+#: includes/trait-opti-behavior-settings-views.php:2170
+msgid "License Type:"
+msgstr "Type de licence :"
+
+#: includes/trait-opti-behavior-settings-views.php:2171
+msgid "Free Tier"
+msgstr "Niveau gratuit"
+
+#: includes/trait-opti-behavior-settings-views.php:2174
+msgid "Domain:"
+msgstr "Domaine :"
+
+#: includes/trait-opti-behavior-settings-views.php:2181
+msgid "Not Registered"
+msgstr "Non enregistré"
+
+#: includes/trait-opti-behavior-settings-views.php:2183
+msgid ""
+"Your installation is not registered. Session recordings will use offline "
+"encryption only."
+msgstr ""
+"Votre installation n'est pas enregistrée. Les enregistrements de session "
+"utiliseront uniquement le chiffrement hors ligne."
+
+#: includes/trait-opti-behavior-settings-views.php:2192
+msgid "Monthly Quota Usage"
+msgstr "Utilisation du quota mensuel"
+
+#: includes/trait-opti-behavior-settings-views.php:2194
+msgid "Track your session recording usage for the current month"
+msgstr "Suivez votre utilisation d'enregistrement de session pour le mois en cours"
+
+#: includes/trait-opti-behavior-settings-views.php:2208
+msgid "Used"
+msgstr "Utilisé"
+
+#: includes/trait-opti-behavior-settings-views.php:2212
+msgid "Remaining"
+msgstr "Restant"
+
+#: includes/trait-opti-behavior-settings-views.php:2216
+msgid "Monthly Limit"
+msgstr "Limite mensuelle"
+
+#: includes/trait-opti-behavior-settings-views.php:2224
+#, php-format
+msgid "%s%% used"
+msgstr "%s%% utilisé"
+
+#: includes/trait-opti-behavior-settings-views.php:2230
+msgid ""
+"You have exceeded your monthly quota! New recordings will not be saved until "
+"next month or you upgrade to Pro."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:2235
+msgid ""
+"You're running low on quota. Consider upgrading to Pro for unlimited "
+"recordings."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php:2241
+msgid "Unable to retrieve quota information. Please check your API connection."
+msgstr "Impossible de récupérer les informations de quota. Veuillez vérifier votre connexion API."
+
+#: includes/trait-opti-behavior-settings-views.php:2252
+msgid "Unlock unlimited recordings and advanced features"
+msgstr "Débloquez des enregistrements illimités et des fonctionnalités avancées"
+
+#: includes/trait-opti-behavior-settings-views.php:2257
+msgid "Pro Features:"
+msgstr "Fonctionnalités Pro :"
+
+#: includes/trait-opti-behavior-settings-views.php:2259
+msgid "Unlimited session recordings"
+msgstr "Enregistrements de session illimités"
+
+#: includes/trait-opti-behavior-settings-views.php:2260
+msgid "Advanced heatmap analytics"
+msgstr "Analyses de carte de chaleur avancées"
+
+#: includes/trait-opti-behavior-settings-views.php:2261
+msgid "Priority support"
+msgstr "Support prioritaire"
+
+#: includes/trait-opti-behavior-settings-views.php:2262
+msgid "Extended data retention"
+msgstr "Rétention de données étendue"
+
+#: includes/trait-opti-behavior-settings-views.php:2263
+msgid "Custom integrations"
+msgstr "Intégrations personnalisées"
+
+#: Opti-Behavior.php:40
+#, php-format
+msgid ""
+"Opti-Behavior requires PHP version %1$s or higher. You are running PHP "
+"version %2$s. Please upgrade PHP to activate this plugin."
+msgstr ""
+"Opti-Behavior nécessite PHP version %1$s ou supérieure. Vous utilisez PHP "
+"version %2$s. Veuillez mettre à jour PHP pour activer ce plugin."
+
+#: Opti-Behavior.php:66
+msgid ""
+"Fail to activate. Another version of opti-behavior Heatmap is already active."
+msgstr ""
+"Échec de l'activation. Une autre version de la carte de chaleur opti-"
+"behavior est déjà active."
+
+#: views/heatmaps-views.php:109
+msgid "URL"
+msgstr "URL"
+
+#: views/heatmaps-views.php:110
+msgid "Clicks"
+msgstr "Clics"
+
+#: views/heatmaps-views.php:111
+msgid "Views"
+msgstr "Vues"
+
+#: views/heatmaps-views.php:121
+msgid "No heatmap data yet"
+msgstr "Aucune donnée de carte de chaleur pour le moment"
+
+#: views/heatmaps-views.php:122
+msgid "As visitors interact, this table will populate."
+msgstr ""
+"Au fur et à mesure que les visiteurs interagissent, ce tableau se remplira."
+
+#: views/sessions-views.php:86
+msgid "Location"
+msgstr "Emplacement"
+
+#: views/sessions-views.php:89
+msgid "Last Page"
+msgstr "Dernière page"
+
+#: views/sessions-views.php:99
+msgid "No sessions in this period"
+msgstr "Aucune session dans cette période"
+
+#: views/sessions-views.php:100
+msgid "Try expanding the date range."
+msgstr "Essayez d'élargir la plage de dates."
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Visitor Activity"
+msgstr "Activité du visiteur"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Visitor Data"
+msgstr "Données du visiteur"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Scroll at"
+msgstr "Défilement à"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Click at"
+msgstr "Clic à"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Double Click at"
+msgstr "Double-clic à"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Mouse Movement at"
+msgstr "Mouvement de souris à"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Input at"
+msgstr "Saisie à"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Clicked element"
+msgstr "Élément cliqué"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Input field"
+msgstr "Champ de saisie"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "No interactions recorded"
+msgstr "Aucune interaction enregistrée"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Mark as Watched"
+msgstr "Marquer Comme Regardé"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Mark as Unwatched"
+msgstr "Marquer Comme Non Regardé"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "New visitor"
+msgstr "Nouveau visiteur"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Unwatched"
+msgstr "Non regardé"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "View All"
+msgstr "Voir tout"
+
+#: includes/trait-opti-behavior-assets.php
+msgid "Map unavailable"
+msgstr "Carte non disponible"
+
+#: includes/trait-opti-behavior-assets.php
+msgid "Map unavailable (offline)"
+msgstr "Carte non disponible (hors ligne)"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Save to Favorites"
+msgstr "Enregistrer dans les favoris"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Download Recording"
+msgstr "Télécharger l'enregistrement"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Share Recording"
+msgstr "Partager l'enregistrement"
+
+#: includes/class-opti-behavior-session-recording.php
+msgid "Delete Recording"
+msgstr "Supprimer l'enregistrement"

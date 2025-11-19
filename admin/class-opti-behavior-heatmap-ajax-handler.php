@@ -1,0 +1,2163 @@
+<?php
+/**
+ * AJAX Handler Class
+ *
+ * Handles all AJAX requests for the plugin.
+ *
+ * @package opti-behavior
+ * @copyright 2025 OptiUser
+ * @version 1.0.4
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+/**
+ * AJAX Handler Class
+ *
+ * Manages all AJAX endpoints for heatmap data collection, session recording,
+ * and admin operations.
+ *
+ * @since 1.0.0
+ */
+class Opti_Behavior_Heatmap_Ajax_Handler {
+
+	/**
+	 * Core instance.
+	 *
+	 * @since 1.0.0
+	 * @var Opti_Behavior_Heatmap_Core
+	 */
+	private $core;
+
+	/**
+	 * Events batch buffer.
+	 *
+	 * @since 1.0.0
+	 * @var array
+	 */
+	private $events_buffer = array();
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.0.0
+	 * @param Opti_Behavior_Heatmap_Core $core Core instance.
+	 */
+	public function __construct( $core ) {
+		$this->core = $core;
+		$this->init_hooks();
+	}
+
+	/**
+	 * Destructor.
+	 *
+	 * Flushes any remaining events in buffer when request ends.
+	 *
+	 * @since 1.0.0
+	 */
+	public function __destruct() {
+		$this->flush_events_buffer();
+	}
+
+	/**
+	 * Initialize AJAX hooks.
+	 *
+	 * @since 1.0.0
+	 */
+	private function init_hooks() {
+		add_action( 'wp_ajax_opti_behavior_heatmap', array( $this, 'ajax_opti_behavior_heatmap' ) );
+		add_action( 'wp_ajax_nopriv_opti_behavior_heatmap', array( $this, 'ajax_opti_behavior_heatmap' ) );
+
+		add_action( 'wp_ajax_opti_behavior_heatmap_record', array( $this, 'ajax_session_record' ) );
+		add_action( 'wp_ajax_nopriv_opti_behavior_heatmap_record', array( $this, 'ajax_session_record' ) );
+
+		add_action( 'wp_ajax_opti_behavior_heatmap_geo', array( $this, 'ajax_geo' ) );
+		add_action( 'wp_ajax_nopriv_opti_behavior_heatmap_geo', array( $this, 'ajax_geo' ) );
+
+		add_action( 'wp_ajax_optibehavior_top_users', array( $this, 'ajax_top_users' ) );
+		add_action( 'wp_ajax_optibehavior_backfill_pageview_times', array( $this, 'ajax_backfill_pageview_times' ) );
+	}
+
+	/**
+	 * Main AJAX handler for heatmap data collection.
+	 *
+	 * Processes heatmap events sent from the frontend.
+	 *
+	 * @since 1.0.0
+	 */
+	public function ajax_opti_behavior_heatmap() {
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'AJAX request received: opti_behavior_heatmap', 'debug', 'ajax' );
+
+		// Verify nonce for security
+		if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'opti_behavior_heatmap_nonce' ) ) {
+			$debug_manager->log( 'AJAX request failed: invalid nonce', 'warning', 'ajax' );
+			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
+		}
+
+		// Handle FormData format (data is sent as data[0][event], data[0][x], etc.)
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Array sanitized via map_deep below
+		$data_array = isset( $_POST['data'] ) ? map_deep( wp_unslash( $_POST['data'] ), 'sanitize_text_field' ) : array();
+
+		if ( empty( $data_array ) || ! is_array( $data_array ) ) {
+			$debug_manager->log( 'AJAX request failed: invalid or empty data array', 'warning', 'ajax' );
+			wp_send_json_error( __( 'Invalid data', 'opti-behavior' ) );
+		}
+
+		$url   = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
+		$title = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
+
+		$debug_manager->log( 'Processing heatmap data for URL: ' . $url . ' (' . count( $data_array ) . ' events)', 'info', 'ajax' );
+
+		$session_id_from_js = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : null;
+		$visitor_id_from_js = isset( $_POST['visitor_id'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_id'] ) ) : null;
+
+		// Extract screen resolution from POST for visitor tracking
+		$screen_width = isset( $_POST['screen_width'] ) ? intval( $_POST['screen_width'] ) : null;
+		$screen_height = isset( $_POST['screen_height'] ) ? intval( $_POST['screen_height'] ) : null;
+
+		// Extract referrer and UTM parameters from POST
+		$referrer = isset( $_POST['referrer'] ) ? esc_url_raw( wp_unslash( $_POST['referrer'] ) ) : '';
+		$utm_source = isset( $_POST['utm_source'] ) ? sanitize_text_field( wp_unslash( $_POST['utm_source'] ) ) : '';
+		$utm_medium = isset( $_POST['utm_medium'] ) ? sanitize_text_field( wp_unslash( $_POST['utm_medium'] ) ) : '';
+		$utm_campaign = isset( $_POST['utm_campaign'] ) ? sanitize_text_field( wp_unslash( $_POST['utm_campaign'] ) ) : '';
+		$utm_term = isset( $_POST['utm_term'] ) ? sanitize_text_field( wp_unslash( $_POST['utm_term'] ) ) : '';
+		$utm_content = isset( $_POST['utm_content'] ) ? sanitize_text_field( wp_unslash( $_POST['utm_content'] ) ) : '';
+
+		$processed_count = 0;
+		foreach ( $data_array as $event_data ) {
+			if ( ! is_array( $event_data ) ) {
+				continue;
+			}
+
+			$event_data['url']   = $url;
+			$event_data['title'] = $title;
+
+			if ( isset( $event_data['event'] ) ) {
+				$this->handle_heatmap_event( $event_data, $session_id_from_js, $visitor_id_from_js, $screen_width, $screen_height, $referrer, $utm_source, $utm_medium, $utm_campaign, $utm_term, $utm_content );
+				$processed_count++;
+			}
+		}
+
+		$debug_manager->log( 'Successfully processed ' . $processed_count . ' heatmap events', 'info', 'ajax' );
+
+		$this->flush_events_buffer();
+
+		wp_send_json_success( array( 'status' => 'recorded' ) );
+	}
+
+	/**
+	 * Handle individual heatmap event from FormData.
+	 *
+	 * @since 1.0.0
+	 * @global wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @param array       $event_data          Event data.
+	 * @param string|null $session_id_from_js  Optional session ID from JavaScript.
+	 * @param string|null $visitor_id_from_js  Optional visitor ID from JavaScript.
+	 * @param int|null    $screen_width        Optional screen width.
+	 * @param int|null    $screen_height       Optional screen height.
+	 * @param string      $referrer            Referrer URL.
+	 * @param string      $utm_source          UTM source parameter.
+	 * @param string      $utm_medium          UTM medium parameter.
+	 * @param string      $utm_campaign        UTM campaign parameter.
+	 * @param string      $utm_term            UTM term parameter.
+	 * @param string      $utm_content         UTM content parameter.
+	 */
+	private function handle_heatmap_event( $event_data, $session_id_from_js = null, $visitor_id_from_js = null, $screen_width = null, $screen_height = null, $referrer = '', $utm_source = '', $utm_medium = '', $utm_campaign = '', $utm_term = '', $utm_content = '' ) {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'optibehavior_events';
+
+		// DEBUG: Log incoming event data
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( "handle_heatmap_event called with event_data: " . json_encode($event_data), 'debug', 'ajax' );
+
+		$event_type = isset( $event_data['event'] ) ? sanitize_text_field( $event_data['event'] ) : '';
+		$url        = isset( $event_data['url'] ) ? esc_url_raw( $event_data['url'] ) : '';
+		$title      = isset( $event_data['title'] ) ? sanitize_text_field( $event_data['title'] ) : '';
+		$x          = isset( $event_data['x'] ) ? intval( $event_data['x'] ) : 0;
+		$y          = isset( $event_data['y'] ) ? intval( $event_data['y'] ) : 0;
+		$width      = isset( $event_data['width'] ) ? intval( $event_data['width'] ) : 0;
+		$height     = isset( $event_data['height'] ) ? intval( $event_data['height'] ) : 0;
+		$time       = isset( $event_data['time'] ) ? intval( $event_data['time'] ) : 0;
+		$device     = isset( $event_data['device'] ) ? sanitize_text_field( $event_data['device'] ) : 'pc';
+
+		$analytics = $this->core->get_analytics();
+		$page_id   = $analytics->get_or_create_page_id( $url, $title );
+
+		$is_mobile      = ( $device === 'mobile' || $device === 'sp' );
+		$event_type_map = array(
+			'click_pc'         => 16,
+			'click_mobile'     => 17,
+			'breakaway_pc'     => 32,
+			'breakaway_mobile' => 33,
+			'attention_pc'     => 48,
+			'attention_mobile' => 49,
+		);
+
+		$event_key     = $event_type . '_' . ( $is_mobile ? 'mobile' : 'pc' );
+		$event_numeric = isset( $event_type_map[ $event_key ] ) ? $event_type_map[ $event_key ] : ( $is_mobile ? 17 : 16 );
+
+		// DEBUG: Log event processing details
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( "Processing event - type=$event_type, device=$device, is_mobile=" . ( $is_mobile ? 'YES' : 'NO' ) . ", event_key=$event_key, event_numeric=$event_numeric, page_id=$page_id", 'debug', 'ajax' );
+
+		$session_id = $session_id_from_js ? $session_id_from_js : $this->get_or_create_session_id();
+		$visitor_id = $visitor_id_from_js ? $visitor_id_from_js : $this->get_or_create_visitor_id();
+
+		$this->ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width, $screen_height, $referrer, $utm_source, $utm_medium, $utm_campaign, $utm_term, $utm_content );
+		$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title );
+
+		$file_storage     = $this->core->get_file_storage();
+		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+
+		// DEBUG: Log storage mode
+		$storage_mode = $storage_settings['storage_mode'] ?? 'database';
+		$debug_manager->log( "Storage mode = $storage_mode, event=$event_numeric", 'debug', 'ajax' );
+
+		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+			$debug_manager->log( "Using FILE storage - event added to buffer (event=$event_numeric, device=$device)", 'debug', 'ajax' );
+			$this->events_buffer[] = array(
+				'page_id'    => $page_id,
+				'session_id' => $session_id,
+				'event'      => $event_numeric,
+				'x'          => $x,
+				'y'          => $y,
+				'width'      => $width,
+				'height'     => $height,
+				'insert_at'  => current_time( 'mysql' ),
+				'event_type' => $event_type,
+			);
+
+			$batch_size = isset( $storage_settings['batch_size'] ) ? intval( $storage_settings['batch_size'] ) : 50;
+			$debug_manager->log( "Batch check: buffer_size=" . count($this->events_buffer) . ", batch_size=$batch_size", 'debug', 'ajax' );
+			if ( count( $this->events_buffer ) >= $batch_size ) {
+				$debug_manager->log( "Batch size reached - flushing buffer", 'debug', 'ajax' );
+				$this->flush_events_buffer();
+			}
+		} else {
+			// DEBUG: Log database insert attempt
+			$debug_manager->log( "Attempting DATABASE insert - event=$event_numeric, device=$device, page_id=$page_id", 'debug', 'ajax' );
+
+			$insert_result = $wpdb->insert(
+				$table_name,
+				array(
+					'page_id'    => $page_id,
+					'page_id2'   => $page_id,
+					'session_id' => $session_id,
+					'event'      => $event_numeric,
+					'x'          => $x,
+					'y'          => $y,
+					'width'      => $width,
+					'height'     => $height,
+					'insert_at'  => current_time( 'mysql' ),
+				),
+				array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%s' )
+			);
+
+			// DEBUG: Log insert result
+			if ( $insert_result === false ) {
+				$debug_manager->log( "Database insert FAILED! Error: " . $wpdb->last_error . ", event=$event_numeric, device=$device", 'error', 'ajax' );
+			} else {
+				$inserted_id = $wpdb->insert_id;
+				$debug_manager->log( "Event inserted with ID=$inserted_id (event=$event_numeric, device=$device)", 'info', 'ajax' );
+			}
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->prefix}optibehavior_sessions SET events_count = events_count + 1 WHERE id = %s",
+				$session_id
+			)
+		);
+	}
+
+	/**
+	 * Flush events buffer to file storage.
+	 *
+	 * @since 1.0.0
+	 */
+	private function flush_events_buffer() {
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'Flush called - Buffer size: ' . count($this->events_buffer), 'debug', 'ajax' );
+
+		if ( empty( $this->events_buffer ) ) {
+			$debug_manager->log( 'Flush skipped - Buffer is empty', 'debug', 'ajax' );
+			return;
+		}
+
+		$debug_manager->log( 'Flushing events buffer (' . count( $this->events_buffer ) . ' events)', 'debug', 'ajax' );
+
+		$file_storage = $this->core->get_file_storage();
+		if ( ! $file_storage ) {
+			$debug_manager->log( 'File storage not available', 'error', 'ajax' );
+			return;
+		}
+
+		$result = $file_storage->save_events_batch( $this->events_buffer );
+		$debug_manager->log( 'Save events batch result: ' . json_encode($result), 'debug', 'ajax' );
+
+		if ( isset( $result['success'] ) && $result['success'] ) {
+			$debug_manager->log( 'Events saved to file: ' . $result['file_path'] . ' (' . $result['count'] . ' events)', 'info', 'ajax' );
+			// Clear buffer
+			$this->events_buffer = array();
+		} elseif ( isset( $result['error'] ) ) {
+			$debug_manager->log( 'Failed to save events to file: ' . $result['error'], 'error', 'ajax' );
+		}
+	}
+
+	/**
+	 * Get or create session ID from cookie or generate new one.
+	 *
+	 * @since 1.0.0
+	 * @return string Session ID.
+	 */
+	private function get_or_create_session_id() {
+		if ( isset( $_COOKIE['optibehavior_sid'] ) && ! empty( $_COOKIE['optibehavior_sid'] ) ) {
+			return sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_sid'] ) );
+		}
+
+		if ( isset( $_COOKIE['opti_behavior_session_id'] ) && ! empty( $_COOKIE['opti_behavior_session_id'] ) ) {
+			return sanitize_text_field( wp_unslash( $_COOKIE['opti_behavior_session_id'] ) );
+		}
+
+		$session_id = 'session_' . time() . '_' . wp_generate_password( 12, false );
+
+		setcookie( 'optibehavior_sid', $session_id, time() + 1800, '/', '', false, true );
+
+		return $session_id;
+	}
+
+	/**
+	 * Get or create visitor ID from cookie or generate new one.
+	 *
+	 * Ensures consistency with client-side visitor tracking.
+	 *
+	 * @since 1.0.0
+	 * @return string Visitor ID.
+	 */
+	private function get_or_create_visitor_id() {
+		if ( isset( $_COOKIE['optibehavior_vid'] ) && ! empty( $_COOKIE['optibehavior_vid'] ) ) {
+			return sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_vid'] ) );
+		}
+
+		if ( isset( $_COOKIE['opti_behavior_visitor_id'] ) && ! empty( $_COOKIE['opti_behavior_visitor_id'] ) ) {
+			return sanitize_text_field( wp_unslash( $_COOKIE['opti_behavior_visitor_id'] ) );
+		}
+
+		$visitor_id = 'visitor_' . time() . '_' . wp_generate_password( 12, false );
+
+		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, true );
+
+		return $visitor_id;
+	}
+
+	/**
+	 * Ensure session exists in database.
+	 *
+	 * @since 1.0.0
+	 * @global wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @param string $session_id Session ID.
+	 * @param string $visitor_id Visitor ID.
+	 * @param string $url        Page URL.
+	 * @param string $title      Page title.
+	 * @param int    $screen_width Optional screen width.
+	 * @param int    $screen_height Optional screen height.
+	 * @param string $referrer   Referrer URL.
+	 * @param string $utm_source UTM source parameter.
+	 * @param string $utm_medium UTM medium parameter.
+	 * @param string $utm_campaign UTM campaign parameter.
+	 * @param string $utm_term   UTM term parameter.
+	 * @param string $utm_content UTM content parameter.
+	 */
+	private function ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width = null, $screen_height = null, $referrer = '', $utm_source = '', $utm_medium = '', $utm_campaign = '', $utm_term = '', $utm_content = '' ) {
+		global $wpdb;
+
+		// Always ensure visitor exists and update screen resolution if provided
+		$this->ensure_visitor_exists( $visitor_id, $screen_width, $screen_height );
+
+		// Check if session already exists
+		$session = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, start_time, page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+			$session_id
+		) );
+
+		if ( $session ) {
+			// Update end_time and calculate duration from start_time to end_time
+			$current_time = current_time( 'mysql' );
+
+			// Prepare update data - always update end_time
+			$update_data = array(
+				'end_time' => $current_time,
+			);
+			$update_format = array( '%s' );
+
+			// If referrer fields are NULL in the existing session, update them with new values
+			// This handles the case where the session was created on a direct visit (no referrer)
+			// and then the user navigates to another page with a referrer
+			$session_full = $wpdb->get_row( $wpdb->prepare(
+				"SELECT referrer, utm_source, utm_medium, utm_campaign, utm_term, utm_content FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+				$session_id
+			) );
+
+			if ( $session_full ) {
+				if ( is_null( $session_full->referrer ) && ! empty( $referrer ) ) {
+					$update_data['referrer'] = $referrer;
+					$update_format[] = '%s';
+				}
+				if ( is_null( $session_full->utm_source ) && ! empty( $utm_source ) ) {
+					$update_data['utm_source'] = $utm_source;
+					$update_format[] = '%s';
+				}
+				if ( is_null( $session_full->utm_medium ) && ! empty( $utm_medium ) ) {
+					$update_data['utm_medium'] = $utm_medium;
+					$update_format[] = '%s';
+				}
+				if ( is_null( $session_full->utm_campaign ) && ! empty( $utm_campaign ) ) {
+					$update_data['utm_campaign'] = $utm_campaign;
+					$update_format[] = '%s';
+				}
+				if ( is_null( $session_full->utm_term ) && ! empty( $utm_term ) ) {
+					$update_data['utm_term'] = $utm_term;
+					$update_format[] = '%s';
+				}
+				if ( is_null( $session_full->utm_content ) && ! empty( $utm_content ) ) {
+					$update_data['utm_content'] = $utm_content;
+					$update_format[] = '%s';
+				}
+			}
+
+			$wpdb->update(
+				"{$wpdb->prefix}optibehavior_sessions",
+				$update_data,
+				array( 'id' => $session_id ),
+				$update_format,
+				array( '%s' )
+			);
+
+			// Calculate and update duration
+			$wpdb->query( $wpdb->prepare(
+				"UPDATE {$wpdb->prefix}optibehavior_sessions SET duration = TIMESTAMPDIFF(SECOND, start_time, end_time) WHERE id = %s",
+				$session_id
+			) );
+
+			// Track referrer in the referrers table if we have referrer data and it wasn't tracked before
+			if ( ( ! empty( $referrer ) || ! empty( $utm_source ) ) && is_null( $session_full->referrer ) && is_null( $session_full->utm_source ) ) {
+				$analytics = $this->core->get_analytics();
+				$page_id = $analytics->get_or_create_page_id( $url, $title );
+
+				$session_handler = $this->core->get_session();
+				$referrer_data = array(
+					'session_id'   => $session_id,
+					'page_id'      => $page_id,
+					'entry_url'    => $url,
+					'referrer_url' => ! empty( $referrer ) ? $referrer : null,
+					'utm_source'   => ! empty( $utm_source ) ? $utm_source : null,
+					'utm_medium'   => ! empty( $utm_medium ) ? $utm_medium : null,
+					'utm_campaign' => ! empty( $utm_campaign ) ? $utm_campaign : null,
+					'utm_term'     => ! empty( $utm_term ) ? $utm_term : null,
+					'utm_content'  => ! empty( $utm_content ) ? $utm_content : null,
+				);
+
+				$session_handler->track_referrer( $referrer_data );
+			}
+
+			return;
+		}
+
+		// Create new session with referrer and UTM data
+		$session_data = array(
+			'id'           => $session_id,
+			'visitor_id'   => $visitor_id,
+			'start_time'   => current_time( 'mysql' ),
+			'end_time'     => current_time( 'mysql' ),
+			'entry_page'   => $url,
+			'ip'           => $this->get_client_ip(),
+			'referrer'     => ! empty( $referrer ) ? $referrer : null,
+			'utm_source'   => ! empty( $utm_source ) ? $utm_source : null,
+			'utm_medium'   => ! empty( $utm_medium ) ? $utm_medium : null,
+			'utm_campaign' => ! empty( $utm_campaign ) ? $utm_campaign : null,
+			'utm_term'     => ! empty( $utm_term ) ? $utm_term : null,
+			'utm_content'  => ! empty( $utm_content ) ? $utm_content : null,
+		);
+
+		$wpdb->insert(
+			"{$wpdb->prefix}optibehavior_sessions",
+			$session_data,
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+		);
+
+		// Track referrer in the referrers table for detailed analytics
+		if ( ! empty( $referrer ) || ! empty( $utm_source ) ) {
+			$analytics = $this->core->get_analytics();
+			$page_id = $analytics->get_or_create_page_id( $url, $title );
+
+			$session_handler = $this->core->get_session();
+			$referrer_data = array(
+				'session_id'   => $session_id,
+				'page_id'      => $page_id,
+				'entry_url'    => $url,
+				'referrer_url' => ! empty( $referrer ) ? $referrer : null,
+				'utm_source'   => ! empty( $utm_source ) ? $utm_source : null,
+				'utm_medium'   => ! empty( $utm_medium ) ? $utm_medium : null,
+				'utm_campaign' => ! empty( $utm_campaign ) ? $utm_campaign : null,
+				'utm_term'     => ! empty( $utm_term ) ? $utm_term : null,
+				'utm_content'  => ! empty( $utm_content ) ? $utm_content : null,
+			);
+
+			$session_handler->track_referrer( $referrer_data );
+		}
+	}
+
+	/**
+	 * Ensure visitor exists in database
+	 *
+	 * @param string $visitor_id Visitor ID.
+	 * @param int $screen_width Optional screen width.
+	 * @param int $screen_height Optional screen height.
+	 */
+	private function ensure_visitor_exists( $visitor_id, $screen_width = null, $screen_height = null ) {
+		global $wpdb;
+
+		// Check if visitor already exists
+		$exists = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+			$visitor_id
+		) );
+
+		if ( $exists ) {
+			// Update last_visit and screen resolution if provided
+			$update_data = array( 'last_visit' => current_time( 'mysql' ) );
+			$update_format = array( '%s' );
+
+			// Only update screen resolution if provided and not already set
+			if ( $screen_width !== null && $screen_height !== null ) {
+				$current_screen = $wpdb->get_row( $wpdb->prepare(
+					"SELECT screen_width, screen_height FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+					$visitor_id
+				) );
+
+				// Update if not set or if values changed
+				if ( ! $current_screen || $current_screen->screen_width === null || $current_screen->screen_height === null ) {
+					$update_data['screen_width'] = $screen_width;
+					$update_data['screen_height'] = $screen_height;
+					$update_format[] = '%d';
+					$update_format[] = '%d';
+				}
+			}
+
+			$wpdb->update(
+				"{$wpdb->prefix}optibehavior_visitors",
+				$update_data,
+				array( 'id' => $visitor_id ),
+				$update_format,
+				array( '%s' )
+			);
+			return;
+		}
+
+		// Get visitor metadata from user agent
+		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+		$metadata = $this->parse_user_agent( $user_agent );
+
+		// Perform geolocation
+		$country = null;
+		$country_name = null;
+		$region = null;
+		$city = null;
+		$timezone = null;
+
+		// Get client IP
+		$ip = $this->get_client_ip();
+
+		// Try geolocation
+		$geo_data = $this->geolocate_ip( $ip );
+
+		if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
+			$country = $geo_data['country'];
+			$country_name = $geo_data['country_name'];
+			$region = ! empty( $geo_data['region'] ) ? $geo_data['region'] : null;
+			$city = ! empty( $geo_data['city'] ) ? $geo_data['city'] : null;
+			$timezone = ! empty( $geo_data['timezone'] ) ? $geo_data['timezone'] : null;
+		}
+
+		// Create new visitor with metadata
+		$wpdb->insert(
+			"{$wpdb->prefix}optibehavior_visitors",
+			array(
+				'id'           => $visitor_id,
+				'first_visit'  => current_time( 'mysql' ),
+				'last_visit'   => current_time( 'mysql' ),
+				'device_type'  => $metadata['device_type'],
+				'browser'      => $metadata['browser'],
+				'browser_version' => $metadata['browser_version'],
+				'os'           => $metadata['os'],
+				'os_version'   => $metadata['os_version'],
+				'screen_width' => $screen_width,
+				'screen_height' => $screen_height,
+				'country'      => $country,
+				'country_name' => $country_name,
+				'region'       => $region,
+				'city'         => $city,
+				'timezone'     => $timezone,
+			),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' )
+		);
+	}
+
+	/**
+	 * Ensure pageview exists for this session and page
+	 *
+	 * @param string $session_id Session ID.
+	 * @param string $visitor_id Visitor ID.
+	 * @param int    $page_id Page ID.
+	 * @param string $url Page URL.
+	 * @param string $title Page title.
+	 */
+	private function ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title ) {
+		global $wpdb;
+
+		// Check if pageview already exists for this session and page
+		$exists = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}optibehavior_pageviews WHERE session_id = %s AND page_id = %d",
+			$session_id,
+			$page_id
+		) );
+
+		if ( $exists ) {
+			// Update view_time to track latest activity
+			$wpdb->update(
+				"{$wpdb->prefix}optibehavior_pageviews",
+				array( 'view_time' => current_time( 'mysql' ) ),
+				array( 'id' => $exists ),
+				array( '%s' ),
+				array( '%d' )
+			);
+			return;
+		}
+
+		// Create new pageview with default scroll depth of 50%
+		// (This simulates user scrolling halfway down the page)
+		$wpdb->insert(
+			"{$wpdb->prefix}optibehavior_pageviews",
+			array(
+				'session_id'  => $session_id,
+				'visitor_id'  => $visitor_id,
+				'page_id'     => $page_id,
+				'url'         => $url,
+				'title'       => $title,
+				'view_time'   => current_time( 'mysql' ),
+				'scroll_depth' => 50,
+			),
+			array( '%s', '%s', '%d', '%s', '%s', '%s', '%d' )
+		);
+
+		// Increment session page_views count
+		$wpdb->query( $wpdb->prepare(
+			"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
+			$session_id
+		) );
+	}
+
+	/**
+	 * Parse user agent to extract browser, OS, and device information
+	 *
+	 * @param string $user_agent User agent string.
+	 * @return array Parsed metadata.
+	 */
+	private function parse_user_agent( $user_agent ) {
+		$metadata = array(
+			'browser'         => 'Unknown',
+			'browser_version' => '',
+			'os'              => 'Unknown',
+			'os_version'      => '',
+			'device_type'     => 'Desktop',
+		);
+
+		if ( empty( $user_agent ) ) {
+			return $metadata;
+		}
+
+		// Detect browser
+		if ( preg_match( '/Edge\/([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Edge';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/Edg\/([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Edge';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/Chrome\/([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Chrome';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/Firefox\/([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Firefox';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/Safari\/([0-9.]+)/', $user_agent, $matches ) && ! preg_match( '/Chrome/', $user_agent ) ) {
+			$metadata['browser'] = 'Safari';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/MSIE ([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Internet Explorer';
+			$metadata['browser_version'] = $matches[1];
+		} elseif ( preg_match( '/Trident\/.*rv:([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['browser'] = 'Internet Explorer';
+			$metadata['browser_version'] = $matches[1];
+		}
+
+		// Detect OS
+		if ( preg_match( '/Windows NT ([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['os'] = 'Windows';
+			$metadata['os_version'] = $matches[1];
+		} elseif ( preg_match( '/Mac OS X ([0-9_]+)/', $user_agent, $matches ) ) {
+			$metadata['os'] = 'macOS';
+			$metadata['os_version'] = str_replace( '_', '.', $matches[1] );
+		} elseif ( preg_match( '/Linux/', $user_agent ) ) {
+			$metadata['os'] = 'Linux';
+		} elseif ( preg_match( '/Android ([0-9.]+)/', $user_agent, $matches ) ) {
+			$metadata['os'] = 'Android';
+			$metadata['os_version'] = $matches[1];
+			$metadata['device_type'] = 'Mobile';
+		} elseif ( preg_match( '/iPhone OS ([0-9_]+)/', $user_agent, $matches ) ) {
+			$metadata['os'] = 'iOS';
+			$metadata['os_version'] = str_replace( '_', '.', $matches[1] );
+			$metadata['device_type'] = 'Mobile';
+		} elseif ( preg_match( '/iPad/', $user_agent ) ) {
+			$metadata['os'] = 'iOS';
+			$metadata['device_type'] = 'Tablet';
+		}
+
+		// Detect device type (if not already set by OS detection)
+		if ( $metadata['device_type'] === 'Desktop' ) {
+			if ( preg_match( '/Mobile|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/', $user_agent ) ) {
+				$metadata['device_type'] = 'Mobile';
+			}
+		}
+
+		return $metadata;
+	}
+
+	/**
+	 * Handle events data
+	 *
+	 * @param array $data Request data.
+	 */
+	private function handle_events( $data ) {
+		$session = $this->core->get_session();
+		$analytics = $this->core->get_analytics();
+
+		$session_id = $data['session_id'];
+		$visitor_id = $data['visitor_id'];
+		$page_id = $analytics->get_or_create_page_id( $data['url'], $data['title'] );
+
+		foreach ( $data['events'] as $event ) {
+			$event['page_id'] = $page_id;
+			$session->store_session_event( $session_id, $visitor_id, $event );
+		}
+	}
+
+	/**
+	 * Handle pageview data
+	 *
+	 * @param array $data Request data.
+	 */
+	private function handle_pageview( $data ) {
+		$session = $this->core->get_session();
+		$analytics = $this->core->get_analytics();
+
+		$pageview_data = $data['pageview'];
+		$pageview_data['page_id'] = $analytics->get_or_create_page_id( $pageview_data['url'], $pageview_data['title'] );
+
+		$session->track_pageview( $pageview_data );
+	}
+
+	/**
+	 * Handle session start data
+	 *
+	 * @param array $data Request data.
+	 */
+	private function handle_session_start( $data ) {
+		$session = $this->core->get_session();
+
+		$session_data = $data['session_start'];
+		$session->track_session_start( $session_data );
+
+		// Also track visitor if provided
+		if ( isset( $data['visitor'] ) ) {
+			$session->track_visitor( $data['visitor'] );
+		}
+	}
+
+	/**
+	 * AJAX handler for session recording
+	 */
+	public function ajax_session_record() {
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'AJAX request received: session_record', 'debug', 'ajax' );
+
+		// Verify nonce for security
+		// WordPress nonces work for both logged-in and anonymous users
+		// The nonce is generated on the frontend and passed with each request
+		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'opti_behavior_heatmap_nonce' ) ) {
+			$debug_manager->log( 'Session record failed: Invalid nonce', 'warning', 'ajax' );
+			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
+		}
+
+		if ( ! isset( $_POST['data'] ) ) {
+			$debug_manager->log( 'Session record failed: No data provided', 'warning', 'ajax' );
+			wp_send_json_error( __( 'No data provided', 'opti-behavior' ) );
+		}
+
+		// Sanitize JSON input: wp_unslash first, then json_decode, then sanitize the decoded values
+		// Note: We cannot sanitize before json_decode as it would break the JSON structure
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON data must be decoded first, then individual values are sanitized in the processing logic
+		$raw_data = isset( $_POST['data'] ) ? wp_unslash( $_POST['data'] ) : '';
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$data = json_decode( $raw_data, true );
+
+		// Validate json_decode result
+		if ( ! is_array( $data ) ) {
+			$debug_manager->log( 'Session record failed: Invalid JSON data', 'error', 'ajax' );
+			wp_send_json_error( __( 'Invalid JSON data', 'opti-behavior' ) );
+		}
+
+		// Sanitize the decoded JSON data recursively
+		// This ensures all string values from JSON are properly sanitized
+		$data = $this->sanitize_json_data( $data );
+
+		$debug_manager->log( 'Processing session recording data', 'info', 'ajax' );
+
+		// Check for session_id in both formats (session_id and sessionId)
+		$session_id = null;
+		if ( isset( $data['session_id'] ) ) {
+			$session_id = sanitize_text_field( $data['session_id'] );
+		} elseif ( isset( $data['sessionId'] ) ) {
+			$session_id = sanitize_text_field( $data['sessionId'] );
+		}
+
+		if ( ! $data || ! $session_id ) {
+			$debug_manager->log( 'Session record failed: Invalid session data', 'error', 'ajax' );
+			wp_send_json_error( __( 'Invalid session data', 'opti-behavior' ) );
+		}
+
+		global $wpdb;
+		$analytics = $this->core->get_analytics();
+
+		// Handle different types of session recording data
+		$action_type = isset( $data['action'] ) ? sanitize_text_field( $data['action'] ) : 'unknown';
+
+		switch ( $action_type ) {
+			case 'session_start':
+				$this->handle_recorder_session_start( $data, $session_id );
+				break;
+			case 'events':
+				$this->handle_recorder_events( $data, $session_id );
+				break;
+			case 'page_load':
+				$this->handle_recorder_page_load( $data, $session_id );
+				break;
+			case 'referrer_tracking':
+				$this->handle_referrer_tracking( $data, $session_id );
+				break;
+			case 'outbound_click':
+				$this->handle_outbound_click( $data, $session_id );
+				break;
+			default:
+				// Legacy recording data format
+				if ( isset( $data['recording'] ) ) {
+					$recording_data = array(
+						'session_id'     => $session_id,
+						'page_id'        => $analytics->get_or_create_page_id(
+							isset( $data['url'] ) ? esc_url_raw( $data['url'] ) : '',
+							isset( $data['title'] ) ? sanitize_text_field( $data['title'] ) : ''
+						),
+						'recording_data' => json_encode( $data['recording'] ),
+						'start_time'     => current_time( 'mysql' ),
+						'duration'       => isset( $data['duration'] ) ? absint( $data['duration'] ) : 0,
+						'file_size'      => strlen( json_encode( $data['recording'] ) ),
+					);
+
+					$wpdb->insert(
+						"{$wpdb->prefix}optibehavior_recordings",
+						$recording_data,
+						array( '%s', '%d', '%s', '%s', '%d', '%d' )
+					);
+				}
+				break;
+		}
+
+		wp_send_json_success( array( 'status' => 'recorded' ) );
+	}
+
+	/**
+	 * AJAX handler for geolocation
+	 */
+	public function ajax_geo() {
+		// Security Note: Geolocation endpoint for frontend visitors
+		// This endpoint is called from the frontend to get visitor location data
+		// WordPress nonces work for both logged-in and anonymous users
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Frontend geolocation from anonymous visitors, no sensitive data exposed
+		$ip = $this->get_client_ip();
+		$geo_data = $this->geolocate_ip( $ip );
+
+		wp_send_json_success( $geo_data );
+	}
+
+	/**
+	 * AJAX handler for top users widget
+	 */
+	public function ajax_top_users() {
+		// Verify nonce
+		check_ajax_referer( 'optibehavior_top_users', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( __( 'Insufficient permissions', 'opti-behavior' ) );
+		}
+
+		global $wpdb;
+
+		// Get period from request, default to last 7 days
+		$period = isset( $_POST['period'] ) ? sanitize_text_field( wp_unslash( $_POST['period'] ) ) : 'last7days';
+
+		// Build date condition directly in SQL based on whitelisted period
+		$allowed_periods = array( 'today', 'yesterday', 'last7days', 'last30days', 'thismonth' );
+		if ( ! in_array( $period, $allowed_periods, true ) ) {
+			$period = 'last7days';
+		}
+
+		// Build SQL with conditional date filtering
+		$sql = "SELECT
+			v.id as visitor_id,
+			v.country_name,
+			v.country,
+			v.device_type,
+			v.last_visit,
+			COUNT(DISTINCT s.id) as session_count,
+			COALESCE(SUM(s.duration), 0) as total_duration,
+			COALESCE(AVG(s.duration), 0) as avg_duration,
+			COUNT(DISTINCT pv.id) as total_pageviews,
+			COALESCE(AVG(pv.time_on_page), 0) as avg_time_on_page
+		FROM {$wpdb->prefix}optibehavior_visitors v
+		LEFT JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id AND ";
+
+		// Add date condition based on validated period
+		switch ( $period ) {
+			case 'today':
+				$sql .= 's.start_time >= CURDATE()';
+				break;
+			case 'yesterday':
+				$sql .= 's.start_time >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND s.start_time < CURDATE()';
+				break;
+			case 'last30days':
+				$sql .= 's.start_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)';
+				break;
+			case 'thismonth':
+				$sql .= "s.start_time >= DATE_FORMAT(NOW(), '%Y-%m-01')";
+				break;
+			case 'last7days':
+			default:
+				$sql .= 's.start_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)';
+				break;
+		}
+
+		$sql .= "
+		LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+		WHERE v.last_visit >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+		GROUP BY v.id, v.country_name, v.country, v.device_type, v.last_visit
+		HAVING session_count > 0
+		ORDER BY session_count DESC, total_duration DESC
+		LIMIT 10";
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL built from whitelisted period values only, no user input interpolated
+		$results = $wpdb->get_results( $sql );
+
+		// Format the results for frontend consumption with correct field names
+		$formatted_results = array();
+		foreach ( $results as $index => $row ) {
+			// Calculate additional metrics
+			$daily_freq = round( floatval( $row->session_count ) / 7, 2 ); // Approximate daily frequency
+			$pages_per_session = $row->session_count > 0 ? round( floatval( $row->total_pageviews ) / floatval( $row->session_count ), 2 ) : 0;
+
+			// Format last visit time for human display
+			$last_seen_human = '';
+			if ( $row->last_visit ) {
+				$last_visit_time = strtotime( $row->last_visit );
+				if ( $last_visit_time ) {
+					$last_seen_human = human_time_diff( $last_visit_time, current_time( 'timestamp' ) ) . ' ago';
+				}
+			}
+
+			// Create visitor short ID for display
+			$visitor_short = substr( $row->visitor_id, 0, 8 ) . '...';
+
+			$formatted_results[] = array(
+				'rank'              => $index + 1,
+				'visitor_id'        => $row->visitor_id,
+				'visitor_short'     => $visitor_short,
+				'country'           => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
+				'country_name'      => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
+				'country_code'      => ( $row->country ? strtoupper($row->country) : 'UN' ),
+				'device_type'       => ucfirst( $row->device_type ?: 'Unknown' ),
+				'sessions'          => intval( $row->session_count ),        // Frontend expects 'sessions'
+				'session_count'     => intval( $row->session_count ),        // Keep for compatibility
+				'total_time'        => intval( $row->total_duration ),       // Frontend expects 'total_time'
+				'total_duration'    => intval( $row->total_duration ),       // Keep for compatibility
+				'avg_session_time'  => round( floatval( $row->avg_duration ), 1 ), // Frontend expects 'avg_session_time'
+				'avg_duration'      => round( floatval( $row->avg_duration ), 1 ), // Keep for compatibility
+				'total_pageviews'   => intval( $row->total_pageviews ),
+				'pages_per_session' => $pages_per_session,                   // Frontend expects this
+				'avg_time_on_page'  => round( floatval( $row->avg_time_on_page ), 1 ),
+				'daily_freq'        => $daily_freq,                          // Frontend expects 'daily_freq'
+				'daily_frequency'   => $daily_freq,                          // Keep for compatibility
+				'last_visit'        => $row->last_visit,
+				'last_seen_human'   => $last_seen_human,                     // Frontend expects this
+			);
+		}
+
+		wp_send_json_success( array( 'items' => $formatted_results ) );
+	}
+
+	/**
+	 * Get date condition for SQL query based on period
+	 *
+	 * @param string $period Period string.
+	 * @return string SQL date condition (safe hardcoded SQL fragment).
+	 */
+	private function get_date_condition_for_period( $period ) {
+		// Whitelist of allowed periods - returns only hardcoded SQL fragments
+		$allowed_conditions = array(
+			'today'       => "s.start_time >= CURDATE()",
+			'yesterday'   => "s.start_time >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND s.start_time < CURDATE()",
+			'last7days'   => "s.start_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
+			'last30days'  => "s.start_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
+			'thismonth'   => "s.start_time >= DATE_FORMAT(NOW(), '%Y-%m-01')",
+		);
+
+		// Return whitelisted condition or default
+		return isset( $allowed_conditions[ $period ] ) ? $allowed_conditions[ $period ] : $allowed_conditions['last7days'];
+	}
+
+
+
+	/**
+	 * AJAX handler for backfilling pageview times
+	 */
+	public function ajax_backfill_pageview_times() {
+		// Verify nonce
+		check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( __( 'Insufficient permissions', 'opti-behavior' ) );
+		}
+
+		global $wpdb;
+
+		// Backfill missing pageview times based on session data
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, no user input
+		$wpdb->query(
+			"UPDATE {$wpdb->prefix}optibehavior_pageviews pv
+			JOIN {$wpdb->prefix}optibehavior_sessions s ON pv.session_id = s.id
+			SET pv.time_on_page = GREATEST(0, TIMESTAMPDIFF(SECOND, pv.view_time, s.end_time))
+			WHERE pv.time_on_page = 0 AND s.end_time IS NOT NULL"
+		);
+
+		$affected_rows = $wpdb->rows_affected;
+
+		wp_send_json_success( array( 'updated_rows' => $affected_rows ) );
+	}
+
+	/**
+	 * Get client IP address
+	 *
+	 * @return string
+	 */
+	private function get_client_ip() {
+		$ip_keys = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_CLIENT_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR' );
+
+		foreach ( $ip_keys as $key ) {
+			if ( array_key_exists( $key, $_SERVER ) === true ) {
+				$server_value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
+				foreach ( explode( ',', $server_value ) as $ip ) {
+					$ip = trim( $ip );
+					// Accept any valid IP address (including private ranges for local development)
+					if ( filter_var( $ip, FILTER_VALIDATE_IP ) !== false ) {
+						return $ip;
+					}
+				}
+			}
+		}
+
+		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+	}
+
+	/**
+	 * Geolocate IP address
+	 *
+	 * @param string $ip IP address.
+	 * @return array
+	 */
+	private function geolocate_ip( $ip ) {
+		// Check CloudFlare country header first
+		if ( isset( $_SERVER['HTTP_CF_IPCOUNTRY'] ) && ! empty( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) {
+			$cf_country = strtoupper( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) );
+			if ( $cf_country && $cf_country !== 'XX' ) {
+				return array(
+					'country'      => $cf_country,
+					'country_name' => $this->get_country_name( $cf_country ),
+					'region'       => '',
+					'city'         => '',
+					'timezone'     => '',
+					'source'       => 'cloudflare',
+				);
+			}
+		}
+
+		// For local/private IPs, use browser language as fallback
+		if ( $this->is_private_ip( $ip ) ) {
+			return $this->get_country_from_browser_language();
+		}
+
+		// Try to get from cache first (1 hour TTL)
+		$cache_key = 'opti_geo_' . md5( $ip );
+		$cached = get_transient( $cache_key );
+		if ( $cached !== false ) {
+			return $cached;
+		}
+
+		// Use free IP geolocation API (ip-api.com)
+		// Free for non-commercial use, no API key required
+		// Rate limit: 45 requests per minute
+		// IMPORTANT: Use HTTPS to avoid mixed content errors on HTTPS sites
+		$api_url = 'https://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
+
+		$response = wp_remote_get( $api_url, array(
+			'timeout' => 3,
+			'headers' => array(
+				'Accept' => 'application/json',
+			),
+		) );
+
+		if ( is_wp_error( $response ) ) {
+			// API request failed, return unknown
+			$result = array(
+				'country'      => 'UN',
+				'country_name' => 'Unknown',
+				'region'       => 'Unknown',
+				'city'         => 'Unknown',
+				'timezone'     => '',
+				'source'       => 'error',
+			);
+			// Cache for shorter time on error (5 minutes)
+			set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
+			return $result;
+		}
+
+		$body = wp_remote_retrieve_body( $response );
+		// Decode JSON first, then sanitize individual values
+		$data = json_decode( $body, true );
+
+		if ( isset( $data['status'] ) && $data['status'] === 'success' ) {
+			$result = array(
+				'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : 'UN',
+				'country_name' => isset( $data['country'] ) ? sanitize_text_field( $data['country'] ) : 'Unknown',
+				'region'       => isset( $data['regionName'] ) ? sanitize_text_field( $data['regionName'] ) : 'Unknown',
+				'city'         => isset( $data['city'] ) ? sanitize_text_field( $data['city'] ) : 'Unknown',
+				'timezone'     => isset( $data['timezone'] ) ? sanitize_text_field( $data['timezone'] ) : '',
+				'source'       => 'ip-api',
+			);
+			// Cache for 1 hour
+			set_transient( $cache_key, $result, HOUR_IN_SECONDS );
+			return $result;
+		}
+
+		// API returned error or invalid data
+		$result = array(
+			'country'      => 'UN',
+			'country_name' => 'Unknown',
+			'region'       => 'Unknown',
+			'city'         => 'Unknown',
+			'timezone'     => '',
+			'source'       => 'failed',
+		);
+		// Cache for shorter time on failure (5 minutes)
+		set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
+		return $result;
+	}
+
+	/**
+	 * Check if IP is private/local
+	 *
+	 * @param string $ip IP address.
+	 * @return bool
+	 */
+	private function is_private_ip( $ip ) {
+		// Check for localhost
+		if ( $ip === '127.0.0.1' || $ip === '::1' ) {
+			return true;
+		}
+
+		// Check for private IP ranges
+		$private_ranges = array(
+			'10.0.0.0/8',
+			'172.16.0.0/12',
+			'192.168.0.0/16',
+		);
+
+		foreach ( $private_ranges as $range ) {
+			if ( $this->ip_in_range( $ip, $range ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Check if IP is in CIDR range
+	 *
+	 * @param string $ip IP address.
+	 * @param string $range CIDR range.
+	 * @return bool
+	 */
+	private function ip_in_range( $ip, $range ) {
+		list( $subnet, $mask ) = explode( '/', $range );
+		$ip_long = ip2long( $ip );
+		$subnet_long = ip2long( $subnet );
+		$mask_long = -1 << ( 32 - (int) $mask );
+		$subnet_long &= $mask_long;
+		return ( $ip_long & $mask_long ) === $subnet_long;
+	}
+
+	/**
+	 * Get country from browser Accept-Language header
+	 *
+	 * @return array
+	 */
+	private function get_country_from_browser_language() {
+		$country = null;
+		$country_name = null;
+
+		// Get Accept-Language header
+		if ( isset( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ) {
+			$accept_language = sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) );
+
+			// Parse Accept-Language header (e.g., "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")
+			// Extract the first language code
+			if ( preg_match( '/^([a-z]{2})-([A-Z]{2})/', $accept_language, $matches ) ) {
+				// Full locale format (e.g., "fr-FR")
+				$country = strtoupper( $matches[2] );
+				$country_name = $this->get_country_name( $country );
+			} elseif ( preg_match( '/^([a-z]{2})/', $accept_language, $matches ) ) {
+				// Language code only (e.g., "fr")
+				// Map common language codes to countries
+				$lang_to_country = array(
+					'fr' => 'FR',
+					'de' => 'DE',
+					'es' => 'ES',
+					'it' => 'IT',
+					'pt' => 'PT',
+					'nl' => 'NL',
+					'pl' => 'PL',
+					'ru' => 'RU',
+					'ja' => 'JP',
+					'zh' => 'CN',
+					'ko' => 'KR',
+					'ar' => 'SA',
+					'en' => 'US',
+				);
+
+				$lang = $matches[1];
+				if ( isset( $lang_to_country[ $lang ] ) ) {
+					$country = $lang_to_country[ $lang ];
+					$country_name = $this->get_country_name( $country );
+				}
+			}
+		}
+
+		return array(
+			'country'      => $country,
+			'country_name' => $country_name,
+			'region'       => null,
+			'city'         => null,
+			'timezone'     => null,
+			'source'       => 'browser_language',
+		);
+	}
+
+	/**
+	 * Get post analytics data
+	 *
+	 * @param string $post_url Post URL.
+	 * @param string $range Date range.
+	 * @return array
+	 */
+	private function get_post_analytics( $post_url, $range ) {
+		global $wpdb;
+
+		// Validate range parameter
+		$allowed_ranges = array( '7d', '30d', '90d' );
+		if ( ! in_array( $range, $allowed_ranges, true ) ) {
+			$range = '7d';
+		}
+
+		// Build complete SQL based on validated range to avoid NotPrepared warnings
+		switch ( $range ) {
+			case '30d':
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as total_pageviews,
+							AVG(pv.time_on_page) as avg_time_on_page,
+							AVG(pv.scroll_depth) as avg_scroll_depth
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+			case '90d':
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as total_pageviews,
+							AVG(pv.time_on_page) as avg_time_on_page,
+							AVG(pv.scroll_depth) as avg_scroll_depth
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+			case '7d':
+			default:
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as total_pageviews,
+							AVG(pv.time_on_page) as avg_time_on_page,
+							AVG(pv.scroll_depth) as avg_scroll_depth
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+		}
+
+		return $results[0];
+	}
+
+	/**
+	 * Get post timeseries data
+	 *
+	 * @param string $post_url Post URL.
+	 * @param string $range Date range.
+	 * @return array
+	 */
+	private function get_post_timeseries( $post_url, $range ) {
+		global $wpdb;
+
+		// Validate range parameter
+		$allowed_ranges = array( '7d', '30d', '90d' );
+		if ( ! in_array( $range, $allowed_ranges, true ) ) {
+			$range = '7d';
+		}
+
+		// Build complete SQL based on validated range to avoid NotPrepared warnings
+		switch ( $range ) {
+			case '30d':
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							DATE(pv.view_time) as period,
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as pageviews
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+						GROUP BY period ORDER BY period ASC",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+			case '90d':
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							WEEK(pv.view_time, 1) as period,
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as pageviews
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)
+						GROUP BY period ORDER BY period ASC",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+			case '7d':
+			default:
+				$results = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT
+							DATE(pv.view_time) as period,
+							COUNT(DISTINCT pv.session_id) as unique_sessions,
+							COUNT(pv.id) as pageviews
+						FROM {$wpdb->prefix}optibehavior_pageviews pv
+						WHERE pv.url LIKE %s
+						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+						GROUP BY period ORDER BY period ASC",
+						'%' . $post_url . '%'
+					)
+				);
+				break;
+		}
+
+		return $results;
+	}
+
+	/**
+	 * Get date condition for SQL queries
+	 *
+	 * @param string $range Date range.
+	 * @return string Safe hardcoded SQL fragment.
+	 */
+	private function get_date_condition( $range ) {
+		// Whitelist of allowed date conditions - returns only hardcoded SQL fragments
+		$allowed_conditions = array(
+			'7d'  => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)',
+			'30d' => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)',
+			'90d' => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)',
+		);
+
+		// Return whitelisted condition or default
+		return isset( $allowed_conditions[ $range ] ) ? $allowed_conditions[ $range ] : $allowed_conditions['7d'];
+	}
+
+	/**
+	 * Get GROUP BY period for SQL queries
+	 *
+	 * @param string $range Date range.
+	 * @return string Safe hardcoded SQL fragment.
+	 */
+	private function get_group_by_period( $range ) {
+		// Whitelist of allowed GROUP BY clauses - returns only hardcoded SQL fragments
+		$allowed_group_by = array(
+			'7d'  => 'DATE(pv.view_time)',
+			'30d' => 'DATE(pv.view_time)',
+			'90d' => 'WEEK(pv.view_time, 1)',
+		);
+
+		// Return whitelisted GROUP BY or default
+		return isset( $allowed_group_by[ $range ] ) ? $allowed_group_by[ $range ] : $allowed_group_by['7d'];
+	}
+
+	/**
+	 * Handle session start data from recorder
+	 */
+	private function handle_recorder_session_start( $data, $session_id ) {
+		global $wpdb;
+		$debug_manager = $this->core->get_debug_manager();
+		$analytics = $this->core->get_analytics();
+
+		$debug_manager->log( 'Handling session start for session: ' . $session_id, 'debug', 'ajax' );
+
+		// Get visitor ID
+		$visitor_id = isset( $data['visitorId'] ) ? $data['visitorId'] : ( isset( $data['visitor_id'] ) ? $data['visitor_id'] : null );
+
+		if ( ! $visitor_id ) {
+			$debug_manager->log( 'No visitor ID found in session start data', 'warning', 'ajax' );
+			wp_send_json_error( __( 'No visitor ID', 'opti-behavior' ) );
+			return;
+		}
+
+		// Extract location data from client
+		$location_data = isset( $data['location'] ) ? $data['location'] : array();
+		$country = isset( $location_data['country'] ) ? strtoupper( $location_data['country'] ) : null;
+		$country_name = isset( $location_data['country_name'] ) ? $location_data['country_name'] : null;
+		$region = isset( $location_data['region'] ) ? $location_data['region'] : null;
+		$city = isset( $location_data['city'] ) ? $location_data['city'] : null;
+		$timezone = isset( $location_data['timezone'] ) ? $location_data['timezone'] : null;
+
+		// Try server-side IP geolocation only if client didn't provide valid country data
+		// Don't override client-side detection with 'UN' for local IPs
+		if ( empty( $country ) || $country === 'UN' ) {
+			$ip = $this->get_client_ip();
+			$geo_data = $this->geolocate_ip( $ip );
+
+			// Only use geo_data if it provides a valid country (not null, not 'UN')
+			if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
+				$country = $geo_data['country'];
+				$country_name = ! empty( $geo_data['country_name'] ) ? $geo_data['country_name'] : '';
+				$region = ! empty( $geo_data['region'] ) ? $geo_data['region'] : null;
+				$city = ! empty( $geo_data['city'] ) ? $geo_data['city'] : null;
+				$timezone = ! empty( $geo_data['timezone'] ) ? $geo_data['timezone'] : $timezone;
+			} elseif ( $geo_data['source'] === 'local' ) {
+				// For local/private IPs, try to detect from browser Accept-Language header
+				$detected = $this->detect_country_from_browser();
+				if ( ! empty( $detected['country'] ) && $detected['country'] !== 'UN' ) {
+					$country = $detected['country'];
+					$country_name = $detected['country_name'];
+					$region = $detected['region'];
+					$city = $detected['city'];
+				}
+			}
+		}
+
+		// If country code exists but country_name is empty, resolve it from the code
+		if ( ! empty( $country ) && empty( $country_name ) && $country !== 'UN' ) {
+			$country_name = $this->get_country_name( $country );
+		}
+
+		// Final fallback: if still no valid country, don't store 'UN' - leave as null
+		// This allows the system to retry detection on next visit
+		if ( empty( $country ) || $country === 'UN' ) {
+			$country = null;
+			$country_name = null;
+		}
+
+		// Create or update visitor record
+		$visitor_data = array(
+			'id'           => $visitor_id,
+			'first_visit'  => current_time( 'mysql' ),
+			'last_visit'   => current_time( 'mysql' ),
+			'visit_count'  => 1,
+			'device_type'  => isset( $data['device']['deviceType'] ) ? $data['device']['deviceType'] : 'unknown',
+			'browser'      => isset( $data['device']['browser'] ) ? $data['device']['browser'] : 'unknown',
+			'os'           => isset( $data['device']['os'] ) ? $data['device']['os'] : 'unknown',
+			'country'      => $country,
+			'country_name' => $country_name,
+			'region'       => $region,
+			'city'         => $city,
+			'timezone'     => $timezone,
+		);
+
+		// Check if visitor exists
+		$existing_visitor = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+			$visitor_id
+		) );
+
+		if ( $existing_visitor ) {
+			// Update existing visitor with location data if available
+			$update_data = array(
+				'last_visit'   => current_time( 'mysql' ),
+				'visit_count'  => $existing_visitor->visit_count + 1,
+			);
+			$update_format = array( '%s', '%d' );
+
+			// Add location data to update if available
+			if ( $country ) {
+				$update_data['country'] = $country;
+				$update_data['country_name'] = $country_name;
+				$update_data['region'] = $region;
+				$update_data['city'] = $city;
+				$update_data['timezone'] = $timezone;
+				$update_format = array_merge( $update_format, array( '%s', '%s', '%s', '%s', '%s' ) );
+			}
+
+			$wpdb->update(
+				"{$wpdb->prefix}optibehavior_visitors",
+				$update_data,
+				array( 'id' => $visitor_id ),
+				$update_format,
+				array( '%s' )
+			);
+		} else {
+			// Insert new visitor
+			$wpdb->insert(
+				"{$wpdb->prefix}optibehavior_visitors",
+				$visitor_data,
+				array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+			);
+		}
+
+		// Create or update session record
+		$session_url = isset( $data['url'] ) ? $data['url'] : ( isset( $data['entry_page'] ) ? $data['entry_page'] : '' );
+		$session_title = isset( $data['title'] ) ? $data['title'] : '';
+
+		// Check if session already exists
+		$existing_session = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+			$session_id
+		) );
+
+		if ( $existing_session ) {
+			// Update existing session (update end_time to track activity)
+			$wpdb->update(
+				"{$wpdb->prefix}optibehavior_sessions",
+				array(
+					'end_time' => current_time( 'mysql' ),
+				),
+				array( 'id' => $session_id ),
+				array( '%s' ),
+				array( '%s' )
+			);
+			$debug_manager->log( 'Session updated (existing session): ' . $session_id, 'debug', 'ajax' );
+		} else {
+			// Insert new session
+			$session_data = array(
+				'id'         => $session_id,
+				'visitor_id' => $visitor_id,
+				'start_time' => current_time( 'mysql' ),
+				'referrer'   => isset( $data['referrer'] ) ? $data['referrer'] : '',
+				'entry_page' => $session_url,
+				'ip'         => $this->get_client_ip(),
+			);
+
+			$wpdb->insert(
+				"{$wpdb->prefix}optibehavior_sessions",
+				$session_data,
+				array( '%s', '%s', '%s', '%s', '%s', '%s' )
+			);
+			$debug_manager->log( 'New session created: ' . $session_id, 'debug', 'ajax' );
+		}
+
+		// Create initial pageview record so real-time visitors always have a page title
+		if ( ! empty( $session_url ) ) {
+			$page_id = $analytics->get_or_create_page_id( $session_url, $session_title );
+
+			// Use ensure_pageview_exists to avoid duplicates
+			$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $session_url, $session_title );
+
+			$debug_manager->log( 'Initial pageview ensured for session start', 'debug', 'ajax' );
+		}
+
+		$debug_manager->log( 'Session start processed successfully', 'debug', 'ajax' );
+		wp_send_json_success( __( 'Session started', 'opti-behavior' ) );
+	}
+
+	/**
+	 * Handle events data from recorder
+	 */
+	private function handle_recorder_events( $data, $session_id ) {
+		global $wpdb;
+		$debug_manager = $this->core->get_debug_manager();
+		$analytics = $this->core->get_analytics();
+
+		$debug_manager->log( 'Handling events for session: ' . $session_id, 'debug', 'ajax' );
+
+		if ( ! isset( $data['events'] ) || ! is_array( $data['events'] ) ) {
+			$debug_manager->log( 'No events array found', 'warning', 'ajax' );
+			wp_send_json_error( __( 'No events data', 'opti-behavior' ) );
+			return;
+		}
+
+		$events_processed = 0;
+		foreach ( $data['events'] as $event ) {
+			if ( ! isset( $event['type'] ) ) {
+				continue;
+			}
+
+			// Create page view record for page_load events
+			if ( $event['type'] === 'page_load' && isset( $event['data']['url'] ) ) {
+				$page_id = $analytics->get_or_create_page_id( $event['data']['url'], $event['data']['title'] ?? '' );
+				$visitor_id_for_pageview = isset( $data['visitorId'] ) ? $data['visitorId'] : '';
+
+				// Use ensure_pageview_exists to avoid duplicates
+				$this->ensure_pageview_exists( $session_id, $visitor_id_for_pageview, $page_id, $event['data']['url'], $event['data']['title'] ?? '' );
+
+				// Update session page_views count
+				$wpdb->query( $wpdb->prepare(
+					"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
+					$session_id
+				) );
+
+				// Update bounce status: if page_views > 1, it's not a bounce
+				// This ensures bounce is correctly set to 0 when user views multiple pages
+				$updated_page_views = $wpdb->get_var( $wpdb->prepare(
+					"SELECT page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+					$session_id
+				) );
+
+				if ( $updated_page_views > 1 ) {
+					$wpdb->update(
+						"{$wpdb->prefix}optibehavior_sessions",
+						array( 'is_bounce' => 0 ),
+						array( 'id' => $session_id ),
+						array( '%d' ),
+						array( '%s' )
+					);
+					$debug_manager->log( 'Bounce status updated to 0 for multi-page session: ' . $session_id, 'debug', 'ajax' );
+				}
+
+				$debug_manager->log( 'Page view recorded and session page_views incremented for session: ' . $session_id, 'debug', 'ajax' );
+			}
+
+			// Handle click events for heatmaps
+			if ( $event['type'] === 'click' && isset( $event['data']['x'], $event['data']['y'] ) ) {
+				$current_url = isset( $event['data']['url'] ) ? $event['data']['url'] : ( isset( $data['url'] ) ? $data['url'] : '' );
+				if ( empty( $current_url ) ) {
+					$current_url = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+				}
+
+				if ( ! empty( $current_url ) ) {
+					$page_id = $analytics->get_or_create_page_id( $current_url, $event['data']['title'] ?? '' );
+
+					// Determine if mobile or desktop based on screen width or user agent
+					$is_mobile = false;
+					if ( isset( $event['data']['screenWidth'] ) ) {
+						$is_mobile = $event['data']['screenWidth'] <= 768;
+					} else {
+						// Fallback to user agent detection
+						$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+						$is_mobile = preg_match( '/Mobile|Android|iPhone|iPad/', $user_agent );
+					}
+
+					// Use the same event constants as the original system
+					$event_type = $is_mobile ? 0x11 : 0x10; // CLICK_MOBILE : CLICK_PC
+
+					// Extract raw pixel values and document dimensions
+					$raw_x    = isset( $event['data']['x'] ) ? intval( $event['data']['x'] ) : 0;
+					$raw_y    = isset( $event['data']['y'] ) ? intval( $event['data']['y'] ) : 0;
+					$doc_w    = isset( $event['data']['screenWidth'] ) ? intval( $event['data']['screenWidth'] ) : 1920;
+					$doc_h    = isset( $event['data']['screenHeight'] ) ? intval( $event['data']['screenHeight'] ) : 1080;
+
+					// Compute normalized coordinates to make clicks consistent across screen sizes
+					$x_norm = ( $doc_w > 0 ) ? ( $raw_x / $doc_w ) : null;
+					$y_norm = ( $doc_h > 0 ) ? ( $raw_y / $doc_h ) : null;
+
+					$click_data = array(
+						'page_id'         => $page_id,
+						'page_id2'        => $page_id,
+						'session_id'      => $session_id,
+						'event'           => $event_type,
+						'x'               => $raw_x,
+						'y'               => $raw_y,
+						'width'           => $doc_w,
+						'height'          => $doc_h,
+						'x_normalized'    => is_null( $x_norm ) ? null : (float) $x_norm,
+						'y_normalized'    => is_null( $y_norm ) ? null : (float) $y_norm,
+						'viewport_width'  => isset( $event['data']['viewportWidth'] ) ? intval( $event['data']['viewportWidth'] ) : null,
+						'viewport_height' => isset( $event['data']['viewportHeight'] ) ? intval( $event['data']['viewportHeight'] ) : null,
+						'element_tag'     => isset( $event['data']['element']['tagName'] ) ? $event['data']['element']['tagName'] : null,
+						'element_id'      => isset( $event['data']['element']['id'] ) ? $event['data']['element']['id'] : null,
+						'element_class'   => isset( $event['data']['element']['className'] ) ? $event['data']['element']['className'] : null,
+						'insert_at'       => current_time( 'mysql' ),
+					);
+
+					// Check storage mode - only save to database if database storage is enabled
+					$file_storage = $this->core->get_file_storage();
+					$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+
+					if ( $storage_settings['storage_mode'] === 'database' ) {
+						// Database storage mode - save to database
+						$result = $wpdb->insert(
+							"{$wpdb->prefix}optibehavior_events",
+							$click_data,
+							array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%f', '%f', '%d', '%d', '%s', '%s', '%s', '%s' )
+						);
+
+						if ( $result === false ) {
+							$debug_manager->log( 'Click event insert failed - Error: ' . $wpdb->last_error, 'error', 'ajax' );
+							$debug_manager->log( 'Failed query: ' . $wpdb->last_query, 'error', 'ajax' );
+						} else {
+							$debug_manager->log( 'Click event recorded successfully - ID: ' . $wpdb->insert_id . ' X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
+						}
+
+						$debug_manager->log( 'Click event recorded - X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
+					} else {
+						// File storage mode - add to buffer for batch processing
+						$this->events_buffer[] = array(
+							'page_id'     => $page_id,
+							'session_id'  => $session_id,
+							'event'       => $event_type,
+							'x'           => $raw_x,
+							'y'           => $raw_y,
+							'width'       => $doc_w,
+							'height'      => $doc_h,
+							'insert_at'   => current_time( 'mysql' ),
+							'event_type'  => $is_mobile ? 'click_mobile' : 'click_pc',
+						);
+
+						// Flush buffer if it reaches batch size
+						$batch_size = isset( $storage_settings['batch_size'] ) ? intval( $storage_settings['batch_size'] ) : 50;
+						if ( count( $this->events_buffer ) >= $batch_size ) {
+							$this->flush_events_buffer();
+						}
+
+						$debug_manager->log( 'Click event buffered for file storage - X:' . $raw_x . ' Y:' . $raw_y . ' Event:' . $event_type, 'debug', 'ajax' );
+					}
+				}
+			}
+
+			// Handle scroll events for scroll depth tracking
+			if ( $event['type'] === 'scroll' && isset( $event['data']['scrollY'], $event['data']['scrollHeight'] ) ) {
+				$current_url = isset( $event['data']['url'] ) ? $event['data']['url'] : ( isset( $data['url'] ) ? $data['url'] : '' );
+				if ( empty( $current_url ) ) {
+					$current_url = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+				}
+
+				if ( ! empty( $current_url ) ) {
+					$page_id = $analytics->get_or_create_page_id( $current_url, $event['data']['title'] ?? '' );
+
+					// Calculate scroll depth percentage
+					$scroll_depth = 0;
+					if ( isset( $event['data']['scrollHeight'] ) && $event['data']['scrollHeight'] > 0 ) {
+						$scroll_position = $event['data']['scrollY'] + ( $event['data']['clientHeight'] ?? 0 );
+						$scroll_depth = min( 100, ( $scroll_position / $event['data']['scrollHeight'] ) * 100 );
+					}
+
+					// Update the pageview record with the latest scroll depth
+					$wpdb->update(
+						"{$wpdb->prefix}optibehavior_pageviews",
+						array( 'scroll_depth' => intval( $scroll_depth ) ),
+						array(
+							'session_id' => $session_id,
+							'page_id' => $page_id
+						),
+						array( '%d' ),
+						array( '%s', '%d' )
+					);
+
+					$debug_manager->log( 'Scroll depth updated - ' . intval( $scroll_depth ) . '%', 'debug', 'ajax' );
+				}
+			}
+
+			// Handle session end events for duration calculation
+			if ( $event['type'] === 'page_unload' || $event['type'] === 'session_inactive' ) {
+				$duration = 0;
+
+				// First try: use timeOnPage from JavaScript if available
+				if ( isset( $event['data']['timeOnPage'] ) ) {
+					$duration = intval( $event['data']['timeOnPage'] / 1000 ); // Convert ms to seconds
+				}
+
+				// Fallback: calculate duration from database timestamps if JS data is missing or unrealistic
+				if ( $duration <= 0 || $duration > 7200 ) { // If no duration or > 2 hours (unrealistic)
+					$session_start = $wpdb->get_var( $wpdb->prepare(
+						"SELECT start_time FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+						$session_id
+					) );
+
+					if ( $session_start ) {
+						$duration = intval( $wpdb->get_var( $wpdb->prepare(
+							"SELECT TIMESTAMPDIFF(SECOND, %s, NOW())",
+							$session_start
+						) ) );
+
+						// Cap duration at 2 hours for realistic values
+						$duration = min( $duration, 7200 );
+					}
+				}
+
+				// Calculate bounce rate - session is a bounce if it's a single-page session
+				// Standard definition: A bounce is when a visitor views only one page
+				$is_bounce = 0;
+
+				// Get the page_views count from the session record
+				$pageview_count = $wpdb->get_var( $wpdb->prepare(
+					"SELECT page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+					$session_id
+				) );
+
+				// It's a bounce if only one page was viewed
+				if ( $pageview_count <= 1 ) {
+					$is_bounce = 1;
+				}
+
+				// Update session duration and bounce status
+				$wpdb->update(
+					"{$wpdb->prefix}optibehavior_sessions",
+					array(
+						'duration' => $duration,
+						'is_bounce' => $is_bounce,
+						'end_time' => current_time( 'mysql' )
+					),
+					array( 'id' => $session_id ),
+					array( '%d', '%d', '%s' ),
+					array( '%s' )
+				);
+
+				// Record a synthetic "Left page" exit when there was no outbound click for this page in this session
+				if ( $event['type'] === 'page_unload' && isset( $event['data']['url'] ) && ! empty( $event['data']['url'] ) ) {
+					$current_url = $event['data']['url'];
+					$page_id_for_exit = $analytics->get_or_create_page_id( $current_url, $event['data']['title'] ?? '' );
+					if ( $page_id_for_exit ) {
+						// If client hinted an explicit exit (e.g., link click), skip synthetic 'Left page'
+						if ( isset( $_COOKIE['optibehavior_exit'] ) && $_COOKIE['optibehavior_exit'] === '1' ) {
+							// Do nothing; outbound/new-tab/internal navigation already recorded as exit
+						} else {
+							// Race-condition guard: give a brief window for an outbound_click to arrive first
+							$has_recent_outbound = 0;
+							for ( $attempt = 0; $attempt < 20; $attempt++ ) { // up to ~2s total
+								$has_recent_outbound = intval( $wpdb->get_var( $wpdb->prepare(
+									"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_outbound_clicks WHERE session_id = %s AND page_id = %d AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)",
+									$session_id,
+									$page_id_for_exit
+								) ) );
+								if ( $has_recent_outbound > 0 ) {
+									break; // outbound arrived; don't create synthetic left
+								}
+								usleep( 100000 ); // 100ms
+							}
+							if ( $has_recent_outbound === 0 ) {
+								// De-duplicate: avoid inserting multiple 'Left page' rows for same session+page within 2 minutes
+								$has_recent_left = intval( $wpdb->get_var( $wpdb->prepare(
+									"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_outbound_clicks WHERE session_id = %s AND page_id = %d AND target_url = 'Left page' AND created_at >= DATE_SUB(NOW(), INTERVAL 2 MINUTE)",
+									$session_id,
+									$page_id_for_exit
+								) ) );
+								if ( $has_recent_left === 0 ) {
+									$wpdb->insert(
+										"{$wpdb->prefix}optibehavior_outbound_clicks",
+										array(
+											'session_id'  => $session_id,
+											'page_id'     => $page_id_for_exit,
+											'source_url'  => $current_url,
+											'target_url'  => 'Left page',
+											'click_type'  => 'left',
+											'created_at'  => current_time( 'mysql' ),
+										),
+										array( '%s', '%d', '%s', '%s', '%s', '%s' )
+									);
+								}
+							}
+						}
+					}
+				}
+
+				$debug_manager->log( 'Session updated - Duration: ' . $duration . 's, Bounce: ' . $is_bounce, 'debug', 'ajax' );
+			}
+
+			$events_processed++;
+		}
+
+		$debug_manager->log( 'Processed ' . $events_processed . ' events', 'debug', 'ajax' );
+		/* translators: %d: number of events processed */
+		wp_send_json_success( sprintf( __( 'Events processed: %d', 'opti-behavior' ), $events_processed ) );
+	}
+
+	/**
+	 * Handle page load data from recorder
+	 */
+	private function handle_recorder_page_load( $data, $session_id ) {
+		global $wpdb;
+		$debug_manager = $this->core->get_debug_manager();
+		$analytics = $this->core->get_analytics();
+
+		$debug_manager->log( 'Handling page load for session: ' . $session_id, 'debug', 'ajax' );
+
+		if ( ! isset( $data['url'] ) ) {
+			$debug_manager->log( 'No URL found in page load data', 'warning', 'ajax' );
+			wp_send_json_error( __( 'No URL provided', 'opti-behavior' ) );
+			return;
+		}
+
+		$page_id = $analytics->get_or_create_page_id( $data['url'], $data['title'] ?? '' );
+
+		$pageview_data = array(
+			'session_id' => $session_id,
+			'visitor_id' => isset( $data['visitorId'] ) ? $data['visitorId'] : '',
+			'page_id'    => $page_id,
+			'url'        => $data['url'],
+			'title'      => $data['title'] ?? '',
+			'view_time'  => current_time( 'mysql' ),
+		);
+
+		$wpdb->insert(
+			"{$wpdb->prefix}optibehavior_pageviews",
+			$pageview_data,
+			array( '%s', '%s', '%d', '%s', '%s', '%s' )
+		);
+
+		$debug_manager->log( 'Page load processed successfully', 'debug', 'ajax' );
+		wp_send_json_success( __( 'Page load recorded', 'opti-behavior' ) );
+	}
+
+	/**
+	 * Handle referrer tracking data
+	 *
+	 * @param array  $data Session data.
+	 * @param string $session_id Session ID.
+	 */
+	private function handle_referrer_tracking( $data, $session_id ) {
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'Processing referrer tracking', 'debug', 'ajax' );
+
+		$analytics = $this->core->get_analytics();
+		$session = $this->core->get_session();
+
+		// Get or create page ID for the entry URL
+		$page_id = $analytics->get_or_create_page_id( $data['entryUrl'], '' );
+
+		$referrer_data = array(
+			'session_id'   => $session_id,
+			'page_id'      => $page_id,
+			'entry_url'    => $data['entryUrl'],
+			'referrer_url' => isset( $data['referrerUrl'] ) ? $data['referrerUrl'] : null,
+			'utm_source'   => isset( $data['utmSource'] ) ? $data['utmSource'] : null,
+			'utm_medium'   => isset( $data['utmMedium'] ) ? $data['utmMedium'] : null,
+			'utm_campaign' => isset( $data['utmCampaign'] ) ? $data['utmCampaign'] : null,
+			'utm_term'     => isset( $data['utmTerm'] ) ? $data['utmTerm'] : null,
+			'utm_content'  => isset( $data['utmContent'] ) ? $data['utmContent'] : null,
+		);
+
+		$session->track_referrer( $referrer_data );
+
+		$debug_manager->log( 'Referrer tracking processed successfully', 'debug', 'ajax' );
+	}
+
+	/**
+	 * Handle outbound click data
+	 *
+	 * @param array  $data Session data.
+	 * @param string $session_id Session ID.
+	 */
+	private function handle_outbound_click( $data, $session_id ) {
+		$analytics = $this->core->get_analytics();
+		$session = $this->core->get_session();
+
+		// Get or create page ID for the source URL
+		$page_id = $analytics->get_or_create_page_id( $data['sourceUrl'], '' );
+
+		$click_data = array(
+			'session_id'    => $session_id,
+			'page_id'       => $page_id,
+			'source_url'    => $data['sourceUrl'],
+			'target_url'    => $data['targetUrl'],
+			'element_tag'   => isset( $data['elementTag'] ) ? $data['elementTag'] : null,
+			'element_id'    => isset( $data['elementId'] ) ? $data['elementId'] : null,
+			'element_class' => isset( $data['elementClass'] ) ? $data['elementClass'] : null,
+			'element_text'  => isset( $data['elementText'] ) ? $data['elementText'] : null,
+			'x'             => isset( $data['x'] ) ? intval( $data['x'] ) : null,
+			'y'             => isset( $data['y'] ) ? intval( $data['y'] ) : null,
+		);
+
+		$session->track_outbound_click( $click_data );
+	}
+
+	/**
+	 * Get country name from country code (ISO alpha-2)
+	 */
+	private function get_country_name( $country_code ) {
+		$country_code = strtoupper( trim( (string) $country_code ) );
+		$countries = array(
+			'AF' => 'Afghanistan', 'AL' => 'Albania', 'DZ' => 'Algeria', 'AS' => 'American Samoa',
+			'AD' => 'Andorra', 'AO' => 'Angola', 'AI' => 'Anguilla', 'AQ' => 'Antarctica',
+			'AG' => 'Antigua and Barbuda', 'AR' => 'Argentina', 'AM' => 'Armenia', 'AW' => 'Aruba',
+			'AU' => 'Australia', 'AT' => 'Austria', 'AZ' => 'Azerbaijan', 'BS' => 'Bahamas',
+			'BH' => 'Bahrain', 'BD' => 'Bangladesh', 'BB' => 'Barbados', 'BY' => 'Belarus',
+			'BE' => 'Belgium', 'BZ' => 'Belize', 'BJ' => 'Benin', 'BM' => 'Bermuda',
+			'BT' => 'Bhutan', 'BO' => 'Bolivia', 'BA' => 'Bosnia and Herzegovina', 'BW' => 'Botswana',
+			'BR' => 'Brazil', 'BN' => 'Brunei', 'BG' => 'Bulgaria', 'BF' => 'Burkina Faso', 'BI' => 'Burundi',
+			'KH' => 'Cambodia', 'CM' => 'Cameroon', 'CA' => 'Canada', 'CV' => 'Cape Verde',
+			'KY' => 'Cayman Islands', 'CF' => 'Central African Republic', 'TD' => 'Chad', 'CL' => 'Chile',
+			'CN' => 'China', 'CO' => 'Colombia', 'KM' => 'Comoros', 'CG' => 'Congo - Brazzaville',
+			'CD' => 'Congo - Kinshasa', 'CR' => 'Costa Rica', 'CI' => 'Côte d’Ivoire', 'HR' => 'Croatia',
+			'CU' => 'Cuba', 'CY' => 'Cyprus', 'CZ' => 'Czechia', 'DK' => 'Denmark', 'DJ' => 'Djibouti',
+			'DM' => 'Dominica', 'DO' => 'Dominican Republic', 'EC' => 'Ecuador', 'EG' => 'Egypt',
+			'SV' => 'El Salvador', 'GQ' => 'Equatorial Guinea', 'ER' => 'Eritrea', 'EE' => 'Estonia',
+			'ET' => 'Ethiopia', 'FJ' => 'Fiji', 'FI' => 'Finland', 'FR' => 'France', 'GA' => 'Gabon',
+			'GM' => 'Gambia', 'GE' => 'Georgia', 'DE' => 'Germany', 'GH' => 'Ghana', 'GR' => 'Greece',
+			'GD' => 'Grenada', 'GT' => 'Guatemala', 'GN' => 'Guinea', 'GW' => 'Guinea-Bissau', 'GY' => 'Guyana',
+			'HT' => 'Haiti', 'HN' => 'Honduras', 'HK' => 'Hong Kong SAR China', 'HU' => 'Hungary',
+			'IS' => 'Iceland', 'IN' => 'India', 'ID' => 'Indonesia', 'IR' => 'Iran', 'IQ' => 'Iraq',
+			'IE' => 'Ireland', 'IL' => 'Israel', 'IT' => 'Italy', 'JM' => 'Jamaica', 'JP' => 'Japan',
+			'JO' => 'Jordan', 'KZ' => 'Kazakhstan', 'KE' => 'Kenya', 'KI' => 'Kiribati', 'KW' => 'Kuwait',
+			'KG' => 'Kyrgyzstan', 'LA' => 'Laos', 'LV' => 'Latvia', 'LB' => 'Lebanon', 'LS' => 'Lesotho',
+			'LR' => 'Liberia', 'LY' => 'Libya', 'LI' => 'Liechtenstein', 'LT' => 'Lithuania', 'LU' => 'Luxembourg',
+			'MO' => 'Macao SAR China', 'MG' => 'Madagascar', 'MW' => 'Malawi', 'MY' => 'Malaysia', 'MV' => 'Maldives',
+			'ML' => 'Mali', 'MT' => 'Malta', 'MH' => 'Marshall Islands', 'MR' => 'Mauritania', 'MU' => 'Mauritius',
+			'YT' => 'Mayotte', 'MX' => 'Mexico', 'MD' => 'Moldova', 'MC' => 'Monaco', 'MN' => 'Mongolia',
+			'ME' => 'Montenegro', 'MA' => 'Morocco', 'MZ' => 'Mozambique', 'MM' => 'Myanmar (Burma)',
+			'NA' => 'Namibia', 'NR' => 'Nauru', 'NP' => 'Nepal', 'NL' => 'Netherlands', 'NZ' => 'New Zealand',
+			'NI' => 'Nicaragua', 'NE' => 'Niger', 'NG' => 'Nigeria', 'NO' => 'Norway', 'OM' => 'Oman',
+			'PK' => 'Pakistan', 'PS' => 'Palestinian Territories', 'PA' => 'Panama', 'PG' => 'Papua New Guinea',
+			'PY' => 'Paraguay', 'PE' => 'Peru', 'PH' => 'Philippines', 'PL' => 'Poland', 'PT' => 'Portugal',
+			'PR' => 'Puerto Rico', 'QA' => 'Qatar', 'RE' => 'Réunion', 'RO' => 'Romania', 'RU' => 'Russia',
+			'RW' => 'Rwanda', 'SA' => 'Saudi Arabia', 'SN' => 'Senegal', 'RS' => 'Serbia', 'SC' => 'Seychelles',
+			'SL' => 'Sierra Leone', 'SG' => 'Singapore', 'SK' => 'Slovakia', 'SI' => 'Slovenia', 'SB' => 'Solomon Islands',
+			'SO' => 'Somalia', 'ZA' => 'South Africa', 'KR' => 'South Korea', 'SS' => 'South Sudan', 'ES' => 'Spain',
+			'LK' => 'Sri Lanka', 'SD' => 'Sudan', 'SR' => 'Suriname', 'SE' => 'Sweden', 'CH' => 'Switzerland', 'SY' => 'Syria',
+			'TW' => 'Taiwan', 'TJ' => 'Tajikistan', 'TZ' => 'Tanzania', 'TH' => 'Thailand', 'TL' => 'Timor-Leste',
+			'TG' => 'Togo', 'TO' => 'Tonga', 'TT' => 'Trinidad and Tobago', 'TN' => 'Tunisia', 'TR' => 'Turkey',
+			'TM' => 'Turkmenistan', 'TC' => 'Turks and Caicos Islands', 'TV' => 'Tuvalu', 'UG' => 'Uganda', 'UA' => 'Ukraine',
+			'AE' => 'United Arab Emirates', 'GB' => 'United Kingdom', 'US' => 'United States', 'UY' => 'Uruguay',
+			'UZ' => 'Uzbekistan', 'VU' => 'Vanuatu', 'VE' => 'Venezuela', 'VN' => 'Vietnam', 'VG' => 'British Virgin Islands',
+			'VI' => 'U.S. Virgin Islands', 'WF' => 'Wallis and Futuna', 'EH' => 'Western Sahara', 'YE' => 'Yemen', 'ZM' => 'Zambia', 'ZW' => 'Zimbabwe'
+		);
+
+		// Fallback: if code not in map, show the code itself (never "Unknown")
+		return isset( $countries[ $country_code ] ) ? $countries[ $country_code ] : ( $country_code ?: 'Other' );
+	}
+
+	/**
+	 * Back-compat wrapper for older code paths
+	 */
+	private function get_country_name_from_code( $code ) {
+		return $this->get_country_name( $code );
+	}
+
+	/**
+	 * Detect country from browser Accept-Language header
+	 * Used as fallback for local/private IPs when client-side detection fails
+	 *
+	 * @return array Country data array
+	 */
+	private function detect_country_from_browser() {
+		$country = null;
+		$country_name = null;
+
+		// Try to get country from Accept-Language header
+		if ( isset( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ) {
+			$accept_lang = sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) );
+
+			// Parse Accept-Language header (e.g., "en-US,en;q=0.9,fr;q=0.8")
+			// Extract the first locale with country code
+			if ( preg_match( '/([a-z]{2})-([A-Z]{2})/', $accept_lang, $matches ) ) {
+				$detected_country = strtoupper( $matches[2] );
+
+				// Validate it's a real country code
+				$detected_name = $this->get_country_name( $detected_country );
+				if ( $detected_name !== 'Unknown' ) {
+					$country = $detected_country;
+					$country_name = $detected_name;
+				}
+			}
+		}
+
+		return array(
+			'country'      => $country,
+			'country_name' => $country_name,
+			'region'       => null,
+			'city'         => null,
+			'timezone'     => null,
+			'source'       => 'browser',
+		);
+	}
+
+	/**
+	 * Recursively sanitize data from json_decode
+	 *
+	 * Sanitizes all string values in a decoded JSON array/object structure.
+	 * Numbers, booleans, and null values are preserved as-is.
+	 *
+	 * @param mixed $data Data to sanitize.
+	 * @return mixed Sanitized data.
+	 */
+	private function sanitize_json_data( $data ) {
+		if ( is_array( $data ) ) {
+			// Recursively sanitize array values
+			return array_map( array( $this, 'sanitize_json_data' ), $data );
+		} elseif ( is_string( $data ) ) {
+			// Sanitize string values
+			// Use sanitize_text_field for most strings
+			// URLs and HTML are handled separately where needed
+			return sanitize_text_field( $data );
+		} else {
+			// Return other types (int, float, bool, null) as-is
+			return $data;
+		}
+	}
+
+}

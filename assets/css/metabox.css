@@ -1,0 +1,245 @@
+/**
+ * Post Editor Metabox Styles
+ *
+ * @package opti-behavior-heatmap
+ * @version 1.0.3
+ */
+
+.optibehavior-card {
+	background: #f7fafc;
+	border: 1px solid #e5e7eb;
+	border-radius: 10px;
+	padding: 14px;
+	transition: box-shadow .2s ease, transform .1s ease;
+}
+
+.optibehavior-card:hover {
+	box-shadow: 0 3px 12px rgba(0,0,0,.06);
+	transform: translateY(-1px);
+}
+
+.optibehavior-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.optibehavior-title h3 {
+	margin: 0;
+	font-weight: 600;
+	font-size: 15px;
+	color: #0f172a;
+}
+
+.optibehavior-muted {
+	opacity: .7;
+	font-size: 12px;
+	margin-bottom: 6px;
+}
+
+.optibehavior-actions a.button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.optibehavior-range {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin: 10px 0;
+}
+
+.optibehavior-range .button {
+	border-radius: 20px;
+}
+
+/* Force horizontal 3-column layout + visible card borders */
+.optibehavior-analytics-grid {
+	display: flex !important;
+	flex-direction: row !important;
+	gap: 16px;
+	width: 100% !important;
+	align-items: stretch;
+}
+
+.optibehavior-analytics-column {
+	flex: 1 1 33.333% !important;
+	width: 33.333% !important;
+	min-width: 0 !important;
+	background: #fff;
+	border: 1px solid #e2e8f0;
+	border-radius: 16px;
+	box-shadow: 0 1px 2px rgba(0,0,0,.04);
+	padding: 24px;
+}
+
+/* Header: icon + title on one line, subtitle below */
+.optibehavior-column-header {
+	display: flex !important;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+	padding: 14px 16px;
+	border-radius: 12px;
+	border-bottom: 1px solid #e5e7eb;
+	text-align: left;
+}
+
+.optibehavior-column-icon {
+	font-size: 20px;
+	margin: 0;
+	align-self: center;
+}
+
+.optibehavior-column-title {
+	margin: 0 0 4px 0;
+}
+
+.optibehavior-column-subtitle {
+	margin: 0;
+	flex-basis: 100%;
+	padding-left: 42px;
+}
+
+.optibehavior-behavior-stats {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+}
+
+.optibehavior-behavior-stat {
+	padding: 14px 12px;
+	background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(0,0,0,.03);
+}
+
+@media (max-width: 480px) {
+	.optibehavior-analytics-grid {
+		flex-direction: column !important;
+	}
+
+	.optibehavior-analytics-column {
+		width: 100% !important;
+		flex: none !important;
+	}
+
+	.optibehavior-behavior-stats {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Controls row (inline overrides to ensure WP admin loads styles) */
+.optibehavior-controls-row {
+	border-top: 1px solid #e5e7eb;
+	padding: 16px 24px;
+}
+
+.optibehavior-heatmap-controls {
+	display: flex !important;
+	align-items: center;
+	gap: 14px 18px;
+	flex-wrap: wrap;
+}
+
+.optibehavior-heatmap-links {
+	display: inline-flex;
+	gap: 12px;
+	white-space: nowrap;
+}
+
+.optibehavior-heatmap-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+	color: #fff;
+	border-radius: 999px;
+	text-decoration: none;
+	border: 1px solid rgba(37,99,235,.25);
+	box-shadow: 0 2px 4px rgba(59,130,246,.2);
+}
+
+.optibehavior-heatmap-link:hover {
+	transform: translateY(-1px);
+	filter: brightness(.98);
+}
+
+.optibehavior-time-filters {
+	display: inline-flex;
+	gap: 8px;
+	white-space: nowrap;
+	background: #fff;
+	padding: 6px;
+	border-radius: 16px;
+	border: 1px solid #e2e8f0;
+	box-shadow: 0 1px 2px rgba(0,0,0,.04);
+}
+
+.optibehavior-time-filter {
+	padding: 6px 12px;
+	border-radius: 12px;
+	color: #64748b;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.optibehavior-time-filter.active {
+	background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+	color: #fff;
+}
+
+/* Scrollable list styling */
+.optibehavior-scroll-area {
+	overflow-y: auto;
+	overflow-x: hidden;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	border-radius: 10px;
+	padding: 6px;
+	background: #ffffff;
+	max-height: 260px;
+	box-sizing: border-box;
+	scrollbar-gutter: stable both-edges;
+}
+
+.optibehavior-scroll-area::-webkit-scrollbar {
+	width: 8px;
+}
+
+.optibehavior-scroll-area::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.optibehavior-entry-column .optibehavior-scroll-area::-webkit-scrollbar-thumb {
+	background: #93c5fd;
+	border-radius: 8px;
+}
+
+.optibehavior-exit-column .optibehavior-scroll-area::-webkit-scrollbar-thumb {
+	background: #86efac;
+	border-radius: 8px;
+}
+
+.optibehavior-list {
+	display: grid;
+	gap: 8px;
+}
+
+.optibehavior-url {
+	font-size: 10px;
+	color: #0f172a;
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: block;
+	box-sizing: border-box;
+	max-width: calc(100% - 12px);
+	padding-right: 12px;
+}

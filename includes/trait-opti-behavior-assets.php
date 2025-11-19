@@ -1,0 +1,421 @@
+<?php
+/**
+ * Assets Management Trait
+ *
+ * Handles asset enqueuing and script/style management.
+ *
+ * @package Opti_Behavior
+ * @version 1.0.3
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Assets Trait
+ *
+ * Provides asset management functionality.
+ *
+ * @since 1.0.0
+ */
+trait Opti_Behavior_Assets_Trait {
+	/**
+	 * Enqueue dashboard assets.
+	 *
+	 * @since 1.0.0
+	 * @param string $hook_suffix Current admin page hook suffix.
+	 */
+	private function enqueue_dashboard_assets_impl( $hook_suffix ) {
+        // Enqueue admin menu styles globally on all admin pages (includes menu icon sizing)
+        wp_enqueue_style(
+            'opti-behavior-admin-menu',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-menu.css',
+            array(),
+            '2.0.5' // Version bump to force cache refresh for emoji icons
+        );
+
+        // Only load plugin-specific assets on plugin pages
+        if ( strpos( $hook_suffix, 'opti-behavior-' ) === false ) {
+            return;
+        }
+
+        // Enqueue Lucide Icons (bundled locally, MIT licensed)
+        wp_enqueue_script( 'lucide-icons', OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/lucide.min.js', array(), OPTI_BEHAVIOR_HEATMAP_VERSION, true );
+
+        // Enqueue Chart.js (bundled locally, MIT licensed) - Updated to v4.5.0
+        wp_enqueue_script( 'chart-js', OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/chart.umd.min.js', array(), OPTI_BEHAVIOR_HEATMAP_VERSION, true );
+
+        // Load Leaflet early (in head) so the map shows immediately (bundled locally, BSD-2-Clause licensed)
+        wp_enqueue_style( 'leaflet', OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/leaflet.min.css', array(), OPTI_BEHAVIOR_HEATMAP_VERSION );
+        wp_enqueue_script( 'leaflet', OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/leaflet.min.js', array(), OPTI_BEHAVIOR_HEATMAP_VERSION, false );
+
+        // Enqueue Leaflet configuration script (moved to external file: assets/js/leaflet-config.js)
+        wp_enqueue_script(
+            'opti-behavior-leaflet-config',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/leaflet-config.js',
+            array( 'leaflet' ),
+            OPTI_BEHAVIOR_HEATMAP_VERSION,
+            false // Load in head after Leaflet
+        );
+
+        // Pass Leaflet image path to JavaScript
+        wp_localize_script(
+            'opti-behavior-leaflet-config',
+            'opti_behaviorLeafletConfig',
+            array(
+                'imagePath' => OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'images/leaflet/',
+            )
+        );
+
+        // Enqueue dashboard styles
+        wp_enqueue_style(
+            'opti-behavior-dashboard',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/dashboard.css',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION // Version bump to force cache refresh for Top Countries native scrollbar (same as Bot Traffic)
+        );
+
+        // Enqueue main plugin styles (includes toggle switches, etc.)
+        wp_enqueue_style(
+            'opti-behavior-style',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/style.css',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION // Version bump to force cache refresh
+        );
+
+        // Enqueue admin utility styles (loading states, forms, etc.)
+        wp_enqueue_style(
+            'opti-behavior-admin-utilities',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-utilities.css',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION
+        );
+
+        // Enqueue admin utility scripts (confirmation dialogs, etc.)
+        wp_enqueue_script(
+            'opti-behavior-admin-utilities',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/admin-utilities.js',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION,
+            true
+        );
+
+        // Initialize Lucide Icons after page load
+        wp_add_inline_script(
+            'lucide-icons',
+            'document.addEventListener("DOMContentLoaded", function() {
+                if (typeof lucide !== "undefined") {
+                    lucide.createIcons();
+                }
+            });'
+        );
+
+        // Add modern sessions styles only for sessions page
+        if ( strpos( $hook_suffix, 'opti-behavior-sessions' ) !== false ) {
+            wp_enqueue_style(
+                'opti-behavior-sessions',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/sessions.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
+        // Add modern heatmaps styles for heatmaps page
+        if ( strpos( $hook_suffix, 'opti-behavior-heatmaps' ) !== false ) {
+            wp_enqueue_style(
+                'opti-behavior-heatmaps',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/heatmaps.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+            // Enqueue mobile simulator script from external file
+            wp_enqueue_script(
+                'opti-behavior-mobile-simulator',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/mobile-simulator.js',
+                array(), // No dependencies
+                OPTI_BEHAVIOR_HEATMAP_VERSION, // Version bump to force cache refresh for mobile parameter stripping fix
+                true
+            );
+            // Enqueue heatmaps page scripts from external file
+            wp_enqueue_script(
+                'opti-behavior-heatmaps',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/heatmaps.js',
+                array(), // No dependencies
+                OPTI_BEHAVIOR_HEATMAP_VERSION,
+                true
+            );
+        }
+
+        // Add AI Insights styles for AI Insights page
+        if ( strpos( $hook_suffix, 'opti-behavior-ai-insights' ) !== false ) {
+            wp_enqueue_style(
+                'opti-behavior-ai-insights',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/ai-insights-page.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
+        // Add recordings upgrade styles for free Session Recordings page
+        if ( strpos( $hook_suffix, 'opti-behavior-recordings' ) !== false && ! opti_behavior_pro_active() ) {
+            wp_enqueue_style(
+                'opti-behavior-recordings-upgrade',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/recordings-upgrade.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
+        // Add settings page styles for settings page
+        if ( strpos( $hook_suffix, 'opti-behavior-settings' ) !== false ) {
+            // Enqueue settings modal styles
+            wp_enqueue_style(
+                'opti-behavior-settings-modal',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/settings-modal.css',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+
+            wp_enqueue_style(
+                'opti-behavior-settings',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/settings.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+            // Enqueue settings page scripts from external file
+            wp_enqueue_script(
+                'opti-behavior-settings-js',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/settings.js',
+                array( 'jquery' ), // Depends on jQuery
+                OPTI_BEHAVIOR_HEATMAP_VERSION,
+                true
+            );
+            // Pass nonces to settings script
+            wp_localize_script(
+                'opti-behavior-settings',
+                'opti_behaviorSettings',
+                array(
+                    'viewLogNonce'  => wp_create_nonce( 'opti_behavior_view_log' ),
+                    'cleanupNonce'  => wp_create_nonce( 'opti_behavior_cleanup' ),
+                )
+            );
+        }
+
+        // Localize data for dashboard scripts (attach to chart-js handle so it's always available)
+        wp_localize_script(
+            'chart-js',
+            'opti_behaviorData',
+            array(
+                'ajaxUrl'   => admin_url( 'admin-ajax.php' ),
+                'nonce'     => wp_create_nonce( 'opti_behavior_dashboard_nonce' ),
+                'strings'   => method_exists($this,'get_localized_strings') ? $this->get_localized_strings() : array(),
+                'settings'  => method_exists($this,'get_dashboard_settings') ? $this->get_dashboard_settings() : array(),
+            )
+        );
+
+        // Add dashboard-specific dynamic styles if on analytics page
+        if ( strpos( $hook_suffix, 'opti-behavior-analytics' ) !== false ) {
+            wp_enqueue_style(
+                'opti-behavior-dashboard-styles',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/dashboard_styles.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION // Version bump: Removed fixed canvas dimensions to allow chart to fill widget height properly
+            );
+
+            // Enqueue dashboard page scripts from external file
+            // Version 1.0.4: Top Pages now uses heatmap sessions count consistently (server + JS)
+            wp_enqueue_script(
+                'opti-behavior-dashboard-scripts',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/dashboard.js',
+                array( 'chart-js' ), // Depends on Chart.js
+                OPTI_BEHAVIOR_HEATMAP_VERSION, // Version bump: Fixed Traffic Overview legend overlap with better layout padding
+                true
+            );
+
+            // Pass AJAX URL, nonce, and translated strings to dashboard.js
+            wp_localize_script(
+                'opti-behavior-dashboard-scripts',
+                'opti_behaviorDashboard',
+                array(
+                    'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+                    'nonce'   => wp_create_nonce( 'optibehavior_top_users' ),
+                    'i18n'    => array(
+                        'dayNames'                => array(
+                            __( 'Sunday', 'opti-behavior' ),
+                            __( 'Monday', 'opti-behavior' ),
+                            __( 'Tuesday', 'opti-behavior' ),
+                            __( 'Wednesday', 'opti-behavior' ),
+                            __( 'Thursday', 'opti-behavior' ),
+                            __( 'Friday', 'opti-behavior' ),
+                            __( 'Saturday', 'opti-behavior' ),
+                        ),
+                        'visits'                  => __( 'visits', 'opti-behavior' ),
+                        'high'                    => __( 'High', 'opti-behavior' ),
+                        'low'                     => __( 'Low', 'opti-behavior' ),
+                        'pc'                      => __( 'PC', 'opti-behavior' ),
+                        'mobile'                  => __( 'Mobile', 'opti-behavior' ),
+                        'vsLastPeriod'            => __( '% vs last period', 'opti-behavior' ),
+                        'mapUnavailable'          => __( 'Map unavailable', 'opti-behavior' ),
+                        'mapUnavailableOffline'   => __( 'Map unavailable (offline)', 'opti-behavior' ),
+                    ),
+                )
+            );
+        }
+
+        // Note: Recordings page styles are now enqueued by the PRO plugin
+        // See: opti-behavior-pro/includes/class-opti-behavior-pro-core.php
+    }
+
+    /**
+     * Ensure critical scripts are not delayed by Cloudflare Rocket Loader.
+     *
+     * @since 1.0.0
+     * @param string $tag    Script tag HTML.
+     * @param string $handle Script handle.
+     * @param string $src    Script source URL.
+     * @return string Modified script tag.
+     */
+    private function filter_script_loader_tag_impl( $tag, $handle, $src ) {
+        if ( $handle === 'leaflet' ) {
+            if ( strpos( $tag, 'data-cfasync' ) === false ) {
+                $tag = str_replace( '<script ', '<script data-cfasync="false" ', $tag );
+            }
+        }
+        return $tag;
+    }
+
+    /**
+     * Suppress third-party admin notices on plugin pages.
+     *
+     * This comprehensive implementation uses multiple techniques to remove ALL admin notices:
+     * 1. Removes WordPress admin_notices and user_admin_notices hooks
+     * 2. Removes all_admin_notices hooks
+     * 3. CSS hiding for any notices that slip through
+     * 4. JavaScript cleanup for dynamically added notices
+     *
+     * @since 1.0.0
+     * @global array $wp_filter WordPress filter hooks.
+     */
+    private function suppress_admin_notices_impl() {
+        if ( ! function_exists('get_current_screen') ) { return; }
+        $screen = get_current_screen();
+        if ( ! $screen || empty($screen->id) ) { return; }
+
+        // Check if we're on an opti-behavior page by looking for opti-behavior in the screen ID
+        // This covers all variations: toplevel_page_opti-behavior-*, opti-behavior_page_opti-behavior-*, etc.
+        if ( strpos( $screen->id, 'opti-behavior' ) === false &&
+             strpos( $screen->id, 'opti-behavior' ) === false ) {
+            return;
+        }
+
+        // TECHNIQUE 1: Remove all admin notice hooks
+        $this->remove_all_admin_notice_hooks();
+
+        // TECHNIQUE 2: Comprehensive CSS hiding - enqueue external CSS file
+        wp_enqueue_style(
+            'opti-behavior-admin-notices',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-notices.css',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v2'
+        );
+
+        // TECHNIQUE 3: JavaScript cleanup for dynamically added notices
+        // Enqueue notice cleanup script from external file
+        wp_enqueue_script(
+            'opti-behavior-notice-cleanup',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/notice-cleanup.js',
+            array( 'jquery' ), // Depends on jQuery
+            OPTI_BEHAVIOR_HEATMAP_VERSION,
+            true // Load in footer
+        );
+    }
+
+    /**
+     * Remove all admin notice hooks from WordPress.
+     *
+     * This is the most effective method - prevents notices from being output at all.
+     *
+     * @since 1.0.0
+     * @global array $wp_filter WordPress filter hooks.
+     */
+    private function remove_all_admin_notice_hooks() {
+        global $wp_filter;
+
+        // List of all admin notice hooks used by WordPress and plugins
+        $notice_hooks = array(
+            'admin_notices',
+            'user_admin_notices',
+            'network_admin_notices',
+            'all_admin_notices',
+        );
+
+        foreach ( $notice_hooks as $hook ) {
+            if ( isset( $wp_filter[$hook] ) ) {
+                // Remove all callbacks except those from opti-behavior
+                if ( is_object( $wp_filter[$hook] ) && method_exists( $wp_filter[$hook], 'callbacks' ) ) {
+                    $callbacks = $wp_filter[$hook]->callbacks;
+                } else {
+                    $callbacks = isset( $wp_filter[$hook] ) ? $wp_filter[$hook] : array();
+                }
+
+                foreach ( $callbacks as $priority => $functions ) {
+                    foreach ( $functions as $function ) {
+                        // Keep only opti_behavior notices (if any)
+                        $is_opti_behavior = false;
+
+                        if ( is_array( $function['function'] ) ) {
+                            $class_name = is_object( $function['function'][0] )
+                                ? get_class( $function['function'][0] )
+                                : $function['function'][0];
+
+                            if ( strpos( $class_name, 'opti-behavior' ) !== false ) {
+                                $is_opti_behavior = true;
+                            }
+                        } elseif ( is_string( $function['function'] ) ) {
+                            if ( strpos( $function['function'], 'opti-behavior' ) !== false ) {
+                                $is_opti_behavior = true;
+                            }
+                        }
+
+                        // Remove third-party notices
+                        if ( ! $is_opti_behavior ) {
+                            remove_action( $hook, $function['function'], $priority );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Get comprehensive CSS to hide any notices that slip through.
+     *
+     * NOTE: CSS code has been moved to external file: assets/css/admin-notices.css
+     * The external file is enqueued in suppress_admin_notices_impl() method.
+     *
+     * @since 1.0.0
+     * @return string CSS code (empty - external file is used).
+     */
+    private function get_notice_hiding_css() {
+        // All CSS code has been moved to assets/css/admin-notices.css
+        // Returning empty string - the external file handles all notice hiding styles
+        return '';
+    }
+
+    /**
+     * Get JavaScript to clean up dynamically added notices.
+     *
+     * NOTE: JavaScript code has been moved to external file: assets/js/notice-cleanup.js
+     * The external file is enqueued in this file.
+     *
+     * @since 1.0.0
+     * @return string JavaScript code (empty - external file is used).
+     */
+    private function get_notice_cleanup_js() {
+        // All JavaScript code has been moved to assets/js/notice-cleanup.js
+        // Returning empty string - the external file handles all notice cleanup functionality
+        return '';
+    }
+}
+

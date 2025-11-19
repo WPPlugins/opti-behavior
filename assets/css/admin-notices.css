@@ -1,0 +1,149 @@
+/**
+ * Admin Notices Suppression Styles
+ * Hides third-party admin notices on Opti-Behavior plugin pages
+ * 
+ * @package OptiBehavior
+ */
+
+/* === COMPREHENSIVE ADMIN NOTICE SUPPRESSION === */
+
+/* Standard WordPress notices */
+#wpbody-content > .notice,
+#wpbody-content > .updated,
+#wpbody-content > .error,
+#wpbody-content > .update-nag,
+.wrap > .notice,
+.wrap > .updated,
+.wrap > .error,
+.wrap > .update-nag,
+
+/* Notice variations */
+.notice,
+.notice-error,
+.notice-warning,
+.notice-success,
+.notice-info,
+.updated,
+.error,
+.update-nag,
+
+/* Dismissible notices */
+div[data-dismissible],
+.notice.is-dismissible,
+.notice-dismiss,
+
+/* WordPress pointers and tips */
+#wpbody-content .wp-pointer,
+.wp-pointer,
+
+/* Plugin-specific notices (common plugins) */
+.jetpack-message,
+.rank-math-notice,
+.elementor-message,
+.woocommerce-message,
+.woocommerce-error,
+.woocommerce-info,
+.yoast-notification,
+.acf-notice,
+.wordfence-notice,
+.updraft-ad-container,
+.itsec-notice,
+.wpforms-notice,
+.monsterinsights-notice,
+.astra-notice,
+.ocean-notice,
+
+/* Generic message containers */
+div[id^="message"],
+div[id*="notice"],
+div[id*="warning"],
+div[id*="error"],
+div[class*="notice"],
+div[class*="message"],
+div[class*="notification"],
+div[class*="alert"],
+
+/* Admin bar notices */
+#wpadminbar .notice,
+
+/* Nag notices */
+.update-nag,
+.updated-nag,
+
+/* Review/rating notices */
+div[class*="review"],
+div[class*="rating"],
+div[class*="feedback"],
+
+/* Newsletter/subscription notices */
+div[class*="newsletter"],
+div[class*="subscribe"],
+
+/* Promotional notices (third-party). Allow Opti-Behavior upgrade layouts. */
+div[class*="promo"]:not([class*="opti-behavior"]),
+div[class*="upgrade"]:not([class*="opti-behavior"]):not(.upgrade-card):not(.upgrade-features):not(.upgrade-action):not(.recordings-upgrade-content):not(.upgrade-preview),
+div[class*="premium"]:not([class*="opti-behavior"]),
+
+/* Survey/feedback notices */
+div[class*="survey"],
+div[class*="poll"],
+
+/* Cookie/GDPR notices (admin only) */
+#wpbody-content div[class*="cookie"],
+#wpbody-content div[class*="gdpr"],
+
+/* Backup/security notices */
+div[class*="backup"],
+div[class*="security"],
+
+/* Update notices */
+div[class*="update"],
+
+/* Donation/support notices */
+div[class*="donate"],
+div[class*="support"],
+
+/* Onboarding/welcome notices */
+div[class*="welcome"],
+div[class*="onboard"],
+div[class*="getting-started"],
+
+/* Specific plugin patterns */
+div[class*="-notice"],
+div[class*="-message"],
+div[class*="-notification"],
+div[class*="-alert"],
+div[class*="-banner"],
+
+/* Catch-all for admin notices in content area */
+#wpbody-content > div[class*="notice"]:not([class*="opti-behavior"]),
+#wpbody-content > div[class*="message"]:not([class*="opti-behavior"]),
+#wpbody-content > div[class*="error"]:not([class*="opti-behavior"]),
+#wpbody-content > div[class*="warning"]:not([class*="opti-behavior"]),
+#wpbody-content > div[class*="info"]:not([class*="opti-behavior"]),
+#wpbody-content > div[class*="alert"]:not([class*="opti-behavior"]),
+
+/* Inline notices before wrap */
+.wrap + .notice,
+.wrap + .error,
+.wrap + .updated {
+	display: none !important;
+	visibility: hidden !important;
+	opacity: 0 !important;
+	height: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	overflow: hidden !important;
+}
+
+/* EXCEPTION: Keep opti-behavior notices visible */
+div[class*="opti-behavior-notice"],
+div[id*="opti-behavior-notice"],
+.opti-behavior-notice,
+#opti-behavior-notice {
+	display: block !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+}
+

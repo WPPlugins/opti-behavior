@@ -1,0 +1,1125 @@
+<?php
+/**
+ * Dashboard Views Trait
+ *
+ * Moves Dashboard header and stats render methods out of the monolithic dashboard class.
+ *
+ * @package opti-behavior
+ * @version 1.0.3
+ */
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Dashboard Views Trait
+ *
+ * Provides dashboard rendering methods.
+ *
+ * @since 1.0.0
+ */
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
+	trait Opti_Behavior_Dashboard_Views_Trait {
+		/**
+		 * Render dashboard header.
+		 *
+		 * @since 1.0.0
+		 * @param array  $date_range Date range.
+		 * @param string $period Period.
+		 */
+		private function render_dashboard_header( $date_range = null, $period = 'last7days' ) {
+            $start_val = $date_range && isset($date_range['start']) ? substr($date_range['start'],0,10) : '';
+            $end_val = $date_range && isset($date_range['end']) ? substr($date_range['end'],0,10) : '';
+            ?>
+            <div class="dashboard-header">
+                <div class="dashboard-title-section">
+                    <h1 class="dashboard-title"><i data-lucide="bar-chart-3"></i> <?php esc_html_e( 'Analytics Dashboard', 'opti-behavior' ); ?></h1>
+                    <div class="dashboard-subtitle">
+                        <span class="subtitle-text"><?php esc_html_e( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
+                    </div>
+                </div>
+                <div class="dashboard-controls">
+                    <select class="period-selector" id="dashboard-period">
+                        <option value="today" <?php selected($period,'today'); ?>><?php esc_html_e( 'Today', 'opti-behavior' ); ?></option>
+                        <option value="yesterday" <?php selected($period,'yesterday'); ?>><?php esc_html_e( 'Yesterday', 'opti-behavior' ); ?></option>
+                        <option value="last7days" <?php selected($period,'last7days'); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+                        <option value="last30days" <?php selected($period,'last30days'); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
+                        <option value="thismonth" <?php selected($period,'thismonth'); ?>><?php esc_html_e( 'This Month', 'opti-behavior' ); ?></option>
+                        <option value="custom" <?php selected($period,'custom'); ?>><?php esc_html_e( 'Custom Range', 'opti-behavior' ); ?></option>
+                    </select>
+                    <input type="date" id="start-date" value="<?php echo esc_attr($start_val); ?>" />
+                    <input type="date" id="end-date" value="<?php echo esc_attr($end_val); ?>" />
+                    <button class="refresh-btn" id="apply-range">
+                        <span class="refresh-icon"><i data-lucide="calendar-check"></i></span>
+                        <?php esc_html_e( 'Apply', 'opti-behavior' ); ?>
+                    </button>
+                    <button class="refresh-btn" id="refresh-dashboard">
+                        <span class="refresh-icon"><i data-lucide="refresh-cw"></i></span>
+                        <?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
+                    </button>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render dashboard stats
+         */
+        private function render_dashboard_stats($stats, $changes) {
+            /* translators: %s: percentage change value */
+            $fmt = function($delta){ $sign = ($delta > 0 ? '+' : ($delta < 0 ? '' : '')); return $sign . (int)round($delta) . esc_html__( '% vs last period', 'opti-behavior' ); };
+            $cls = function($delta){ return $delta > 0 ? 'positive' : ($delta < 0 ? 'negative' : 'neutral'); };
+            ?>
+            <div class="dashboard-stats">
+                <div class="stat-card" data-stat="visitors">
+                    <div class="stat-icon"><i data-lucide="users"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php echo esc_html($stats['visitors']); ?></div>
+                        <div class="stat-label"><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['visitors'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['visitors'] ?? 0)); ?></div>
+                    </div>
+                </div>
+
+                <div class="stat-card" data-stat="sessions">
+                    <div class="stat-icon"><i data-lucide="activity"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php echo esc_html($stats['sessions']); ?></div>
+                        <div class="stat-label"><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['sessions'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['sessions'] ?? 0)); ?></div>
+                    </div>
+                </div>
+
+                <div class="stat-card" data-stat="pageviews">
+                    <div class="stat-icon"><i data-lucide="file-text"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php echo esc_html($stats['pageviews']); ?></div>
+                        <div class="stat-label"><?php esc_html_e( 'Page Views', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['pageviews'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['pageviews'] ?? 0)); ?></div>
+                    </div>
+                </div>
+
+                <div class="stat-card" data-stat="avg_session_time">
+                    <div class="stat-icon"><i data-lucide="clock"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php $t=(int)($stats['avg_session_time']??0); echo esc_html( sprintf('%d:%02d', floor($t/60), $t%60) ); ?></div>
+                        <div class="stat-label"><?php esc_html_e( 'Avg. Session Time', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['avg_session_time'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_session_time'] ?? 0)); ?></div>
+                    </div>
+                </div>
+
+                <div class="stat-card" data-stat="avg_scroll_depth">
+                    <div class="stat-icon"><i data-lucide="scroll-text"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php echo esc_html($stats['avg_scroll_depth']); ?>%</div>
+                        <div class="stat-label"><?php esc_html_e( 'Avg. Scroll Depth', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['avg_scroll_depth'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_scroll_depth'] ?? 0)); ?></div>
+                    </div>
+                </div>
+
+                <div class="stat-card" data-stat="bounce_rate">
+                    <div class="stat-icon"><i data-lucide="trending-down"></i></div>
+                    <div class="stat-content">
+                        <div class="stat-value"><?php echo esc_html($stats['bounce_rate']); ?>%</div>
+                        <div class="stat-label"><?php esc_html_e( 'Bounce Rate', 'opti-behavior' ); ?></div>
+                        <div class="stat-change <?php echo esc_attr($cls($changes['bounce_rate'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['bounce_rate'] ?? 0)); ?></div>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+        /**
+         * Render dashboard content
+         */
+        private function render_dashboard_content_view($dashboard_data) {
+            ?>
+            <div class="dashboard-content">
+                <div class="dashboard-grid">
+                    <!--
+                    ╔══════════════════════════════════════════════════════════════════════════════╗
+                    ║                        DASHBOARD WIDGET DISPLAY ORDER                        ║
+                    ╠══════════════════════════════════════════════════════════════════════════════╣
+                    ║  ⚠️ SINGLE SOURCE OF TRUTH - Widget order controlled in PHP (this file)     ║
+                    ║  CSS order property is NOT used - widgets appear in natural HTML order      ║
+                    ║                                                                              ║
+                    ║  DISPLAY ORDER (matching https://optiuser.com EXACTLY):                     ║
+                    ║  ┌────────────────────────────────────────────────────────────────────────┐ ║
+                    ║  │ LEVEL 1: Stats cards (6 cards)                                        │ ║
+                    ║  │ LEVEL 2: Real-time Visitors (2-col) + Real-time Map (1-col)          │ ║
+                    ║  │ LEVEL 3: Traffic Overview (3-col span / full-width)                   │ ║
+                    ║  │ LEVEL 4: Top Engaged Users (2-col) + Top Pages (1-col)                │ ║
+                    ║  │ LEVEL 5: Visitor Activity Heatmap (3-col span / full-width)           │ ║
+                    ║  │ LEVEL 6: Traffic Classification + Bot Traffic + User Intent           │ ║
+                    ║  │ LEVEL 7: Top Referrers + Top Countries + Browsers                     │ ║
+                    ║  │ LEVEL 8: Device Types + Operating Systems + Screen Resolution         │ ║
+                    ║  └────────────────────────────────────────────────────────────────────────┘ ║
+                    ║                                                                              ║
+                    ║  HTML ORDER (below):                                                         ║
+                    ║  Real-time Visitors → Real-time Map → Traffic Overview → Top Engaged Users  ║
+                    ║  → Top Pages → Visitor Activity Heatmap → Rest in natural order             ║
+                    ╚══════════════════════════════════════════════════════════════════════════════╝
+                    -->
+
+                    <!-- Real-time Visitors [DISPLAY ORDER: 2] -->
+                    <div id="realtime-widget" class="dashboard-widget realtime-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title">
+                                <span class="live-badge" aria-label="<?php esc_attr_e( 'Live', 'opti-behavior' ); ?>"><span class="live-dot" aria-hidden="true"></span><?php esc_html_e( 'Live', 'opti-behavior' ); ?></span>
+                                <?php esc_html_e( 'Real-time Visitors', 'opti-behavior' ); ?>
+                                <span class="visitor-count"><?php echo count($dashboard_data['realtime']['active_visitors']); ?></span>
+                            </h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="realtime-visitors" id="realtime-visitors">
+                                <?php foreach ($dashboard_data['realtime']['active_visitors'] as $visitor): ?>
+                                <div class="visitor-item grid">
+                                    <span class="visitor-datetime"><?php echo esc_html($visitor['visited_at'] ?? ''); ?><?php if(!empty($visitor['time_ago'])): ?> - <span class="ago"><?php echo esc_html($visitor['time_ago']); ?></span><?php endif; ?></span>
+                                    <span class="visitor-flag-country"><span class="visitor-flag"><?php echo esc_html($visitor['flag']); ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
+                                    <span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
+                                    <span class="visitor-ip-col"><span class="visitor-ip-pill"><?php $ip_raw = isset($visitor['ip']) ? (string)$visitor['ip'] : ''; $ip_raw = trim($ip_raw); if ($ip_raw === '') { echo '-'; } else if (strpos($ip_raw, ':') !== false) { $start = substr($ip_raw, 0, 7); $end = substr($ip_raw, -7); echo esc_html($start . '…' . $end); } else { echo esc_html($ip_raw); } ?></span></span>
+                                </div>
+                                <?php endforeach; ?>
+
+                                <?php if (empty($dashboard_data['realtime']['active_visitors'])): ?>
+                                <div class="optibehavior-empty-state is-visible">
+                                    <i data-lucide="users" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                                    <div class="optibehavior-empty-title"><?php esc_html_e( 'No active visitors right now', 'opti-behavior' ); ?></div>
+                                    <div class="optibehavior-empty-sub"><?php esc_html_e( 'Traffic updates in real-time.', 'opti-behavior' ); ?></div>
+                                </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Real-time Visitor Map -->
+                    <div id="realtime-map-widget" class="dashboard-widget realtime-map-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="map"></i></span> <?php esc_html_e( 'Real-time Visitor Map', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content">
+                            <div id="realtime-map" class="realtime-map" aria-label="<?php esc_attr_e( 'Interactive world map of live visitors', 'opti-behavior' ); ?>"></div>
+                        </div>
+                    </div>
+                    <!-- Note: Realtime map tooltip styles are now properly enqueued via wp_add_inline_style() in get_dashboard_styles_impl() method -->
+                    <!-- Note: Realtime map initialization script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+
+                    <!-- LEVEL 3: Traffic chart - full width -->
+                    <!-- Traffic Overview Chart -->
+                    <div id="sessions-chart-widget" class="dashboard-widget chart-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title">
+                                <span class="widget-icon"><i data-lucide="chart-spline"></i></span>
+                                <?php esc_html_e( 'Traffic Overview', 'opti-behavior' ); ?>
+                            </h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="chart-container">
+                                <canvas id="sessions-chart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LEVEL 4: Engagement metrics - 2 widgets side by side -->
+                    <!-- Top Engaged Users -->
+                    <?php $optibehavior_tu_nonce = wp_create_nonce('optibehavior_top_users'); $optibehavior_tu_ajax = admin_url('admin-ajax.php'); ?>
+                    <div id="top-users-widget" class="dashboard-widget top-users-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="user-check"></i></span> <?php echo esc_html__('Top Engaged Users','opti-behavior'); ?></h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="optibehavior-table-wrap" style="display: none;">
+                                <table class="widefat striped">
+                                    <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th><?php echo esc_html__('Visitor','opti-behavior'); ?></th>
+                                        <th title="<?php echo esc_attr__('Average sessions per active day', 'opti-behavior'); ?>"><?php echo esc_html__('Daily Freq', 'opti-behavior'); ?></th>
+                                        <th title="<?php echo esc_attr__('Average time per session', 'opti-behavior'); ?>"><?php echo esc_html__('Avg Session', 'opti-behavior'); ?></th>
+                                        <th><?php echo esc_html__('Total Time','opti-behavior'); ?></th>
+                                        <th><?php echo esc_html__('Sessions','opti-behavior'); ?></th>
+                                        <th title="<?php echo esc_attr__('Pages per session', 'opti-behavior'); ?>"><?php echo esc_html__('Pages/Sess', 'opti-behavior'); ?></th>
+                                        <th><?php echo esc_html__('Country','opti-behavior'); ?></th>
+                                        <th><?php echo esc_html__('Last Seen','opti-behavior'); ?></th>
+                                    </tr>
+                                    </thead>
+                                    <tbody id="optibehavior-tu2-body">
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="optibehavior-empty-state is-visible">
+                                <i data-lucide="user-check" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                                <div class="optibehavior-empty-title"><?php esc_html_e( 'No engaged users for this period', 'opti-behavior' ); ?></div>
+                                <div class="optibehavior-empty-sub"><?php esc_html_e( 'As visitors engage more, you\'ll see them ranked here.', 'opti-behavior' ); ?></div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Note: Top users loading script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+
+                    <!-- Top Pages -->
+                    <div id="top-pages-widget" class="dashboard-widget pages-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title">
+                                <i data-lucide="file-text"></i>
+                                <?php esc_html_e( 'Top Pages', 'opti-behavior' ); ?>
+                            </h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="top-pages">
+                                <?php if ( empty( $dashboard_data['charts']['top_pages'] ) ) : ?>
+                                    <div class="optibehavior-empty-state is-visible">
+                                        <svg viewBox='0 0 24 24' fill='none' stroke='#9ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 3h14a2 2 0 0 1 2 2v14l-4-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/></svg>
+                                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No page views yet', 'opti-behavior' ); ?></div>
+                                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Once visitors view pages, you\'ll see them here.', 'opti-behavior' ); ?></div>
+                                    </div>
+                                <?php else : ?>
+                                    <?php foreach ( $dashboard_data['charts']['top_pages'] as $page ) : ?>
+                                        <?php
+                                        $title              = isset( $page['title'] ) ? (string) $page['title'] : '';
+                                        $url                = isset( $page['url'] ) ? (string) $page['url'] : '';
+                                        $views              = isset( $page['views'] ) ? (int) $page['views'] : 0;
+                                        $sessions           = isset( $page['sessions'] ) ? (int) $page['sessions'] : 0;
+                                        $clicks             = isset( $page['clicks'] ) ? (int) $page['clicks'] : 0;
+                                        $views_change       = isset( $page['views_change'] ) ? (int) $page['views_change'] : 0;
+                                        $views_trend        = isset( $page['views_trend'] ) ? (string) $page['views_trend'] : 'neutral';
+                                        $clicks_change      = isset( $page['clicks_change'] ) ? (int) $page['clicks_change'] : 0;
+                                        $clicks_trend       = isset( $page['clicks_trend'] ) ? (string) $page['clicks_trend'] : 'neutral';
+                                        $pc_heatmap_url     = isset( $page['pc_heatmap'] ) ? $page['pc_heatmap'] : '';
+                                        $mobile_heatmap_url = isset( $page['mobile_heatmap'] ) ? $page['mobile_heatmap'] : '';
+
+                                        $views_trend_class = 'neutral';
+                                        $views_arrow       = '–';
+                                        if ( 'up' === $views_trend ) {
+                                            $views_trend_class = 'positive';
+                                            $views_arrow       = '↑';
+                                        } elseif ( 'down' === $views_trend ) {
+                                            $views_trend_class = 'negative';
+                                            $views_arrow       = '↓';
+                                        }
+
+                                        $clicks_trend_class = 'neutral';
+                                        $clicks_arrow       = '–';
+                                        if ( 'up' === $clicks_trend ) {
+                                            $clicks_trend_class = 'positive';
+                                            $clicks_arrow       = '↑';
+                                        } elseif ( 'down' === $clicks_trend ) {
+                                            $clicks_trend_class = 'negative';
+                                            $clicks_arrow       = '↓';
+                                        }
+
+                                        $views_change_display  = abs( $views_change );
+                                        $clicks_change_display = abs( $clicks_change );
+                                        ?>
+                                        <div class="page-item">
+                                            <div class="page-left">
+                                                <div class="page-title-row">
+                                                    <div class="page-title" title="<?php echo esc_attr( $title ); ?>">
+                                                        <?php echo esc_html( $title ); ?>
+                                                    </div>
+                                                    <a class="page-url" href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr( $url ); ?>">
+                                                        <?php echo esc_html( $url ); ?>
+                                                    </a>
+                                                </div>
+                                            </div>
+                                            <div class="page-right">
+                                                <div class="page-metrics">
+                                                    <div class="metric metric-views" title="<?php echo esc_attr__( 'Heatmap sessions', 'opti-behavior' ); ?>">
+                                                        <i class="metric-icon" data-lucide="flame"></i>
+                                                        <span class="metric-value"><?php echo esc_html( number_format_i18n( $sessions ) ); ?></span>
+                                                        <span class="metric-change <?php echo esc_attr( $views_trend_class ); ?>">
+                                                            <span class="metric-arrow"><?php echo esc_html( $views_arrow ); ?></span>
+                                                            <span class="metric-percent"><?php echo esc_html( $views_change_display ); ?>%</span>
+                                                        </span>
+                                                    </div>
+                                                    <div class="metric metric-clicks" title="<?php echo esc_attr__( 'Clicks', 'opti-behavior' ); ?>">
+                                                        <i class="metric-icon" data-lucide="mouse-pointer-click"></i>
+                                                        <span class="metric-value"><?php echo esc_html( number_format_i18n( $clicks ) ); ?></span>
+                                                        <span class="metric-change <?php echo esc_attr( $clicks_trend_class ); ?>">
+                                                            <span class="metric-arrow"><?php echo esc_html( $clicks_arrow ); ?></span>
+                                                            <span class="metric-percent"><?php echo esc_html( $clicks_change_display ); ?>%</span>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Visitor Heatmap Widget (LEVEL 5) -->
+                    <div id="visitor-heatmap-widget" class="dashboard-widget visitor-heatmap-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title">
+                                <span class="widget-icon"><i data-lucide="flame"></i></span>
+                                <?php echo esc_html__( 'Visitor Activity Heatmap', 'opti-behavior' ); ?>
+                            </h3>
+                        </div>
+                        <div class="widget-content">
+                            <div id="visitor-heatmap-container" class="visitor-heatmap-container"></div>
+                        </div>
+                    </div>
+
+                    <!-- LEVEL 6: Traffic Classification + Bot Traffic + User Intent -->
+                    <!-- Traffic Classification Widget -->
+                    <?php
+                    if ( isset( $dashboard_data['traffic_classification'] ) ) {
+                        $this->render_traffic_classification_widget( $dashboard_data['traffic_classification'] );
+                    }
+                    ?>
+
+                    <!-- Bot Traffic Widget -->
+                    <?php
+                    if ( isset( $dashboard_data['bot_traffic'] ) ) {
+                        $this->render_bot_traffic_widget( $dashboard_data['bot_traffic'] );
+                    }
+                    ?>
+
+                    <!-- User Intent Widget -->
+                    <div id="user-intent-widget" class="dashboard-widget user-intent-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title">
+                                <span class="widget-icon"><i data-lucide="target"></i></span>
+                                <?php esc_html_e( 'User Intent', 'opti-behavior' ); ?>
+                            </h3>
+                        </div>
+                        <div class="widget-content">
+                            <?php $this->render_user_intent_chart(); ?>
+                        </div>
+                    </div>
+
+                    <!-- LEVEL 7: Top Referrers + Top Countries + Browsers -->
+                    <!-- Top Referrers -->
+                    <div id="referrers-widget" class="dashboard-widget referrers-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="link"></i></span> <?php esc_html_e( 'Top Referrers', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="referrers-table-container" style="display: none;">
+                                <table class="referrers-table">
+                                    <tbody id="referrers-table-body">
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="optibehavior-empty-state is-visible">
+                                <i data-lucide="link" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                                <div class="optibehavior-empty-title"><?php esc_html_e( 'No referrer data available', 'opti-behavior' ); ?></div>
+                                <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Top Countries Widget -->
+                    <div id="countries-widget" class="dashboard-widget countries-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="globe"></i></span> <?php esc_html_e( 'Top Countries', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="countries-table-container">
+                                <table class="countries-table">
+                                    <tbody id="countries-table-body">
+                                        <tr class="loading-row">
+                                            <td colspan="2" class="loading-cell">
+                                                <div class="optibehavior-empty-state">
+                                                    <i data-lucide="globe" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                                                    <div class="optibehavior-empty-title"><?php esc_html_e( 'Loading countries...', 'opti-behavior' ); ?></div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Browsers Widget -->
+                    <div id="browsers-widget" class="dashboard-widget browsers-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="compass"></i></span> <?php esc_html_e( 'Browsers', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content">
+                            <div class="browsers-table-container" style="display: none;">
+                                <table class="browsers-table">
+                                    <tbody id="browsers-table-body">
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="optibehavior-empty-state is-visible">
+                                <i data-lucide="compass" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                                <div class="optibehavior-empty-title"><?php esc_html_e( 'No browser data available', 'opti-behavior' ); ?></div>
+                                <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LEVEL 8: Device Types + Operating Systems + Screen Resolution -->
+
+                    <!-- Device Types Widget -->
+                    <div id="device-types-widget" class="dashboard-widget device-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="smartphone"></i></span> <?php esc_html_e( 'Device Types', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content compact">
+                            <?php $this->render_device_types_chart(); ?>
+                        </div>
+                    </div>
+
+                    <!-- Operating Systems Widget -->
+                    <div id="operating-systems-widget" class="dashboard-widget os-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor"></i></span> <?php esc_html_e( 'Operating Systems', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content compact">
+                            <?php $this->render_operating_systems_chart(); ?>
+                        </div>
+                    </div>
+
+                    <!-- Screen Resolution Widget (LEVEL 15) -->
+                    <div id="screen-resolution-widget" class="dashboard-widget resolution-widget">
+                        <?php opti_behavior_render_widget_loading(); ?>
+                        <div class="widget-header">
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor-dot"></i></span> <?php echo esc_html__( 'Screen Resolution', 'opti-behavior' ); ?></h3>
+                        </div>
+                        <div class="widget-content compact">
+                            <?php $this->render_screen_resolution_chart(); ?>
+                        </div>
+                    </div>
+                    <!-- This widget will be added in the next task -->
+
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Get dashboard styles
+         *
+         * NOTE: CSS code has been moved to external file: assets/css/dashboard_styles.css
+         * The external file is enqueued in includes/trait-opti-behavior-assets.php (lines 193-200)
+         */
+        private function get_dashboard_styles_impl() {
+            // All CSS code has been moved to assets/css/dashboard_styles.css
+            // Returning empty string - the external file handles all dashboard styling
+            return '';
+        }
+
+
+        /**
+         * Temporary delegator for dashboard scripts; allows us to switch call sites to the trait
+         * before moving the full script implementation out of the main class.
+         */
+        private function get_dashboard_scripts_impl($dashboard_data) {
+            return $this->get_dashboard_scripts($dashboard_data);
+        }
+
+        /**
+         * Render user intent pie chart
+         */
+        private function render_user_intent_chart() {
+            $intent_data = $this->get_user_intent_data();
+            $has_data = $intent_data['total_sessions'] > 0;
+
+            if (!$has_data) {
+                // Show empty state when no data is available
+                ?>
+                <div class="optibehavior-empty-state is-visible">
+                    <i data-lucide="target" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                    <div class="optibehavior-empty-title"><?php esc_html_e( 'No data available', 'opti-behavior' ); ?></div>
+                    <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                </div>
+                <?php
+                return;
+            }
+            ?>
+            <div class="user-intent-chart-container">
+                <canvas id="user-intent-chart" width="300" height="300"></canvas>
+                <table class="user-intent-legend">
+                    <tbody id="user-intent-legend-body">
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- Note: User intent chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * Get user intent data for the chart
+         */
+        private function get_user_intent_data($start_date = null, $end_date = null) {
+            global $wpdb;
+
+            // Use provided dates or default to last 30 days
+            if (!$start_date || !$end_date) {
+                $end_date = gmdate('Y-m-d H:i:s');
+                $start_date = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
+            }
+
+            // Calculate previous period
+            $duration = max(1, strtotime($end_date) - strtotime($start_date) + 1);
+            $prev_end = gmdate('Y-m-d H:i:s', strtotime($start_date) - 1);
+            $prev_start = gmdate('Y-m-d H:i:s', strtotime($start_date) - $duration);
+
+            // Get current period session data
+            $sql = $wpdb->prepare(
+                "SELECT
+                    s.id,
+                    s.duration,
+                    COUNT(e.id) as interaction_count,
+                    COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
+                    COUNT(CASE WHEN e.event IN (32, 33) THEN 1 END) as scroll_count
+                FROM {$wpdb->prefix}optibehavior_sessions s
+                LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
+                WHERE s.start_time >= %s AND s.start_time <= %s
+                GROUP BY s.id",
+                $start_date,
+                $end_date
+            );
+
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
+            $sessions = $wpdb->get_results($sql);
+
+            // Get previous period session data
+            $prev_sql = $wpdb->prepare(
+                "SELECT
+                    s.id,
+                    s.duration,
+                    COUNT(e.id) as interaction_count,
+                    COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
+                    COUNT(CASE WHEN e.event IN (32, 33) THEN 1 END) as scroll_count
+                FROM {$wpdb->prefix}optibehavior_sessions s
+                LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
+                WHERE s.start_time >= %s AND s.start_time <= %s
+                GROUP BY s.id",
+                $prev_start,
+                $prev_end
+            );
+
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
+            $prev_sessions = $wpdb->get_results($prev_sql);
+
+            // Current period classification
+            $low_intent = 0;
+            $medium_intent = 0;
+            $high_intent = 0;
+            $total_sessions = count($sessions);
+
+            foreach ($sessions as $session) {
+                $duration = (int) $session->duration;
+                $interactions = (int) $session->interaction_count;
+                $clicks = (int) $session->click_count;
+                $scrolls = (int) $session->scroll_count;
+
+                // Classify based on Microsoft Clarity criteria
+                if ($duration < 5 || ($duration >= 5 && $interactions == 0)) {
+                    $low_intent++;
+                } elseif ($duration >= 5 && ($clicks > 0 || $scrolls > 0) && $interactions < 5) {
+                    $medium_intent++;
+                } else {
+                    $high_intent++;
+                }
+            }
+
+            // Previous period classification
+            $prev_low_intent = 0;
+            $prev_medium_intent = 0;
+            $prev_high_intent = 0;
+
+            foreach ($prev_sessions as $session) {
+                $duration = (int) $session->duration;
+                $interactions = (int) $session->interaction_count;
+                $clicks = (int) $session->click_count;
+                $scrolls = (int) $session->scroll_count;
+
+                if ($duration < 5 || ($duration >= 5 && $interactions == 0)) {
+                    $prev_low_intent++;
+                } elseif ($duration >= 5 && ($clicks > 0 || $scrolls > 0) && $interactions < 5) {
+                    $prev_medium_intent++;
+                } else {
+                    $prev_high_intent++;
+                }
+            }
+
+            // Calculate percentages
+            if ($total_sessions > 0) {
+                $low_percentage = round(($low_intent / $total_sessions) * 100, 1);
+                $medium_percentage = round(($medium_intent / $total_sessions) * 100, 1);
+                $high_percentage = round(($high_intent / $total_sessions) * 100, 1);
+            } else {
+                $low_percentage = $medium_percentage = $high_percentage = 0;
+            }
+
+            return array(
+                'low_sessions' => $low_intent,
+                'medium_sessions' => $medium_intent,
+                'high_sessions' => $high_intent,
+                'low_percentage' => $low_percentage,
+                'medium_percentage' => $medium_percentage,
+                'high_percentage' => $high_percentage,
+                'total_sessions' => $total_sessions,
+                'prev_low_sessions' => $prev_low_intent,
+                'prev_medium_sessions' => $prev_medium_intent,
+                'prev_high_sessions' => $prev_high_intent
+            );
+        }
+
+        /**
+         * Render device types pie chart
+         */
+        private function render_device_types_chart() {
+            $device_data = $this->get_device_types_data_for_chart();
+            $has_data = $device_data['total_sessions'] > 0;
+            ?>
+            <div class="user-intent-chart-container">
+                <canvas id="device-types-pie" width="300" height="300"></canvas>
+                <table class="device-types-legend">
+                    <tbody id="device-types-legend-body">
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- Note: Device types chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * Get device types data formatted for the chart
+         */
+        private function get_device_types_data_for_chart() {
+            // Get the current date range from dashboard data
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameters used for filtering dashboard view (read-only operation)
+            // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
+            $period = isset($_GET['period']) ? sanitize_text_field($_GET['period']) : 'last7days';
+            $start_q = isset($_GET['start_date']) ? sanitize_text_field($_GET['start_date']) : null;
+            $end_q = isset($_GET['end_date']) ? sanitize_text_field($_GET['end_date']) : null;
+            // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            // phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+
+            // Get date range
+            $date_range = $this->get_date_range($period, $start_q, $end_q);
+            $start_date = $date_range['start'];
+            $end_date = $date_range['end'];
+
+            // Get device types data
+            $device_types = $this->get_device_types_data($start_date, $end_date);
+
+            $desktop_sessions = 0;
+            $mobile_sessions = 0;
+            $tablet_sessions = 0;
+            $total_sessions = 0;
+
+            foreach ($device_types as $device) {
+                $count = (int) $device['count'];
+                $total_sessions += $count;
+
+                switch ($device['name']) {
+                    case 'Desktop':
+                        $desktop_sessions = $count;
+                        break;
+                    case 'Mobile':
+                        $mobile_sessions = $count;
+                        break;
+                    case 'Tablet':
+                        $tablet_sessions = $count;
+                        break;
+                }
+            }
+
+            // Calculate percentages
+            $desktop_percentage = $total_sessions > 0 ? round(($desktop_sessions / $total_sessions) * 100, 1) : 0;
+            $mobile_percentage = $total_sessions > 0 ? round(($mobile_sessions / $total_sessions) * 100, 1) : 0;
+            $tablet_percentage = $total_sessions > 0 ? round(($tablet_sessions / $total_sessions) * 100, 1) : 0;
+
+            return array(
+                'desktop_sessions' => $desktop_sessions,
+                'mobile_sessions' => $mobile_sessions,
+                'tablet_sessions' => $tablet_sessions,
+                'desktop_percentage' => $desktop_percentage,
+                'mobile_percentage' => $mobile_percentage,
+                'tablet_percentage' => $tablet_percentage,
+                'total_sessions' => $total_sessions
+            );
+        }
+
+        /**
+         * Render operating systems pie chart
+         */
+        private function render_operating_systems_chart() {
+            $os_data = $this->get_operating_systems_data_for_chart();
+            $has_data = $os_data['total_sessions'] > 0;
+            ?>
+            <div class="user-intent-chart-container">
+                <canvas id="operating-systems-chart" width="300" height="300"></canvas>
+                <div class="os-table-container">
+                    <table class="os-legend">
+                        <tbody id="os-legend-body">
+                            <!-- Populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <!-- Note: Operating systems chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * Get operating systems data formatted for the chart
+         */
+        private function get_operating_systems_data_for_chart() {
+            // Nonce verification not required for GET parameters used for read-only data filtering
+            // This method is called from admin pages protected by 'manage_options' capability
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameters used for filtering dashboard view (read-only operation)
+            // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
+            $period = isset($_GET['period']) ? sanitize_text_field($_GET['period']) : 'last7days';
+            $start_q = isset($_GET['start_date']) ? sanitize_text_field($_GET['start_date']) : null;
+            $end_q = isset($_GET['end_date']) ? sanitize_text_field($_GET['end_date']) : null;
+            // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            // phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+
+            // Get date range
+            $date_range = $this->get_date_range($period, $start_q, $end_q);
+            $start_date = $date_range['start'];
+            $end_date = $date_range['end'];
+
+            // Get operating systems data
+            $operating_systems = $this->get_operating_systems_data($start_date, $end_date);
+
+            $total_sessions = 0;
+            $os_counts = array();
+
+            // Count sessions for each OS
+            foreach ($operating_systems as $os) {
+                $count = (int) $os['count'];
+                $total_sessions += $count;
+                $os_counts[$os['os']] = $count;
+            }
+
+            // Define OS colors and CSS classes
+            $os_config = array(
+                'Windows' => array('color' => '#0078d4', 'css_class' => 'windows-os'),
+                'macOS' => array('color' => '#000000', 'css_class' => 'macos-os'),
+                'iOS' => array('color' => '#007aff', 'css_class' => 'ios-os'),
+                'Android' => array('color' => '#3ddc84', 'css_class' => 'android-os'),
+                'Linux' => array('color' => '#fcc624', 'css_class' => 'linux-os'),
+                'ChromeOS' => array('color' => '#4285f4', 'css_class' => 'chromeos-os'),
+            );
+
+            // Default colors for unknown OS
+            $default_colors = array('#6b7280', '#9ca3af', '#d1d5db', '#e5e7eb');
+            $color_index = 0;
+
+            $os_list = array();
+            foreach ($os_counts as $os_name => $sessions) {
+                if (isset($os_config[$os_name])) {
+                    $color = $os_config[$os_name]['color'];
+                    $css_class = $os_config[$os_name]['css_class'];
+                } else {
+                    $color = $default_colors[$color_index % count($default_colors)];
+                    $css_class = 'unknown-os';
+                    $color_index++;
+                }
+
+                $percentage = $total_sessions > 0 ? round(($sessions / $total_sessions) * 100, 1) : 0;
+
+                $os_list[] = array(
+                    'name' => $os_name,
+                    'sessions' => $sessions,
+                    'percentage' => $percentage,
+                    'color' => $color,
+                    'css_class' => $css_class
+                );
+            }
+
+            // Sort by session count (descending)
+            usort($os_list, function($a, $b) {
+                return $b['sessions'] - $a['sessions'];
+            });
+
+            return array(
+                'os_list' => $os_list,
+                'total_sessions' => $total_sessions
+            );
+        }
+
+        /**
+         * Render traffic classification widget
+         *
+         * @param array $data Traffic classification data.
+         */
+        private function render_traffic_classification_widget( $data ) {
+            $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+
+            ?>
+            <div id="traffic-classification-widget" class="dashboard-widget traffic-classification-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="traffic-cone"></i></span>
+                        <?php esc_html_e( 'Traffic Classification', 'opti-behavior' ); ?>
+                    </h3>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                        <i data-lucide="traffic-cone" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No data available', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="user-intent-chart-container" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <canvas id="traffic-classification-chart" width="300" height="300"></canvas>
+                        <table class="traffic-classification-legend">
+                            <tbody id="traffic-classification-legend-body">
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <!-- Note: Traffic classification chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * Render bot traffic widget
+         *
+         * @param array $data Bot traffic data.
+         */
+        private function render_bot_traffic_widget( $data ) {
+            $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+
+            $total = $has_data ? intval( $data['total'] ) : 0;
+            $bots = $has_data && isset( $data['bots'] ) ? $data['bots'] : array();
+            $change_pct = $has_data && isset( $data['change_percentage'] ) ? intval( $data['change_percentage'] ) : 0;
+            ?>
+            <div id="bot-traffic-widget" class="dashboard-widget bot-traffic-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="bot"></i></span>
+                        <?php esc_html_e( 'Bot Traffic', 'opti-behavior' ); ?>
+                    </h3>
+                    <div class="widget-meta" id="bot-traffic-meta" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <span class="total-count"><span id="bot-traffic-total"><?php echo esc_html( number_format( $total ) ); ?></span> <?php esc_html_e( 'visits', 'opti-behavior' ); ?></span>
+                        <span class="change-indicator <?php echo $change_pct > 0 ? 'positive' : 'negative'; ?>" id="bot-traffic-change" style="<?php echo $change_pct !== 0 ? '' : 'display: none;'; ?>">
+                            <span id="bot-traffic-change-value"><?php echo $change_pct > 0 ? '↑' : '↓'; ?> <?php echo esc_html( abs( $change_pct ) ); ?>%</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                        <i data-lucide="bot" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No bot visits detected', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Bot visits will appear here when detected.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="bot-traffic-list" id="bot-traffic-list" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <?php if ( $has_data ) : ?>
+                            <?php foreach ( $bots as $bot_type => $bot_data ) : ?>
+                                <?php
+                                $count      = intval( $bot_data['count'] );
+                                $percentage = floatval( $bot_data['percentage'] );
+                                $bot_label  = $this->get_bot_label( $bot_type );
+                                $bot_icon   = $this->get_bot_icon( $bot_type );
+                                ?>
+                                <div class="bot-item ob-metric-row">
+                                    <div class="bot-info ob-metric-main">
+                                        <span class="bot-icon"><?php echo wp_kses( $bot_icon, array( 'i' => array( 'data-lucide' => true, 'class' => true ) ) ); ?></span>
+                                        <span class="bot-label ob-metric-label"><?php echo esc_html( $bot_label ); ?></span>
+                                    </div>
+                                    <div class="bot-stats ob-metric-values">
+                                        <span class="visitor-count"><?php echo esc_html( number_format( $count ) ); ?></span>
+                                        <span class="visitor-percentage"><?php echo esc_html( $percentage ); ?>%</span>
+                                        <span class="visitor-trend trend-up">
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                <path d="M5 12l5-5 5 5"></path>
+                                            </svg>
+                                            100%
+                                        </span>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                        <!-- Will be populated by JavaScript when data loads asynchronously -->
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Get bot label from bot type
+         *
+         * @param string $bot_type Bot type.
+         * @return string Bot label.
+         */
+        private function get_bot_label( $bot_type ) {
+            $labels = array(
+                'googlebot'       => 'Googlebot',
+                'googlebot-image' => 'Googlebot Image',
+                'googlebot-news'  => 'Googlebot News',
+                'bingbot'         => 'Bingbot',
+                'bingpreview'     => 'Bing Preview',
+                'yahoo'           => 'Yahoo Slurp',
+                'duckduckbot'     => 'DuckDuckBot',
+                'baiduspider'     => 'Baidu Spider',
+                'yandexbot'       => 'Yandex Bot',
+                'facebookbot'     => 'Facebook Bot',
+                'twitterbot'      => 'Twitter Bot',
+                'linkedinbot'     => 'LinkedIn Bot',
+                'pinterestbot'    => 'Pinterest Bot',
+                'whatsapp'        => 'WhatsApp',
+                'ahrefsbot'       => 'Ahrefs Bot',
+                'semrushbot'      => 'SEMrush Bot',
+                'mj12bot'         => 'Majestic Bot',
+                'dotbot'          => 'Moz DotBot',
+                'screaming-frog'  => 'Screaming Frog',
+                'uptimerobot'     => 'UptimeRobot',
+                'pingdom'         => 'Pingdom',
+                'statuspage'      => 'StatusPage',
+                'custom'          => 'Custom Bot',
+            );
+
+            return isset( $labels[ $bot_type ] ) ? $labels[ $bot_type ] : ucfirst( str_replace( array( '-', '_' ), ' ', $bot_type ) );
+        }
+
+        /**
+         * Get bot icon from bot type
+         *
+         * @param string $bot_type Bot type.
+         * @return string Bot icon (Lucide icon HTML).
+         */
+        private function get_bot_icon( $bot_type ) {
+            $icons = array(
+                'googlebot'       => '<i data-lucide="search"></i>',
+                'googlebot-image' => '<i data-lucide="image"></i>',
+                'googlebot-news'  => '<i data-lucide="newspaper"></i>',
+                'bingbot'         => '<i data-lucide="search"></i>',
+                'bingpreview'     => '<i data-lucide="eye"></i>',
+                'yahoo'           => '<i data-lucide="search"></i>',
+                'duckduckbot'     => '<i data-lucide="search"></i>',
+                'baiduspider'     => '<i data-lucide="bug"></i>',
+                'yandexbot'       => '<i data-lucide="search"></i>',
+                'facebookbot'     => '<i data-lucide="users"></i>',
+                'twitterbot'      => '<i data-lucide="twitter"></i>',
+                'linkedinbot'     => '<i data-lucide="linkedin"></i>',
+                'pinterestbot'    => '<i data-lucide="pin"></i>',
+                'whatsapp'        => '<i data-lucide="message-circle"></i>',
+                'ahrefsbot'       => '<i data-lucide="bar-chart"></i>',
+                'semrushbot'      => '<i data-lucide="trending-up"></i>',
+                'mj12bot'         => '<i data-lucide="link"></i>',
+                'dotbot'          => '<i data-lucide="link"></i>',
+                'screaming-frog'  => '<i data-lucide="bug"></i>',
+                'uptimerobot'     => '<i data-lucide="clock"></i>',
+                'pingdom'         => '<i data-lucide="radio"></i>',
+                'statuspage'      => '<i data-lucide="activity"></i>',
+                'custom'          => '<i data-lucide="bot"></i>',
+            );
+
+            return isset( $icons[ $bot_type ] ) ? $icons[ $bot_type ] : '<i data-lucide="bot"></i>';
+        }
+
+        /**
+         * Get screen resolution data for chart
+         *
+         * @return array
+         */
+        private function get_screen_resolution_data_for_chart() {
+            // Nonce verification not required for GET parameters used for read-only data filtering
+            // This method is called from admin pages protected by 'manage_options' capability
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameters used for filtering dashboard view (read-only operation)
+            // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
+            $period = isset( $_GET['period'] ) ? sanitize_text_field( $_GET['period'] ) : 'last7days';
+            $start_q = isset( $_GET['start_date'] ) ? sanitize_text_field( $_GET['start_date'] ) : null;
+            $end_q = isset( $_GET['end_date'] ) ? sanitize_text_field( $_GET['end_date'] ) : null;
+            // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            // phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+
+            // Get date range
+            $date_range = $this->get_date_range( $period, $start_q, $end_q );
+            $start_date = $date_range['start'];
+            $end_date = $date_range['end'];
+
+            // Get screen resolution data
+            $screen_resolutions = $this->get_screen_resolution_data( $start_date, $end_date );
+
+            $total_sessions = 0;
+            $resolution_counts = array();
+
+            // Count sessions for each resolution
+            foreach ( $screen_resolutions as $resolution ) {
+                $count = (int) $resolution['count'];
+                $total_sessions += $count;
+                $resolution_counts[ $resolution['resolution'] ] = $count;
+            }
+
+            // Define color palette for resolutions
+            $colors = array( '#6366F1', '#10B981', '#F59E0B', '#EF4444', '#3B82F6', '#8B5CF6', '#14B8A6', '#F472B6', '#84CC16', '#06B6D4' );
+            $color_index = 0;
+
+            $resolution_list = array();
+            foreach ( $resolution_counts as $resolution_name => $sessions ) {
+                $color = $colors[ $color_index % count( $colors ) ];
+                $color_index++;
+
+                $percentage = $total_sessions > 0 ? round( ( $sessions / $total_sessions ) * 100, 1 ) : 0;
+
+                $resolution_list[] = array(
+                    'name' => $resolution_name,
+                    'sessions' => $sessions,
+                    'percentage' => $percentage,
+                    'color' => $color,
+                    'css_class' => 'resolution-' . sanitize_html_class( $resolution_name ),
+                );
+            }
+
+            // Sort by session count (descending)
+            usort(
+                $resolution_list,
+                function ( $a, $b ) {
+                    return $b['sessions'] - $a['sessions'];
+                }
+            );
+
+            return array(
+                'resolution_list' => $resolution_list,
+                'total_sessions' => $total_sessions,
+            );
+        }
+
+        /**
+         * Render screen resolution pie chart
+         *
+         * @return void
+         */
+        private function render_screen_resolution_chart() {
+            ?>
+            <div class="user-intent-chart-container">
+                <canvas id="screen-resolution-chart" width="300" height="300"></canvas>
+                <div class="resolution-table-container">
+                    <table class="resolution-legend">
+                        <tbody id="resolution-legend-body">
+                            <!-- Populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <!-- Note: Screen resolution chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+    }
+}
+
+
