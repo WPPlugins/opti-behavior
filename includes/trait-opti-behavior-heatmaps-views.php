@@ -56,7 +56,10 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 						<div class="stat-content">
 							<div class="stat-number"><?php echo esc_html( $stats['total_heatmaps'] ); ?></div>
 							<div class="stat-label"><?php esc_html_e( 'Total Heatmaps', 'opti-behavior' ); ?></div>
-							<div class="stat-change positive">+<?php echo esc_html( $stats['heatmaps_growth'] ); ?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
+							<div class="stat-change <?php echo $stats['heatmaps_growth'] >= 0 ? 'positive' : 'negative'; ?>"><?php
+								$change_text = $stats['heatmaps_growth'] > 0 ? '+' . $stats['heatmaps_growth'] : $stats['heatmaps_growth'];
+								echo esc_html( $change_text );
+							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 						</div>
 					</div>
 
@@ -65,7 +68,10 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 						<div class="stat-content">
 							<div class="stat-number"><?php echo esc_html( number_format( $stats['total_clicks'] ) ); ?></div>
 							<div class="stat-label"><?php esc_html_e( 'Total Clicks', 'opti-behavior' ); ?></div>
-							<div class="stat-change positive">+<?php echo esc_html( $stats['clicks_growth'] ); ?>% <?php esc_html_e( 'vs last period', 'opti-behavior' ); ?></div>
+							<div class="stat-change <?php echo $stats['clicks_growth'] >= 0 ? 'positive' : 'negative'; ?>"><?php
+								$change_text = $stats['clicks_growth'] > 0 ? '+' . $stats['clicks_growth'] : $stats['clicks_growth'];
+								echo esc_html( $change_text );
+							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 						</div>
 					</div>
 
@@ -74,7 +80,10 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 						<div class="stat-content">
 							<div class="stat-number"><?php echo esc_html( $stats['mobile_percentage'] ); ?>%</div>
 							<div class="stat-label"><?php esc_html_e( 'Mobile Traffic', 'opti-behavior' ); ?></div>
-							<div class="stat-change neutral"><?php echo esc_html( $stats['mobile_change'] ); ?>% <?php esc_html_e( 'mobile vs desktop', 'opti-behavior' ); ?></div>
+							<div class="stat-change <?php echo $stats['mobile_change'] >= 0 ? 'positive' : 'negative'; ?>"><?php
+								$change_text = $stats['mobile_change'] > 0 ? '+' . $stats['mobile_change'] : $stats['mobile_change'];
+								echo esc_html( $change_text );
+							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 						</div>
 					</div>
 
@@ -83,7 +92,10 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 						<div class="stat-content">
 							<div class="stat-number"><?php echo esc_html( $stats['avg_time'] ); ?>s</div>
 							<div class="stat-label"><?php esc_html_e( 'Avg. Time on Page', 'opti-behavior' ); ?></div>
-							<div class="stat-change positive">+<?php echo esc_html( $stats['time_improvement'] ); ?>% <?php esc_html_e( 'improvement', 'opti-behavior' ); ?></div>
+							<div class="stat-change <?php echo $stats['time_improvement'] >= 0 ? 'positive' : 'negative'; ?>"><?php
+								$change_text = $stats['time_improvement'] > 0 ? '+' . $stats['time_improvement'] : $stats['time_improvement'];
+								echo esc_html( $change_text );
+							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 						</div>
 					</div>
 
@@ -101,7 +113,10 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 						<div class="stat-content">
 							<div class="stat-number"><?php echo esc_html( $stats['conversion_rate'] ); ?>%</div>
 							<div class="stat-label"><?php esc_html_e( 'Click-through Rate', 'opti-behavior' ); ?></div>
-							<div class="stat-change positive">+<?php echo esc_html( $stats['ctr_improvement'] ); ?>% <?php esc_html_e( 'this month', 'opti-behavior' ); ?></div>
+							<div class="stat-change <?php echo $stats['ctr_improvement'] >= 0 ? 'positive' : 'negative'; ?>"><?php
+								$change_text = $stats['ctr_improvement'] > 0 ? '+' . $stats['ctr_improvement'] : $stats['ctr_improvement'];
+								echo esc_html( $change_text );
+							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 						</div>
 					</div>
 				</div>

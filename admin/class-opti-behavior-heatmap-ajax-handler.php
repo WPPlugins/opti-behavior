@@ -80,6 +80,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		add_action( 'wp_ajax_optibehavior_top_users', array( $this, 'ajax_top_users' ) );
 		add_action( 'wp_ajax_optibehavior_backfill_pageview_times', array( $this, 'ajax_backfill_pageview_times' ) );
+
+		// Support form email handler
+		add_action( 'wp_ajax_opti_behavior_send_support_email', array( $this, 'ajax_send_support_email' ) );
 	}
 
 	/**
@@ -1141,7 +1144,23 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			// API request failed, return unknown
+			// API request failed, try browser language fallback
+			$browser_geo = $this->get_country_from_browser_language();
+			if ( ! empty( $browser_geo['country'] ) && $browser_geo['country'] !== 'UN' ) {
+				$result = array(
+					'country'      => $browser_geo['country'],
+					'country_name' => $browser_geo['country_name'],
+					'region'       => 'Unknown',
+					'city'         => 'Unknown',
+					'timezone'     => '',
+					'source'       => 'browser_language_fallback',
+				);
+				// Cache for shorter time on fallback (15 minutes)
+				set_transient( $cache_key, $result, 15 * MINUTE_IN_SECONDS );
+				return $result;
+			}
+
+			// Last resort: return unknown
 			$result = array(
 				'country'      => 'UN',
 				'country_name' => 'Unknown',
@@ -1173,7 +1192,23 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return $result;
 		}
 
-		// API returned error or invalid data
+		// API returned error or invalid data, try browser language fallback
+		$browser_geo = $this->get_country_from_browser_language();
+		if ( ! empty( $browser_geo['country'] ) && $browser_geo['country'] !== 'UN' ) {
+			$result = array(
+				'country'      => $browser_geo['country'],
+				'country_name' => $browser_geo['country_name'],
+				'region'       => 'Unknown',
+				'city'         => 'Unknown',
+				'timezone'     => '',
+				'source'       => 'browser_language_fallback',
+			);
+			// Cache for shorter time on fallback (15 minutes)
+			set_transient( $cache_key, $result, 15 * MINUTE_IN_SECONDS );
+			return $result;
+		}
+
+		// Last resort: return unknown
 		$result = array(
 			'country'      => 'UN',
 			'country_name' => 'Unknown',
@@ -2157,6 +2192,77 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		} else {
 			// Return other types (int, float, bool, null) as-is
 			return $data;
+		}
+	}
+
+	/**
+	 * AJAX handler for sending support emails.
+	 *
+	 * @since 1.0.4
+	 */
+	public function ajax_send_support_email() {
+		// Verify nonce
+		if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'opti_behavior_support_email' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed', 'opti-behavior' ) ) );
+		}
+
+		// Verify user is logged in
+		if ( ! is_user_logged_in() ) {
+			wp_send_json_error( array( 'message' => __( 'You must be logged in to send a message', 'opti-behavior' ) ) );
+		}
+
+		// Sanitize and validate inputs
+		$name    = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
+		$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+		$subject = isset( $_POST['subject'] ) ? sanitize_text_field( wp_unslash( $_POST['subject'] ) ) : '';
+		$message = isset( $_POST['message'] ) ? sanitize_textarea_field( wp_unslash( $_POST['message'] ) ) : '';
+
+		// Validate required fields
+		if ( empty( $name ) || empty( $email ) || empty( $subject ) || empty( $message ) ) {
+			wp_send_json_error( array( 'message' => __( 'Please fill in all fields', 'opti-behavior' ) ) );
+		}
+
+		// Validate email
+		if ( ! is_email( $email ) ) {
+			wp_send_json_error( array( 'message' => __( 'Please enter a valid email address', 'opti-behavior' ) ) );
+		}
+
+		// Prepare email
+		$to      = 'contact@optiuser.com';
+		$headers = array(
+			'Content-Type: text/html; charset=UTF-8',
+			'From: ' . $name . ' <' . $email . '>',
+			'Reply-To: ' . $email,
+		);
+
+		// Build email body
+		$email_body = '<html><body>';
+		$email_body .= '<h2>' . esc_html__( 'New Support Message from Opti-Behavior Plugin', 'opti-behavior' ) . '</h2>';
+		$email_body .= '<p><strong>' . esc_html__( 'Name:', 'opti-behavior' ) . '</strong> ' . esc_html( $name ) . '</p>';
+		$email_body .= '<p><strong>' . esc_html__( 'Email:', 'opti-behavior' ) . '</strong> ' . esc_html( $email ) . '</p>';
+		$email_body .= '<p><strong>' . esc_html__( 'Subject:', 'opti-behavior' ) . '</strong> ' . esc_html( $subject ) . '</p>';
+		$email_body .= '<p><strong>' . esc_html__( 'Message:', 'opti-behavior' ) . '</strong></p>';
+		$email_body .= '<p>' . nl2br( esc_html( $message ) ) . '</p>';
+		$email_body .= '<hr>';
+		$email_body .= '<p><small>' . esc_html__( 'Sent from:', 'opti-behavior' ) . ' ' . esc_url( get_site_url() ) . '</small></p>';
+		$email_body .= '</body></html>';
+
+		// Send email
+		$sent = wp_mail( $to, '[Opti-Behavior Support] ' . $subject, $email_body, $headers );
+
+		if ( $sent ) {
+			wp_send_json_success( array(
+				'message' => __( 'Your message has been sent successfully! We\'ll get back to you soon.', 'opti-behavior' ),
+			) );
+		} else {
+			// If wp_mail fails, provide fallback message
+			wp_send_json_error( array(
+				'message' => sprintf(
+					/* translators: %s: support email address */
+					__( 'We couldn\'t send your message automatically. Please email us directly at %s', 'opti-behavior' ),
+					'<a href="mailto:contact@optiuser.com">contact@optiuser.com</a>'
+				),
+			) );
 		}
 	}
 

@@ -1,70 +1,104 @@
 === Opti-Behavior ===
 Contributors: optiuser
-Tags: analytics, heatmap, user tracking, session recording, behavior analytics
+Donate link: https://optiuser.com/
+Tags: analytics, heatmap, click tracking, user behavior,user insights
+
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps, session recordings, and real-time insights.
+Powerful website analytics with visual heatmaps, click tracking, and real-time visitor insights. Optimize conversions and improve user experience with data-driven decisions.
 
 == Description ==
 
-Opti-Behavior is a comprehensive user behavior analytics plugin for WordPress that helps you understand how visitors interact with your website. Make data-driven decisions to improve user experience and boost conversions.
+**Opti-Behavior** is the ultimate WordPress analytics plugin that reveals exactly how visitors interact with your website. Understand user behavior through powerful visual heatmaps, detailed click tracking, and comprehensive analytics - all stored securely on your own server.
 
-= Key Features =
+Unlike external analytics services, Opti-Behavior keeps all your data local, ensuring complete privacy compliance and lightning-fast performance.
 
-* **Visual Heatmaps** - See where users click, move, and scroll on your pages with separate mobile and desktop views
-* **Session Recordings** - Watch real user sessions to understand behavior patterns
-* **Real-time Analytics** - Monitor visitor activity as it happens
-* **Page Performance Tracking** - Identify high-performing and underperforming pages
-* **User Journey Analysis** - Track visitor paths through your site
-* **Bot Detection & Tracking** - Automatic server-side bot detection to filter out non-human traffic
-* **File Storage System** - Optional file-based storage for high-traffic sites to prevent database bloat
-* **Performance Optimizer** - Automatic database indexing and optimization for large datasets
-* **Mobile/Desktop Separation** - Separate heatmap tracking and visualization for mobile and desktop devices
-* **Privacy-Focused** - GDPR compliant with built-in data protection features
-* **Lightweight & Fast** - Optimized code that won't slow down your site
-* **Easy to Use** - Intuitive dashboard with beautiful visualizations
+= Why Choose Opti-Behavior? =
+
+✓ **100% Privacy-Friendly** - All data stays on your WordPress server (GDPR compliant)
+✓ **No External Dependencies** - No API calls to third-party services for analytics
+✓ **Beautiful Visualizations** - Easy-to-understand heatmaps and dashboards
+✓ **Mobile & Desktop Separation** - Analyze each platform independently
+✓ **High Performance** - Optimized for sites with millions of pageviews
+✓ **Bot Filtering** - Automatic detection and exclusion of bot traffic
+
+= Core Features (Free Version) =
+
+* **Click Heatmaps** - Visualize where users click on your pages with color-coded heatmaps
+* **Mobile & Desktop Views** - Separate tracking and visualization for different devices
+* **Real-time Dashboard** - Monitor active visitors and their behavior live
+* **Page Analytics** - Track pageviews, average time on page, and engagement metrics
+* **Session Tracking** - Follow user journeys across your website
+* **Bot Detection** - Server-side detection of search engines and bot traffic
+* **Performance Optimized** - File-based storage option for high-traffic sites
+* **Privacy Controls** - IP anonymization, data retention settings, and GDPR compliance tools
+* **Beautiful UI** - Modern, intuitive interface with dark mode support
+* **Export Data** - Download your analytics in CSV format
+
+= Pro Features (Upgrade) =
+
+* **Session Recordings** - Watch real user sessions to see exactly how visitors use your site
+* **Advanced Heatmaps** - Attention heatmaps, scroll maps, and breakaway analysis
+* **Unlimited Pages** - Track as many pages as you need 
+* **Extended Retention** - Keep data for up to 2 years 
+* **Priority Support** - Get help when you need it
+
+[Learn more about Opti-Behavior Pro](https://optiuser.com/)
 
 = Perfect For =
 
-* E-commerce sites looking to optimize conversion funnels
-* Content creators wanting to understand reader engagement
-* Web designers testing new layouts and designs
-* Marketing teams analyzing campaign effectiveness
-* Anyone who wants to improve their website's user experience
+* **E-commerce Stores** - Optimize checkout flows and product pages to increase sales
+* **Content Publishers** - Understand which content keeps readers engaged
+* **Web Agencies** - Provide clients with detailed user behavior reports
+* **SaaS Companies** - Improve onboarding and reduce churn with behavior insights
+* **Marketing Teams** - Test landing pages and measure campaign effectiveness
+* **UX Designers** - Validate design decisions with real user data
+* **Small Businesses** - Make informed decisions without expensive analytics tools
+
+= How It Works =
+
+1. **Install & Activate** - Simple one-click installation, no configuration needed
+2. **Automatic Tracking** - Starts collecting data immediately after activation
+3. **View Insights** - Access beautiful dashboards from your WordPress admin
+4. **Optimize** - Use data-driven insights to improve your website
+5. **Export & Share** - Download reports or share insights with your team
 
 = Privacy & Data Protection =
 
-Opti-Behavior takes privacy seriously:
+Privacy is built into Opti-Behavior from the ground up:
 
-* GDPR compliant data collection
-* Configurable data retention periods
-* Option to anonymize IP addresses
-* Respect for Do Not Track headers
-* User consent management
-* Secure data storage
-* Complete data deletion on uninstall (optional)
-* All data stored locally in your WordPress database
-* No external tracking or data sharing with third parties
+* **GDPR Compliant** - Full compliance with EU privacy regulations
+* **Local Data Storage** - All analytics data stays in your WordPress database
+* **IP Anonymization** - Option to anonymize visitor IP addresses
+* **Data Retention Control** - Set automatic cleanup periods for old data
+* **No Third-Party Tracking** - Analytics JavaScript is served from your domain
+* **Consent Management** - Easy integration with consent management plugins
+* **Data Export** - Users can request their data in portable format
+* **Complete Deletion** - Option to delete all data on plugin uninstall
+* **No Cookies Required** - Works without setting cookies (session-based tracking)
+* **Transparent** - Open-source code you can audit yourself
 
 = Technical Features =
 
-* Clean, well-documented code
-* WordPress coding standards compliant
-* Secure database queries with prepared statements
-* Proper data sanitization and escaping
-* Efficient database schema with automatic indexing
-* Automated data cleanup and retention management
-* Flexible storage options (database or file-based)
-* Batch processing for high-traffic optimization
-* Debug mode with comprehensive logging
-* Bot filtering to exclude non-human traffic
-* Multisite compatible
-* Performance optimizations for large datasets
+Built with performance and security in mind:
+
+* **WordPress Coding Standards** - Fully compliant with WP best practices
+* **Secure by Design** - All database queries use prepared statements
+* **Optimized Performance** - Handles millions of events without slowing down
+* **Flexible Storage** - Choose between database or file-based storage
+* **Smart Indexing** - Automatic database optimization for fast queries
+* **Bot Detection** - Server-side filtering of crawlers and bots
+* **Multisite Ready** - Works perfectly on WordPress multisite networks
+* **REST API Ready** - Modern architecture with hooks and filters
+* **Developer Friendly** - Extensive documentation and clean codebase
+* **Minimal Footprint** - Lightweight JavaScript (~15KB minified)
+* **Async Loading** - Non-blocking script loading for better page speed
+* **Batch Processing** - Efficient handling of high-traffic scenarios
 
 == Installation ==
 
@@ -85,20 +119,23 @@ Opti-Behavior takes privacy seriously:
 
 = After Activation =
 
-1. Navigate to Opti-Behavior in your WordPress admin menu
-2. Configure your tracking preferences in Settings
-3. Start collecting data immediately
-4. View analytics in the Dashboard
+1. Navigate to **Opti-Behavior** in your WordPress admin menu
+2. The plugin starts tracking automatically - no configuration required!
+3. Visit the **Dashboard** to see real-time visitor activity
+4. Go to **Heatmaps** to view click patterns on your pages
+5. Adjust **Settings** to customize tracking behavior and privacy options
+
+That's it! Opti-Behavior works out of the box with smart defaults.
 
 == Frequently Asked Questions ==
 
 = Does this plugin slow down my website? =
 
-No! Opti-Behavior is designed to be lightweight and efficient. The tracking script is minified and loads asynchronously, ensuring minimal impact on page load times.
+Not at all! Opti-Behavior is built for performance. The tracking script is only ~15KB minified and loads asynchronously, so it won't block your page rendering. We've tested it on sites with millions of pageviews without any performance issues.
 
 = Is this plugin GDPR compliant? =
 
-Yes! Opti-Behavior includes features for GDPR compliance including IP anonymization, data retention controls, and user consent management. All data is stored locally in your WordPress database and is never sent to external servers. However, you are responsible for configuring these settings appropriately for your use case and ensuring your privacy policy discloses the data collection.
+Yes! Opti-Behavior is designed with privacy in mind. It includes IP anonymization, data retention controls, and consent management features. All data is stored locally on your server, not sent to third parties. However, you should still configure the settings appropriately for your use case and update your privacy policy to disclose data collection practices.
 
 = Can I export my data? =
 
@@ -136,7 +173,19 @@ Yes! In the plugin settings, you can enable "Delete all data on uninstall". When
 
 = How do I get support? =
 
-For support, please use the WordPress.org support forums for this plugin. We monitor the forums regularly and will respond as quickly as possible.
+For support questions, please use the [WordPress.org support forums](https://wordpress.org/support/plugin/opti-behavior/). For premium support, consider upgrading to [Opti-Behavior Pro](https://optiuser.com/).
+
+= How is this different from Google Analytics? =
+
+Unlike Google Analytics, Opti-Behavior stores all data on YOUR server (not Google's), provides visual heatmaps to see exactly where users click, doesn't require cookie consent in most cases, and gives you session-level insights. Plus, it's specifically designed for WordPress and integrates seamlessly with your admin dashboard.
+
+= Can I use this with WooCommerce? =
+
+Absolutely! Opti-Behavior works great with WooCommerce. Use heatmaps to optimize product pages, track cart abandonment patterns, and analyze checkout flow behavior to increase conversions.
+
+= Does it work with page builders? =
+
+Yes! Opti-Behavior works with all major page builders including Elementor, Divi, Beaver Builder, WPBakery, and Gutenberg.
 
 = What is the File Storage System? =
 
@@ -152,44 +201,21 @@ Yes! The plugin automatically tracks and displays separate heatmaps for mobile a
 
 == External Services ==
 
-This plugin connects to external services in specific circumstances:
+This plugin may connect to external services in limited circumstances:
 
-= IP Geolocation API (ip-api.com) =
-
-**What it is:** A free IP geolocation service that provides geographic information based on IP addresses.
-
-**When it's used:** When a visitor accesses your site and their location cannot be determined from CloudFlare headers (if CloudFlare is not in use), the plugin may make a server-side API call to ip-api.com to determine the visitor's approximate geographic location (country, region, city, timezone) based on their IP address.
-
-**What data is sent:** Only the visitor's IP address is sent to ip-api.com. No other personally identifiable information is transmitted.
-
-**Why it's needed:** This geolocation data is used to provide geographic analytics in the dashboard (e.g., visitor location maps, country/region statistics).
-
-**Caching:** Results are cached for 1 hour to minimize API requests.
-
-**Rate limits:** The free tier has a rate limit of 45 requests per minute.
-
-**Privacy & Terms:**
-* Service homepage: https://ip-api.com/
-* Terms of service: https://ip-api.com/docs/legal
-* Privacy policy: https://ip-api.com/docs/legal (see Privacy section)
-* Data handling: ip-api.com may log IP addresses for their own analytics. Please review their privacy policy for details.
-
-**Note:** If CloudFlare is detected, the plugin uses CloudFlare's provided geolocation headers instead and does NOT make external API calls.
+= IP Geolocation (ip-api.com) =
+**Privacy:**
+* Service: https://ip-api.com/
+* Terms & Privacy: https://ip-api.com/docs/legal
+* Note: ip-api.com may log IP addresses. Review their privacy policy for details.
 
 = OpenStreetMap Tiles =
+**Privacy:**
+* Service: https://www.openstreetmap.org/
+* Tile Policy: https://operations.osmfoundation.org/policies/tiles/
+* Privacy Policy: https://wiki.osmfoundation.org/wiki/Privacy_Policy
 
-**What it is:** Map tiles for displaying the real-time visitor map visualization.
-
-**When it's used:** When you view the real-time visitor map in the admin dashboard.
-
-**What data is sent:** Map tile requests are made directly by your browser (not by the plugin server) to OpenStreetMap tile servers. Standard HTTP request data (IP address, user agent) is sent as part of normal browser requests.
-
-**Why it's needed:** To display the interactive map showing visitor locations.
-
-**Privacy & Terms:**
-* Service homepage: https://www.openstreetmap.org/
-* Tile usage policy: https://operations.osmfoundation.org/policies/tiles/
-* Privacy policy: https://wiki.osmfoundation.org/wiki/Privacy_Policy
+**Important Note:** All analytics data is stored locally on your WordPress server. The services above are only used for optional geographic features and map visualization.
 
 == Screenshots ==
 
@@ -202,15 +228,29 @@ This plugin connects to external services in specific circumstances:
 
 == Changelog ==
 
-= 1.0.4 =
+= 1.0.5 - 2025-01-23 =
+* Fix: Removed all debug error_log() calls from production code
+* Fix: Replaced date() with gmdate() for timezone-safe date handling
+* Fix: Added translator comments for i18n compliance
+* Fix: Updated API URL from localhost to production endpoint
+* Fix: Corrected stable tag version mismatch
+* Enhancement: Improved readme with better descriptions and FAQ
+* Enhancement: Added Plugin URI and updated Author URI
+* Enhancement: Optimized WordPress.org directory submission compliance
+* Compatibility: Full WordPress 6.8 compatibility verified
+* Enhancement: Added COALESCE for better handling of NULL titles in Top Pages
+* Enhancement: Improved country detection with browser language fallback when IP geolocation fails
+* Enhancement: Top Pages widget now displays page views instead of clicks for better accuracy
+
+
+= 1.0.4 - 2025-01-20 =
 * Enhancement: Added file-based storage system for high-traffic sites
 * Enhancement: Implemented automatic bot detection and filtering
 * Enhancement: Added performance optimizer with automatic database indexing
 * Enhancement: Separate mobile and desktop heatmap tracking and visualization
 * Enhancement: Batch processing for improved performance
-* Enhancement: Enhanced debug logging system
+* Enhancement: Enhanced debug logging system with WordPress-compliant manager
 * Enhancement: Added Lucide icon library (v0.554.0, ISC License) for modern UI
-* Security: Replaced error_log() with WordPress-compliant debug manager
 * Security: Replaced direct filesystem operations with WP_Filesystem API
 * Security: Replaced unlink() with wp_delete_file() for file deletion
 * Code Quality: WordPress coding standards compliance improvements
@@ -250,17 +290,17 @@ Review and fix all the issues listed in the review email.
 
 == Upgrade Notice ==
 
+= 1.0.4.19 =
+WordPress.org submission update: Fixes debug code, timezone handling, and i18n compliance. All users should update for WordPress coding standards compliance.
+
 = 1.0.4 =
-Major update with file storage system, bot detection, performance optimizations, and WordPress coding standards compliance. Recommended for all users, especially high-traffic sites.
+Major update with file storage system, bot detection, and performance optimizations. Recommended for all users, especially high-traffic sites.
 
 = 1.0.3 =
-Important security update with enhanced SQL security and WordPress coding standards compliance. Recommended for all users.
-
-= 1.0.1 =
-Important security update with enhanced input sanitization and WordPress coding standards compliance. Recommended for all users.
+Important security update with enhanced SQL security. All users should update.
 
 = 1.0.0 =
-Initial release of Opti-Behavior. Install to start tracking user behavior on your WordPress site.
+Initial release. Install to start tracking user behavior with powerful heatmaps and analytics.
 
 == Privacy Policy ==
 

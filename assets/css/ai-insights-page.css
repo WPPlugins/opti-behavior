@@ -413,3 +413,101 @@
         justify-content: center;
     }
 }
+
+/* Support Form Styles */
+.support-form {
+    max-width: 600px;
+    margin: 32px auto;
+    text-align: left;
+}
+
+.support-form .form-group {
+    margin-bottom: 24px;
+}
+
+.support-form label {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+    color: white;
+    margin-bottom: 8px;
+}
+
+.support-form .form-control {
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 15px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #1e293b;
+    transition: all 0.3s ease;
+    box-sizing: border-box;
+}
+
+.support-form .form-control:focus {
+    outline: none;
+    border-color: white;
+    background: white;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.2);
+}
+
+.support-form textarea.form-control {
+    resize: vertical;
+    min-height: 120px;
+    font-family: inherit;
+}
+
+.support-form .form-hint {
+    display: block;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.8);
+    margin-top: 6px;
+}
+
+.support-form .form-actions {
+    text-align: center;
+    margin-top: 32px;
+}
+
+.support-form button[type="submit"] {
+    border: none;
+    cursor: pointer;
+}
+
+.support-form button[type="submit"]:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.support-form .support-response {
+    margin-top: 24px;
+    padding: 16px 20px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.support-form .support-response-hidden {
+    display: none !important;
+}
+
+.support-form .support-response.success {
+    background: rgba(16, 185, 129, 0.2);
+    color: white;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+}
+
+.support-form .support-response.error {
+    background: rgba(239, 68, 68, 0.2);
+    color: white;
+    border: 2px solid rgba(239, 68, 68, 0.5);
+}
+
+/* Responsive adjustments for support form */
+@media (max-width: 768px) {
+    .support-form {
+        max-width: 100%;
+    }
+}

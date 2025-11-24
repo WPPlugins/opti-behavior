@@ -1418,6 +1418,74 @@
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
+/* Quota Analytics Section */
+.quota-analytics {
+	margin-top: 20px;
+	padding: 20px;
+	background: #f8f9fa;
+	border-radius: 8px;
+	border: 1px solid #e9ecef;
+}
+
+.analytics-title {
+	font-size: 16px;
+	font-weight: 600;
+	color: #2c3e50;
+	margin: 0 0 15px 0;
+}
+
+.analytics-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 15px;
+	margin-bottom: 15px;
+}
+
+.analytics-item {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	background: #ffffff;
+	padding: 15px;
+	border-radius: 6px;
+	border: 1px solid #e9ecef;
+}
+
+.analytics-icon {
+	font-size: 24px;
+	flex-shrink: 0;
+}
+
+.analytics-data {
+	flex: 1;
+}
+
+.analytics-value {
+	font-size: 24px;
+	font-weight: 700;
+	color: #6c5ce7;
+	line-height: 1;
+}
+
+.analytics-label {
+	font-size: 12px;
+	color: #6c757d;
+	margin-top: 4px;
+}
+
+.analytics-note {
+	margin: 0;
+	padding: 10px;
+	background: #fff3cd;
+	border-radius: 4px;
+	border: 1px solid #ffeaa7;
+}
+
+.analytics-note small {
+	color: #856404;
+	font-size: 13px;
+}
+
 /* Responsive adjustments for quota stats */
 @media (max-width: 768px) {
 	.quota-stats {
@@ -1427,5 +1495,13 @@
 
 	.quota-stat .stat-value {
 		font-size: 24px;
+	}
+
+	.analytics-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.analytics-value {
+		font-size: 20px;
 	}
 }

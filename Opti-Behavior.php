@@ -1,18 +1,19 @@
 <?php
 /**
  * Plugin Name: Opti-Behavior
- * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions. Upgrade to PRO for session recordings and advanced features.
- * Version:     1.0.4
+ * Plugin URI:  https://optiuser.com/
+ * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
+ * Version:     1.0.5
  * Author:      OptiUser
- * Author URI:  https://profiles.wordpress.org/optiuser/
+ * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: opti-behavior
  * Domain Path: /languages
  *
  * @package opti-behavior
- * @copyright 2025 Opti-User
- * @version 1.0.4
+ * @copyright 2025 OptiUser
+ * @version 1.0.5
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -78,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.4' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.5' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );

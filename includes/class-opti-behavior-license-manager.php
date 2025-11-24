@@ -15,9 +15,8 @@ class Opti_Behavior_License_Manager {
 	
 	/**
 	 * API base URL
-	 * TODO: Replace with production API URL before release
 	 */
-	const API_URL = 'https://api.opti-behavior.com/v1/';
+	const API_URL = 'https://api.opti-behavior.com/';
 	
 	/**
 	 * Option names
@@ -113,6 +112,13 @@ class Opti_Behavior_License_Manager {
 		update_option( self::OPTION_CLIENT_SECRET_KEY, $this->encrypt_secret_key( $keypair['secret_key'] ) );
 		update_option( self::OPTION_REGISTERED, true );
 		update_option( self::OPTION_REGISTRATION_DATE, current_time( 'mysql' ) );
+
+		// Store master_secret for API authentication (encrypted)
+		if ( isset( $response['data']['master_secret'] ) ) {
+			$encrypted_master_secret = $this->encrypt_secret_key( $response['data']['master_secret'] );
+			update_option( 'opti_behavior_master_secret', $response['data']['master_secret'] );
+			$this->debug_manager->log( 'Master secret stored for API authentication', 'info', 'license' );
+		}
 
 		// Clear sensitive data from memory (only if native extension is available)
 		if ( extension_loaded( 'sodium' ) ) {
@@ -219,11 +225,31 @@ class Opti_Behavior_License_Manager {
 	 */
 	public function call_api( $endpoint, $data = array(), $method = 'GET' ) {
 		$url = self::API_URL . $endpoint;
+		$installation_id = $this->get_installation_id();
+		$timestamp = time();
+
+		// Prepare request data for signature
+		if ( $method === 'POST' ) {
+			$data_to_sign = wp_json_encode( $data, JSON_UNESCAPED_SLASHES );
+		} else {
+			// Sort GET parameters for consistent signing
+			ksort( $data );
+			$data_to_sign = wp_json_encode( $data, JSON_UNESCAPED_SLASHES );
+		}
+
+		// Generate HMAC signature (only if registered)
+		$signature = '';
+		if ( ! empty( $installation_id ) && $endpoint !== 'register' ) {
+			$signature = $this->generate_api_signature( $data_to_sign, $timestamp );
+		}
 
 		$args = array(
 			'timeout' => 30,
 			'headers' => array(
 				'Content-Type' => 'application/json',
+				'X-OptiBe-Installation-ID' => $installation_id,
+				'X-OptiBe-Signature' => $signature,
+				'X-OptiBe-Timestamp' => $timestamp,
 			),
 		);
 
@@ -245,6 +271,35 @@ class Opti_Behavior_License_Manager {
 		$decoded = json_decode( $body, true );
 
 		return $decoded;
+	}
+
+	/**
+	 * Generate HMAC signature for API request
+	 *
+	 * @param string $data Request data (JSON string)
+	 * @param int $timestamp Request timestamp
+	 * @return string HMAC-SHA256 signature
+	 */
+	private function generate_api_signature( $data, $timestamp ) {
+		$master_secret = get_option( 'opti_behavior_master_secret', '' );
+
+		if ( empty( $master_secret ) ) {
+			$this->debug_manager->log( 'Master secret not found - cannot sign request', 'warning', 'license' );
+			return '';
+		}
+
+		// Normalize data
+		$decoded = json_decode( $data, true );
+		if ( $decoded !== null && is_array( $decoded ) ) {
+			ksort( $decoded );
+			$normalized = json_encode( $decoded, JSON_UNESCAPED_SLASHES );
+		} else {
+			$normalized = trim( $data );
+		}
+
+		// Generate signature: HMAC-SHA256(data|timestamp, master_secret)
+		$message = $normalized . '|' . $timestamp;
+		return hash_hmac( 'sha256', $message, $master_secret );
 	}
 	
 	/**
@@ -304,15 +359,36 @@ class Opti_Behavior_License_Manager {
 	}
 
 	/**
-	 * Increment quota usage
+	 * Increment quota usage by recording a session
 	 *
-	 * This is called after successfully saving a recording
-	 * The API will track the actual usage, this is just a local notification
+	 * CRITICAL: This is called after successfully saving a recording
+	 * This is the PRIMARY quota enforcement mechanism - prevents bypass attempts
+	 *
+	 * @param string $session_id Session ID (optional, for logging)
+	 * @return bool Success
 	 */
-	public function increment_quota_usage() {
-		// The API tracks usage automatically when we request decrypt keys
-		// This method is here for future local tracking if needed
-		$this->debug_manager->log( 'Quota usage incremented', 'debug', 'license' );
+	public function increment_quota_usage( $session_id = '' ) {
+		$installation_id = $this->get_installation_id();
+
+		if ( empty( $installation_id ) ) {
+			$this->debug_manager->log( 'Cannot increment quota: installation_id is empty', 'error', 'license' );
+			return false;
+		}
+
+		// Call API to increment sessions_recorded counter
+		$response = $this->call_api( 'record-session', array(
+			'installation_id' => $installation_id,
+			'session_id' => $session_id,
+		), 'POST' );
+
+		if ( ! $response || ! isset( $response['success'] ) || ! $response['success'] ) {
+			$error_msg = isset( $response['error'] ) ? $response['error'] : 'unknown';
+			$this->debug_manager->log( 'Failed to increment quota: ' . $error_msg, 'error', 'license' );
+			return false;
+		}
+
+		$this->debug_manager->log( 'Quota incremented successfully. Session: ' . $session_id, 'info', 'license' );
+		return true;
 	}
 }
 

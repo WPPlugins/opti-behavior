@@ -118,6 +118,35 @@
 	box-shadow: 0 1px 2px rgba(0,0,0,.03);
 }
 
+.optibehavior-behavior-label {
+	font-size: 12px;
+	color: #64748b;
+	margin-bottom: 8px;
+	font-weight: 500;
+	display: flex;
+	align-items: center;
+}
+
+.optibehavior-behavior-value {
+	font-size: 18px;
+	font-weight: 700;
+	color: #1e293b;
+}
+
+.optibehavior-stat-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: #10b981;
+	color: #fff;
+	padding: 4px 8px;
+	border-radius: 12px;
+	font-size: 11px;
+	font-weight: 600;
+	min-width: 32px;
+	text-align: center;
+}
+
 @media (max-width: 480px) {
 	.optibehavior-analytics-grid {
 		flex-direction: column !important;
@@ -194,6 +223,13 @@
 	color: #fff;
 }
 
+/* Secondary grid for new analytics row */
+.optibehavior-secondary-grid {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid #e5e7eb;
+}
+
 /* Scrollable list styling */
 .optibehavior-scroll-area {
 	overflow-y: auto;
@@ -242,4 +278,50 @@
 	box-sizing: border-box;
 	max-width: calc(100% - 12px);
 	padding-right: 12px;
+}
+
+/* Loading and empty states */
+.optibehavior-loading {
+	display: block;
+	padding: 20px;
+	text-align: center;
+	color: #64748b;
+	font-size: 12px;
+}
+
+.optibehavior-empty {
+	display: none;
+	padding: 20px;
+	text-align: center;
+	color: #94a3b8;
+	font-size: 12px;
+	font-style: italic;
+}
+
+/* Empty state with icon (matching dashboard style) */
+.optibehavior-empty-state {
+	display: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding: 40px 20px;
+	text-align: center;
+	min-height: 200px;
+}
+
+.optibehavior-empty-state.is-visible {
+	display: flex;
+}
+
+.optibehavior-empty-title {
+	margin-top: 12px;
+	font-size: 14px;
+	font-weight: 600;
+	color: #1e293b;
+}
+
+.optibehavior-empty-sub {
+	margin-top: 4px;
+	font-size: 12px;
+	color: #64748b;
 }

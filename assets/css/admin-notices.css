@@ -54,12 +54,12 @@ div[data-dismissible],
 .ocean-notice,
 
 /* Generic message containers */
-div[id^="message"],
+div[id^="message"]:not(#support-form-message),
 div[id*="notice"],
 div[id*="warning"],
 div[id*="error"],
 div[class*="notice"],
-div[class*="message"],
+div[class*="message"]:not(.form-message):not(#support-form-message),
 div[class*="notification"],
 div[class*="alert"],
 
@@ -71,9 +71,9 @@ div[class*="alert"],
 .updated-nag,
 
 /* Review/rating notices */
-div[class*="review"],
+div[class*="review"]:not(.ai-feedback-section):not(.feedback-card),
 div[class*="rating"],
-div[class*="feedback"],
+div[class*="feedback"]:not(.ai-feedback-section):not(.feedback-card):not(.feedback-icon):not(.feedback-title):not(.feedback-description):not(.feedback-actions):not(.feedback-btn):not(.feedback-note),
 
 /* Newsletter/subscription notices */
 div[class*="newsletter"],
@@ -81,7 +81,7 @@ div[class*="subscribe"],
 
 /* Promotional notices (third-party). Allow Opti-Behavior upgrade layouts. */
 div[class*="promo"]:not([class*="opti-behavior"]),
-div[class*="upgrade"]:not([class*="opti-behavior"]):not(.upgrade-card):not(.upgrade-features):not(.upgrade-action):not(.recordings-upgrade-content):not(.upgrade-preview),
+div[class*="upgrade"]:not([class*="opti-behavior"]):not(.upgrade-card):not(.upgrade-features):not(.upgrade-action):not(.recordings-upgrade-content):not(.upgrade-preview):not(.upgrade-cta):not(.upgrade-description):not(.upgrade-icon):not(.upgrade-title),
 div[class*="premium"]:not([class*="opti-behavior"]),
 
 /* Survey/feedback notices */
@@ -101,7 +101,7 @@ div[class*="update"],
 
 /* Donation/support notices */
 div[class*="donate"],
-div[class*="support"],
+div[class*="support"]:not(.support-form):not([id*="support-"]),
 
 /* Onboarding/welcome notices */
 div[class*="welcome"],
@@ -141,6 +141,18 @@ div[class*="opti-behavior-notice"],
 div[id*="opti-behavior-notice"],
 .opti-behavior-notice,
 #opti-behavior-notice {
+	display: block !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+}
+
+/* EXCEPTION: Keep AI Insights support form visible */
+.ai-feedback-section,
+.ai-feedback-section *,
+.feedback-card,
+.support-form,
+#opti-behavior-support-form {
 	display: block !important;
 	visibility: visible !important;
 	opacity: 1 !important;

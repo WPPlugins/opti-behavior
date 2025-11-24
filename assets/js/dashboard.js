@@ -259,10 +259,19 @@
 		      return;
 		    }
 
-		    // We have data - show the table
+		    // We have data - show the table and hide empty state
 		    const table = document.querySelector('.device-types-legend');
 		    if (table) {
 		      table.style.display = '';
+		    }
+
+		    // Hide empty state if it exists
+		    const container = ctx.parentElement;
+		    if (container) {
+		      const emptyState = container.querySelector('.optibehavior-empty-state');
+		      if (emptyState) {
+		        emptyState.style.display = 'none';
+		      }
 		    }
 
 		    const chartColors = deviceTypes.map(name => DEVICE_COLORS[name]);
@@ -358,6 +367,15 @@
 		      'Linux': '#fcc624',
 		      'ChromeOS': '#4285f4'
 		    };
+
+		    // Hide empty state if it exists (data is available)
+		    const container = ctx.parentElement;
+		    if (container) {
+		      const emptyState = container.querySelector('.optibehavior-empty-state');
+		      if (emptyState) {
+		        emptyState.style.display = 'none';
+		      }
+		    }
 
 		    // Update legend table
 		    const legendBody = document.getElementById('os-legend-body');
@@ -1497,6 +1515,15 @@ x = Math.min(x, maxX);
 			    }
 
 			    if (labels.length > 0) {
+			      // Hide empty state if it exists (data is available)
+			      const container = intentEl.parentElement;
+			      if (container) {
+			        const emptyState = container.querySelector('.optibehavior-empty-state');
+			        if (emptyState) {
+			          emptyState.style.display = 'none';
+			        }
+			      }
+
 			      // Destroy existing chart if it exists
 			      const existingIntentChart = Chart.getChart(intentEl);
 			      if (existingIntentChart) existingIntentChart.destroy();
@@ -3033,9 +3060,20 @@ x = Math.min(x, maxX);
 				}
 
 				var rows = resp.data.items.slice(0,10).map(function(it,idx){
+					// Display username with profile link if available, otherwise show visitor ID
+					var visitorDisplay = '';
+					if (it.user_id && it.user_id > 0 && it.display_name) {
+						// User is a logged-in WordPress user - show display name with profile link
+						visitorDisplay = '<a href="' + esc(it.profile_url||'') + '" target="_blank" rel="noopener" title="View user profile">' +
+							esc(it.display_name) + '</a>';
+					} else {
+						// Anonymous visitor - show visitor ID
+						visitorDisplay = esc(it.visitor_id||'');
+					}
+
 					return '<tr>'+
 						'<td class="tu-rank">'+ (idx+1) +'</td>'+
-						'<td class="tu-visitor">'+ esc(it.visitor_id||'') +'</td>'+
+						'<td class="tu-visitor">'+ visitorDisplay +'</td>'+
 						'<td class="tu-num">'+ (it.daily_freq||0).toFixed(2) +'</td>'+
 						'<td class="tu-num"><span class="tu-chip">'+ fmt(it.avg_session_time||0) +'</span></td>'+
 						'<td class="tu-num">'+ fmt(it.total_time||0) +'</td>'+
@@ -3339,10 +3377,19 @@ x = Math.min(x, maxX);
 				return;
 			}
 
-			// We have data - show the table container
+			// We have data - show the table container and hide empty state
 			var tableContainer = document.querySelector('.resolution-table-container');
 			if (tableContainer) {
 				tableContainer.style.display = '';
+			}
+
+			// Hide empty state if it exists (data is available)
+			var container = ctx.parentElement;
+			if (container) {
+				var emptyState = container.querySelector('.optibehavior-empty-state');
+				if (emptyState) {
+					emptyState.style.display = 'none';
+				}
 			}
 
 			// Calculate total

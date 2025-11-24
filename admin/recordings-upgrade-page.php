@@ -55,14 +55,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<div class="upgrade-cta">
 				<div class="free-badge">
 					<i data-lucide="gift"></i>
-					<span><?php esc_html_e( 'FREE during testing period!', 'opti-behavior' ); ?></span>
+					<span><?php esc_html_e( 'FREE During Testing Period!', 'opti-behavior' ); ?></span>
 				</div>
 				
 				<p class="cta-text">
 					<?php esc_html_e( 'Download the PRO version now and get access to Session Recordings and all premium features for FREE during our testing period.', 'opti-behavior' ); ?>
 				</p>
 
-				<a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-analytics' ) ); ?>" class="button button-primary button-hero">
+				<a href="https://optiuser.com/" target="_blank" rel="noopener noreferrer" class="button button-primary button-hero">
 					<i data-lucide="download"></i>
 					<?php esc_html_e( 'Download PRO Version', 'opti-behavior' ); ?>
 				</a>

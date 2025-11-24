@@ -333,6 +333,7 @@ class Opti_Behavior_Heatmap_Database {
 			"CREATE TABLE {$wpdb->prefix}optibehavior_sessions (
 			id           varchar(64)          NOT NULL,
 			visitor_id   varchar(64)          NOT NULL,
+			user_id      bigint(20)  UNSIGNED DEFAULT NULL,
 			start_time   datetime             NOT NULL,
 			end_time     datetime             DEFAULT NULL,
 			duration     int(10)     UNSIGNED DEFAULT 0,
@@ -353,6 +354,7 @@ class Opti_Behavior_Heatmap_Database {
 			spam_reason  varchar(100)         DEFAULT NULL,
 			PRIMARY KEY  (id),
 			KEY visitor_id (visitor_id),
+			KEY user_id (user_id),
 			KEY start_time (start_time),
 			KEY is_bounce (is_bounce),
 			KEY idx_traffic_type (traffic_type)

@@ -174,33 +174,68 @@ trait Opti_Behavior_AI_Insights_Views_Trait {
                         <span class="analyze-icon">💰</span>
                         <span class="analyze-text"><?php esc_html_e( 'Revenue Impact', 'opti-behavior' ); ?></span>
                     </div>
+                    <div class="analyze-item">
+                        <span class="analyze-icon"><i data-lucide="target"></i></span>
+                        <span class="analyze-text"><?php esc_html_e( 'Conversion Goals', 'opti-behavior' ); ?></span>
+                    </div>
+                    <div class="analyze-item">
+                        <span class="analyze-icon"><i data-lucide="users"></i></span>
+                        <span class="analyze-text"><?php esc_html_e( 'Audience Segments', 'opti-behavior' ); ?></span>
+                    </div>
                 </div>
             </div>
 
-            <!-- Feedback Section -->
+            <!-- Support Contact Section -->
             <div class="ai-feedback-section">
                 <div class="feedback-card">
-                    <div class="feedback-icon">💬</div>
-                    <h2 class="feedback-title"><?php esc_html_e( 'Help Shape the Future!', 'opti-behavior' ); ?></h2>
+                    <div class="feedback-icon">&#128172;</div>
+                    <h2 class="feedback-title"><?php esc_html_e( 'Need Help or Have Questions?', 'opti-behavior' ); ?></h2>
                     <p class="feedback-description">
-                        <?php esc_html_e( 'We\'re building this amazing AI-powered feature and we\'d love to hear from you! Your experience and feedback are invaluable in making this the best analytics tool possible.', 'opti-behavior' ); ?>
+                        <?php esc_html_e( 'We are here to help! Send us a message and our support team will get back to you as soon as possible.', 'opti-behavior' ); ?>
                     </p>
-                    <div class="feedback-actions">
-                        <a href="mailto:contact@optiuser.com?subject=AI%20Insights%20Feedback" class="feedback-btn primary">
-                            <span>📧</span>
-                            <?php esc_html_e( 'Share Your Ideas', 'opti-behavior' ); ?>
-                        </a>
+                    <?php
+                    $current_user = wp_get_current_user();
+                    $user_email = $current_user->user_email ? $current_user->user_email : '';
+                    ?>
 
-                    </div>
+                    <form id="opti-behavior-support-form" class="support-form">
+                        <div class="form-group">
+                            <label for="support-name">Your Name</label>
+                            <input type="text" id="support-name" name="support_name" required class="form-control" />
+                        </div>
+
+                        <div class="form-group">
+                            <label for="support-email">Your Email</label>
+                            <input type="email" id="support-email" name="support_email" value="<?php echo esc_attr( $user_email ); ?>" required class="form-control" />
+                            <small class="form-hint">We will use this to respond to your message</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="support-subject">Subject</label>
+                            <input type="text" id="support-subject" name="support_subject" required class="form-control" />
+                        </div>
+
+                        <div class="form-group">
+                            <label for="support-message">Message</label>
+                            <textarea id="support-message" name="support_message" rows="5" required class="form-control"></textarea>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="feedback-btn primary">
+                                <span>&#128231;</span>
+                                Send Message
+                            </button>
+                        </div>
+
+                        <div id="opti-support-response" class="support-response support-response-hidden"></div>
+                    </form>
+
                     <p class="feedback-note">
                         <?php
                         printf(
-                            /* translators: %1$s: opening strong tag, %2$s: closing strong tag, %3$s: opening strong tag, %4$s: closing strong tag */
-                            esc_html__( '%1$sEarly adopters%2$s who share feedback will get %3$sexclusive early access%4$s when we launch! 🎉', 'opti-behavior' ),
-                            '<strong>',
-                            '</strong>',
-                            '<strong>',
-                            '</strong>'
+                            /* translators: %s: support email address */
+                            esc_html__( 'You can also reach us directly at %s', 'opti-behavior' ),
+                            '<a href="mailto:contact@optiuser.com">contact@optiuser.com</a>'
                         );
                         ?>
                     </p>

@@ -254,12 +254,14 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Escape table names for WordPress Plugin Check compliance
             $sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
             $visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
+            $users_table = esc_sql( $wpdb->users );
 
             // Aggregate engagement metrics per visitor
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $rows = $wpdb->get_results( $wpdb->prepare(
                 "SELECT
                     s.visitor_id,
+                    s.user_id,
                     COUNT(*) AS sessions,
                     COUNT(DISTINCT DATE(s.start_time)) AS active_days,
                     COALESCE(ROUND(AVG(NULLIF(s.page_views,0)), 2), 0) AS pages_per_session,
@@ -267,11 +269,14 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     AVG(CASE WHEN s.duration>0 THEN s.duration ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time)) END) AS avg_session_time,
                     MAX(COALESCE(s.end_time, s.start_time)) AS last_seen,
                     UPPER(COALESCE(NULLIF(TRIM(v.country),''), '')) AS country_code,
-                    v.country_name
+                    v.country_name,
+                    u.user_login,
+                    u.display_name
                  FROM {$sessions_table} s
                  LEFT JOIN {$visitors_table} v ON v.id = s.visitor_id
+                 LEFT JOIN {$users_table} u ON u.ID = s.user_id
                  WHERE s.start_time BETWEEN %s AND %s
-                 GROUP BY s.visitor_id, v.country, v.country_name
+                 GROUP BY s.visitor_id, s.user_id, v.country, v.country_name, u.user_login, u.display_name
                  ORDER BY total_time DESC
                  LIMIT 50",
                  $start_date, $end_date
@@ -309,9 +314,19 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     }
                 }
 
+                // Check if this visitor is a WordPress user
+                $user_id = !empty($r->user_id) ? (int)$r->user_id : 0;
+                $user_login = !empty($r->user_login) ? (string)$r->user_login : '';
+                $display_name = !empty($r->display_name) ? (string)$r->display_name : '';
+                $profile_url = $user_id > 0 ? admin_url('user-edit.php?user_id=' . $user_id) : '';
+
                 $items[] = array(
                     'visitor_id'       => $vid,
                     'visitor_short'    => $short,
+                    'user_id'          => $user_id,
+                    'user_login'       => $user_login,
+                    'display_name'     => $display_name,
+                    'profile_url'      => $profile_url,
                     'sessions'         => (int)$r->sessions,
                     'pages_per_session'=> (float)$r->pages_per_session,
                     'total_time'       => (int)$r->total_time,

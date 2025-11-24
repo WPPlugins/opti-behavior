@@ -16,38 +16,48 @@
     }
     
     function init() {
+        console.log('[Heatmap] init() called');
+
         // Check if we have the required configuration
         if (typeof window.opti_behavior_heatmap === 'undefined') {
-            // console.error('[Heatmap] Configuration not found');
+            console.error('[Heatmap] Configuration not found');
             return;
         }
-        
+
+        console.log('[Heatmap] Config found:', window.opti_behavior_heatmap);
+
         const config = window.opti_behavior_heatmap;
-        
+
         // Only initialize in reporter mode
         if (config._mode !== 'reporter') {
+            console.log('[Heatmap] Not in reporter mode, mode is:', config._mode);
             return;
         }
-        
+
+        console.log('[Heatmap] Reporter mode confirmed');
+
         // Check if click tracking is enabled
         const reports = Array.isArray(config.reports) ? config.reports : config.reports.split(',');
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         const clickEvent = isMobile ? 'click_mobile' : 'click_pc';
-        
+
+        console.log('[Heatmap] Reports:', reports);
+        console.log('[Heatmap] isMobile:', isMobile);
+        console.log('[Heatmap] Looking for event:', clickEvent);
+        console.log('[Heatmap] Event included?', reports.includes(clickEvent));
+
         if (!reports.includes(clickEvent)) {
-            // if (config.debug) {
-            //     console.log('[Heatmap] Click tracking not enabled for this device type');
-            // }
+            console.log('[Heatmap] Click tracking not enabled for this device type');
             return;
         }
-        
+
+        console.log('[Heatmap] Initializing tracker...');
+
         // Initialize click tracking
         const tracker = new HeatmapTracker(config);
         tracker.start();
 
-        // if (config.debug) {
-        //     console.log('[Heatmap] Tracker initialized', config);
-        // }
+        console.log('[Heatmap] Tracker initialized', config);
     }
     
     /**
@@ -61,26 +71,43 @@
         this.sendTimer = null;
     }
     
+    /**
+     * Get cookie value by name
+     */
+    HeatmapTracker.prototype.getCookie = function(name) {
+        const value = `; ${document.cookie}`;
+        const parts = value.split(`; ${name}=`);
+        if (parts.length === 2) {
+            return parts.pop().split(';').shift();
+        }
+        return null;
+    };
+
     HeatmapTracker.prototype.start = function() {
+        console.log('[Heatmap] start() called');
+
         // Attach click event listener
         document.addEventListener('click', this.handleClick.bind(this), true);
-        
+
+        // Attach outbound link click tracker
+        document.addEventListener('click', this.handleOutboundClick.bind(this), true);
+
         // Start periodic send timer
         this.startSendTimer();
-        
+
         // Send data before page unload
         window.addEventListener('beforeunload', this.sendData.bind(this, true));
 
-        // if (this.config.debug) {
-        //     console.log('[Heatmap] Click tracking started');
-        // }
+        console.log('[Heatmap] Click tracking started');
     };
     
     HeatmapTracker.prototype.handleClick = function(event) {
+        console.log('[Heatmap] Click detected!', event);
+
         // Get click coordinates
         const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
         const y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
-        
+
         // Get page dimensions
         const width = Math.max(
             document.documentElement.scrollWidth,
@@ -92,7 +119,7 @@
             document.body.scrollHeight,
             document.documentElement.clientHeight
         );
-        
+
         // Create event data
         const eventData = {
             event: 'click', // Send just 'click', PHP will add device suffix
@@ -103,13 +130,12 @@
             height: Math.floor(height),
             time: 0 // Will be calculated relative to send time
         };
-        
+
         // Add to queue
         this.eventQueue.push(eventData);
 
-        // if (this.config.debug) {
-        //     console.log('[Heatmap] Click recorded:', eventData);
-        // }
+        console.log('[Heatmap] Click recorded:', eventData);
+        console.log('[Heatmap] Queue length:', this.eventQueue.length);
 
         // Check if we should send immediately
         const timeSinceLastSend = Date.now() - this.lastSendTime;
@@ -120,7 +146,127 @@
             this.sendData(false);
         }
     };
-    
+
+    HeatmapTracker.prototype.handleOutboundClick = function(event) {
+        // Check if click was on a link or within a link
+        let target = event.target;
+        let link = null;
+
+        // Traverse up the DOM tree to find a link element
+        while (target && target !== document) {
+            if (target.tagName === 'A' && target.href) {
+                link = target;
+                break;
+            }
+            target = target.parentElement;
+        }
+
+        // If no link found, return
+        if (!link) {
+            return;
+        }
+
+        // Get the target URL
+        const targetUrl = link.href;
+        const sourceUrl = window.location.href;
+
+        // Get click coordinates
+        const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
+        const y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
+
+        // Get element details
+        const elementTag = link.tagName.toLowerCase();
+        const elementId = link.id || null;
+        const elementClass = link.className || null;
+        const elementText = link.textContent ? link.textContent.trim().substring(0, 500) : null;
+
+        // Prepare outbound click data
+        const outboundData = {
+            type: 'outbound_click',
+            sourceUrl: sourceUrl,
+            targetUrl: targetUrl,
+            elementTag: elementTag,
+            elementId: elementId,
+            elementClass: elementClass,
+            elementText: elementText,
+            x: Math.floor(x),
+            y: Math.floor(y)
+        };
+
+        console.log('[Heatmap] Outbound click detected:', outboundData);
+
+        // Send outbound click data immediately
+        this.sendOutboundClick(outboundData);
+    };
+
+    HeatmapTracker.prototype.sendOutboundClick = function(data) {
+        console.log('[Heatmap] Sending outbound click:', data);
+
+        // Get session and visitor IDs from cookies
+        const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id') || '';
+        const visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id') || '';
+
+        // Prepare JSON data for session recording endpoint
+        const payload = {
+            action: 'outbound_click',
+            session_id: sessionId,
+            visitor_id: visitorId,
+            sourceUrl: data.sourceUrl,
+            targetUrl: data.targetUrl,
+            elementTag: data.elementTag,
+            elementId: data.elementId || null,
+            elementClass: data.elementClass || null,
+            elementText: data.elementText || null,
+            x: data.x,
+            y: data.y
+        };
+
+        // Prepare form data for session recording endpoint
+        const formData = new FormData();
+        formData.append('action', 'opti_behavior_heatmap_record');
+        formData.append('nonce', this.config.nonce);
+        formData.append('data', JSON.stringify(payload));
+
+        console.log('[Heatmap] Outbound click payload:', payload);
+
+        // Use sendBeacon for outbound clicks (more reliable when navigating away)
+        // Fallback to fetch if sendBeacon is not supported
+        if (navigator.sendBeacon) {
+            try {
+                const sent = navigator.sendBeacon(this.config.ajax_url, formData);
+                console.log('[Heatmap] Outbound click sent via sendBeacon:', sent);
+            } catch(e) {
+                console.error('[Heatmap] sendBeacon error, falling back to fetch:', e);
+                // Fallback to fetch
+                fetch(this.config.ajax_url, {
+                    method: 'POST',
+                    body: formData,
+                    mode: 'same-origin',
+                    cache: 'no-cache',
+                    keepalive: true
+                }).catch(function(error) {
+                    console.error('[Heatmap] Outbound click fetch error:', error);
+                });
+            }
+        } else {
+            // Fallback to fetch with keepalive
+            fetch(this.config.ajax_url, {
+                method: 'POST',
+                body: formData,
+                mode: 'same-origin',
+                cache: 'no-cache',
+                keepalive: true
+            }).then(function(response) {
+                console.log('[Heatmap] Outbound click sent via fetch, status:', response.status);
+                return response.json();
+            }).then(function(responseData) {
+                console.log('[Heatmap] Outbound click response:', responseData);
+            }).catch(function(error) {
+                console.error('[Heatmap] Outbound click error:', error);
+            });
+        }
+    };
+
     HeatmapTracker.prototype.startSendTimer = function() {
         // Clear existing timer
         if (this.sendTimer) {
@@ -136,15 +282,28 @@
     };
     
     HeatmapTracker.prototype.sendData = function(isUnload) {
+        console.log('[Heatmap] sendData() called, isUnload:', isUnload);
+        console.log('[Heatmap] Queue length:', this.eventQueue.length);
+
         if (this.eventQueue.length === 0) {
+            console.log('[Heatmap] No events to send');
             return;
         }
 
         // Get events to send
         const eventsToSend = this.eventQueue.splice(0);
 
+        console.log('[Heatmap] Sending events:', eventsToSend);
+
         // Update last send time
         this.lastSendTime = Date.now();
+
+        // Get session and visitor IDs from cookies
+        const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
+        const visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+
+        console.log('[Heatmap] Session ID:', sessionId);
+        console.log('[Heatmap] Visitor ID:', visitorId);
 
         // Prepare form data
         const formData = new FormData();
@@ -152,6 +311,22 @@
         formData.append('nonce', this.config.nonce);
         formData.append('url', window.location.href);
         formData.append('title', document.title);
+
+        // Add session and visitor IDs if available
+        if (sessionId) {
+            formData.append('session_id', sessionId);
+        }
+        if (visitorId) {
+            formData.append('visitor_id', visitorId);
+        }
+
+        console.log('[Heatmap] AJAX config:', {
+            action: this.config.action,
+            nonce: this.config.nonce,
+            ajax_url: this.config.ajax_url,
+            url: window.location.href,
+            title: document.title
+        });
 
         // Add screen resolution data for visitor tracking
         formData.append('screen_width', window.screen.width);
@@ -211,9 +386,11 @@
         // Send data
         if (isUnload && navigator.sendBeacon) {
             // Use sendBeacon for unload events
+            console.log('[Heatmap] Using sendBeacon');
             navigator.sendBeacon(this.config.ajax_url, formData);
         } else {
             // Use fetch for normal sends
+            console.log('[Heatmap] Using fetch to send data');
             fetch(this.config.ajax_url, {
                 method: 'POST',
                 body: formData,
@@ -221,16 +398,12 @@
                 cache: 'no-cache',
                 keepalive: isUnload
             }).then(function(response) {
-                // if (this.config.debug) {
-                //     console.log('[Heatmap] Server response:', response.status);
-                // }
+                console.log('[Heatmap] Server response status:', response.status);
                 return response.json();
             }.bind(this)).then(function(data) {
-                // if (this.config.debug) {
-                //     console.log('[Heatmap] Server data:', data);
-                // }
+                console.log('[Heatmap] Server response data:', data);
             }.bind(this)).catch(function(error) {
-                // console.error('[Heatmap] Send error:', error);
+                console.error('[Heatmap] Send error:', error);
             });
         }
     };

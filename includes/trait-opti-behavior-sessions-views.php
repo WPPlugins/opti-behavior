@@ -215,6 +215,41 @@ if ( ! trait_exists( 'Opti_Behavior_Sessions_Views_Trait' ) ) {
 			</div>
 			<?php
 		}
+
+		/**
+		 * Get sample sessions data for display.
+		 *
+		 * @since 1.0.4
+		 * @return array Sample sessions data.
+		 */
+		private function get_sample_sessions_data() {
+			return array(
+				array(
+					'id'              => '6e7d6c5b4a39',
+					'date'            => gmdate( 'Y-m-d H:i:s' ),
+					'duration'        => '02:34',
+					'alarming_count'  => '3',
+					'pages_count'     => '5',
+					'pages'           => array( '/home', '/products', '/cart', '/checkout', '/thank-you' ),
+					'visitor_type'    => __( 'New Visitor', 'opti-behavior' ),
+					'country'         => __( 'United States', 'opti-behavior' ),
+					'flag'            => '🇺🇸',
+					'referrer'        => 'Google',
+				),
+				array(
+					'id'              => '5f6e5d4c3b28',
+					'date'            => gmdate( 'Y-m-d H:i:s', strtotime( '-1 hour' ) ),
+					'duration'        => '01:45',
+					'alarming_count'  => '1',
+					'pages_count'     => '3',
+					'pages'           => array( '/home', '/about', '/contact' ),
+					'visitor_type'    => __( 'Returning', 'opti-behavior' ),
+					'country'         => __( 'Canada', 'opti-behavior' ),
+					'flag'            => '🇨🇦',
+					'referrer'        => __( 'Direct', 'opti-behavior' ),
+				),
+			);
+		}
 	}
 }
 

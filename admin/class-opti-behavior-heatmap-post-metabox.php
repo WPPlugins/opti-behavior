@@ -53,8 +53,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_metabox_assets' ) );
 		add_action( 'wp_ajax_optibehavior_post_analytics', array( $this, 'ajax_post_analytics' ) );
 		add_action( 'wp_ajax_optibehavior_post_timeseries', array( $this, 'ajax_post_timeseries' ) );
+		add_action( 'wp_ajax_optibehavior_post_analytics_chart', array( $this, 'ajax_post_analytics_chart' ) );
 		add_action( 'wp_ajax_optibehavior_post_referrers', array( $this, 'ajax_post_referrers' ) );
 		add_action( 'wp_ajax_optibehavior_post_outbound_clicks', array( $this, 'ajax_post_outbound_clicks' ) );
+		add_action( 'wp_ajax_optibehavior_post_countries', array( $this, 'ajax_post_countries' ) );
+		add_action( 'wp_ajax_optibehavior_post_browsers', array( $this, 'ajax_post_browsers' ) );
+		add_action( 'wp_ajax_optibehavior_post_devices', array( $this, 'ajax_post_devices' ) );
 	}
 
 	/**
@@ -69,7 +73,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 
 		add_meta_box(
 			'optibehavior_editor_analytics',
-			'<i data-lucide="flame" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;"></i>' . __( 'Heatmap Analytics', 'opti-behavior' ),
+			'<i data-lucide="flame" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;"></i>' . __( 'Post Analytics', 'opti-behavior' ),
 			array( $this, 'render_editor_analytics_box' ),
 			array( 'post', 'page' ),
 			'normal',
@@ -205,19 +209,53 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 					<div class="optibehavior-column-content">
 						<div class="optibehavior-behavior-stats">
 							<div class="optibehavior-behavior-stat">
-								<div class="optibehavior-behavior-label"><?php echo esc_html__( 'Avg Time on Page', 'opti-behavior' ); ?></div>
-								<div class="optibehavior-behavior-value" id="optibehavior-avg">—</div>
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="clock" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Avg Time on Page', 'opti-behavior' ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-avg">—</span>
+								</div>
 							</div>
 							<div class="optibehavior-behavior-stat">
-								<div class="optibehavior-behavior-label"><?php echo esc_html__( 'Total Interactions', 'opti-behavior' ); ?></div>
-								<div class="optibehavior-behavior-value" id="optibehavior-int">—</div>
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="mouse-pointer-click" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Total Interactions', 'opti-behavior' ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-int">—</span>
+								</div>
 							</div>
 							<div class="optibehavior-behavior-stat">
-								<div class="optibehavior-behavior-label"><?php echo esc_html__( 'Device Split', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="arrow-down" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Avg. Scroll Depth', 'opti-behavior' ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-scroll">—</span>
+								</div>
+							</div>
+							<div class="optibehavior-behavior-stat">
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="log-out" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Bounce Rate', 'opti-behavior' ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-bounce">—</span>
+								</div>
+							</div>
+							<div class="optibehavior-behavior-stat">
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="monitor-smartphone" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Device Split', 'opti-behavior' ); ?>
+								</div>
 								<div class="optibehavior-behavior-value" id="optibehavior-split">—</div>
 							</div>
 							<div class="optibehavior-behavior-stat">
-								<div class="optibehavior-behavior-label"><?php echo esc_html__( 'Last Updated', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="refresh-cw" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Last Updated', 'opti-behavior' ); ?>
+								</div>
 								<div class="optibehavior-behavior-value" id="optibehavior-upd">—</div>
 							</div>
 						</div>
@@ -241,6 +279,63 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				</div>
 			</div>
 
+			<!-- New Analytics Row: Countries, Browsers, Device Types -->
+			<div class="optibehavior-analytics-grid optibehavior-secondary-grid">
+				<!-- Countries Column -->
+				<div class="optibehavior-analytics-column optibehavior-countries-column">
+					<div class="optibehavior-column-header">
+						<div class="optibehavior-column-icon"><i data-lucide="globe" style="width:18px;height:18px;"></i></div>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Countries', 'opti-behavior' ); ?></h3>
+					</div>
+					<div class="optibehavior-column-content">
+						<div id="optibehavior-countries-content">
+							<div id="optibehavior-countries-table" class="optibehavior-scroll-area"></div>
+							<div id="optibehavior-countries-empty" class="optibehavior-empty-state">
+								<i data-lucide="globe" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No country data available', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors access this page.', 'opti-behavior' ); ?></div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Browsers Column -->
+				<div class="optibehavior-analytics-column optibehavior-browsers-column">
+					<div class="optibehavior-column-header">
+						<div class="optibehavior-column-icon"><i data-lucide="compass" style="width:18px;height:18px;"></i></div>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Browsers', 'opti-behavior' ); ?></h3>
+					</div>
+					<div class="optibehavior-column-content">
+						<div id="optibehavior-browsers-content">
+							<div id="optibehavior-browsers-table" class="optibehavior-scroll-area"></div>
+							<div id="optibehavior-browsers-empty" class="optibehavior-empty-state">
+								<i data-lucide="compass" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No browser data available', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors access this page.', 'opti-behavior' ); ?></div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Device Types Column -->
+				<div class="optibehavior-analytics-column optibehavior-devices-column">
+					<div class="optibehavior-column-header">
+						<div class="optibehavior-column-icon"><i data-lucide="monitor-smartphone" style="width:18px;height:18px;"></i></div>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Device Types', 'opti-behavior' ); ?></h3>
+					</div>
+					<div class="optibehavior-column-content">
+						<div id="optibehavior-devices-content">
+							<div id="optibehavior-devices-table" class="optibehavior-scroll-area"></div>
+							<div id="optibehavior-devices-empty" class="optibehavior-empty-state">
+								<i data-lucide="monitor-smartphone" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No device data available', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors access this page.', 'opti-behavior' ); ?></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
 			<!-- Controls Row -->
 			<div class="optibehavior-controls-row">
 				<div class="optibehavior-heatmap-controls">
@@ -256,8 +351,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 						<a data-range="all" class="optibehavior-time-filter"><?php echo esc_html__( 'All Time', 'opti-behavior' ); ?></a>
 					</div>
 				</div>
-				<canvas id="optibehavior-chart" height="110"></canvas>
-				<div id="optibehavior-empty" class="optibehavior-empty"><?php echo esc_html__( 'No heatmap data yet for this page.', 'opti-behavior' ); ?></div>
+				<div id="optibehavior-chart-loading" class="optibehavior-loading-state" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; gap: 12px;">
+					<span class="spinner is-active"></span>
+					<span style="color: #64748b; font-size: 14px;"><?php echo esc_html__( 'Loading analytics data...', 'opti-behavior' ); ?></span>
+				</div>
+				<canvas id="optibehavior-chart" height="280" style="display: none;"></canvas>
+				<div id="optibehavior-empty" class="optibehavior-empty" style="display: none;"><?php echo esc_html__( 'No heatmap data yet for this page.', 'opti-behavior' ); ?></div>
 			</div>
 		</div>
 		<?php
@@ -270,33 +369,73 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	 */
 	public function ajax_post_analytics() {
 		if ( ! isset( $_POST['post_id'] ) ) {
-			wp_send_json_error();
+			wp_send_json_error( array( 'message' => 'No post_id provided' ) );
 		}
 
 		$post_id = intval( $_POST['post_id'] );
 		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
 
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			wp_send_json_error();
+			wp_send_json_error( array( 'message' => 'Permission denied' ) );
 		}
 
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
-			wp_send_json_error();
+			wp_send_json_error( array( 'message' => 'No permalink found' ) );
 		}
 
-		// Get PC clicks
-		$pc = intval( $wpdb->get_var( $wpdb->prepare(
+		// Get page_id for this URL (needed for file storage)
+		$page_id_for_events = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+			$url
+		) );
+
+		// If exact match not found, try with trailing slash variations
+		if ( ! $page_id_for_events ) {
+			$url_alt = rtrim( $url, '/' ) . '/';
+			if ( $url_alt === $url ) {
+				$url_alt = rtrim( $url, '/' );
+			}
+			$page_id_for_events = $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+				$url_alt
+			) );
+		}
+
+		// Check storage mode
+		$file_storage = $this->core->get_file_storage();
+		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+		$is_file_storage = ( $storage_settings['storage_mode'] === 'file' && $file_storage && $page_id_for_events );
+
+		// Get PC clicks - use URL-based filtering to ensure all events are counted
+		if ( $is_file_storage && $page_id_for_events ) {
+			$pc = intval( $file_storage->count_events( $page_id_for_events, 16 ) );
+		} else {
+			$pc = 0;
+		}
+		// Always verify with database query for consistency
+		$pc_db = intval( $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_events e JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2=p.id WHERE e.event=16 AND (p.url=%s OR p.url LIKE %s)",
 			$url, $url . '%' ) ) );
+		$pc = max( $pc, $pc_db );
 
-		// Get mobile clicks
-		$mb = intval( $wpdb->get_var( $wpdb->prepare(
+		// Get mobile clicks - use URL-based filtering to ensure all events are counted
+		if ( $is_file_storage && $page_id_for_events ) {
+			$mb = intval( $file_storage->count_events( $page_id_for_events, 17 ) );
+		} else {
+			$mb = 0;
+		}
+		// Always verify with database query for consistency
+		$mb_db = intval( $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_events e JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2=p.id WHERE e.event=17 AND (p.url=%s OR p.url LIKE %s)",
 			$url, $url . '%' ) ) );
+		$mb = max( $mb, $mb_db );
 
 		$total = $pc + $mb;
+		// Note: Outbound clicks are already included in PC/MB event counts (events 16/17)
+		// The optibehavior_outbound_clicks table tracks WHERE users clicked (which links)
+		// but the click events themselves are recorded in the events table as event 16 or 17
 
 		// Get average time on page - try multiple approaches
 		$avg_time = 0;
@@ -339,12 +478,88 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			$avg_time = 45; // Default 45 seconds for pages with clicks but no time data
 		}
 
-		// Get last updated timestamp
-		$last_updated = $wpdb->get_var( $wpdb->prepare(
-			"SELECT MAX(e.insert_at) FROM {$wpdb->prefix}optibehavior_events e JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2=p.id WHERE p.url=%s OR p.url LIKE %s",
+		// Get last updated timestamp from multiple sources
+		$last_from_events = null;
+		if ( $is_file_storage ) {
+			// Get latest event from file storage
+			$pc_events = $file_storage->read_events( $page_id_for_events, 16, 1 );
+			$mb_events = $file_storage->read_events( $page_id_for_events, 17, 1 );
+
+			$pc_time = ! empty( $pc_events ) && isset( $pc_events[0]['insert_at'] ) ? $pc_events[0]['insert_at'] : null;
+			$mb_time = ! empty( $mb_events ) && isset( $mb_events[0]['insert_at'] ) ? $mb_events[0]['insert_at'] : null;
+
+			if ( $pc_time && $mb_time ) {
+				$last_from_events = ( strtotime( $pc_time ) > strtotime( $mb_time ) ) ? $pc_time : $mb_time;
+			} elseif ( $pc_time ) {
+				$last_from_events = $pc_time;
+			} elseif ( $mb_time ) {
+				$last_from_events = $mb_time;
+			}
+		} else {
+			$last_from_events = $wpdb->get_var( $wpdb->prepare(
+				"SELECT MAX(e.insert_at) FROM {$wpdb->prefix}optibehavior_events e JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2=p.id WHERE p.url=%s OR p.url LIKE %s",
+				$url, $url . '%' ) );
+		}
+
+		$last_from_pageviews = $wpdb->get_var( $wpdb->prepare(
+			"SELECT MAX(view_time) FROM {$wpdb->prefix}optibehavior_pageviews WHERE url=%s OR url LIKE %s",
 			$url, $url . '%' ) );
 
+		$last_from_outbound = null;
+		if ( $page_id_for_events ) {
+			$last_from_outbound = $wpdb->get_var( $wpdb->prepare(
+				"SELECT MAX(created_at) FROM {$wpdb->prefix}optibehavior_outbound_clicks WHERE page_id=%d",
+				$page_id_for_events
+			) );
+		}
+
+		// Get the most recent timestamp from all sources
+		$timestamps = array_filter( array( $last_from_events, $last_from_pageviews, $last_from_outbound ) );
+		$last_updated_raw = ! empty( $timestamps ) ? max( $timestamps ) : null;
+
+		// Format the timestamp for display
+		$last_updated = null;
+		if ( $last_updated_raw ) {
+			$diff = current_time( 'timestamp' ) - strtotime( $last_updated_raw );
+			if ( $diff < 60 ) {
+				$last_updated = __( 'Just now', 'opti-behavior' );
+			} elseif ( $diff < 3600 ) {
+				/* translators: %d: number of minutes */
+				$last_updated = sprintf( __( '%d min ago', 'opti-behavior' ), floor( $diff / 60 ) );
+			} elseif ( $diff < 86400 ) {
+				/* translators: %d: number of hours */
+				$last_updated = sprintf( __( '%d hours ago', 'opti-behavior' ), floor( $diff / 3600 ) );
+			} else {
+				/* translators: %d: number of days */
+				$last_updated = sprintf( __( '%d days ago', 'opti-behavior' ), floor( $diff / 86400 ) );
+			}
+		}
+
 		$mobile_pct = $total > 0 ? round( ( $mb / $total ) * 100 ) : 0;
+
+		// Get average scroll depth
+		$avg_scroll_depth = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT AVG(scroll_depth) FROM {$wpdb->prefix}optibehavior_pageviews
+			 WHERE (url=%s OR url LIKE %s) AND scroll_depth > 0",
+			$url, $url . '%' ) ) );
+
+		// Get bounce rate - sessions with only 1 pageview
+		$total_sessions = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT pv.session_id) FROM {$wpdb->prefix}optibehavior_pageviews pv
+			 WHERE (pv.url=%s OR pv.url LIKE %s)",
+			$url, $url . '%' ) ) );
+
+		$bounced_sessions = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT pv.session_id) FROM {$wpdb->prefix}optibehavior_pageviews pv
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			   AND pv.session_id IN (
+				   SELECT session_id FROM {$wpdb->prefix}optibehavior_pageviews
+				   GROUP BY session_id
+				   HAVING COUNT(*) = 1
+			   )",
+			$url, $url . '%' ) ) );
+
+		$bounce_rate = $total_sessions > 0 ? round( ( $bounced_sessions / $total_sessions ) * 100 ) : 0;
 
 		// Get page ID for heatmap viewing URLs using the analytics class method
 		$analytics = $this->core->get_analytics();
@@ -357,6 +572,8 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			'pc_clicks' => $pc,
 			'mobile_clicks' => $mb,
 			'avg_time' => $avg_time,
+			'avg_scroll_depth' => $avg_scroll_depth,
+			'bounce_rate' => $bounce_rate,
 			'mobile_pct' => $mobile_pct,
 			'last_updated' => $last_updated,
 			'view_pc_url' => $pc_url,
@@ -510,6 +727,362 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	}
 
 	/**
+	 * AJAX handler for enhanced post analytics chart data.
+	 * Returns Total Visitors, Desktop Visitors, Desktop Events, Mobile Visitors, Mobile Events.
+	 *
+	 * @since 1.0.3
+	 */
+	public function ajax_post_analytics_chart() {
+		if ( ! isset( $_POST['post_id'] ) ) {
+			wp_send_json_error( array( 'message' => 'No post_id provided' ) );
+		}
+
+		$post_id = intval( $_POST['post_id'] );
+		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error( array( 'message' => 'Permission denied' ) );
+		}
+
+		global $wpdb;
+		$url = get_permalink( $post_id );
+		if ( ! $url ) {
+			wp_send_json_error( array( 'message' => 'No permalink found' ) );
+		}
+
+		$range = isset( $_POST['range'] ) ? sanitize_text_field( wp_unslash( $_POST['range'] ) ) : '7d';
+		$start = null;
+		$group_format = '%Y-%m-%d';
+
+		switch ( $range ) {
+			case '24h':
+				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 24 * 3600 );
+				$group_format = '%Y-%m-%d %H:00:00';
+				break;
+			case '7d':
+				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 7 * 86400 );
+				break;
+			case '30d':
+				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 30 * 86400 );
+				break;
+			case '90d':
+				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 90 * 86400 );
+				break;
+			case 'all':
+			default:
+				$start = '1970-01-01 00:00:00';
+		}
+
+		// Get page_id2 first for all queries
+		$page_id2 = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+			$url
+		) ) );
+
+		// If not found, try with/without trailing slash
+		if ( ! $page_id2 ) {
+			$url_alt = rtrim( $url, '/' ) . '/';
+			if ( $url_alt === $url ) {
+				$url_alt = rtrim( $url, '/' );
+			}
+			$page_id2 = intval( $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+				$url_alt
+			) ) );
+		}
+
+		// If still not found, try URL LIKE match
+		if ( ! $page_id2 ) {
+			$page_id2 = intval( $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url LIKE %s LIMIT 1",
+				$url . '%'
+			) ) );
+		}
+
+		// Get unique visitors and sessions (Total, Desktop and Mobile) over time
+		// We need to get data from both pageviews AND events to ensure consistency
+		if ( $group_format === '%Y-%m-%d %H:00:00' ) {
+			// Get visitors from pageviews
+			$pv_visitors_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT DATE_FORMAT(pv.view_time, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+						COUNT(DISTINCT pv.session_id) AS total_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN pv.session_id END) AS desktop_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN pv.session_id END) AS mobile_sessions
+					 FROM {$wpdb->prefix}optibehavior_pageviews pv
+					 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON pv.visitor_id = v.id
+					 WHERE (pv.url=%s OR pv.url LIKE %s) AND pv.view_time >= %s
+					 GROUP BY bucket
+					 ORDER BY bucket ASC",
+					$url, $url . '%', $start
+				),
+				ARRAY_A
+			);
+
+			// Get visitors from events (for cases where pageview doesn't exist but events do)
+			// Use the SAME approach as the working stats query - join with pages table by URL
+			$ev_visitors_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+						COUNT(DISTINCT e.session_id) AS total_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN e.session_id END) AS desktop_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN e.session_id END) AS mobile_sessions
+					 FROM {$wpdb->prefix}optibehavior_events e
+					 JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2=p.id
+					 LEFT JOIN {$wpdb->prefix}optibehavior_sessions s ON e.session_id = s.id
+					 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+					 WHERE (p.url=%s OR p.url LIKE %s) AND e.insert_at >= %s
+					 GROUP BY bucket
+					 ORDER BY bucket ASC",
+					$url, $url . '%', $start
+				),
+				ARRAY_A
+			);
+		} else {
+			// Get visitors from pageviews
+			$pv_visitors_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT DATE_FORMAT(pv.view_time, '%%Y-%%m-%%d') AS bucket,
+						COUNT(DISTINCT pv.session_id) AS total_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN pv.session_id END) AS desktop_sessions,
+						COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN pv.session_id END) AS mobile_sessions
+					 FROM {$wpdb->prefix}optibehavior_pageviews pv
+					 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON pv.visitor_id = v.id
+					 WHERE (pv.url=%s OR pv.url LIKE %s) AND pv.view_time >= %s
+					 GROUP BY bucket
+					 ORDER BY bucket ASC",
+					$url, $url . '%', $start
+				),
+				ARRAY_A
+			);
+
+			// Get visitors from events (for cases where pageview doesn't exist but events do)
+			$ev_visitors_data = array();
+			if ( $page_id2 > 0 ) {
+				$ev_visitors_data = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d') AS bucket,
+							COUNT(DISTINCT e.session_id) AS total_sessions,
+							COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN e.session_id END) AS desktop_sessions,
+							COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN e.session_id END) AS mobile_sessions
+						 FROM {$wpdb->prefix}optibehavior_events e
+						 LEFT JOIN {$wpdb->prefix}optibehavior_sessions s ON e.session_id = s.id
+						 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+						 WHERE e.page_id2=%d AND e.insert_at >= %s
+						 GROUP BY bucket
+						 ORDER BY bucket ASC",
+						$page_id2, $start
+					),
+					ARRAY_A
+				);
+			}
+		}
+
+		// Merge pageview and event visitor data to get the maximum count
+		$visitors_data_merged = array();
+		foreach ( $pv_visitors_data as $row ) {
+			$bucket = $row['bucket'];
+			$visitors_data_merged[ $bucket ] = $row;
+		}
+		foreach ( $ev_visitors_data as $row ) {
+			$bucket = $row['bucket'];
+			if ( ! isset( $visitors_data_merged[ $bucket ] ) ) {
+				$visitors_data_merged[ $bucket ] = $row;
+			} else {
+				// Take the maximum of both sources
+				$visitors_data_merged[ $bucket ]['total_sessions'] = max(
+					intval( $visitors_data_merged[ $bucket ]['total_sessions'] ),
+					intval( $row['total_sessions'] )
+				);
+				$visitors_data_merged[ $bucket ]['desktop_sessions'] = max(
+					intval( $visitors_data_merged[ $bucket ]['desktop_sessions'] ),
+					intval( $row['desktop_sessions'] )
+				);
+				$visitors_data_merged[ $bucket ]['mobile_sessions'] = max(
+					intval( $visitors_data_merged[ $bucket ]['mobile_sessions'] ),
+					intval( $row['mobile_sessions'] )
+				);
+			}
+		}
+		$visitors_data = array_values( $visitors_data_merged );
+
+		// Check storage mode for events
+		$file_storage      = $this->core->get_file_storage();
+		$storage_settings  = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+		$is_file_storage   = ( $storage_settings['storage_mode'] === 'file' && $file_storage && $page_id2 );
+
+		// Get events (Desktop=16, Mobile=17) over time
+		$events_data = array();
+		if ( $page_id2 > 0 ) {
+			if ( $is_file_storage ) {
+				// Get events from file storage - need to read files and group by time buckets
+				// Get all events from file storage using read_events (not get_events)
+				// Parameters: page_id, event_id, limit (0=all), start_date, end_date
+				$all_events_desktop = $file_storage->read_events( $page_id2, 16, 0, gmdate( 'Y-m-d', strtotime( $start ) ), gmdate( 'Y-m-d' ) );
+				$all_events_mobile  = $file_storage->read_events( $page_id2, 17, 0, gmdate( 'Y-m-d', strtotime( $start ) ), gmdate( 'Y-m-d' ) );
+
+				// Group events by time buckets
+				$events_by_bucket = array();
+				$start_timestamp  = strtotime( $start );
+
+				// Process desktop events
+				foreach ( $all_events_desktop as $event ) {
+					// Events may have 'timestamp', 'time', 't', or 'insert_at' field
+					$event_time = null;
+					if ( isset( $event['timestamp'] ) ) {
+						$event_time = is_numeric( $event['timestamp'] ) ? $event['timestamp'] : strtotime( $event['timestamp'] );
+					} elseif ( isset( $event['insert_at'] ) ) {
+						$event_time = is_numeric( $event['insert_at'] ) ? $event['insert_at'] : strtotime( $event['insert_at'] );
+					} elseif ( isset( $event['time'] ) ) {
+						$event_time = is_numeric( $event['time'] ) ? $event['time'] : strtotime( $event['time'] );
+					} elseif ( isset( $event['t'] ) ) {
+						$event_time = is_numeric( $event['t'] ) ? $event['t'] : strtotime( $event['t'] );
+					}
+
+					if ( $event_time && $event_time >= $start_timestamp ) {
+						$bucket = gmdate( $group_format === '%Y-%m-%d %H:00:00' ? 'Y-m-d H:00:00' : 'Y-m-d', $event_time );
+						if ( ! isset( $events_by_bucket[ $bucket ] ) ) {
+							$events_by_bucket[ $bucket ] = array( 'desktop_events' => 0, 'mobile_events' => 0 );
+						}
+						$events_by_bucket[ $bucket ]['desktop_events']++;
+					}
+				}
+
+				// Process mobile events
+				foreach ( $all_events_mobile as $event ) {
+					// Events may have 'timestamp', 'time', 't', or 'insert_at' field
+					$event_time = null;
+					if ( isset( $event['timestamp'] ) ) {
+						$event_time = is_numeric( $event['timestamp'] ) ? $event['timestamp'] : strtotime( $event['timestamp'] );
+					} elseif ( isset( $event['insert_at'] ) ) {
+						$event_time = is_numeric( $event['insert_at'] ) ? $event['insert_at'] : strtotime( $event['insert_at'] );
+					} elseif ( isset( $event['time'] ) ) {
+						$event_time = is_numeric( $event['time'] ) ? $event['time'] : strtotime( $event['time'] );
+					} elseif ( isset( $event['t'] ) ) {
+						$event_time = is_numeric( $event['t'] ) ? $event['t'] : strtotime( $event['t'] );
+					}
+
+					if ( $event_time && $event_time >= $start_timestamp ) {
+						$bucket = gmdate( $group_format === '%Y-%m-%d %H:00:00' ? 'Y-m-d H:00:00' : 'Y-m-d', $event_time );
+						if ( ! isset( $events_by_bucket[ $bucket ] ) ) {
+							$events_by_bucket[ $bucket ] = array( 'desktop_events' => 0, 'mobile_events' => 0 );
+						}
+						$events_by_bucket[ $bucket ]['mobile_events']++;
+					}
+				}
+
+				// Convert to array format matching database results
+				foreach ( $events_by_bucket as $bucket => $counts ) {
+					$events_data[] = array(
+						'bucket'         => $bucket,
+						'desktop_events' => $counts['desktop_events'],
+						'mobile_events'  => $counts['mobile_events'],
+					);
+				}
+
+				// Sort by bucket
+				usort( $events_data, function ( $a, $b ) {
+					return strcmp( $a['bucket'], $b['bucket'] );
+				} );
+			} else {
+				// Get events from database
+				if ( $group_format === '%Y-%m-%d %H:00:00' ) {
+					$events_data = $wpdb->get_results(
+						$wpdb->prepare(
+							"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+								SUM(CASE WHEN e.event=16 THEN 1 ELSE 0 END) AS desktop_events,
+								SUM(CASE WHEN e.event=17 THEN 1 ELSE 0 END) AS mobile_events
+							 FROM {$wpdb->prefix}optibehavior_events e
+							 WHERE e.page_id2=%d AND e.insert_at >= %s
+							 GROUP BY bucket
+							 ORDER BY bucket ASC",
+							$page_id2, $start
+						),
+						ARRAY_A
+					);
+				} else {
+					$events_data = $wpdb->get_results(
+						$wpdb->prepare(
+							"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d') AS bucket,
+								SUM(CASE WHEN e.event=16 THEN 1 ELSE 0 END) AS desktop_events,
+								SUM(CASE WHEN e.event=17 THEN 1 ELSE 0 END) AS mobile_events
+							 FROM {$wpdb->prefix}optibehavior_events e
+							 WHERE e.page_id2=%d AND e.insert_at >= %s
+							 GROUP BY bucket
+							 ORDER BY bucket ASC",
+							$page_id2, $start
+						),
+						ARRAY_A
+					);
+				}
+			}
+		}
+
+		// Merge all data by bucket (time period)
+		$merged = array();
+
+		foreach ( $visitors_data as $row ) {
+			$bucket = $row['bucket'];
+			if ( ! isset( $merged[ $bucket ] ) ) {
+				$merged[ $bucket ] = array(
+					'total_visitors' => 0,
+					'desktop_visitors' => 0,
+					'mobile_visitors' => 0,
+					'desktop_events' => 0,
+					'mobile_events' => 0,
+				);
+			}
+			$merged[ $bucket ]['total_visitors'] = intval( $row['total_sessions'] );
+			$merged[ $bucket ]['desktop_visitors'] = intval( $row['desktop_sessions'] );
+			$merged[ $bucket ]['mobile_visitors'] = intval( $row['mobile_sessions'] );
+		}
+
+		foreach ( $events_data as $row ) {
+			$bucket = $row['bucket'];
+			if ( ! isset( $merged[ $bucket ] ) ) {
+				$merged[ $bucket ] = array(
+					'total_visitors' => 0,
+					'desktop_visitors' => 0,
+					'mobile_visitors' => 0,
+					'desktop_events' => 0,
+					'mobile_events' => 0,
+				);
+			}
+			$merged[ $bucket ]['desktop_events'] = intval( $row['desktop_events'] );
+			$merged[ $bucket ]['mobile_events'] = intval( $row['mobile_events'] );
+		}
+
+		// Sort by bucket and prepare output
+		ksort( $merged );
+
+		$labels = array();
+		$total_visitors = array();
+		$desktop_visitors = array();
+		$mobile_visitors = array();
+		$desktop_events = array();
+		$mobile_events = array();
+
+		foreach ( $merged as $bucket => $data ) {
+			$labels[] = $bucket;
+			$total_visitors[] = $data['total_visitors'];
+			$desktop_visitors[] = $data['desktop_visitors'];
+			$mobile_visitors[] = $data['mobile_visitors'];
+			$desktop_events[] = $data['desktop_events'];
+			$mobile_events[] = $data['mobile_events'];
+		}
+
+		wp_send_json_success( array(
+			'labels' => $labels,
+			'total_visitors' => $total_visitors,
+			'desktop_visitors' => $desktop_visitors,
+			'mobile_visitors' => $mobile_visitors,
+			'desktop_events' => $desktop_events,
+			'mobile_events' => $mobile_events,
+			'group' => $group_format,
+		) );
+	}
+
+	/**
 	 * AJAX handler for post referrers data
 	 */
 	public function ajax_post_referrers() {
@@ -535,6 +1108,18 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
 			$url
 		) ) );
+
+		// If exact match not found, try with trailing slash variations
+		if ( ! $page_id ) {
+			$url_alt = rtrim( $url, '/' ) . '/';
+			if ( $url_alt === $url ) {
+				$url_alt = rtrim( $url, '/' );
+			}
+			$page_id = intval( $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+				$url_alt
+			) ) );
+		}
 
 		if ( ! $page_id ) {
 			// Try matching by normalized url2
@@ -600,6 +1185,18 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			$url
 		) ) );
 
+		// If exact match not found, try with trailing slash variations
+		if ( ! $page_id ) {
+			$url_alt = rtrim( $url, '/' ) . '/';
+			if ( $url_alt === $url ) {
+				$url_alt = rtrim( $url, '/' );
+			}
+			$page_id = intval( $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+				$url_alt
+			) ) );
+		}
+
 		if ( ! $page_id ) {
 			// Try matching by normalized url2
 			$database = $this->core->get_database();
@@ -634,46 +1231,46 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 		$session = $this->core->get_session();
 		$outbound_clicks = $session->get_page_outbound_clicks( $page_id, 10 );
 
-		// Ensure Exit Behavior total equals Entry Sources by adding synthetic "Left page" for any deficit
-		try {
-			$referrers = $session->get_page_referrers( $page_id, 1000 );
-			$ref_total = 0;
-			if ( is_array( $referrers ) ) {
-				foreach ( $referrers as $r ) {
-					$ref_total += isset( $r['count'] ) ? intval( $r['count'] ) : 0;
-				}
-			}
-			$exit_total = 0;
-			if ( is_array( $outbound_clicks ) ) {
-				foreach ( $outbound_clicks as $o ) {
-					$exit_total += isset( $o['count'] ) ? intval( $o['count'] ) : 0;
-				}
-			}
-			$deficit = $ref_total - $exit_total;
-			if ( $deficit > 0 ) {
-				$merged = false;
-				if ( is_array( $outbound_clicks ) ) {
-					foreach ( $outbound_clicks as $idx => $o ) {
-						if ( isset( $o['click_type'] ) && $o['click_type'] === 'left' ) {
-							$outbound_clicks[ $idx ]['count'] = intval( $outbound_clicks[ $idx ]['count'] ) + $deficit;
-							$merged = true;
-							break;
-						}
-					}
-				}
-				if ( ! $merged ) {
-					$outbound_clicks[] = array(
-						'target_url'  => 'Left page',
-						'click_type'  => 'left',
-						'element_tag' => null,
-						'element_text'=> null,
-						'count'       => $deficit,
-						'last_click'  => current_time( 'mysql' ),
-					);
-				}
-			}
-		} catch ( \Throwable $e ) {
-			// Fail open; show raw outbound clicks if balancing fails
+		// Count sessions that truly left without clicking any link
+		$total_sessions = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT pv.session_id)
+			 FROM {$wpdb->prefix}optibehavior_pageviews pv
+			 WHERE pv.url=%s OR pv.url LIKE %s",
+			$url, $url . '%'
+		) ) );
+
+		$sessions_with_clicks = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT oc.session_id)
+			 FROM {$wpdb->prefix}optibehavior_outbound_clicks oc
+			 WHERE oc.page_id=%d",
+			$page_id
+		) ) );
+
+		$sessions_left_without_click = $total_sessions - $sessions_with_clicks;
+
+		// Only add "Left page" if there are sessions that actually closed the page without clicking
+		if ( $sessions_left_without_click > 0 ) {
+			// Get the most recent timestamp from sessions that left without clicking
+			$last_left = $wpdb->get_var( $wpdb->prepare(
+				"SELECT MAX(pv.view_time)
+				 FROM {$wpdb->prefix}optibehavior_pageviews pv
+				 WHERE (pv.url=%s OR pv.url LIKE %s)
+				 AND pv.session_id NOT IN (
+					 SELECT DISTINCT session_id
+					 FROM {$wpdb->prefix}optibehavior_outbound_clicks
+					 WHERE page_id=%d
+				 )",
+				$url, $url . '%', $page_id
+			) );
+
+			$outbound_clicks[] = array(
+				'target_url'  => 'Left page',
+				'click_type'  => 'left',
+				'element_tag' => null,
+				'element_text'=> null,
+				'count'       => $sessions_left_without_click,
+				'last_click'  => $last_left ?: current_time( 'mysql' ),
+			);
 		}
 
 		// Collapse duplicates (same click_type + target_url) to avoid multiple "Left page" rows
@@ -709,5 +1306,158 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 		}
 
 		wp_send_json_success( $outbound_clicks );
+	}
+
+	/**
+	 * AJAX handler for post countries data
+	 */
+	public function ajax_post_countries() {
+		if ( ! isset( $_POST['post_id'] ) ) {
+			wp_send_json_error();
+		}
+
+		$post_id = intval( $_POST['post_id'] );
+		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error();
+		}
+
+		global $wpdb;
+		$url = get_permalink( $post_id );
+		if ( ! $url ) {
+			wp_send_json_error();
+		}
+
+		// Get sessions for this URL and their visitor countries
+		$results = $wpdb->get_results( $wpdb->prepare(
+			"SELECT UPPER(COALESCE(NULLIF(TRIM(vis.country),''), '')) AS country,
+					vis.country_name,
+					COUNT(DISTINCT s.id) AS count
+			 FROM {$wpdb->prefix}optibehavior_sessions s
+			 LEFT JOIN {$wpdb->prefix}optibehavior_visitors vis ON s.visitor_id = vis.id
+			 LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			   AND COALESCE(NULLIF(TRIM(vis.country),''),'UN') <> 'UN'
+			 GROUP BY country, vis.country_name
+			 ORDER BY count DESC
+			 LIMIT 10",
+			$url, $url . '%'
+		) );
+
+		$data = array();
+		foreach ( $results as $row ) {
+			$code = strtoupper( $row->country ?: '' );
+			$name = $row->country_name ?: ( $code ?: 'Global' );
+			$data[] = array(
+				'country' => $code ?: 'Global',
+				'country_name' => $name,
+				'count' => intval( $row->count ),
+			);
+		}
+
+		wp_send_json_success( $data );
+	}
+
+	/**
+	 * AJAX handler for post browsers data
+	 */
+	public function ajax_post_browsers() {
+		if ( ! isset( $_POST['post_id'] ) ) {
+			wp_send_json_error();
+		}
+
+		$post_id = intval( $_POST['post_id'] );
+		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error();
+		}
+
+		global $wpdb;
+		$url = get_permalink( $post_id );
+		if ( ! $url ) {
+			wp_send_json_error();
+		}
+
+		// Get browsers for sessions viewing this URL
+		$results = $wpdb->get_results( $wpdb->prepare(
+			"SELECT
+				CASE
+					WHEN vis.browser IS NULL OR TRIM(vis.browser) = '' THEN 'Unknown'
+					WHEN LOWER(vis.browser) IN ('unknown','undefined','other') THEN 'Unknown'
+					ELSE TRIM(vis.browser)
+				END AS browser,
+				COUNT(DISTINCT s.id) AS count
+			 FROM {$wpdb->prefix}optibehavior_sessions s
+			 LEFT JOIN {$wpdb->prefix}optibehavior_visitors vis ON s.visitor_id = vis.id
+			 LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			 GROUP BY browser
+			 ORDER BY count DESC
+			 LIMIT 10",
+			$url, $url . '%'
+		) );
+
+		$data = array();
+		foreach ( $results as $row ) {
+			$data[] = array(
+				'name' => $row->browser ?: 'Unknown',
+				'count' => intval( $row->count ),
+			);
+		}
+
+		wp_send_json_success( $data );
+	}
+
+	/**
+	 * AJAX handler for post devices data
+	 */
+	public function ajax_post_devices() {
+		if ( ! isset( $_POST['post_id'] ) ) {
+			wp_send_json_error();
+		}
+
+		$post_id = intval( $_POST['post_id'] );
+		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error();
+		}
+
+		global $wpdb;
+		$url = get_permalink( $post_id );
+		if ( ! $url ) {
+			wp_send_json_error();
+		}
+
+		// Get device types for sessions viewing this URL
+		$results = $wpdb->get_results( $wpdb->prepare(
+			"SELECT
+				CASE
+					WHEN vis.device_type IS NULL OR TRIM(vis.device_type) = '' THEN 'Unknown'
+					WHEN LOWER(vis.device_type) IN ('unknown','undefined','other') THEN 'Unknown'
+					ELSE TRIM(vis.device_type)
+				END AS device,
+				COUNT(DISTINCT s.id) AS count
+			 FROM {$wpdb->prefix}optibehavior_sessions s
+			 LEFT JOIN {$wpdb->prefix}optibehavior_visitors vis ON s.visitor_id = vis.id
+			 LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			 GROUP BY device
+			 ORDER BY count DESC
+			 LIMIT 10",
+			$url, $url . '%'
+		) );
+
+		$data = array();
+		foreach ( $results as $row ) {
+			$data[] = array(
+				'name' => $row->device ?: 'Unknown',
+				'count' => intval( $row->count ),
+			);
+		}
+
+		wp_send_json_success( $data );
 	}
 }

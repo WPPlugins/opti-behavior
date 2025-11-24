@@ -5,7 +5,8 @@
 (function() {
 	'use strict';
 
-	document.addEventListener('DOMContentLoaded', function() {
+	// Initialize immediately when script loads (don't wait for DOMContentLoaded)
+	function initMetaboxAnalytics() {
 		var box = document.querySelector('.optibehavior-analytics-container');
 		if (!box) return;
 
@@ -14,7 +15,7 @@
 		var pid = data.postId || box.getAttribute('data-post-id');
 		var nonce = data.nonce || box.getAttribute('data-nonce');
 		var ajax = data.ajaxUrl || (typeof window.ajaxurl === 'string' ? window.ajaxurl : null);
-		
+
 		if (!ajax || !pid || !nonce) return;
 
 		var fmt = function(n) {
@@ -60,30 +61,36 @@
 		var postDate = new Date(data.postDate);
 		var now = new Date();
 		var ageInHours = (now - postDate) / (1000 * 60 * 60);
-		var defaultRange = ageInHours < 24 ? '24h' : '7d';
+		var defaultRange = '24h'; // Default to Last 24 Hours
 
-		// Load initial analytics data
-		fetch(ajax, {
-			method: 'POST',
-			headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-			body: 'action=optibehavior_post_analytics&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
-		})
-		.then(function(r) { return r.json(); })
-		.then(function(resp) {
+		// Load initial analytics data with minimal delay for async performance
+		setTimeout(function() {
+			fetch(ajax, {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'action=optibehavior_post_analytics&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+			})
+			.then(function(r) { return r.json(); })
+			.then(function(resp) {
 			if (!resp || !resp.success || !resp.data) {
+				// Hide loading, show empty message
+				if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
 				qs('#optibehavior-empty').style.display = 'block';
 				qs('#optibehavior-chart').style.display = 'none';
 				return;
 			}
-			// Hide empty message and show chart when data is available
+			// Hide loading and empty message, show chart when data is available
+			if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
 			qs('#optibehavior-empty').style.display = 'none';
 			qs('#optibehavior-chart').style.display = 'block';
 
 			qs('#optibehavior-int').textContent = fmt(resp.data.total_interactions || 0);
 			qs('#optibehavior-avg').textContent = fmtDur(resp.data.avg_time);
+			qs('#optibehavior-scroll').textContent = (resp.data.avg_scroll_depth || 0) + '%';
+			qs('#optibehavior-bounce').textContent = (resp.data.bounce_rate || 0) + '%';
 			// Device split with Lucide icons
 			var splitEl = qs('#optibehavior-split');
-			splitEl.innerHTML = (resp.data.mobile_pct || 0) + '% <i data-lucide="smartphone" style="width:14px;height:14px;vertical-align:middle;"></i> / ' + (100 - (resp.data.mobile_pct || 0)) + '% <i data-lucide="monitor" style="width:14px;height:14px;vertical-align:middle;"></i>';
+			splitEl.innerHTML = (100 - (resp.data.mobile_pct || 0)) + '% <i data-lucide="monitor" style="width:14px;height:14px;vertical-align:middle;"></i> / ' + (resp.data.mobile_pct || 0) + '% <i data-lucide="smartphone" style="width:14px;height:14px;vertical-align:middle;"></i>';
 			// Re-initialize Lucide icons for the new elements
 			if (typeof lucide !== 'undefined') {
 				lucide.createIcons();
@@ -113,11 +120,15 @@
 			}, 100);
 		})
 		.catch(function() {
+			// Hide loading, show empty message on error
+			if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
 			qs('#optibehavior-empty').style.display = 'block';
+			qs('#optibehavior-chart').style.display = 'none';
 		});
+		}, 50); // 50ms delay to allow page to render first
 
 		function buildChart(range) {
-			var body = 'action=optibehavior_post_timeseries&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&range=' + encodeURIComponent(range);
+			var body = 'action=optibehavior_post_analytics_chart&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&range=' + encodeURIComponent(range);
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -133,7 +144,7 @@
 				var container = canvas.parentElement;
 				var width = (container && container.clientWidth) ? container.clientWidth : (canvas.clientWidth || 600);
 				canvas.width = Math.max(300, width);
-				canvas.height = 220; // fixed height for stability
+				canvas.height = 280; // increased height for better visibility
 				var ctx = canvas.getContext('2d');
 				if (window.optibehaviorChart) {
 					window.optibehaviorChart.destroy();
@@ -147,16 +158,165 @@
 					data: {
 						labels: data.labels,
 						datasets: [
-							{label: desktopLabel, data: data.pc, borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,.2)', tension: 0.25, fill: true},
-							{label: mobileLabel, data: data.mobile, borderColor: '#16a34a', backgroundColor: 'rgba(22,163,74,.2)', tension: 0.25, fill: true}
+							// Total Visitors
+							{
+								label: 'Visitors',
+								data: data.total_visitors,
+								backgroundColor: 'rgba(249, 115, 22, 0.1)',
+								borderColor: 'rgb(249, 115, 22)',
+								borderWidth: 3,
+								tension: 0.4,
+								fill: true,
+								pointRadius: 4,
+								pointHoverRadius: 6,
+								pointBackgroundColor: 'rgb(249, 115, 22)',
+								pointBorderColor: '#fff',
+								pointBorderWidth: 2,
+								order: 1
+							},
+							// Desktop metrics
+							{
+								label: desktopLabel + ' Visitors',
+								data: data.desktop_visitors,
+								backgroundColor: 'rgba(59, 130, 246, 0.1)',
+								borderColor: 'rgb(59, 130, 246)',
+								borderWidth: 3,
+								tension: 0.4,
+								fill: true,
+								pointRadius: 4,
+								pointHoverRadius: 6,
+								pointBackgroundColor: 'rgb(59, 130, 246)',
+								pointBorderColor: '#fff',
+								pointBorderWidth: 2,
+								order: 2
+							},
+							{
+								label: desktopLabel + ' Events',
+								data: data.desktop_events,
+								backgroundColor: 'rgba(239, 68, 68, 0.1)',
+								borderColor: 'rgb(239, 68, 68)',
+								borderWidth: 3,
+								tension: 0.4,
+								fill: true,
+								pointRadius: 4,
+								pointHoverRadius: 6,
+								pointBackgroundColor: 'rgb(239, 68, 68)',
+								pointBorderColor: '#fff',
+								pointBorderWidth: 2,
+								order: 3
+							},
+							// Mobile metrics
+							{
+								label: mobileLabel + ' Visitors',
+								data: data.mobile_visitors,
+								backgroundColor: 'rgba(34, 197, 94, 0.1)',
+								borderColor: 'rgb(34, 197, 94)',
+								borderWidth: 3,
+								tension: 0.4,
+								fill: true,
+								pointRadius: 4,
+								pointHoverRadius: 6,
+								pointBackgroundColor: 'rgb(34, 197, 94)',
+								pointBorderColor: '#fff',
+								pointBorderWidth: 2,
+								order: 4
+							},
+							{
+								label: mobileLabel + ' Events',
+								data: data.mobile_events,
+								backgroundColor: 'rgba(168, 85, 247, 0.1)',
+								borderColor: 'rgb(168, 85, 247)',
+								borderWidth: 3,
+								tension: 0.4,
+								fill: true,
+								pointRadius: 4,
+								pointHoverRadius: 6,
+								pointBackgroundColor: 'rgb(168, 85, 247)',
+								pointBorderColor: '#fff',
+								pointBorderWidth: 2,
+								order: 5
+							}
 						]
 					},
 					options: {
 						responsive: false,
-						animation: false,
-						plugins: {legend: {display: true}, tooltip: {enabled: true}},
-						interaction: {mode: 'nearest', intersect: false},
-						scales: {y: {beginAtZero: true, ticks: {precision: 0}}}
+						animation: {
+							duration: 750,
+							easing: 'easeInOutQuart'
+						},
+						plugins: {
+							legend: {
+								display: true,
+								position: 'top',
+								labels: {
+									boxWidth: 12,
+									boxHeight: 12,
+									padding: 10,
+									font: {
+										size: 11,
+										weight: '600'
+									},
+									usePointStyle: true,
+									pointStyle: 'rect'
+								}
+							},
+							tooltip: {
+								enabled: true,
+								mode: 'index',
+								intersect: false,
+								backgroundColor: 'rgba(0, 0, 0, 0.9)',
+								titleColor: '#fff',
+								bodyColor: '#fff',
+								borderColor: 'rgba(255, 255, 255, 0.2)',
+								borderWidth: 1,
+								padding: 12,
+								displayColors: true,
+								callbacks: {
+									title: function(context) {
+										return context[0].label || '';
+									},
+									label: function(context) {
+										var label = context.dataset.label || '';
+										var value = context.parsed.y || 0;
+										return label + ': ' + fmt(value);
+									}
+								}
+							}
+						},
+						interaction: {
+							mode: 'index',
+							intersect: false
+						},
+						scales: {
+							x: {
+								grid: {
+									display: false
+								},
+								ticks: {
+									font: {
+										size: 10
+									},
+									maxRotation: 45,
+									minRotation: 0
+								}
+							},
+							y: {
+								beginAtZero: true,
+								grid: {
+									color: 'rgba(0, 0, 0, 0.05)',
+									drawBorder: false
+								},
+								ticks: {
+									precision: 0,
+									font: {
+										size: 10
+									},
+									callback: function(value) {
+										return fmt(value);
+									}
+								}
+							}
+						}
 					}
 				});
 			});
@@ -178,11 +338,13 @@
 			});
 		});
 
-		// Load referrer data
-		loadReferrerData();
-
-		// Load outbound click data
-		loadOutboundClickData();
+		// Load secondary data with staggered delays for better performance
+		// This prevents all AJAX requests from firing simultaneously
+		setTimeout(loadReferrerData, 100);
+		setTimeout(loadOutboundClickData, 150);
+		setTimeout(loadCountriesData, 200);
+		setTimeout(loadBrowsersData, 250);
+		setTimeout(loadDevicesData, 300);
 
 		function loadReferrerData() {
 			fetch(ajax, {
@@ -317,6 +479,292 @@
 				empty.style.display = 'block';
 			});
 		}
-	});
+
+		// Helper function to get country ISO code from country name
+		function getCountryISO(countryName, countryCode) {
+			var countryToISO = {
+				'United States': 'us', 'US': 'us',
+				'Germany': 'de', 'DE': 'de',
+				'United Kingdom': 'gb', 'GB': 'gb', 'UK': 'gb',
+				'France': 'fr', 'FR': 'fr',
+				'India': 'in', 'IN': 'in',
+				'Netherlands': 'nl', 'NL': 'nl',
+				'China': 'cn', 'CN': 'cn',
+				'Canada': 'ca', 'CA': 'ca',
+				'Italy': 'it', 'IT': 'it',
+				'Poland': 'pl', 'PL': 'pl',
+				'Spain': 'es', 'ES': 'es',
+				'Brazil': 'br', 'BR': 'br',
+				'Australia': 'au', 'AU': 'au',
+				'Japan': 'jp', 'JP': 'jp',
+				'Russia': 'ru', 'RU': 'ru',
+				'Mexico': 'mx', 'MX': 'mx',
+				'South Korea': 'kr', 'KR': 'kr',
+				'Indonesia': 'id', 'ID': 'id',
+				'Turkey': 'tr', 'TR': 'tr',
+				'Saudi Arabia': 'sa', 'SA': 'sa',
+				'Switzerland': 'ch', 'CH': 'ch',
+				'Belgium': 'be', 'BE': 'be',
+				'Sweden': 'se', 'SE': 'se',
+				'Norway': 'no', 'NO': 'no',
+				'Denmark': 'dk', 'DK': 'dk',
+				'Finland': 'fi', 'FI': 'fi',
+				'Austria': 'at', 'AT': 'at',
+				'Portugal': 'pt', 'PT': 'pt',
+				'Greece': 'gr', 'GR': 'gr',
+				'Ireland': 'ie', 'IE': 'ie',
+				'Thailand': 'th', 'TH': 'th',
+				'South Africa': 'za', 'ZA': 'za',
+				'Unknown': 'xx'
+			};
+
+			// If country code is already a 2-letter ISO code, use it
+			if (countryCode && countryCode.length === 2 && /^[A-Z]{2}$/i.test(countryCode)) {
+				return countryCode.toLowerCase();
+			}
+
+			// Otherwise, look up the country name
+			return countryToISO[countryName] || countryToISO[countryCode] || 'xx';
+		}
+
+		function loadCountriesData() {
+			fetch(ajax, {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'action=optibehavior_post_countries&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+			})
+			.then(function(r) { return r.json(); })
+			.then(function(resp) {
+				var table = document.getElementById('optibehavior-countries-table');
+				var empty = document.getElementById('optibehavior-countries-empty');
+
+				if (resp && resp.success && resp.data && resp.data.length > 0) {
+					// Calculate total for percentage
+					var total = 0;
+					resp.data.forEach(function(item) {
+						total += item.count || 0;
+					});
+
+					var html = '<table class="countries-table" style="width:100%;border-collapse:collapse;"><tbody>';
+					resp.data.forEach(function(item) {
+						var countryName = item.country_name || 'Unknown';
+						var countryCode = item.country || '';
+						var count = item.count || 0;
+						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
+						var isoCode = getCountryISO(countryName, countryCode);
+						var flagUrl = 'https://flagcdn.com/w40/' + isoCode + '.png';
+
+						html += '<tr style="border-bottom:1px solid #e5e7eb;">';
+						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
+						html += '<img src="' + flagUrl + '" alt="' + countryName + '" style="width:20px;height:15px;margin-right:8px;vertical-align:middle;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">';
+						html += countryName;
+						html += '</td>';
+						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
+						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
+						html += '</span>';
+						html += '</td>';
+						html += '</tr>';
+					});
+					html += '</tbody></table>';
+					table.innerHTML = html;
+					table.style.display = 'block';
+					empty.classList.remove('is-visible');
+				} else {
+					empty.classList.add('is-visible');
+					table.style.display = 'none';
+					// Re-initialize Lucide icons for the empty state
+					if (typeof lucide !== 'undefined') {
+						lucide.createIcons();
+					}
+				}
+			})
+			.catch(function() {
+				var empty = document.getElementById('optibehavior-countries-empty');
+				empty.classList.add('is-visible');
+				// Re-initialize Lucide icons for the empty state
+				if (typeof lucide !== 'undefined') {
+					lucide.createIcons();
+				}
+			});
+		}
+
+		// Helper function to get browser icon SVG
+		function getBrowserIconSVG(browserName) {
+			var name = browserName.toLowerCase();
+			var browserIcons = {
+				'chrome': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M12 1a11 11 0 1 0 11 11A11 11 0 0 0 12 1zm0 2a9 9 0 0 1 7.87 4.5H12a4.5 4.5 0 0 0-3.9 2.25L4.65 5.4A9 9 0 0 1 12 3z" fill="#DB4437"/><path d="M4.65 5.4l3.45 6.35A4.5 4.5 0 0 0 12 16.5a4.47 4.47 0 0 0 2.25-.6l-3.45 6A9 9 0 0 1 4.65 5.4z" fill="#0F9D58"/><path d="M19.87 7.5A9 9 0 0 1 10.8 21.9l3.45-6A4.5 4.5 0 0 0 16.5 12a4.47 4.47 0 0 0-.6-2.25z" fill="#F4B400"/><circle cx="12" cy="12" r="4.5" fill="#4285F4"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg>',
+				'firefox': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><radialGradient id="ffGrad1"><stop offset="0%" stop-color="#FFBD4F"/><stop offset="100%" stop-color="#FF9640"/></radialGradient><radialGradient id="ffGrad2"><stop offset="0%" stop-color="#FF9640"/><stop offset="100%" stop-color="#E63950"/></radialGradient></defs><circle cx="12" cy="12" r="11" fill="url(#ffGrad1)"/><path d="M12 2C8 2 5 4 4 7c0 0 2-1 4-1 0-2 2-3 4-3 3 0 5 2 5 5 0 2-1 3-2 4-2 1-3 2-3 4v1h3v-1c0-1 1-2 2-3 2-1 3-3 3-5 0-4-3-7-8-7z" fill="url(#ffGrad2)"/><ellipse cx="12" cy="19" rx="2" ry="2.5" fill="#fff"/></svg>',
+				'safari': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="safGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1AC8FC"/><stop offset="100%" stop-color="#0D66D0"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#safGrad)"/><circle cx="12" cy="12" r="9" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2" stroke="#fff" stroke-width="0.8"/><path d="M12 12L8 16" fill="#fff"/><path d="M12 12L16 8" fill="#E63950"/><polygon points="12,12 8,16 10,14 12,12" fill="#fff"/><polygon points="12,12 16,8 14,10 12,12" fill="#E63950"/></svg>',
+				'edge': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="edgeGrad1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0078D4"/><stop offset="100%" stop-color="#1490DF"/></linearGradient></defs><path d="M3 12c0-2 1-4 2-5 2-2 5-4 9-4 3 0 5 1 7 3-1-2-3-3-6-3-5 0-9 4-9 9 0 3 1 5 3 7 1 1 3 2 5 2h1c-3 0-6-1-8-3-2-2-4-4-4-6z" fill="url(#edgeGrad1)"/><path d="M21 9c1 1 2 3 2 5 0 5-4 9-9 9-2 0-4-1-6-2 2 1 4 2 6 2 5 0 9-4 9-9 0-2-1-4-2-5z" fill="#2DCCFF"/><path d="M12 7c-3 0-5 2-5 5h10c0-3-2-5-5-5z" fill="#0078D4"/></svg>',
+				'opera': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><radialGradient id="opGrad"><stop offset="0%" stop-color="#FF1B2D"/><stop offset="100%" stop-color="#A02020"/></radialGradient></defs><circle cx="12" cy="12" r="11" fill="url(#opGrad)"/><ellipse cx="12" cy="12" rx="5" ry="8" fill="none" stroke="#fff" stroke-width="1.5"/></svg>',
+				'brave': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="braveGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FB542B"/><stop offset="100%" stop-color="#CD3A1F"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#braveGrad)"/><path d="M12 4l-1 3-2-1-1 3-3 1 1 2-2 2 3 1v3l2-1 2 1v-3l3-1-2-2 1-2-3-1-1-3z" fill="#fff"/></svg>',
+				'samsung': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="samsungGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#7B4FFF"/><stop offset="100%" stop-color="#5A2FD6"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#samsungGrad)"/><path d="M8 8h8v8H8z" fill="none" stroke="#fff" stroke-width="1.5" rx="1"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg>',
+				'android': '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="androidGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#A4C639"/><stop offset="100%" stop-color="#7FA82E"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#androidGrad)"/><path d="M8 9h8v6c0 1-1 2-2 2h-4c-1 0-2-1-2-2V9z" fill="#fff"/><circle cx="10" cy="11" r="0.8" fill="url(#androidGrad)"/><circle cx="14" cy="11" r="0.8" fill="url(#androidGrad)"/><path d="M9 7l-1-2M15 7l1-2" stroke="#fff" stroke-width="1" stroke-linecap="round"/></svg>'
+			};
+
+			// Check if we have a predefined icon for this browser
+			for (var key in browserIcons) {
+				if (name.indexOf(key) !== -1) {
+					return browserIcons[key];
+				}
+			}
+
+			// Default browser icon
+			return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
+		}
+
+		function loadBrowsersData() {
+			fetch(ajax, {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'action=optibehavior_post_browsers&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+			})
+			.then(function(r) { return r.json(); })
+			.then(function(resp) {
+				var table = document.getElementById('optibehavior-browsers-table');
+				var empty = document.getElementById('optibehavior-browsers-empty');
+
+				if (resp && resp.success && resp.data && resp.data.length > 0) {
+					// Calculate total for percentage
+					var total = 0;
+					resp.data.forEach(function(item) {
+						total += item.count || 0;
+					});
+
+					var html = '<table class="browsers-table" style="width:100%;border-collapse:collapse;"><tbody>';
+					resp.data.forEach(function(item) {
+						var browserName = item.name || 'Unknown';
+						var count = item.count || 0;
+						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
+						var browserIconSVG = getBrowserIconSVG(browserName);
+
+						html += '<tr style="border-bottom:1px solid #e5e7eb;">';
+						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
+						html += '<span style="display:inline-flex;align-items:center;gap:8px;">';
+						html += '<span style="display:inline-block;vertical-align:middle;">' + browserIconSVG + '</span>';
+						html += '<span>' + browserName + '</span>';
+						html += '</span>';
+						html += '</td>';
+						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
+						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
+						html += '</span>';
+						html += '</td>';
+						html += '</tr>';
+					});
+					html += '</tbody></table>';
+					table.innerHTML = html;
+					table.style.display = 'block';
+					empty.classList.remove('is-visible');
+				} else {
+					empty.classList.add('is-visible');
+					table.style.display = 'none';
+					// Re-initialize Lucide icons for the empty state
+					if (typeof lucide !== 'undefined') {
+						lucide.createIcons();
+					}
+				}
+			})
+			.catch(function() {
+				var empty = document.getElementById('optibehavior-browsers-empty');
+				empty.classList.add('is-visible');
+				// Re-initialize Lucide icons for the empty state
+				if (typeof lucide !== 'undefined') {
+					lucide.createIcons();
+				}
+			});
+		}
+
+		// Helper function to get device icon SVG
+		function getDeviceIconSVG(deviceName) {
+			var name = deviceName.toLowerCase();
+
+			if (name.indexOf('desktop') !== -1) {
+				return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="desktopGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#3B82F6"/><stop offset="100%" stop-color="#2563EB"/></linearGradient></defs><rect x="2" y="4" width="20" height="12" rx="1" fill="url(#desktopGrad)"/><rect x="4" y="6" width="16" height="8" fill="#EFF6FF"/><rect x="9" y="16" width="6" height="1" fill="url(#desktopGrad)"/><rect x="7" y="17" width="10" height="2" rx="0.5" fill="url(#desktopGrad)"/></svg>';
+			} else if (name.indexOf('mobile') !== -1 || name.indexOf('phone') !== -1) {
+				return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="mobileGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#059669"/></linearGradient></defs><rect x="6" y="2" width="12" height="20" rx="2" fill="url(#mobileGrad)"/><rect x="7" y="4" width="10" height="14" fill="#ECFDF5"/><circle cx="12" cy="20" r="1" fill="#ECFDF5"/></svg>';
+			} else if (name.indexOf('tablet') !== -1) {
+				return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="tabletGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><rect x="4" y="2" width="16" height="20" rx="2" fill="url(#tabletGrad)"/><rect x="5" y="4" width="14" height="15" fill="#FEF3C7"/><circle cx="12" cy="20.5" r="1" fill="#FEF3C7"/></svg>';
+			}
+
+			// Default device icon
+			return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="devDefGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><rect x="2" y="4" width="20" height="12" rx="1" fill="url(#devDefGrad)"/><rect x="4" y="6" width="16" height="8" fill="#F3F4F6"/></svg>';
+		}
+
+		function loadDevicesData() {
+			fetch(ajax, {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'action=optibehavior_post_devices&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+			})
+			.then(function(r) { return r.json(); })
+			.then(function(resp) {
+				var table = document.getElementById('optibehavior-devices-table');
+				var empty = document.getElementById('optibehavior-devices-empty');
+
+				if (resp && resp.success && resp.data && resp.data.length > 0) {
+					// Calculate total for percentage
+					var total = 0;
+					resp.data.forEach(function(item) {
+						total += item.count || 0;
+					});
+
+					var html = '<table class="devices-table" style="width:100%;border-collapse:collapse;"><tbody>';
+					resp.data.forEach(function(item) {
+						var deviceName = item.name || 'Unknown';
+						var count = item.count || 0;
+						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
+						var deviceIconSVG = getDeviceIconSVG(deviceName);
+
+						html += '<tr style="border-bottom:1px solid #e5e7eb;">';
+						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
+						html += '<span style="display:inline-flex;align-items:center;gap:8px;">';
+						html += '<span style="display:inline-block;vertical-align:middle;">' + deviceIconSVG + '</span>';
+						html += '<span>' + deviceName + '</span>';
+						html += '</span>';
+						html += '</td>';
+						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
+						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
+						html += '</span>';
+						html += '</td>';
+						html += '</tr>';
+					});
+					html += '</tbody></table>';
+					table.innerHTML = html;
+					table.style.display = 'block';
+					empty.classList.remove('is-visible');
+				} else {
+					empty.classList.add('is-visible');
+					table.style.display = 'none';
+					// Re-initialize Lucide icons for the empty state
+					if (typeof lucide !== 'undefined') {
+						lucide.createIcons();
+					}
+				}
+			})
+			.catch(function() {
+				var empty = document.getElementById('optibehavior-devices-empty');
+				empty.classList.add('is-visible');
+				// Re-initialize Lucide icons for the empty state
+				if (typeof lucide !== 'undefined') {
+					lucide.createIcons();
+				}
+			});
+		}
+	}
+
+	// Initialize as soon as possible - try immediately, then on DOMContentLoaded, then on load
+	if (document.readyState === 'loading') {
+		// DOM is still loading, wait for DOMContentLoaded
+		document.addEventListener('DOMContentLoaded', initMetaboxAnalytics);
+	} else {
+		// DOM is already loaded, initialize immediately
+		initMetaboxAnalytics();
+	}
 })();
 

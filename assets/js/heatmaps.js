@@ -24,7 +24,8 @@
 		var order = active ? (active.getAttribute('data-current') || 'desc') : 'desc';
 		if(wrap){ wrap.dataset.orderby = orderby; wrap.dataset.order = order; }
 		var oldShell = document.querySelector('.simplified-heatmap-table'); if(oldShell){ oldShell.style.display='none'; }
-		if(window.optibehaviorUpdateSessionsCounts){ try{ window.optibehaviorUpdateSessionsCounts(container); }catch(e){ /* console.warn('[optibehavior] sessions update error', e); */ } }
+		// Sessions are now included in main query, no need for lazy update
+		// if(window.optibehaviorUpdateSessionsCounts){ try{ window.optibehaviorUpdateSessionsCounts(container); }catch(e){ /* console.warn('[optibehavior] sessions update error', e); */ } }
 		// Initialize Lucide icons after rendering
 		if(typeof lucide !== 'undefined'){ lucide.createIcons(); }
 	}

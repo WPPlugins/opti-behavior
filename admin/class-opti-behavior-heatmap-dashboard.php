@@ -907,7 +907,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 			);
 		}
 
-		// Heatmaps growth (new pages with events this week vs last week)
+		// Heatmaps growth (this week vs all time)
+		// Compare: How many NEW pages got heatmaps this week
 		$this_week_heatmaps = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(DISTINCT page_id2)
 			FROM {$wpdb->prefix}optibehavior_events
@@ -916,17 +917,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$week_ago
 		));
 
-		$last_week_heatmaps = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT page_id2)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17, 32, 33, 48, 49)
-			AND insert_at BETWEEN %s AND %s",
-			$two_weeks_ago,
-			$week_ago
-		));
-
-		$heatmaps_growth = $last_week_heatmaps > 0 ?
-			round((($this_week_heatmaps - $last_week_heatmaps) / $last_week_heatmaps) * 100) : 0;
+		// Calculate: (this week count / all-time count) * 100
+		// Shows what % of all-time heatmaps were created this week
+		// Example: 5 this week / 13 all-time = 38% (meaning 38% of all heatmaps are from this week)
+		$heatmaps_growth = $total_heatmaps > 0 ?
+			round(($this_week_heatmaps / $total_heatmaps) * 100) : 0;
 
 		// Total clicks (click events only)
 		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
@@ -942,7 +937,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			);
 		}
 
-		// Clicks growth (this week vs last week)
+		// Clicks growth (this week vs all time)
 		$this_week_clicks = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
 			FROM {$wpdb->prefix}optibehavior_events
@@ -951,57 +946,81 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$week_ago
 		));
 
-		$last_week_clicks = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*)
+		// Calculate: (this week clicks / all-time clicks) * 100
+		// Shows what % of all-time clicks happened this week
+		// Example: 50 this week / 200 all-time = 25% (meaning 25% of all clicks are from this week)
+		$clicks_growth = $total_clicks > 0 ?
+			round(($this_week_clicks / $total_clicks) * 100) : 0;
+
+		// Mobile percentage - Count PAGES with mobile heatmaps vs total pages (not individual events)
+		// This should match the data shown in the heatmap table
+
+		// Check storage mode to use the same data source as the table
+		$file_storage = $this->heatmap->get_file_storage();
+		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+
+		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+			// File storage mode - get page counts from file storage
+			$pages_data = $file_storage->get_pages_with_heatmap_data();
+			$total_pages = count( $pages_data );
+			$mobile_pages = 0;
+
+			foreach ( $pages_data as $page_data ) {
+				$mobile_interactions = ( $page_data['click_mobile'] + $page_data['breakaway_mobile'] + $page_data['attention_mobile'] );
+				$total_interactions = ( $page_data['click_pc'] + $page_data['click_mobile'] + $page_data['breakaway_pc'] + $page_data['breakaway_mobile'] + $page_data['attention_pc'] + $page_data['attention_mobile'] );
+
+				// Count this page as "mobile" if it has any mobile interactions
+				if ( $mobile_interactions > 0 ) {
+					$mobile_pages++;
+				}
+			}
+
+			$mobile_percentage = $total_pages > 0 ? round( ( $mobile_pages / $total_pages ) * 100 ) : 0;
+		} else {
+			// Database mode - count pages with mobile heatmap data
+			// A page has "mobile heatmap" if it has any mobile events (17, 33, 49)
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
+			$mobile_pages = $wpdb->get_var(
+				"SELECT COUNT(DISTINCT page_id2)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (17, 33, 49)"
+			);
+
+			// Total pages with any heatmap events
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
+			$total_pages = $wpdb->get_var(
+				"SELECT COUNT(DISTINCT page_id2)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (16, 17, 32, 33, 48, 49)"
+			);
+
+			$mobile_percentage = $total_pages > 0 ? round( ( $mobile_pages / $total_pages ) * 100 ) : 0;
+		}
+
+		// Mobile change - compare THIS WEEK vs ALL TIME mobile page percentage
+		// This shows how this week's mobile traffic compares to the overall average
+		// Calculate this week's mobile percentage
+		$this_week_mobile_pages = $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT page_id2)
 			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17)
-			AND insert_at BETWEEN %s AND %s",
-			$two_weeks_ago,
-			$week_ago
-		));
-
-		$clicks_growth = $last_week_clicks > 0 ?
-			round((($this_week_clicks - $last_week_clicks) / $last_week_clicks) * 100) : 0;
-
-		// Mobile percentage (event 17 = mobile clicks, event 16 = PC clicks)
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event number is hardcoded integer
-		$mobile_clicks = $wpdb->get_var(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event = 17"
-		);
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event number is hardcoded integer
-		$pc_clicks = $wpdb->get_var(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event = 16"
-		);
-
-		$total_device_clicks = $mobile_clicks + $pc_clicks;
-		$mobile_percentage = $total_device_clicks > 0 ?
-			round(($mobile_clicks / $total_device_clicks) * 100) : 0;
-
-		// Mobile change (this week vs last week)
-		$this_week_mobile = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event = 17
+			WHERE event IN (17, 33, 49)
 			AND insert_at >= %s",
 			$week_ago
 		));
 
-		$this_week_total = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*)
+		$this_week_total_pages = $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT page_id2)
 			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17)
+			WHERE event IN (16, 17, 32, 33, 48, 49)
 			AND insert_at >= %s",
 			$week_ago
 		));
 
-		$this_week_mobile_pct = $this_week_total > 0 ?
-			round(($this_week_mobile / $this_week_total) * 100) : 0;
+		$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
 
+		// Calculate the change: this week's mobile % compared to all-time mobile %
+		// Positive means this week has MORE mobile traffic than overall average
+		// Negative means this week has LESS mobile traffic than overall average
 		$mobile_change = $this_week_mobile_pct - $mobile_percentage;
 
 		// Average time on page - calculate total duration divided by total page views
@@ -1013,8 +1032,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		);
 		$avg_time = $avg_time ? intval($avg_time) : 0;
 
-		// Time improvement (this week vs last week)
-		// Calculate total duration / total page views for each period
+		// Time improvement (this week vs all time average)
 		$this_week_avg_time = $wpdb->get_var( $wpdb->prepare(
 			"SELECT ROUND(SUM(duration) / SUM(page_views))
 			FROM {$wpdb->prefix}optibehavior_sessions
@@ -1023,17 +1041,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$week_ago
 		));
 
-		$last_week_avg_time = $wpdb->get_var( $wpdb->prepare(
-			"SELECT ROUND(SUM(duration) / SUM(page_views))
-			FROM {$wpdb->prefix}optibehavior_sessions
-			WHERE duration > 0 AND page_views > 0
-			AND start_time BETWEEN %s AND %s",
-			$two_weeks_ago,
-			$week_ago
-		));
-
-		$time_improvement = ($last_week_avg_time > 0 && $this_week_avg_time > 0) ?
-			round((($this_week_avg_time - $last_week_avg_time) / $last_week_avg_time) * 100) : 0;
+		// Compare this week's avg time to all-time avg time
+		$time_improvement = ($avg_time > 0 && $this_week_avg_time > 0) ?
+			round((($this_week_avg_time - $avg_time) / $avg_time) * 100) : 0;
 
 		// Hottest page (page with most clicks)
 		$hottest_page = $wpdb->get_row(
@@ -1049,9 +1059,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$hottest_page_clicks = $hottest_page ? $hottest_page->clicks : 0;
 		$hottest_page_name = $hottest_page ? $hottest_page->title : 'No data';
 
-		// Conversion rate (pages with clicks vs total pageviews)
-		$pages_with_clicks = $wpdb->get_var(
-			"SELECT COUNT(DISTINCT page_id2)
+		// Click-through Rate (CTR) - all time
+		// CTR = (total clicks / total pageviews) * 100
+		// This shows what % of pageviews resulted in a click
+		$total_ctr_clicks = $wpdb->get_var(
+			"SELECT COUNT(*)
 			FROM {$wpdb->prefix}optibehavior_events
 			WHERE event IN (16, 17)"
 		);
@@ -1062,29 +1074,30 @@ class Opti_Behavior_Heatmap_Dashboard {
 		);
 
 		$conversion_rate = $total_pageviews > 0 ?
-			round(($pages_with_clicks / $total_pageviews) * 100, 1) : 0;
+			round(($total_ctr_clicks / $total_pageviews) * 100, 1) : 0;
 
-		// CTR improvement (this month vs last month)
-		$this_month_clicks = $wpdb->get_var( $wpdb->prepare(
+		// CTR improvement (this week vs all time)
+		$this_week_ctr_clicks = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
 			FROM {$wpdb->prefix}optibehavior_events
 			WHERE event IN (16, 17)
 			AND insert_at >= %s",
-			$month_ago
+			$week_ago
 		));
 
-		$this_month_views = $wpdb->get_var( $wpdb->prepare(
+		$this_week_views = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
 			FROM {$wpdb->prefix}optibehavior_pageviews
 			WHERE view_time >= %s",
-			$month_ago
+			$week_ago
 		));
 
-		$this_month_ctr = $this_month_views > 0 ?
-			($this_month_clicks / $this_month_views) * 100 : 0;
+		$this_week_ctr = $this_week_views > 0 ?
+			round(($this_week_ctr_clicks / $this_week_views) * 100, 1) : 0;
 
+		// Compare this week's CTR to all-time CTR
 		$ctr_improvement = $conversion_rate > 0 ?
-			round($this_month_ctr - $conversion_rate) : 0;
+			round((($this_week_ctr - $conversion_rate) / $conversion_rate) * 100) : 0;
 
 		return array(
 			'total_heatmaps' => intval($total_heatmaps),
@@ -1364,7 +1377,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$offset = max(0, ($page - 1) * $per_page);
 			$allowed_map = array(
 				'interactions' => 'interactions',
-				'sessions'     => 'sessions',
+				'sessions'     => 'COALESCE(s.sessions,0)',
 				'last_updated' => 'last_event_time'
 			);
 			$order_by_sql = isset($allowed_map[$orderby]) ? $allowed_map[$orderby] : 'last_event_time';
@@ -1490,12 +1503,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			// else branch begins
 				$pages_table = $wpdb->prefix . 'optibehavior_pages';
+				$events_table = $wpdb->prefix . 'optibehavior_events';
 				$pageviews_table = $wpdb->prefix . 'optibehavior_pageviews';
 				// Aggregated current slice with sessions via subquery (leverages url index)
 				$date_filter_events = ($start_date && $end_date) ? " AND e.insert_at BETWEEN %s AND %s" : '';
 				$date_filter_pv     = ($start_date && $end_date) ? " WHERE pv.view_time BETWEEN %s AND %s" : '';
-				$select_sessions = ($order_by_sql === 'sessions') ? ", COALESCE(s.sessions,0) AS sessions" : "";
-				$join_sessions = ($order_by_sql === 'sessions') ? " LEFT JOIN (SELECT pv.page_id, COUNT(DISTINCT pv.session_id) AS sessions FROM {$pageviews_table} pv{$date_filter_pv} GROUP BY pv.page_id) s ON s.page_id = p.id" : "";
+				// Always include sessions in the query, not just when ordering by sessions
+			$select_sessions = ", COALESCE(s.sessions,0) AS sessions";
+				$join_sessions = " LEFT JOIN (SELECT pv.page_id, COUNT(DISTINCT pv.session_id) AS sessions FROM {$pageviews_table} pv{$date_filter_pv} GROUP BY pv.page_id) s ON s.page_id = p.id";
 				$sql =
 				"SELECT p.id, p.title, p.url,
 					SUM(CASE WHEN e.event = 16 THEN 1 ELSE 0 END) AS click_pc,
@@ -1514,7 +1529,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 				LIMIT %d OFFSET %d";
 			$params = array();
 			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
-			if ($order_by_sql === 'sessions' && $start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
+			// Always add date params for sessions join when date filter is active (since we always join now)
+			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
 			$params[] = $per_page; $params[] = $offset;
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names are prefixed safely, ORDER BY/direction are validated, all user inputs properly parameterized
 			$results = $wpdb->get_results( $wpdb->prepare($sql, $params) );
@@ -1542,7 +1558,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 						'title' => $row->title ?: 'Untitled Page',
 						'url' => $row->url,
 						'interactions' => (int)$total_interactions,
-						'sessions' => 0, // placeholder; lazy update
+						'sessions' => isset($row->sessions) ? (int)$row->sessions : 0,
 						'mobile_percentage' => (int)$mobile_percentage,
 						'last_updated' => $last_updated,
 						'views_total' => (int)($click_pc + $click_mobile),
@@ -1603,6 +1619,24 @@ class Opti_Behavior_Heatmap_Dashboard {
 				return array( array(), 0 );
 			}
 
+			// If sorting by sessions, we need to fetch sessions data first
+			$sessions_map_for_sort = array();
+			if ( $orderby === 'sessions' ) {
+				// Get all page IDs
+				$all_page_ids = array_map( function( $page ) {
+					return $page['page_id'];
+				}, $pages_data );
+
+				// Fetch sessions for all pages before sorting
+				$sessions_map_for_sort = $this->batch_sessions_counts_by_page( $all_page_ids, $start_date, $end_date );
+
+				// Add sessions data to pages_data array
+				foreach ( $pages_data as &$page_data ) {
+					$page_data['sessions'] = isset( $sessions_map_for_sort[ $page_data['page_id'] ] ) ? (int)$sessions_map_for_sort[ $page_data['page_id'] ] : 0;
+				}
+				unset( $page_data ); // Break reference
+			}
+
 			// Sort based on orderby parameter
 			$order_lower = strtolower( $order );
 			$is_asc = ( $order_lower === 'asc' );
@@ -1612,7 +1646,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$val_b = 0;
 
 				switch ( $orderby ) {
-					case 'clicks':
+					case 'interactions':
+					// Sum all interaction types
+					$val_a = ( $a['click_pc'] + $a['click_mobile'] + $a['breakaway_pc'] + $a['breakaway_mobile'] + $a['attention_pc'] + $a['attention_mobile'] );
+					$val_b = ( $b['click_pc'] + $b['click_mobile'] + $b['breakaway_pc'] + $b['breakaway_mobile'] + $b['attention_pc'] + $b['attention_mobile'] );
+					break;
+				case 'sessions':
+					$val_a = isset( $a['sessions'] ) ? (int)$a['sessions'] : 0;
+					$val_b = isset( $b['sessions'] ) ? (int)$b['sessions'] : 0;
+					break;
+				case 'clicks':
 						$val_a = ( $a['click_pc'] + $a['click_mobile'] );
 						$val_b = ( $b['click_pc'] + $b['click_mobile'] );
 						break;
@@ -1794,13 +1837,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$thumbnail_placeholder = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60"%3E%3Crect fill="%23f3f4f6" width="100" height="60"/%3E%3Ctext x="50" y="30" font-family="Arial" font-size="12" fill="%239ca3af" text-anchor="middle" dominant-baseline="middle"%3EPreview%3C/text%3E%3C/svg%3E';
 
 				$rows[] = array(
-					'page_id' => $page_id,
+					'id' => $page_id,  // Use 'id' to match template expectations
+				'page_id' => $page_id,
 					'title' => $title,
 					'url' => $url,
 					'type' => $type,
 					'type_icon' => $type_icon,
 					'clicks' => $total_clicks,
-					'interactions' => $total_clicks, // Total interactions (same as clicks for now)
+					'interactions' => $total_clicks + $total_breakaway + $total_attention, // Sum ALL interaction types
 					'sessions' => $session_count,
 					'status' => $status,
 					'status_icon' => $status_icon,
@@ -1887,19 +1931,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$week_ago = gmdate('Y-m-d', strtotime('-7 days'));
 		$two_weeks_ago = gmdate('Y-m-d', strtotime('-14 days'));
 
-		// Top performing pages by clicks
+		// Top performing pages by pageviews (more reliable than clicks)
+		// Try pageviews first
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with prepare
 		$top_pages_query = "SELECT
-			p.title,
-			p.url,
-			COUNT(*) as clicks,
-			COUNT(CASE WHEN e.insert_at >= %s THEN 1 END) as recent_clicks,
-			COUNT(CASE WHEN e.insert_at BETWEEN %s AND %s THEN 1 END) as previous_clicks
-		FROM {$wpdb->prefix}optibehavior_events e
-		LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
-		WHERE e.event IN (16, 17)
-		GROUP BY e.page_id2
-		ORDER BY clicks DESC
+			COALESCE(NULLIF(pv.title, ''), 'Untitled Page') as title,
+			pv.url,
+			COUNT(DISTINCT pv.session_id) as views,
+			COUNT(DISTINCT CASE WHEN pv.view_time >= %s THEN pv.session_id END) as recent_views,
+			COUNT(DISTINCT CASE WHEN pv.view_time BETWEEN %s AND %s THEN pv.session_id END) as previous_views
+		FROM {$wpdb->prefix}optibehavior_pageviews pv
+		WHERE pv.view_time IS NOT NULL AND pv.url IS NOT NULL AND pv.url != ''
+		GROUP BY pv.url
+		ORDER BY views DESC
 		LIMIT 5";
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with prepare
@@ -1910,6 +1954,26 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$week_ago
 		));
 
+		// If no pageviews data, fallback to events data
+		if ( empty( $top_pages_results ) ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query
+			$top_pages_query_fallback = "SELECT
+				COALESCE(NULLIF(p.title, ''), 'Untitled Page') as title,
+				p.url,
+				COUNT(*) as views,
+				0 as recent_views,
+				0 as previous_views
+			FROM {$wpdb->prefix}optibehavior_events e
+			JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+			WHERE p.url IS NOT NULL AND p.url != ''
+			GROUP BY p.url
+			ORDER BY views DESC
+			LIMIT 5";
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query
+			$top_pages_results = $wpdb->get_results( $top_pages_query_fallback );
+		}
+
 		$top_pages = array();
 		foreach ($top_pages_results as $page) {
 			// Calculate trend
@@ -1917,8 +1981,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$trend_icon = '➡️';
 			$change = 0;
 
-			if ($page->previous_clicks > 0) {
-				$change = round((($page->recent_clicks - $page->previous_clicks) / $page->previous_clicks) * 100);
+			if ($page->previous_views > 0) {
+				$change = round((($page->recent_views - $page->previous_views) / $page->previous_views) * 100);
 				if ($change > 0) {
 					$trend = 'positive';
 					$trend_icon = '📈';
@@ -1926,7 +1990,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$trend = 'negative';
 					$trend_icon = '📉';
 				}
-			} elseif ($page->recent_clicks > 0) {
+			} elseif ($page->recent_views > 0) {
 				$trend = 'positive';
 				$trend_icon = '📈';
 				$change = 100;
@@ -1940,7 +2004,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$top_pages[] = array(
 				'title' => $title,
 				'url' => $page->url,
-				'clicks' => intval($page->clicks),
+				'clicks' => intval($page->views),
 				'trend' => $trend,
 				'trend_icon' => $trend_icon,
 				'change' => abs($change)
@@ -2507,16 +2571,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 			)
 		);
 
-		// If no events data, fall back to session pages (page views).
+		// If no events data, fall back to pageviews table (page views).
 		if ( empty( $results ) ) {
-			// Get top pages from session_pages table (page views).
+			// Get top pages from pageviews table (page views).
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$results = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-					FROM {$wpdb->prefix}optibehavior_session_pages sp
-					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON sp.page_id = p.id
-					WHERE sp.visited_at BETWEEN %s AND %s
+					FROM {$wpdb->prefix}optibehavior_pageviews pv
+					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
+					WHERE pv.view_time BETWEEN %s AND %s
 					GROUP BY p.id
 					ORDER BY interactions DESC
 					LIMIT 5",
@@ -2530,13 +2594,28 @@ class Opti_Behavior_Heatmap_Dashboard {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$results = $wpdb->get_results(
 					"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-					FROM {$wpdb->prefix}optibehavior_session_pages sp
-					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON sp.page_id = p.id
+					FROM {$wpdb->prefix}optibehavior_pageviews pv
+					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
 					GROUP BY p.id
 					ORDER BY interactions DESC
 					LIMIT 5"
 				);
 			}
+		}
+
+		// Final fallback: try events table without date filter if we still have no results.
+		// Use all events, not just specific types, to ensure we capture all data.
+		if ( empty( $results ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$results = $wpdb->get_results(
+				"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
+				FROM {$wpdb->prefix}optibehavior_events e
+				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+				WHERE p.id IS NOT NULL
+				GROUP BY p.id
+				ORDER BY interactions DESC
+				LIMIT 5"
+			);
 		}
 
 		if ( empty( $results ) ) {
@@ -2567,26 +2646,26 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
 
 			// Get click counts (events 16,17) for current and previous periods for the same pages.
+			// Try page_id2 first, then fall back to page_id for compatibility
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			$sql = "
-				SELECT e.page_id2 AS page_id,
-					SUM( CASE WHEN e.insert_at BETWEEN %s AND %s THEN 1 ELSE 0 END ) AS current_clicks,
-					SUM( CASE WHEN e.insert_at BETWEEN %s AND %s THEN 1 ELSE 0 END ) AS previous_clicks
+				SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
+					COUNT(*) AS current_clicks
 				FROM {$wpdb->prefix}optibehavior_events e
 				WHERE e.event IN (16,17)
-					AND e.page_id2 IN ( $placeholders )
-				GROUP BY e.page_id2
+					AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
+				GROUP BY COALESCE(e.page_id2, e.page_id)
 			";
 
-			$params   = array( $start_date, $end_date, $prev_start, $prev_end );
-			$params   = array_merge( $params, $page_ids );
+			// No date params needed for all-time click count
+			$params   = array_merge( $page_ids, $page_ids );
 
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
 			foreach ( $rows as $row ) {
 				$page_id  = intval( $row->page_id );
 				$current   = intval( $row->current_clicks );
-				$previous  = intval( $row->previous_clicks );
+				$previous  = 0; // No previous period comparison for all-time clicks
 				$click_stats[ $page_id ] = array(
 					'current'  => $current,
 					'previous' => $previous,
@@ -2595,19 +2674,20 @@ class Opti_Behavior_Heatmap_Dashboard {
 			}
 
 			// Get interactions for previous period for trend on heatmap views.
+			// Try page_id2 first, then fall back to page_id for compatibility
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			$sql_prev = "
-				SELECT e.page_id2 AS page_id,
+				SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
 					COUNT(*) AS previous_views
 				FROM {$wpdb->prefix}optibehavior_events e
 				WHERE e.insert_at BETWEEN %s AND %s
 					AND e.event IN (16,17,32,33,48,49)
-					AND e.page_id2 IN ( $placeholders )
-				GROUP BY e.page_id2
+					AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
+				GROUP BY COALESCE(e.page_id2, e.page_id)
 			";
 
 			$params_prev   = array( $prev_start, $prev_end );
-			$params_prev   = array_merge( $params_prev, $page_ids );
+			$params_prev   = array_merge( $params_prev, $page_ids, $page_ids );
 
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			$rows_prev = $wpdb->get_results( $wpdb->prepare( $sql_prev, $params_prev ) );

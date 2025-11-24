@@ -142,7 +142,7 @@ trait Opti_Behavior_Assets_Trait {
                 'opti-behavior-heatmaps',
                 OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/heatmaps.js',
                 array(), // No dependencies
-                OPTI_BEHAVIOR_HEATMAP_VERSION,
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '.' . time(),
                 true
             );
         }
@@ -154,6 +154,30 @@ trait Opti_Behavior_Assets_Trait {
                 OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/ai-insights-page.css',
                 array( 'opti-behavior-dashboard' ),
                 OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+
+            // Enqueue support form script
+            wp_enqueue_script(
+                'opti-behavior-support-form',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/support-form.js',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-v3',
+                true
+            );
+
+            // Pass AJAX URL, nonce, and translated strings to support form script
+            wp_localize_script(
+                'opti-behavior-support-form',
+                'optiBehaviorSupport',
+                array(
+                    'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+                    'nonce'   => wp_create_nonce( 'opti_behavior_support_email' ),
+                    'i18n'    => array(
+                        'sending'     => __( 'Sending...', 'opti-behavior' ),
+                        'sendMessage' => __( 'Send Message', 'opti-behavior' ),
+                        'error'       => __( 'An error occurred. Please try again.', 'opti-behavior' ),
+                    ),
+                )
             );
         }
 
