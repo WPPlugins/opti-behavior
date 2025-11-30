@@ -242,12 +242,11 @@ class Opti_Behavior_Heatmap_Frontend {
 	private function is_reporting_page() {
 		$options = $this->core->get_options();
 
-		// Check if reporting is enabled
-		if ( ! $options['report_non_singular'] && ! is_singular() && ! is_front_page() ) {
-			return false;
-		}
+		// ALWAYS track all page types (singular, archives, search, home, 404, etc.)
+		// This ensures all taxonomy types (categories, tags, authors, search, date archives) are tracked
+		// The report_non_singular option is ignored to guarantee complete tracking coverage
 
-		// Check excluded categories
+		// Check excluded categories (only for single posts)
 		if ( is_single() && ! empty( $options['exclude_categories'] ) ) {
 			$post_categories = wp_get_post_categories( get_the_ID() );
 			if ( array_intersect( $post_categories, $options['exclude_categories'] ) ) {
@@ -263,6 +262,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			}
 		}
 
+		// Track everything else
 		return true;
 	}
 

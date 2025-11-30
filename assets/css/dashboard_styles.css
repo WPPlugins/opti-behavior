@@ -1042,6 +1042,28 @@
         min-height: 200px;
     }
 
+    /* ========================================
+       Visited Directories Widget Styles
+       ======================================== */
+
+    .visited-directories-list {
+        width: 100%;
+        margin-top: 8px;
+    }
+
+    .visited-directories-widget .traffic-classification-legend {
+        width: 100%;
+    }
+
+    .visited-directories-widget .traffic-type-name {
+        transition: color 0.2s ease;
+    }
+
+    .visited-directories-widget .traffic-type-name:hover {
+        color: #6366F1 !important;
+        text-decoration: underline !important;
+    }
+
 
 	/* ========================================
 	   Bot Traffic Widget Styles

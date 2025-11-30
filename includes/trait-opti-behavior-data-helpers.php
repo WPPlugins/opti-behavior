@@ -116,6 +116,15 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			// Get bot traffic data
 			$bot_traffic = method_exists( $this, 'get_bot_traffic_data_impl' ) ? $this->get_bot_traffic_data_impl( $start_date, $end_date ) : array();
 
+			// Get new vs returning visitors data
+			$new_vs_returning = method_exists( $this, 'get_new_vs_returning_visitors_data_impl' ) ? $this->get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) : array();
+
+			// Get visited directories data
+			$visited_directories = method_exists( $this, 'get_visited_directories_data_impl' ) ? $this->get_visited_directories_data_impl( $start_date, $end_date ) : array();
+
+			// Get new registered users data
+			$new_registered_users = method_exists( $this, 'get_new_registered_users_data_impl' ) ? $this->get_new_registered_users_data_impl( $start_date, $end_date ) : array();
+
 			return array(
 				'stats'                  => $stats,
 				'charts'                 => $charts,
@@ -123,6 +132,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				'user_intent'            => $user_intent,
 				'traffic_classification' => $traffic_classification,
 				'bot_traffic'            => $bot_traffic,
+				'new_vs_returning'       => $new_vs_returning,
+				'visited_directories'    => $visited_directories,
+				'new_registered_users'   => $new_registered_users,
 				'period'                 => $period,
 				'date_range'             => $date_range,
 				'changes'                => $changes,
@@ -198,6 +210,15 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				$changes[ $k ] = round( (float) $v );
 			}
 
+			// Get new vs returning visitors data
+			$new_vs_returning = method_exists( $this, 'get_new_vs_returning_visitors_data_impl' ) ? $this->get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) : array();
+
+			// Get visited directories data
+			$visited_directories = method_exists( $this, 'get_visited_directories_data_impl' ) ? $this->get_visited_directories_data_impl( $start_date, $end_date ) : array();
+
+			// Get new registered users data
+			$new_registered_users = method_exists( $this, 'get_new_registered_users_data_impl' ) ? $this->get_new_registered_users_data_impl( $start_date, $end_date ) : array();
+
 			return array(
 				'stats'      => $stats,
 				'period'     => $period,
@@ -221,6 +242,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				'user_intent'            => array(),
 				'traffic_classification' => array(),
 				'bot_traffic'            => array(),
+				'new_vs_returning'       => $new_vs_returning,
+				'visited_directories'    => $visited_directories,
+				'new_registered_users'   => $new_registered_users,
 			);
 		}
 
@@ -670,6 +694,871 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 			return $result;
 		}
+
+		/**
+		 * Get new vs returning visitors data
+		 *
+		 * @param string $start_date Start date (Y-m-d H:i:s).
+		 * @param string $end_date End date (Y-m-d H:i:s).
+		 * @return array New vs returning visitors data.
+		 */
+		private function get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) {
+			global $wpdb;
+
+			// Get visitor counts for current period
+			// New visitors: visit_count = 1 (first visit within the period)
+			// Returning visitors: visit_count > 1 (visited before)
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			$visitor_stats = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT
+						COUNT(DISTINCT CASE WHEN v.visit_count = 1 THEN s.visitor_id END) as new_visitors,
+						COUNT(DISTINCT CASE WHEN v.visit_count > 1 THEN s.visitor_id END) as returning_visitors
+					FROM {$wpdb->prefix}optibehavior_sessions s
+					INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+					WHERE s.start_time BETWEEN %s AND %s",
+					$start_date,
+					$end_date
+				),
+				ARRAY_A
+			);
+
+			$new_visitors = intval( $visitor_stats['new_visitors'] ?? 0 );
+			$returning_visitors = intval( $visitor_stats['returning_visitors'] ?? 0 );
+			$total = $new_visitors + $returning_visitors;
+
+			// Calculate percentages
+			$new_percentage = $total > 0 ? round( ( $new_visitors / $total ) * 100, 1 ) : 0;
+			$returning_percentage = $total > 0 ? round( ( $returning_visitors / $total ) * 100, 1 ) : 0;
+
+			// Get previous period data for comparison
+			$duration = strtotime( $end_date ) - strtotime( $start_date );
+			$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
+			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			$prev_stats = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT
+						COUNT(DISTINCT CASE WHEN v.visit_count = 1 THEN s.visitor_id END) as new_visitors,
+						COUNT(DISTINCT CASE WHEN v.visit_count > 1 THEN s.visitor_id END) as returning_visitors
+					FROM {$wpdb->prefix}optibehavior_sessions s
+					INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+					WHERE s.start_time BETWEEN %s AND %s",
+					$prev_start,
+					$prev_end
+				),
+				ARRAY_A
+			);
+
+			$prev_new = intval( $prev_stats['new_visitors'] ?? 0 );
+			$prev_returning = intval( $prev_stats['returning_visitors'] ?? 0 );
+
+			// Calculate change percentages
+			$new_change = $prev_new > 0 ? round( ( ( $new_visitors - $prev_new ) / $prev_new ) * 100 ) : ( $new_visitors > 0 ? 100 : 0 );
+			$returning_change = $prev_returning > 0 ? round( ( ( $returning_visitors - $prev_returning ) / $prev_returning ) * 100 ) : ( $returning_visitors > 0 ? 100 : 0 );
+
+			$result = array(
+				'new_visitors' => $new_visitors,
+				'returning_visitors' => $returning_visitors,
+				'total' => $total,
+				'new_percentage' => $new_percentage,
+				'returning_percentage' => $returning_percentage,
+				'new_change' => $new_change,
+				'returning_change' => $returning_change,
+			);
+
+			return $result;
+		}
+
+		/**
+		 * Get visited directories/pages data - AGGREGATED BY TAXONOMY TYPE
+		 *
+		 * @param string $start_date Start date (Y-m-d H:i:s).
+		 * @param string $end_date End date (Y-m-d H:i:s).
+		 * @return array Visited directories data aggregated by taxonomy type.
+		 */
+	private function get_visited_directories_data_impl( $start_date, $end_date ) {
+		global $wpdb;
+
+		// Get current period data - AGGREGATED BY TAXONOMY TYPE (not individual pages)
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$current_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					p.taxonomy,
+					p.object_type,
+					COUNT(DISTINCT pv.session_id) as sessions,
+					COUNT(pv.id) as pageviews
+				FROM {$wpdb->prefix}optibehavior_pageviews pv
+				INNER JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
+				WHERE pv.view_time BETWEEN %s AND %s
+				GROUP BY p.taxonomy, p.object_type
+				ORDER BY sessions DESC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		// Get previous period data for comparison
+		$duration = strtotime( $end_date ) - strtotime( $start_date );
+		$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
+		$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$prev_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					p.taxonomy,
+					p.object_type,
+					COUNT(DISTINCT pv.session_id) as sessions
+				FROM {$wpdb->prefix}optibehavior_pageviews pv
+				INNER JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
+				WHERE pv.view_time BETWEEN %s AND %s
+				GROUP BY p.taxonomy, p.object_type",
+				$prev_start,
+				$prev_end
+			),
+			ARRAY_A
+		);
+
+		// Index previous data by taxonomy+object_type for quick lookup
+		$prev_sessions_by_type = array();
+		foreach ( $prev_data as $item ) {
+			$key = ( $item['taxonomy'] ?? '' ) . '|' . ( $item['object_type'] ?? '' );
+			$prev_sessions_by_type[ $key ] = intval( $item['sessions'] );
+		}
+
+		// Process aggregated taxonomy types
+		$type_stats = array();
+		foreach ( $current_data as $item ) {
+			$taxonomy = $item['taxonomy'] ?? '';
+			$object_type = $item['object_type'] ?? '';
+			$key = $taxonomy . '|' . $object_type;
+
+			$current_sessions = intval( $item['sessions'] );
+			$pageviews = intval( $item['pageviews'] );
+			$prev_sessions = $prev_sessions_by_type[ $key ] ?? 0;
+
+			// Calculate percentage change
+			$change = $prev_sessions > 0 ? round( ( ( $current_sessions - $prev_sessions ) / $prev_sessions ) * 100 ) : ( $current_sessions > 0 ? 100 : 0 );
+
+			// Get display name and URL for this taxonomy type (not specific item)
+			$display_info = $this->get_taxonomy_type_display_info( $taxonomy, $object_type );
+
+			$type_stats[] = array(
+				'type'      => $display_info['display_name'],
+				'url'       => $display_info['url'],
+				'taxonomy'  => $taxonomy,
+				'sessions'  => $current_sessions,
+				'pageviews' => $pageviews,
+				'change'    => $change,
+			);
+		}
+
+		$result = array(
+			'directories' => $type_stats,
+			'total'       => count( $type_stats ),
+		);
+
+		return $result;
+	}
+
+	/**
+	 * Get taxonomy key for classification grouping
+	 *
+	 * @param array $page Page data array with object_type and taxonomy.
+	 * @return string Taxonomy key for grouping.
+	 */
+	private function get_taxonomy_key_for_classification( $page ) {
+		$object_type = $page['object_type'] ?? '';
+		$taxonomy = $page['taxonomy'] ?? '';
+
+		// Home page
+		if ( $object_type === 'home' ) {
+			return 'home';
+		}
+
+		// Author archives
+		if ( $object_type === 'author' ) {
+			return array(
+				'display_name' => __( 'Authors', 'opti-behavior' ),
+				'url'          => home_url( '/author/' ),
+			);
+		}
+
+		// Search pages
+		if ( $object_type === 'search' ) {
+			return array(
+				'display_name' => __( 'Search', 'opti-behavior' ),
+				'url'          => home_url( '/?s=' ),
+			);
+		}
+
+		// Date archives
+		if ( $object_type === 'date_archive' ) {
+			return array(
+				'display_name' => __( 'Date Archives', 'opti-behavior' ),
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		// Custom post type archives
+		if ( $object_type === 'post_type_archive' && ! empty( $taxonomy ) ) {
+			$post_type_object = get_post_type_object( $taxonomy );
+			if ( $post_type_object && isset( $post_type_object->labels->name ) ) {
+				$display_name = $post_type_object->labels->name;
+				$archive_link = get_post_type_archive_link( $taxonomy );
+			} else {
+				$display_name = __( 'Archives', 'opti-behavior' );
+				$archive_link = home_url( '/' );
+			}
+
+			return array(
+				'display_name' => $display_name,
+				'url'          => $archive_link ?: home_url( '/' ),
+			);
+		}
+
+		// 404 pages
+		if ( $object_type === '404' ) {
+			return array(
+				'display_name' => __( '404 Pages', 'opti-behavior' ),
+				'url'          => '#',
+			);
+		}
+
+		// Terms (categories, tags, custom taxonomies)
+		if ( $object_type === 'term' && ! empty( $taxonomy ) ) {
+			return 'term_' . $taxonomy;
+		}
+
+		// Post
+		if ( $object_type === 'post' ) {
+			return 'post';
+		}
+
+		// Page
+		if ( $object_type === 'page' ) {
+			return 'page';
+		}
+
+		// Product
+		if ( $object_type === 'product' ) {
+			return 'product';
+		}
+
+		// Archive pages
+		if ( strpos( $object_type, 'archive' ) !== false ) {
+			return $object_type;
+		}
+
+		// Other/unknown
+		return 'other';
+	}
+
+	/**
+	 * Detect taxonomy information from URL (wrapper for analytics class method)
+	 *
+	 * @param string $url Page URL.
+	 * @return array|null Array with post_id, term_id, taxonomy, and object_type.
+	 */
+	private function detect_taxonomy_from_url( $url ) {
+		global $wpdb;
+
+		$result = array(
+			'post_id'     => null,
+			'term_id'     => null,
+			'taxonomy'    => null,
+			'object_type' => null,
+		);
+
+		// Parse URL
+		$parsed_url = wp_parse_url( $url );
+		$path = isset( $parsed_url['path'] ) ? trim( $parsed_url['path'], '/' ) : '';
+
+		// Remove WordPress base path
+		$site_url = get_site_url();
+		$site_path = wp_parse_url( $site_url, PHP_URL_PATH );
+		if ( $site_path && strpos( $path, ltrim( $site_path, '/' ) ) === 0 ) {
+			$path = substr( $path, strlen( ltrim( $site_path, '/' ) ) );
+			$path = ltrim( $path, '/' );
+		}
+
+		// Check for home page
+		if ( empty( $path ) ) {
+			$result['object_type'] = 'home';
+			return $result;
+		}
+
+		// Split path into parts
+		$path_parts = explode( '/', $path );
+
+		// Check for category archives
+		if ( $path_parts[0] === 'category' && isset( $path_parts[1] ) ) {
+			$slug = $path_parts[1];
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time taxonomy lookup
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'category'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'category';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+
+		// Check for tag archives
+		if ( $path_parts[0] === 'tag' && isset( $path_parts[1] ) ) {
+			$slug = $path_parts[1];
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time taxonomy lookup
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'post_tag'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'post_tag';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+
+		// Try to find post by slug
+		$slug = $path_parts[ count( $path_parts ) - 1 ];
+		if ( ! empty( $slug ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time post lookup
+			$post = $wpdb->get_row( $wpdb->prepare(
+				"SELECT ID, post_name, post_type
+				FROM {$wpdb->posts}
+				WHERE post_name = %s AND post_status = 'publish'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $post ) {
+				$result['post_id'] = (int) $post->ID;
+				$result['object_type'] = 'post';
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Get display information for taxonomy data
+	 *
+	 * @param array $data Data array with taxonomy, object_type, term_id, post_id.
+	 * @return array|null Array with display_name and url, or null if data invalid.
+	 */
+	private function get_taxonomy_display_info( $data ) {
+		global $wpdb;
+
+		$object_type = $data['object_type'] ?? null;
+		$taxonomy = $data['taxonomy'] ?? null;
+		$term_id = isset( $data['term_id'] ) ? intval( $data['term_id'] ) : null;
+		$post_id = isset( $data['post_id'] ) ? intval( $data['post_id'] ) : null;
+
+		// Handle special cases
+		if ( $object_type === 'home' ) {
+			return array(
+				'display_name' => 'Home',
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		if ( $object_type === 'system' ) {
+			return array(
+				'display_name' => 'System Pages',
+				'url'          => admin_url(),
+			);
+		}
+
+		// Handle terms (categories, tags, custom taxonomies)
+		if ( $object_type === 'term' && $term_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Querying term data
+			$term = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT t.name, t.slug, tt.taxonomy
+					FROM {$wpdb->terms} t
+					INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+					WHERE t.term_id = %d
+					LIMIT 1",
+					$term_id
+				)
+			);
+
+			if ( $term ) {
+				// Format display name based on taxonomy
+				$display_prefix = '';
+				switch ( $term->taxonomy ) {
+					case 'category':
+						$display_prefix = 'Category: ';
+						break;
+					case 'post_tag':
+						$display_prefix = 'Tag: ';
+						break;
+					case 'product_cat':
+						$display_prefix = 'Product Category: ';
+						break;
+					case 'product_tag':
+						$display_prefix = 'Product Tag: ';
+						break;
+					default:
+						// Format custom taxonomy name
+						$tax_name = str_replace( array( '_', '-' ), ' ', $term->taxonomy );
+						$display_prefix = ucwords( $tax_name ) . ': ';
+						break;
+				}
+
+				// Get term link
+				$term_link = get_term_link( $term_id, $term->taxonomy );
+				if ( is_wp_error( $term_link ) ) {
+					$term_link = home_url( '/' );
+				}
+
+				return array(
+					'display_name' => $display_prefix . $term->name,
+					'url'          => $term_link,
+				);
+			}
+		}
+
+		// Handle posts/pages
+		if ( $object_type === 'post' && $post_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Querying post data
+			$post = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT post_title, post_name, post_type
+					FROM {$wpdb->posts}
+					WHERE ID = %d
+					LIMIT 1",
+					$post_id
+				)
+			);
+
+			if ( $post ) {
+				$post_link = get_permalink( $post_id );
+				if ( ! $post_link ) {
+					$post_link = home_url( '/' );
+				}
+
+				$display_name = $post->post_title;
+				if ( empty( $display_name ) ) {
+					$display_name = ucwords( str_replace( array( '-', '_' ), ' ', $post->post_name ) );
+				}
+
+				return array(
+					'display_name' => $display_name,
+					'url'          => $post_link,
+				);
+			}
+		}
+
+		// Default for unknown types
+		return array(
+			'display_name' => 'Other',
+			'url'          => home_url( '/' ),
+		);
+	}
+
+	/**
+	 * Get display information for a taxonomy type (not a specific term/post)
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @param string $object_type Object type (home, term, post, system, post_type_archive).
+	 * @return array Array with display_name and url.
+	 */
+	private function get_taxonomy_type_display_info( $taxonomy, $object_type ) {
+		// Home page
+		if ( $object_type === 'home' ) {
+			return array(
+				'display_name' => __( 'Home Page', 'opti-behavior' ),
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		// Posts
+		if ( $object_type === 'post' ) {
+			return array(
+				'display_name' => __( 'Posts', 'opti-behavior' ),
+				'url'          => get_post_type_archive_link( 'post' ) ?: home_url( '/' ),
+			);
+		}
+
+		// Pages
+		if ( $object_type === 'page' ) {
+			return array(
+				'display_name' => __( 'Pages', 'opti-behavior' ),
+				'url'          => '#',
+			);
+		}
+
+		// Products
+		if ( $object_type === 'product' ) {
+			return array(
+				'display_name' => __( 'Products', 'opti-behavior' ),
+				'url'          => get_post_type_archive_link( 'product' ) ?: home_url( '/' ),
+			);
+		}
+
+		// Author archives
+		if ( $object_type === 'author' ) {
+			return array(
+				'display_name' => __( 'Authors', 'opti-behavior' ),
+				'url'          => home_url( '/author/' ),
+			);
+		}
+
+		// Search pages
+		if ( $object_type === 'search' ) {
+			return array(
+				'display_name' => __( 'Search', 'opti-behavior' ),
+				'url'          => home_url( '/?s=' ),
+			);
+		}
+
+		// Date archives
+		if ( $object_type === 'date_archive' ) {
+			return array(
+				'display_name' => __( 'Date Archives', 'opti-behavior' ),
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		// Custom post type archives
+		if ( $object_type === 'post_type_archive' && ! empty( $taxonomy ) ) {
+			$post_type_object = get_post_type_object( $taxonomy );
+			if ( $post_type_object && isset( $post_type_object->labels->name ) ) {
+				$display_name = $post_type_object->labels->name;
+				$archive_link = get_post_type_archive_link( $taxonomy );
+			} else {
+				$display_name = __( 'Archives', 'opti-behavior' );
+				$archive_link = home_url( '/' );
+			}
+
+			return array(
+				'display_name' => $display_name,
+				'url'          => $archive_link ?: home_url( '/' ),
+			);
+		}
+
+		// 404 pages
+		if ( $object_type === '404' ) {
+			return array(
+				'display_name' => __( '404 Pages', 'opti-behavior' ),
+				'url'          => '#',
+			);
+		}
+
+		// Terms (categories, tags, custom taxonomies)
+		if ( $object_type === 'term' && ! empty( $taxonomy ) ) {
+			switch ( $taxonomy ) {
+				case 'category':
+					return array(
+						'display_name' => __( 'Categories', 'opti-behavior' ),
+						'url'          => home_url( '/category/' ),
+					);
+
+				case 'post_tag':
+					return array(
+						'display_name' => __( 'Tags', 'opti-behavior' ),
+						'url'          => home_url( '/tag/' ),
+					);
+
+				case 'product_cat':
+					return array(
+						'display_name' => __( 'Product Categories', 'opti-behavior' ),
+						'url'          => home_url( '/product-category/' ),
+					);
+
+				case 'product_tag':
+					return array(
+						'display_name' => __( 'Product Tags', 'opti-behavior' ),
+						'url'          => home_url( '/product-tag/' ),
+					);
+
+				default:
+					// Custom taxonomy - try to get from WordPress
+					$tax_object = get_taxonomy( $taxonomy );
+					if ( $tax_object && isset( $tax_object->labels->name ) ) {
+						$display_name = $tax_object->labels->name;
+					} else {
+						// Fallback: format taxonomy slug
+						$display_name = ucfirst( str_replace( array( '_', '-' ), ' ', $taxonomy ) );
+					}
+
+					return array(
+						'display_name' => $display_name,
+						'url'          => home_url( '/' ),
+					);
+			}
+		}
+
+		// Archive pages
+		if ( strpos( $object_type, 'archive' ) !== false ) {
+			return array(
+				'display_name' => __( 'Archive Pages', 'opti-behavior' ),
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		// Other/unknown
+		return array(
+			'display_name' => __( 'Other', 'opti-behavior' ),
+			'url'          => home_url( '/' ),
+		);
+	}
+
+
+		/**
+		 * Get new registered users data
+		 *
+		 * @param string $start_date Start date (Y-m-d H:i:s).
+		 * @param string $end_date End date (Y-m-d H:i:s).
+		 * @return array New registered users data.
+		 */
+
+	/**
+	 * Get display information for an individual taxonomy item (term, post, page, etc.)
+	 *
+	 * @param array $item Item data with taxonomy, object_type, term_id, post_id, and url.
+	 * @return array Array with display_name and url.
+	 */
+	private function get_taxonomy_item_display_info( $item ) {
+		$object_type = $item['object_type'] ?? '';
+		$taxonomy = $item['taxonomy'] ?? '';
+		$term_id = isset( $item['term_id'] ) ? intval( $item['term_id'] ) : null;
+		$post_id = isset( $item['post_id'] ) ? intval( $item['post_id'] ) : null;
+		$url = $item['url'] ?? '';
+
+		// Home page
+		if ( $object_type === 'home' ) {
+			return array(
+				'display_name' => __( 'Home Page', 'opti-behavior' ),
+				'url'          => home_url( '/' ),
+			);
+		}
+
+		// Terms (categories, tags, authors, custom taxonomies)
+		if ( $object_type === 'term' && $term_id ) {
+			$term = get_term( $term_id, $taxonomy );
+			if ( $term && ! is_wp_error( $term ) ) {
+				// Format display name based on taxonomy
+				$tax_object = get_taxonomy( $taxonomy );
+				$tax_label = '';
+				
+				if ( $tax_object && isset( $tax_object->labels->singular_name ) ) {
+					$tax_label = $tax_object->labels->singular_name;
+				} else {
+					// Fallback: format taxonomy slug
+					switch ( $taxonomy ) {
+						case 'category':
+							$tax_label = __( 'Category', 'opti-behavior' );
+							break;
+						case 'post_tag':
+							$tax_label = __( 'Tag', 'opti-behavior' );
+							break;
+						case 'product_cat':
+							$tax_label = __( 'Product Category', 'opti-behavior' );
+							break;
+						case 'product_tag':
+							$tax_label = __( 'Product Tag', 'opti-behavior' );
+							break;
+						default:
+							$tax_label = ucwords( str_replace( array( '_', '-' ), ' ', $taxonomy ) );
+							break;
+					}
+				}
+
+				// Get term link
+				$term_link = get_term_link( $term_id, $taxonomy );
+				if ( is_wp_error( $term_link ) ) {
+					$term_link = $url ?: home_url( '/' );
+				}
+
+				return array(
+					'display_name' => $tax_label . ': ' . $term->name,
+					'url'          => $term_link,
+				);
+			}
+		}
+
+		// Posts/Pages/Products
+		if ( in_array( $object_type, array( 'post', 'page', 'product' ), true ) && $post_id ) {
+			$post_title = get_the_title( $post_id );
+			$permalink = get_permalink( $post_id );
+
+			if ( $post_title ) {
+				// Format display name based on post type
+				$type_label = '';
+				switch ( $object_type ) {
+					case 'post':
+						$type_label = __( 'Post', 'opti-behavior' );
+						break;
+					case 'page':
+						$type_label = __( 'Page', 'opti-behavior' );
+						break;
+					case 'product':
+						$type_label = __( 'Product', 'opti-behavior' );
+						break;
+					default:
+						$type_label = ucfirst( $object_type );
+						break;
+				}
+
+				return array(
+					'display_name' => $type_label . ': ' . $post_title,
+					'url'          => $permalink ?: ( $url ?: home_url( '/' ) ),
+				);
+			}
+		}
+
+		// Fallback: use URL or generic name
+		if ( ! empty( $url ) ) {
+			// Try to extract a meaningful name from the URL
+			$path = wp_parse_url( $url, PHP_URL_PATH );
+			$display_name = basename( $path ) ?: __( 'Unknown Page', 'opti-behavior' );
+			$display_name = ucwords( str_replace( array( '-', '_' ), ' ', $display_name ) );
+
+			return array(
+				'display_name' => $display_name,
+				'url'          => $url,
+			);
+		}
+
+		// Final fallback
+		return array(
+			'display_name' => __( 'Unknown Page', 'opti-behavior' ),
+			'url'          => home_url( '/' ),
+		);
+	}
+
+	private function get_new_registered_users_data_impl( $start_date, $end_date ) {
+		global $wpdb;
+
+		// Get total unique visitors for current period
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$total_visitors = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT v.id)
+				FROM {$wpdb->prefix}optibehavior_visitors v
+				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s",
+				$start_date,
+				$end_date
+			)
+		);
+
+		$total_visitors = intval( $total_visitors );
+
+		// Get logged in visitors (visitors who had logged-in sessions) for current period
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$logged_in_visitors = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT v.id)
+				FROM {$wpdb->prefix}optibehavior_visitors v
+				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s
+				AND s.user_id IS NOT NULL
+				AND s.user_id > 0",
+				$start_date,
+				$end_date
+			)
+		);
+
+		$logged_in_visitors = intval( $logged_in_visitors );
+
+		// Get new registered users count for current period
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress users table query for analytics data
+		$new_registrations = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*)
+				FROM {$wpdb->users}
+				WHERE user_registered BETWEEN %s AND %s",
+				$start_date,
+				$end_date
+			)
+		);
+
+		$new_registrations = intval( $new_registrations );
+
+		// Get previous period data for comparison
+		$duration = strtotime( $end_date ) - strtotime( $start_date );
+		$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
+		$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
+
+		// Previous period: total visitors
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$prev_total_visitors = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT v.id)
+				FROM {$wpdb->prefix}optibehavior_visitors v
+				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s",
+				$prev_start,
+				$prev_end
+			)
+		);
+
+		$prev_total_visitors = intval( $prev_total_visitors );
+
+		// Previous period: logged in visitors
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		$prev_logged_in = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT v.id)
+				FROM {$wpdb->prefix}optibehavior_visitors v
+				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s
+				AND s.user_id IS NOT NULL
+				AND s.user_id > 0",
+				$prev_start,
+				$prev_end
+			)
+		);
+
+		$prev_logged_in = intval( $prev_logged_in );
+
+		// Previous period: new registrations
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress users table query for analytics data
+		$prev_registrations = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*)
+				FROM {$wpdb->users}
+				WHERE user_registered BETWEEN %s AND %s",
+				$prev_start,
+				$prev_end
+			)
+		);
+
+		$prev_registrations = intval( $prev_registrations );
+
+		$result = array(
+			'total_visitors' => $total_visitors,
+			'logged_in_visitors' => $logged_in_visitors,
+			'new_registrations' => $new_registrations,
+			'previous_total_visitors' => $prev_total_visitors,
+			'previous_logged_in_visitors' => $prev_logged_in,
+			'previous_new_registrations' => $prev_registrations,
+			'total' => $total_visitors,
+		);
+
+		return $result;
+	}
 	}
 }
 

@@ -246,10 +246,10 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 							</div>
 							<div class="optibehavior-behavior-stat">
 								<div class="optibehavior-behavior-label">
-									<i data-lucide="monitor-smartphone" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
-									<?php echo esc_html__( 'Device Split', 'opti-behavior' ); ?>
+									<i data-lucide="users" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Visitor Type', 'opti-behavior' ); ?>
 								</div>
-								<div class="optibehavior-behavior-value" id="optibehavior-split">—</div>
+								<div class="optibehavior-behavior-value" id="optibehavior-visitor-type">—</div>
 							</div>
 							<div class="optibehavior-behavior-stat">
 								<div class="optibehavior-behavior-label">
@@ -561,6 +561,30 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 
 		$bounce_rate = $total_sessions > 0 ? round( ( $bounced_sessions / $total_sessions ) * 100 ) : 0;
 
+		// Calculate new vs returning visitors
+		// New visitors: visitors whose first_visit matches their current session
+		// Returning visitors: visitors who have visited before (first_visit < current session)
+		$new_visitors = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT pv.visitor_id)
+			 FROM {$wpdb->prefix}optibehavior_pageviews pv
+			 INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON pv.visitor_id = v.id
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			   AND v.visit_count = 1",
+			$url, $url . '%'
+		) ) );
+
+		$returning_visitors = intval( $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT pv.visitor_id)
+			 FROM {$wpdb->prefix}optibehavior_pageviews pv
+			 INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON pv.visitor_id = v.id
+			 WHERE (pv.url=%s OR pv.url LIKE %s)
+			   AND v.visit_count > 1",
+			$url, $url . '%'
+		) ) );
+
+		$total_visitors = $new_visitors + $returning_visitors;
+		$returning_pct = $total_visitors > 0 ? round( ( $returning_visitors / $total_visitors ) * 100 ) : 0;
+
 		// Get page ID for heatmap viewing URLs using the analytics class method
 		$analytics = $this->core->get_analytics();
 		$page_id2 = $analytics->get_or_create_page_id( $url, get_the_title( $post_id ) );
@@ -575,6 +599,9 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			'avg_scroll_depth' => $avg_scroll_depth,
 			'bounce_rate' => $bounce_rate,
 			'mobile_pct' => $mobile_pct,
+			'new_visitors' => $new_visitors,
+			'returning_visitors' => $returning_visitors,
+			'returning_pct' => $returning_pct,
 			'last_updated' => $last_updated,
 			'view_pc_url' => $pc_url,
 			'view_mobile_url' => $mb_url,

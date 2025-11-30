@@ -320,6 +320,25 @@
 	font-size: 14px;
 }
 
+/* Page title link for detail page (Pro feature) */
+.page-title-link {
+	text-decoration: none;
+	color: inherit;
+	display: block;
+	transition: all 0.2s ease;
+}
+
+.page-title-link:hover .page-title {
+	color: #2563eb;
+	text-decoration: underline;
+}
+
+.page-title-link:focus {
+	outline: 2px solid #2563eb;
+	outline-offset: 2px;
+	border-radius: 2px;
+}
+
 /* Modern Heatmaps Table Styling - Session Recording Style */
 .heatmaps-modern-table {
 	border-collapse: separate !important;

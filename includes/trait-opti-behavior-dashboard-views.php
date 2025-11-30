@@ -368,6 +368,28 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         </div>
                     </div>
 
+                    <!-- LEVEL 5.5: New vs Returning Visitors + Visited Directories + New Registered Users -->
+                    <!-- New vs Returning Visitors Widget -->
+                    <?php
+                    if ( isset( $dashboard_data['new_vs_returning'] ) ) {
+                        $this->render_new_vs_returning_widget( $dashboard_data['new_vs_returning'] );
+                    }
+                    ?>
+
+                    <!-- Visited Directories Widget -->
+                    <?php
+                    if ( isset( $dashboard_data['visited_directories'] ) ) {
+                        $this->render_visited_directories_widget( $dashboard_data['visited_directories'] );
+                    }
+                    ?>
+
+                    <!-- New Registered Users Widget -->
+                    <?php
+                    if ( isset( $dashboard_data['new_registered_users'] ) ) {
+                        $this->render_new_registered_users_widget( $dashboard_data['new_registered_users'] );
+                    }
+                    ?>
+
                     <!-- LEVEL 6: Traffic Classification + Bot Traffic + User Intent -->
                     <!-- Traffic Classification Widget -->
                     <?php
@@ -1116,6 +1138,111 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 </div>
             </div>
             <!-- Note: Screen resolution chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * Render new vs returning visitors widget
+         *
+         * @param array $data New vs returning visitors data.
+         */
+        private function render_new_vs_returning_widget( $data ) {
+            $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+
+            ?>
+            <div id="new-vs-returning-widget" class="dashboard-widget new-vs-returning-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="users-round"></i></span>
+                        <?php esc_html_e( 'New vs Returning Visitors', 'opti-behavior' ); ?>
+                    </h3>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                        <i data-lucide="users-round" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No visitor data available', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="user-intent-chart-container" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <canvas id="new-vs-returning-chart" width="300" height="300"></canvas>
+                        <table class="traffic-classification-legend">
+                            <tbody id="new-vs-returning-legend-body">
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render visited directories widget
+         *
+         * @param array $data Visited directories data.
+         */
+        private function render_visited_directories_widget( $data ) {
+            $has_data = ! empty( $data ) && isset( $data['directories'] ) && ! empty( $data['directories'] );
+            ?>
+            <div id="visited-directories-widget" class="dashboard-widget visited-directories-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="folder-tree"></i></span>
+                        <?php esc_html_e( 'Visited Directories', 'opti-behavior' ); ?>
+                    </h3>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                        <i data-lucide="folder-tree" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No directory data available', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="visited-directories-list" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <table class="traffic-classification-legend">
+                            <tbody id="visited-directories-legend-body">
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render new registered users widget
+         *
+         * @param array $data New registered users data.
+         */
+        private function render_new_registered_users_widget( $data ) {
+            $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+            ?>
+            <div id="new-registered-users-widget" class="dashboard-widget new-registered-users-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="user-plus"></i></span>
+                        <?php esc_html_e( 'Visitor Authentication', 'opti-behavior' ); ?>
+                    </h3>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                        <i data-lucide="user-plus" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No visitors data', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Visitor and registration data will appear here.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="user-intent-chart-container" id="new-registered-users-chart-container" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
+                        <canvas id="new-registered-users-chart"></canvas>
+                        <table class="traffic-classification-legend">
+                            <tbody id="new-registered-users-legend-body">
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
             <?php
         }
 

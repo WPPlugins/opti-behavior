@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior
  * Plugin URI:  https://optiuser.com/
  * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
- * Version:     1.0.5
+ * Version:     1.0.6
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Check PHP version compatibility.
-if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
+if ( version_compare( PHP_VERSION, '7.6', '<' ) ) {
 	add_action( 'admin_notices', 'opti_behavior_php_version_notice' );
 	/**
 	 * Display admin notice for incompatible PHP version.
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.5' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.4.10' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );

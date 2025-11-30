@@ -4,19 +4,19 @@ Donate link: https://optiuser.com/
 Tags: analytics, heatmap, click tracking, user behavior,user insights
 
 Requires at least: 5.8
-Tested up to: 6.8
+Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Powerful website analytics with visual heatmaps, click tracking, and real-time visitor insights. Optimize conversions and improve user experience with data-driven decisions.
+Track user behavior with heatmaps and real-time insights. Optimize conversions and improve UX with data-driven decisions.
 
 == Description ==
 
 **Opti-Behavior** is the ultimate WordPress analytics plugin that reveals exactly how visitors interact with your website. Understand user behavior through powerful visual heatmaps, detailed click tracking, and comprehensive analytics - all stored securely on your own server.
 
-Unlike external analytics services, Opti-Behavior keeps all your data local, ensuring complete privacy compliance and lightning-fast performance.
+Unlike external analytics services, Opti-Behavior keeps all your data local, ensuring complete privacy compliance and lightning-fast performance. Perfect for marketers, designers, and business owners who want to optimize their websites based on real user behavior data.
 
 = Why Choose Opti-Behavior? =
 
@@ -44,8 +44,8 @@ Unlike external analytics services, Opti-Behavior keeps all your data local, ens
 
 * **Session Recordings** - Watch real user sessions to see exactly how visitors use your site
 * **Advanced Heatmaps** - Attention heatmaps, scroll maps, and breakaway analysis
-* **Unlimited Pages** - Track as many pages as you need 
-* **Extended Retention** - Keep data for up to 2 years 
+* **Unlimited Pages** - Track as many pages as you need (free limited to 5 pages)
+* **Extended Retention** - Keep data for up to 2 years (free limited to 7 days)
 * **Priority Support** - Get help when you need it
 
 [Learn more about Opti-Behavior Pro](https://optiuser.com/)
@@ -183,6 +183,10 @@ Unlike Google Analytics, Opti-Behavior stores all data on YOUR server (not Googl
 
 Absolutely! Opti-Behavior works great with WooCommerce. Use heatmaps to optimize product pages, track cart abandonment patterns, and analyze checkout flow behavior to increase conversions.
 
+= What's the difference between Free and Pro? =
+
+The free version includes click heatmaps, real-time analytics, and tracks up to 5 pages with 7-day data retention. Pro unlocks session recordings, advanced heatmaps (attention, scroll, breakaway), unlimited pages, 2-year retention, and priority support. [Compare plans](https://optiuser.com/)
+
 = Does it work with page builders? =
 
 Yes! Opti-Behavior works with all major page builders including Elementor, Divi, Beaver Builder, WPBakery, and Gutenberg.
@@ -204,12 +208,26 @@ Yes! The plugin automatically tracks and displays separate heatmaps for mobile a
 This plugin may connect to external services in limited circumstances:
 
 = IP Geolocation (ip-api.com) =
+
+**Purpose:** Provides geographic location data (country, city, timezone) for visitor analytics and map visualization.
+
+**When Used:** Only when a visitor's location cannot be determined from CloudFlare headers. If CloudFlare is active, no external calls are made.
+
+**Data Sent:** Only the visitor's IP address. No personally identifiable information is transmitted.
+
+**Caching:** Results are cached for 1 hour to minimize API requests.
+
 **Privacy:**
 * Service: https://ip-api.com/
 * Terms & Privacy: https://ip-api.com/docs/legal
 * Note: ip-api.com may log IP addresses. Review their privacy policy for details.
 
 = OpenStreetMap Tiles =
+
+**Purpose:** Displays the interactive visitor location map in your WordPress admin dashboard.
+**When Used:** Only when YOU (the admin) view the real-time visitor map. Not used on the frontend.
+**Data Sent:** Your browser makes direct requests to OpenStreetMap tile servers (standard HTTP headers only).
+
 **Privacy:**
 * Service: https://www.openstreetmap.org/
 * Tile Policy: https://operations.osmfoundation.org/policies/tiles/
@@ -228,7 +246,15 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
-= 1.0.5 - 2025-01-23 =
+= 1.0.6 - 2025-11-30 =
+* Feature: New vs Returning Visitors analytics dashboard widget
+* Feature: Visited Directories analytics with depth tracking and page views
+* Feature: Visitor Authentication analytics showing logged-in vs guest users
+* Fix: WordPress DB coding standards - SQL wildcards now use placeholders
+* Enhancement: Improved prepared SQL statements compliance
+* Code Quality: Full WordPress.DB.PreparedSQLPlaceholders compliance
+
+= 1.0.5 - 2025-11-23 =
 * Fix: Removed all debug error_log() calls from production code
 * Fix: Replaced date() with gmdate() for timezone-safe date handling
 * Fix: Added translator comments for i18n compliance
@@ -243,7 +269,7 @@ This plugin may connect to external services in limited circumstances:
 * Enhancement: Top Pages widget now displays page views instead of clicks for better accuracy
 
 
-= 1.0.4 - 2025-01-20 =
+= 1.0.4 - 2025-11-20 =
 * Enhancement: Added file-based storage system for high-traffic sites
 * Enhancement: Implemented automatic bot detection and filtering
 * Enhancement: Added performance optimizer with automatic database indexing
@@ -290,7 +316,7 @@ Review and fix all the issues listed in the review email.
 
 == Upgrade Notice ==
 
-= 1.0.4.19 =
+= 1.0.5 =
 WordPress.org submission update: Fixes debug code, timezone handling, and i18n compliance. All users should update for WordPress coding standards compliance.
 
 = 1.0.4 =

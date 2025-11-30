@@ -403,5 +403,55 @@ trait Opti_Behavior_Maintenance_Trait {
 			$wpdb->update( $table, array( 'utm_source' => $src ), array( 'id' => $r->id ) );
 		}
 	}
+
+	/**
+	 * Fix Android OS detection - update visitors where OS is 'Linux' but device is mobile.
+	 * This corrects the issue where Android devices were incorrectly categorized as Linux.
+	 *
+	 * @since 1.0.4
+	 * @global wpdb $wpdb WordPress database abstraction object.
+	 * @return array Results with count of updated records.
+	 */
+	private function fix_android_os_detection_impl() {
+		global $wpdb;
+
+		// Find all visitors where os='Linux' and device_type='mobile' or 'tablet'
+		// These are very likely Android devices that were misclassified
+		$table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$updated = $wpdb->query(
+			"UPDATE {$table}
+			 SET os = 'Android'
+			 WHERE LOWER(os) = 'linux'
+			   AND device_type IN ('mobile', 'tablet')"
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		return array(
+			'success' => true,
+			'updated' => $updated,
+			'message' => sprintf(
+				'Updated %d visitor record(s) from Linux to Android based on device type',
+				$updated
+			),
+		);
+	}
+
+	/**
+	 * AJAX handler for fixing Android OS detection.
+	 *
+	 * @since 1.0.4
+	 */
+	public function ajax_fix_android_os() {
+		check_ajax_referer( 'opti_behavior_maintenance', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied', 'opti-behavior' ) ) );
+		}
+
+		$result = $this->fix_android_os_detection_impl();
+		wp_send_json_success( $result );
+	}
 }
 

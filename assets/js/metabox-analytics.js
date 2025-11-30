@@ -88,9 +88,12 @@
 			qs('#optibehavior-avg').textContent = fmtDur(resp.data.avg_time);
 			qs('#optibehavior-scroll').textContent = (resp.data.avg_scroll_depth || 0) + '%';
 			qs('#optibehavior-bounce').textContent = (resp.data.bounce_rate || 0) + '%';
-			// Device split with Lucide icons
-			var splitEl = qs('#optibehavior-split');
-			splitEl.innerHTML = (100 - (resp.data.mobile_pct || 0)) + '% <i data-lucide="monitor" style="width:14px;height:14px;vertical-align:middle;"></i> / ' + (resp.data.mobile_pct || 0) + '% <i data-lucide="smartphone" style="width:14px;height:14px;vertical-align:middle;"></i>';
+			// Visitor type: New vs Returning with Lucide icons and tooltips
+			var visitorTypeEl = qs('#optibehavior-visitor-type');
+			var newPct = (100 - (resp.data.returning_pct || 0));
+			var newCount = resp.data.new_visitors || 0;
+			var returningCount = resp.data.returning_visitors || 0;
+			visitorTypeEl.innerHTML = '<span title="New Visitors: ' + fmt(newCount) + ' visitors (first time on your site)" style="cursor:help;">' + fmt(newCount) + ' <i data-lucide="user-plus" style="width:14px;height:14px;vertical-align:middle;"></i></span> / <span title="Returning Visitors: ' + fmt(returningCount) + ' visitors (came back to your site)" style="cursor:help;">' + fmt(returningCount) + ' <i data-lucide="user-check" style="width:14px;height:14px;vertical-align:middle;"></i></span>';
 			// Re-initialize Lucide icons for the new elements
 			if (typeof lucide !== 'undefined') {
 				lucide.createIcons();

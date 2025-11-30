@@ -324,8 +324,12 @@ class Opti_Behavior_Heatmap_Session {
 		// Return simplified OS names without versions for cleaner analytics
 
 		// Mobile OS (check first to avoid Linux false positives)
-		if ( preg_match( '/Android\s*([0-9.]+)?/i', $user_agent, $matches ) ) {
-			$version = isset( $matches[1] ) ? $matches[1] : '';
+		// Enhanced Android detection to catch all variations
+		if ( preg_match( '/Android/i', $user_agent ) ) {
+			$version = '';
+			if ( preg_match( '/Android[\s\/]?([0-9.]+)?/i', $user_agent, $matches ) ) {
+				$version = isset( $matches[1] ) ? $matches[1] : '';
+			}
 			return array( 'name' => 'Android', 'version' => $version );
 		}
 
@@ -356,6 +360,7 @@ class Opti_Behavior_Heatmap_Session {
 		}
 
 		// Linux and Unix-like (all return just "Linux")
+		// This will only be reached if Android was not detected above
 		if ( preg_match( '/(Ubuntu|Debian|Fedora|CentOS|Red Hat|SUSE|Linux|FreeBSD|OpenBSD|NetBSD)/i', $user_agent ) ) {
 			return array( 'name' => 'Linux', 'version' => '' );
 		}
@@ -564,50 +569,40 @@ class Opti_Behavior_Heatmap_Session {
 	public function get_page_referrers( $page_id, $limit = 10 ) {
 		global $wpdb;
 
-		// First try to get data from referrers table
-		$referrers = $wpdb->get_results( $wpdb->prepare(
-			"SELECT referrer_url, referrer_type, COUNT(*) as count,
-			        utm_source, utm_medium, utm_campaign,
-			        MAX(created_at) as last_visit
-			 FROM {$wpdb->prefix}optibehavior_referrers
-			 WHERE page_id = %d
-			 GROUP BY referrer_url, referrer_type, utm_source, utm_medium, utm_campaign
+		// Always get ALL referrer data from sessions table to ensure we capture:
+		// 1. Direct visitors (no referrer)
+		// 2. Internal referrers (from same site)
+		// 3. External referrers (from other sites)
+		// This ensures the entry count matches the exit count in the metabox
+		$sessions = $wpdb->get_results( $wpdb->prepare(
+			"SELECT
+				COALESCE(NULLIF(TRIM(s.referrer), ''), NULL) as referrer_url,
+				CASE
+					WHEN s.referrer IS NULL OR TRIM(s.referrer) = '' THEN 'direct'
+					WHEN s.referrer LIKE CONCAT('%%', %s, '%%') THEN 'internal'
+					ELSE 'external'
+				END as referrer_type,
+				COUNT(DISTINCT s.id) as count,
+				COALESCE(NULLIF(TRIM(s.utm_source), ''), NULL) as utm_source,
+				COALESCE(NULLIF(TRIM(s.utm_medium), ''), NULL) as utm_medium,
+				COALESCE(NULLIF(TRIM(s.utm_campaign), ''), NULL) as utm_campaign,
+				MAX(s.start_time) as last_visit
+			 FROM {$wpdb->prefix}optibehavior_sessions s
+			 INNER JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+			 WHERE pv.page_id = %d
+			 GROUP BY COALESCE(NULLIF(TRIM(s.referrer), ''), 'DIRECT'),
+					  referrer_type,
+					  COALESCE(NULLIF(TRIM(s.utm_source), ''), 'NONE'),
+					  COALESCE(NULLIF(TRIM(s.utm_medium), ''), 'NONE'),
+					  COALESCE(NULLIF(TRIM(s.utm_campaign), ''), 'NONE')
 			 ORDER BY count DESC, last_visit DESC
 			 LIMIT %d",
-			$page_id, $limit
+			wp_parse_url( home_url(), PHP_URL_HOST ),
+			$page_id,
+			$limit
 		), ARRAY_A );
 
-		// If no referrer data, fall back to sessions table
-		// Get sessions that have pageviews or events for this page
-		if ( empty( $referrers ) ) {
-			$sessions = $wpdb->get_results( $wpdb->prepare(
-				"SELECT
-					COALESCE(NULLIF(s.referrer, ''), NULL) as referrer_url,
-					CASE
-						WHEN s.referrer IS NULL OR s.referrer = '' THEN 'direct'
-						WHEN s.referrer LIKE CONCAT('%%', %s, '%%') THEN 'internal'
-						ELSE 'external'
-					END as referrer_type,
-					COUNT(DISTINCT s.id) as count,
-					s.utm_source,
-					s.utm_medium,
-					s.utm_campaign,
-					MAX(s.start_time) as last_visit
-				 FROM {$wpdb->prefix}optibehavior_sessions s
-				 INNER JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-				 WHERE pv.page_id = %d
-				 GROUP BY s.referrer, s.utm_source, s.utm_medium, s.utm_campaign
-				 ORDER BY count DESC, last_visit DESC
-				 LIMIT %d",
-				wp_parse_url( home_url(), PHP_URL_HOST ),
-				$page_id,
-				$limit
-			), ARRAY_A );
-
-			return $sessions;
-		}
-
-		return $referrers;
+		return $sessions;
 	}
 
 	/**

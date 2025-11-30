@@ -524,6 +524,9 @@ class Opti_Behavior_Heatmap_Analytics {
 		// Get proper title if empty or "Untitled Page"
 		$proper_title = $this->get_proper_page_title( $url, $title );
 
+		// Detect taxonomy information
+		$taxonomy_info = $this->detect_taxonomy_info( $url );
+
 		// Check if page exists by url2 (normalized URL)
 		$page_id = $wpdb->get_var( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url2 = %s LIMIT 1",
@@ -539,35 +542,294 @@ class Opti_Behavior_Heatmap_Analytics {
 		}
 
 		if ( $page_id ) {
-			// Update existing page with proper title and url2
+			// Update existing page with proper title, url2, and taxonomy info
 			$wpdb->update(
 				"{$wpdb->prefix}optibehavior_pages",
 				array(
-					'url2'      => $url2,
-					'title'     => $proper_title,
-					'update_at' => current_time( 'mysql' ),
+					'url2'        => $url2,
+					'title'       => $proper_title,
+					'post_id'     => $taxonomy_info['post_id'],
+					'term_id'     => $taxonomy_info['term_id'],
+					'taxonomy'    => $taxonomy_info['taxonomy'],
+					'object_type' => $taxonomy_info['object_type'],
+					'update_at'   => current_time( 'mysql' ),
 				),
 				array( 'id' => $page_id ),
-				array( '%s', '%s', '%s' ),
+				array( '%s', '%s', '%d', '%d', '%s', '%s', '%s' ),
 				array( '%d' )
 			);
 			return (int) $page_id;
 		}
 
-		// Create new page with proper title
+		// Create new page with proper title and taxonomy info
 		$wpdb->insert(
 			"{$wpdb->prefix}optibehavior_pages",
 			array(
-				'url'       => $url,
-				'url2'      => $url2,
-				'title'     => $proper_title,
-				'insert_at' => current_time( 'mysql' ),
-				'update_at' => current_time( 'mysql' ),
+				'url'         => $url,
+				'url2'        => $url2,
+				'title'       => $proper_title,
+				'post_id'     => $taxonomy_info['post_id'],
+				'term_id'     => $taxonomy_info['term_id'],
+				'taxonomy'    => $taxonomy_info['taxonomy'],
+				'object_type' => $taxonomy_info['object_type'],
+				'insert_at'   => current_time( 'mysql' ),
+				'update_at'   => current_time( 'mysql' ),
 			),
-			array( '%s', '%s', '%s', '%s', '%s' )
+			array( '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s' )
 		);
 
 		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Detect taxonomy information from URL (public wrapper)
+	 *
+	 * @since 3.0.8
+	 * @param string $url Page URL.
+	 * @return array Array with post_id, term_id, taxonomy, and object_type.
+	 */
+	public function detect_taxonomy_info_public( $url ) {
+		return $this->detect_taxonomy_info( $url );
+	}
+
+	/**
+	 * Detect taxonomy information from URL
+	 *
+	 * @since 3.0.8
+	 * @param string $url Page URL.
+	 * @return array Array with post_id, term_id, taxonomy, and object_type.
+	 * @global wpdb $wpdb WordPress database abstraction object.
+	 */
+	private function detect_taxonomy_info( $url ) {
+		global $wpdb;
+
+		$result = array(
+			'post_id'     => null,
+			'term_id'     => null,
+			'taxonomy'    => null,
+			'object_type' => null,
+		);
+
+		// Parse URL
+		$parsed_url = wp_parse_url( $url );
+		$path = isset( $parsed_url['path'] ) ? trim( $parsed_url['path'], '/' ) : '';
+
+		// Check for search page
+		if ( isset( $parsed_url['query'] ) ) {
+			parse_str( $parsed_url['query'], $query_params );
+			if ( isset( $query_params['s'] ) ) {
+				$result['taxonomy'] = 'search';
+				$result['object_type'] = 'search';
+				return $result;
+			}
+		}
+
+		if ( empty( $path ) ) {
+			$result['object_type'] = 'home';
+			return $result;
+		}
+
+		// Handle special system pages
+		if ( strpos( $path, 'wp-login' ) !== false ) {
+			$result['object_type'] = 'system';
+			return $result;
+		}
+
+		if ( strpos( $path, 'wp-admin' ) !== false ) {
+			$result['object_type'] = 'system';
+			return $result;
+		}
+
+		// Remove WordPress base path if present
+		$site_url = get_site_url();
+		$site_path = wp_parse_url( $site_url, PHP_URL_PATH );
+		if ( $site_path && strpos( $path, ltrim( $site_path, '/' ) ) === 0 ) {
+			$path = substr( $path, strlen( ltrim( $site_path, '/' ) ) );
+			$path = ltrim( $path, '/' );
+		}
+
+		// Split path into parts
+		$path_parts = explode( '/', $path );
+
+		if ( empty( $path_parts ) || empty( $path_parts[0] ) ) {
+			$result['object_type'] = 'home';
+			return $result;
+		}
+
+		// Check for author archives
+		if ( $path_parts[0] === 'author' && isset( $path_parts[1] ) ) {
+			$author_nicename = $path_parts[1];
+			$author = $wpdb->get_row( $wpdb->prepare(
+				"SELECT ID, user_nicename FROM {$wpdb->users} WHERE user_nicename = %s LIMIT 1",
+				$author_nicename
+			) );
+
+			if ( $author ) {
+				$result['post_id'] = (int) $author->ID;
+				$result['taxonomy'] = 'author';
+				$result['object_type'] = 'author';
+			}
+			return $result;
+		}
+
+		// Check for date archives (year, month, day)
+		if ( is_numeric( $path_parts[0] ) && strlen( $path_parts[0] ) === 4 ) {
+			$result['taxonomy'] = 'date';
+			$result['object_type'] = 'date_archive';
+			return $result;
+		}
+
+		// Check for category archives
+		if ( $path_parts[0] === 'category' && isset( $path_parts[1] ) ) {
+			$slug = $path_parts[1];
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'category'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'category';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+
+		// Check for tag archives
+		if ( $path_parts[0] === 'tag' && isset( $path_parts[1] ) ) {
+			$slug = $path_parts[1];
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'post_tag'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'post_tag';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+		// Check for custom post type archives
+		$post_types = get_post_types( array( 'public' => true, '_builtin' => false ), 'objects' );
+		foreach ( $post_types as $post_type ) {
+			if ( isset( $post_type->rewrite['slug'] ) && $path_parts[0] === $post_type->rewrite['slug'] ) {
+				$result['taxonomy'] = $post_type->name;
+				$result['object_type'] = 'post_type_archive';
+				return $result;
+			}
+		}
+
+
+		// Check for product category (WooCommerce)
+		if ( ( $path_parts[0] === 'product-category' && isset( $path_parts[1] ) ) ||
+			 ( $path_parts[0] === 'product_cat' && isset( $path_parts[1] ) ) ) {
+			$slug = $path_parts[1];
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'product_cat'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'product_cat';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+
+		// Check for product tag (WooCommerce)
+		if ( $path_parts[0] === 'product-tag' && isset( $path_parts[1] ) ) {
+			$slug = $path_parts[1];
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s AND tt.taxonomy = 'product_tag'
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = 'product_tag';
+				$result['object_type'] = 'term';
+			}
+			return $result;
+		}
+
+		// Check for custom taxonomy by trying to match slug in any taxonomy
+		$slug = end( $path_parts );
+		if ( ! empty( $slug ) ) {
+			// Try to find as a term in any custom taxonomy
+			$term = $wpdb->get_row( $wpdb->prepare(
+				"SELECT t.term_id, t.name, tt.taxonomy
+				FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				WHERE t.slug = %s
+				AND tt.taxonomy NOT IN ('nav_menu', 'link_category', 'post_format')
+				ORDER BY CASE
+					WHEN tt.taxonomy = 'category' THEN 1
+					WHEN tt.taxonomy = 'post_tag' THEN 2
+					WHEN tt.taxonomy LIKE %s THEN 3
+					ELSE 4
+				END
+				LIMIT 1",
+				$slug,
+				'product%'
+			) );
+
+			if ( $term ) {
+				$result['term_id'] = (int) $term->term_id;
+				$result['taxonomy'] = $term->taxonomy;
+				$result['object_type'] = 'term';
+				return $result;
+			}
+
+			// Try to find as a post/page/product
+			$post = $wpdb->get_row( $wpdb->prepare(
+				"SELECT ID, post_type
+				FROM {$wpdb->posts}
+				WHERE post_name = %s
+				AND post_status = 'publish'
+				ORDER BY CASE
+					WHEN post_type = 'page' THEN 1
+					WHEN post_type = 'post' THEN 2
+					WHEN post_type = 'product' THEN 3
+					ELSE 4
+				END
+				LIMIT 1",
+				$slug
+			) );
+
+			if ( $post ) {
+				$result['post_id'] = (int) $post->ID;
+				$result['object_type'] = 'post';
+				return $result;
+			}
+		}
+
+		// Check if page was not found (404)
+		if ( empty( $result['post_id'] ) && empty( $result['term_id'] ) && $result['object_type'] === null ) {
+			$result['object_type'] = '404';
+			return $result;
+		}
+
+		// Default: unknown
+		$result['object_type'] = 'other';
+		return $result;
 	}
 
 	/**
@@ -590,6 +852,16 @@ class Opti_Behavior_Heatmap_Analytics {
 		// Extract path from URL
 		$parsed_url = wp_parse_url( $url );
 		$path = isset( $parsed_url['path'] ) ? trim( $parsed_url['path'], '/' ) : '';
+
+		// Check for search page
+		if ( isset( $parsed_url['query'] ) ) {
+			parse_str( $parsed_url['query'], $query_params );
+			if ( isset( $query_params['s'] ) ) {
+				$result['taxonomy'] = 'search';
+				$result['object_type'] = 'search';
+				return $result;
+			}
+		}
 
 		if ( empty( $path ) ) {
 			return 'Home Page';

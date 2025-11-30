@@ -162,6 +162,7 @@ class Opti_Behavior_Heatmap_Database {
 			$this->migrate_to_130( $options['activated_ver'] );
 			$this->migrate_to_140( $options['activated_ver'] );
 			$this->migrate_to_traffic_classification( $options['activated_ver'] );
+			$this->migrate_to_taxonomy_tracking( $options['activated_ver'] );
 		}
 	}
 
@@ -262,6 +263,71 @@ class Opti_Behavior_Heatmap_Database {
 	}
 
 	/**
+	 * Migration to add taxonomy tracking columns to pages table
+	 *
+	 * @param string $current_version Current version.
+	 */
+	private function migrate_to_taxonomy_tracking( $current_version ) {
+		global $wpdb;
+
+		// Check if post_id column already exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time migration check, caching not appropriate
+		$column_exists = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+				WHERE TABLE_SCHEMA = %s
+				AND TABLE_NAME = %s
+				AND COLUMN_NAME = %s",
+				DB_NAME,
+				$wpdb->prefix . 'optibehavior_pages',
+				'post_id'
+			)
+		);
+
+		if ( ! $column_exists ) {
+			$debug_manager = $this->core->get_debug_manager();
+			$debug_manager->log( 'Adding taxonomy tracking columns to pages table', 'info', 'database' );
+
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange -- Schema changes required for taxonomy tracking feature
+			// Add post_id column
+			$wpdb->query(
+				"ALTER TABLE {$wpdb->prefix}optibehavior_pages
+				ADD COLUMN post_id BIGINT(20) UNSIGNED DEFAULT NULL AFTER title"
+			);
+
+			// Add term_id column
+			$wpdb->query(
+				"ALTER TABLE {$wpdb->prefix}optibehavior_pages
+				ADD COLUMN term_id BIGINT(20) UNSIGNED DEFAULT NULL AFTER post_id"
+			);
+
+			// Add taxonomy column
+			$wpdb->query(
+				"ALTER TABLE {$wpdb->prefix}optibehavior_pages
+				ADD COLUMN taxonomy VARCHAR(50) DEFAULT NULL AFTER term_id"
+			);
+
+			// Add object_type column
+			$wpdb->query(
+				"ALTER TABLE {$wpdb->prefix}optibehavior_pages
+				ADD COLUMN object_type VARCHAR(20) DEFAULT NULL AFTER taxonomy"
+			);
+
+			// Add indexes for performance
+			$wpdb->query(
+				"ALTER TABLE {$wpdb->prefix}optibehavior_pages
+				ADD KEY post_id (post_id),
+				ADD KEY term_id (term_id),
+				ADD KEY taxonomy (taxonomy),
+				ADD KEY object_type (object_type)"
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.SchemaChange
+
+			$debug_manager->log( 'Taxonomy tracking columns added successfully', 'info', 'database' );
+		}
+	}
+
+	/**
 	 * Create events table
 	 *
 	 * @param string $charset_collate Database charset collation.
@@ -305,18 +371,26 @@ class Opti_Behavior_Heatmap_Database {
 	 */
 	private function create_pages_table( $charset_collate, $max_index_length ) {
 		global $wpdb;
-		
+
 		dbDelta(
 			"CREATE TABLE {$wpdb->prefix}optibehavior_pages (
 			id           int(8)   UNSIGNED NOT NULL AUTO_INCREMENT,
 			url          text              NOT NULL,
 			url2         text              NOT NULL,
 			title        text              NOT NULL,
+			post_id      bigint(20) UNSIGNED DEFAULT NULL,
+			term_id      bigint(20) UNSIGNED DEFAULT NULL,
+			taxonomy     varchar(50)       DEFAULT NULL,
+			object_type  varchar(20)       DEFAULT NULL,
 			insert_at    datetime          NOT NULL,
 			update_at    datetime          NOT NULL,
 			PRIMARY KEY  (id),
 			KEY url (url({$max_index_length})),
-			KEY url2 (url2({$max_index_length}))
+			KEY url2 (url2({$max_index_length})),
+			KEY post_id (post_id),
+			KEY term_id (term_id),
+			KEY taxonomy (taxonomy),
+			KEY object_type (object_type)
 			) {$charset_collate}"
 		);
 	}

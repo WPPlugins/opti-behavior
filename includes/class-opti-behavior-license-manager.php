@@ -16,7 +16,7 @@ class Opti_Behavior_License_Manager {
 	/**
 	 * API base URL
 	 */
-	const API_URL = 'https://api.opti-behavior.com/';
+	const API_URL = 'https://api.optiuser.com/';
 	
 	/**
 	 * Option names

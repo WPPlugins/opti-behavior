@@ -1568,6 +1568,463 @@ x = Math.min(x, maxX);
 			  // Initialize on page load
 			  initUserIntentWidget();
 
+		// ========================================
+		  // NEW VS RETURNING VISITORS CHART
+		  // ========================================
+
+		  // Update new vs returning visitors legend
+		  function updateNewVsReturningLegend(data) {
+		    const tbody = document.getElementById('new-vs-returning-legend-body');
+		    if (!tbody || !data) return;
+
+		    // Clear loading state
+		    tbody.innerHTML = '';
+
+		    // Get current period data
+		    const newCount = (data.new_visitors) || 0;
+		    const returningCount = (data.returning_visitors) || 0;
+		    const total = data.total || 0;
+
+		    // Get previous period data (if available)
+		    const prevNewCount = (data.previous_new_visitors) || 0;
+		    const prevReturningCount = (data.previous_returning_visitors) || 0;
+
+		    // Calculate percentages
+		    const newPct = total > 0 ? Math.round((newCount / total) * 100) : 0;
+		    const returningPct = total > 0 ? Math.round((returningCount / total) * 100) : 0;
+
+		    // Helper function to create trend HTML
+		    function getTrendHTML(currentCount, previousCount) {
+		      let trendClass = 'trend-neutral';
+		      let trendIcon = '';
+		      let trendValue = 0;
+
+		      if (previousCount > 0) {
+		        trendValue = Math.round(((currentCount - previousCount) / previousCount) * 100);
+		        if (trendValue > 0) {
+		          trendClass = 'trend-up';
+		          trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+		        } else if (trendValue < 0) {
+		          trendClass = 'trend-down';
+		          trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+		        } else {
+		          trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+		        }
+		      } else if (currentCount > 0) {
+		        // New data - show as positive trend
+		        trendValue = 100;
+		        trendClass = 'trend-up';
+		        trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+		      } else {
+		        // Both current and previous are 0 - show neutral
+		        trendValue = 0;
+		        trendClass = 'trend-neutral';
+		        trendIcon = '';
+		      }
+
+		      return `<span class="visitor-trend ${trendClass}">${trendIcon}${Math.abs(trendValue)}%</span>`;
+		    }
+
+		    // Create rows for each visitor type
+		    const visitorTypes = [
+		      { name: 'New Visitors', count: newCount, percentage: newPct, prevCount: prevNewCount, color: '#10B981' },
+		      { name: 'Returning Visitors', count: returningCount, percentage: returningPct, prevCount: prevReturningCount, color: '#6366F1' }
+		    ];
+
+		    visitorTypes.forEach(type => {
+		      const row = document.createElement('tr');
+		      row.innerHTML = `
+		        <td class="traffic-type-cell">
+		          <span>
+		            <span class="traffic-color-dot" style="background-color: ${type.color};"></span>
+		            <span class="traffic-type-name">${type.name}</span>
+		          </span>
+		        </td>
+		        <td class="traffic-stats-cell">
+		          <span class="visitor-count">${type.count}</span>
+		          <span class="visitor-percentage">${type.percentage}%</span>
+		          ${getTrendHTML(type.count, type.prevCount)}
+		        </td>
+		      `;
+		      tbody.appendChild(row);
+		    });
+		  }
+
+		  function initNewVsReturningWidget() {
+		    if (typeof Chart === 'undefined') {
+		      setTimeout(initNewVsReturningWidget, 300);
+		      return;
+		    }
+
+		    const ctx = document.getElementById('new-vs-returning-chart');
+		    if (!ctx) return;
+
+		    const data = window.opti_behaviorData;
+		    if (!data || !data.dashboard || !data.dashboard.new_vs_returning) return;
+
+		    const visitorData = data.dashboard.new_vs_returning;
+
+		    // Check if we have data
+		    const newCount = visitorData.new_visitors || 0;
+		    const returningCount = visitorData.returning_visitors || 0;
+		    const total = visitorData.total || 0;
+
+		    if (total === 0) {
+		      // Hide chart container if no data
+		      const widget = document.getElementById('new-vs-returning-widget');
+		      if (widget) {
+		        const emptyState = widget.querySelector('.optibehavior-empty-state');
+		        if (emptyState) emptyState.classList.add('is-visible');
+
+		        const chartContainer = widget.querySelector('.user-intent-chart-container');
+		        if (chartContainer) chartContainer.style.display = 'none';
+		      }
+		      if (typeof window.hideWidgetLoading === 'function') {
+		        window.hideWidgetLoading('new-vs-returning-widget');
+		      }
+		      return;
+		    }
+
+		    // Show chart container
+		    const widget = document.getElementById('new-vs-returning-widget');
+		    if (widget) {
+		      const emptyState = widget.querySelector('.optibehavior-empty-state');
+		      if (emptyState) emptyState.classList.remove('is-visible');
+
+		      const chartContainer = widget.querySelector('.user-intent-chart-container');
+		      if (chartContainer) chartContainer.style.display = '';
+		    }
+
+		    // Update legend table
+		    updateNewVsReturningLegend(visitorData);
+
+		    // Destroy existing chart if it exists
+		    const existingChart = Chart.getChart(ctx);
+		    if (existingChart) existingChart.destroy();
+
+		    // Create Chart.js donut chart
+		    new Chart(ctx, {
+		      type: 'doughnut',
+		      data: {
+		        labels: ['New Visitors', 'Returning Visitors'],
+		        datasets: [{
+		          label: 'Visitors',
+		          data: [newCount, returningCount],
+		          backgroundColor: ['#10B981', '#6366F1'],
+		          borderWidth: 0
+		        }]
+		      },
+		      options: {
+		        responsive: true,
+		        maintainAspectRatio: false,
+		        cutout: '70%',
+		        plugins: {
+		          legend: { display: false },
+		          tooltip: {
+		            callbacks: {
+		              label: function(ctx) {
+		                const total = (ctx.dataset.data || []).reduce((a, b) => a + (+b || 0), 0);
+		                const v = ctx.parsed || 0;
+		                const pct = total ? ((v / total) * 100).toFixed(1) : 0;
+		                return (ctx.label || '') + ': ' + v.toLocaleString() + ' (' + pct + '%)';
+		              }
+		            }
+		          }
+		        }
+		      }
+		    });
+
+		    // Hide loading overlay
+		    if (typeof window.hideWidgetLoading === 'function') {
+		      window.hideWidgetLoading('new-vs-returning-widget');
+		    }
+		  }
+
+		  // Initialize new vs returning widget on page load
+		  initNewVsReturningWidget();
+
+			  // ========================================
+			  // NEW REGISTERED USERS WIDGET
+			  // ========================================
+			  function updateNewRegisteredUsersLegend(data) {
+			    const tbody = document.getElementById('new-registered-users-legend-body');
+			    if (!tbody) return;
+
+			    tbody.innerHTML = '';
+
+			    const totalVisitors = parseInt(data.total_visitors) || 0;
+			    const loggedInVisitors = parseInt(data.logged_in_visitors) || 0;
+			    const newRegistrations = parseInt(data.new_registrations) || 0;
+			    const total = totalVisitors;
+
+			    const prevTotalVisitors = parseInt(data.previous_total_visitors) || 0;
+			    const prevLoggedIn = parseInt(data.previous_logged_in_visitors) || 0;
+			    const prevRegistrations = parseInt(data.previous_new_registrations) || 0;
+
+			    // Calculate percentages
+			    const totalPct = 100;
+			    const loggedInPct = total > 0 ? Math.round((loggedInVisitors / total) * 100) : 0;
+			    const newRegPct = total > 0 ? Math.round((newRegistrations / total) * 100) : 0;
+
+			    const visitorTypes = [
+			      {
+			        name: 'Total Visitors',
+			        count: totalVisitors,
+			        percentage: totalPct,
+			        prevCount: prevTotalVisitors,
+			        color: '#3B82F6'
+			      },
+			      {
+			        name: 'Logged In Visitors',
+			        count: loggedInVisitors,
+			        percentage: loggedInPct,
+			        prevCount: prevLoggedIn,
+			        color: '#10B981'
+			      },
+			      {
+			        name: 'New Registrations',
+			        count: newRegistrations,
+			        percentage: newRegPct,
+			        prevCount: prevRegistrations,
+			        color: '#6366F1'
+			      }
+			    ];
+
+			    visitorTypes.forEach(type => {
+			      const row = document.createElement('tr');
+			      row.innerHTML = `
+			        <td class="traffic-type-cell">
+			          <span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;">
+			            <span class="traffic-color-dot" style="background-color: ${type.color};"></span>
+			            <span class="traffic-type-name">${type.name}</span>
+			          </span>
+			        </td>
+			        <td class="traffic-stats-cell">
+			          <span class="visitor-count">${type.count}</span>
+			          <span class="visitor-percentage">${type.percentage}%</span>
+			          ${getTrendHTML(type.count, type.prevCount)}
+			        </td>
+			      `;
+			      tbody.appendChild(row);
+			    });
+			  }
+
+			  function initNewRegisteredUsersWidget() {
+			    // Hide loading overlay first
+			    if (typeof window.hideWidgetLoading === 'function') {
+			      window.hideWidgetLoading('new-registered-users-widget');
+			    }
+
+			    const chartEl = document.getElementById('new-registered-users-chart');
+			    if (!chartEl) return;
+
+			    // Get data from opti_behaviorData
+			    const userData = window.opti_behaviorData?.dashboard?.new_registered_users || {};
+
+			    const totalVisitors = parseInt(userData.total_visitors) || 0;
+			    const loggedInVisitors = parseInt(userData.logged_in_visitors) || 0;
+			    const newRegistrations = parseInt(userData.new_registrations) || 0;
+			    const total = totalVisitors;
+
+			    if (total === 0) {
+			      document.getElementById('new-registered-users-chart-container')?.style.setProperty('display', 'none');
+			      document.querySelector('#new-registered-users-widget .optibehavior-empty-state')?.classList.add('is-visible');
+			      return;
+			    }
+
+			    // Show chart container and hide empty state
+			    document.getElementById('new-registered-users-chart-container')?.style.removeProperty('display');
+			    document.querySelector('#new-registered-users-widget .optibehavior-empty-state')?.classList.remove('is-visible');
+
+			    // Update legend table
+			    updateNewRegisteredUsersLegend(userData);
+
+			    // Destroy existing chart if it exists
+			    const existingChart = Chart.getChart(chartEl);
+			    if (existingChart) existingChart.destroy();
+
+			    // Create donut chart
+			    new Chart(chartEl, {
+			      type: 'doughnut',
+			      data: {
+			        labels: ['Total Visitors', 'Logged In Visitors', 'New Registrations'],
+			        datasets: [{
+			          data: [totalVisitors, loggedInVisitors, newRegistrations],
+			          backgroundColor: ['#3B82F6', '#10B981', '#6366F1'],
+			          borderWidth: 0,
+			          hoverOffset: 4
+			        }]
+			      },
+			      options: {
+			        responsive: true,
+			        maintainAspectRatio: true,
+			        aspectRatio: 1,
+			        cutout: '70%',
+			        plugins: {
+			          legend: {
+			            display: false
+			          },
+			          tooltip: {
+			            enabled: true,
+			            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+			            padding: 12,
+			            titleColor: '#fff',
+			            bodyColor: '#fff',
+			            callbacks: {
+			              label: function(context) {
+			                const label = context.label || '';
+			                const value = context.parsed || 0;
+			                const percentage = total > 0 ? Math.round((value / total) * 100) : 0;
+			                return label + ': ' + value.toLocaleString() + ' (' + percentage + '%)';
+			              }
+			            }
+			          }
+			        }
+			      }
+			    });
+			  }
+
+			  // Initialize new registered users widget on page load
+			  initNewRegisteredUsersWidget();
+
+		  // ========================================
+		  // VISITED DIRECTORIES WIDGET
+		  // ========================================
+
+
+	  // Update visited directories legend
+	  function updateVisitedDirectoriesLegend(data) {
+	    const tbody = document.getElementById('visited-directories-legend-body');
+	    if (!tbody || !data || !data.directories) return;
+
+	    // Clear loading state
+	    tbody.innerHTML = '';
+
+	    const directories = data.directories || [];
+	    if (directories.length === 0) return;
+
+	    // Calculate total sessions for percentage calculation
+	    const totalSessions = directories.reduce((sum, dir) => sum + (parseInt(dir.sessions) || 0), 0);
+
+	    // Helper function to create trend HTML
+	    function getTrendHTML(changePercent) {
+	      let trendClass = 'trend-neutral';
+	      let trendIcon = '';
+	      const change = parseInt(changePercent) || 0;
+
+	      if (change > 0) {
+	        trendClass = 'trend-up';
+	        trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+	      } else if (change < 0) {
+	        trendClass = 'trend-down';
+	        trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+	      } else {
+	        trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+	      }
+
+	      return `<span class="visitor-trend ${trendClass}">${trendIcon}${Math.abs(change)}%</span>`;
+	    }
+
+	    // Helper function to get color based on taxonomy
+	    function getDirectoryColor(taxonomy) {
+	      const taxonomyColors = {
+	        'home': '#3B82F6',       // Blue
+	        'category': '#10B981',   // Green
+	        'post_tag': '#F59E0B',   // Amber
+	        'product_cat': '#8B5CF6', // Purple
+	        'product_tag': '#EC4899', // Pink
+	        'system': '#EF4444',     // Red
+	        'post_type_archive': '#14B8A6', // Teal
+	        'other': '#6B7280'       // Gray
+	      };
+
+	      return taxonomyColors[taxonomy] || taxonomyColors['other'];
+	    }
+
+	    // Create rows for each directory
+	    directories.forEach(dir => {
+	      const type = dir.type || 'Other';
+	      const sessions = parseInt(dir.sessions) || 0;
+	      const change = dir.change || 0;
+	      const taxonomy = dir.taxonomy || 'other';
+	      const color = getDirectoryColor(taxonomy);
+	      // Use URL from backend (already properly formatted by WordPress)
+	      const directoryUrl = dir.url || '#';
+
+	      // Calculate percentage
+	      const percentage = totalSessions > 0 ? Math.round((sessions / totalSessions) * 100) : 0;
+
+	      const row = document.createElement('tr');
+	      row.innerHTML = `
+	        <td class="traffic-type-cell">
+	          <span>
+	            <span class="traffic-color-dot" style="background-color: ${color};"></span>
+	            <a href="${directoryUrl}" class="traffic-type-name" style="color: #1f2937; text-decoration: none; font-weight: 400; font-size: 13px; line-height: 1.4; white-space: nowrap;" target="_blank">${type}</a>
+	          </span>
+	        </td>
+	        <td class="traffic-stats-cell">
+	          <span class="visitor-count">${sessions}</span>
+	          <span class="visitor-percentage">${percentage}%</span>
+	          ${getTrendHTML(change)}
+	        </td>
+	      `;
+	      tbody.appendChild(row);
+	    });
+	  }
+
+		  // Initialize visited directories widget
+		  function initVisitedDirectoriesWidget() {
+		    const data = window.opti_behaviorData;
+		    if (!data || !data.dashboard || !data.dashboard.visited_directories) {
+		      if (typeof window.hideWidgetLoading === 'function') {
+		        window.hideWidgetLoading('visited-directories-widget');
+		      }
+		      return;
+		    }
+
+		    const dirData = data.dashboard.visited_directories;
+
+		    // Check if we have data
+		    const directories = dirData.directories || [];
+
+		    if (directories.length === 0) {
+		      // Hide table container if no data
+		      const widget = document.getElementById('visited-directories-widget');
+		      if (widget) {
+		        const emptyState = widget.querySelector('.optibehavior-empty-state');
+		        if (emptyState) emptyState.classList.add('is-visible');
+
+		        const tableContainer = widget.querySelector('.visited-directories-list');
+		        if (tableContainer) tableContainer.style.display = 'none';
+		      }
+		      if (typeof window.hideWidgetLoading === 'function') {
+		        window.hideWidgetLoading('visited-directories-widget');
+		      }
+		      return;
+		    }
+
+		    // Show table container
+		    const widget = document.getElementById('visited-directories-widget');
+		    if (widget) {
+		      const emptyState = widget.querySelector('.optibehavior-empty-state');
+		      if (emptyState) emptyState.classList.remove('is-visible');
+
+		      const tableContainer = widget.querySelector('.visited-directories-list');
+		      if (tableContainer) tableContainer.style.display = '';
+		    }
+
+		    // Update legend table
+		    updateVisitedDirectoriesLegend(dirData);
+
+		    // Hide loading overlay
+		    if (typeof window.hideWidgetLoading === 'function') {
+		      window.hideWidgetLoading('visited-directories-widget');
+		    }
+		  }
+
+		  // Initialize visited directories widget on page load
+		  initVisitedDirectoriesWidget();
+
 		// Refresh button functionality
 		document.getElementById('refresh-dashboard')?.addEventListener('click', function() {
 			// Full page reload to ensure all widgets reflect server-rendered data
@@ -3059,7 +3516,7 @@ x = Math.min(x, maxX);
 					if (empty) empty.classList.remove('is-visible');
 				}
 
-				var rows = resp.data.items.slice(0,10).map(function(it,idx){
+				var rows = resp.data.items.map(function(it,idx){
 					// Display username with profile link if available, otherwise show visitor ID
 					var visitorDisplay = '';
 					if (it.user_id && it.user_id > 0 && it.display_name) {

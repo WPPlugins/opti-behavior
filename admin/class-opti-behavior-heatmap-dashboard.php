@@ -94,6 +94,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_opti_behavior_cleanup_by_date', array( $this, 'ajax_cleanup_by_date' ) );
 		add_action( 'wp_ajax_opti_behavior_cleanup_by_duration', array( $this, 'ajax_cleanup_by_duration' ) );
 		add_action( 'wp_ajax_opti_behavior_cleanup_orphaned', array( $this, 'ajax_cleanup_orphaned' ) );
+		// Maintenance AJAX handlers
+		add_action( 'wp_ajax_opti_behavior_fix_android_os', array( $this, 'ajax_fix_android_os' ) );
 		// Export handlers (admin-post)
 		add_action( 'admin_post_opti_behavior_export', array( $this, 'handle_export' ) );
 		// Throttled DB index enforcement for performance on admin pages
@@ -816,7 +818,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 						<?php foreach ($heatmaps as $heatmap): $heatmap = (array) $heatmap; ?>
 						<tr class="heatmap-row heatmap-table-row" data-page-id="<?php echo intval($heatmap['id']); ?>">
 							<td class="page-info">
-								<div class="page-title" title="<?php echo esc_attr($heatmap['title']); ?>"><?php echo esc_html($heatmap['title']); ?></div>
+								<?php if ( opti_behavior_pro_active() ): ?>
+									<a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . intval($heatmap['id']) ) ); ?>" class="page-title-link" title="<?php echo esc_attr__( 'View detailed heatmap analysis', 'opti-behavior' ); ?>">
+										<div class="page-title" title="<?php echo esc_attr($heatmap['title']); ?>"><?php echo esc_html($heatmap['title']); ?></div>
+									</a>
+								<?php else: ?>
+									<div class="page-title" title="<?php echo esc_attr($heatmap['title']); ?>"><?php echo esc_html($heatmap['title']); ?></div>
+								<?php endif; ?>
 								<a href="<?php echo esc_url($heatmap['url']); ?>" target="_blank" rel="noopener noreferrer" class="page-url heatmap-page-url" title="<?php echo esc_attr($heatmap['url']); ?>"><?php echo esc_html($heatmap['url']); ?></a>
 							</td>
 
@@ -891,7 +899,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$file_storage = $this->heatmap->get_file_storage();
 		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
 
-		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+		// Always use file storage if it exists and has data
+		// Force file storage detection based on actual data availability
+		$use_file_storage = false;
+		if ( $file_storage ) {
+			$test_data = $file_storage->get_pages_with_heatmap_data();
+			$use_file_storage = ! empty( $test_data );
+		}
+
+		if ( $use_file_storage ) {
 			// Get statistics from file storage
 			$pages_data = $file_storage->get_pages_with_heatmap_data();
 
@@ -909,13 +925,28 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		// Heatmaps growth (this week vs all time)
 		// Compare: How many NEW pages got heatmaps this week
-		$this_week_heatmaps = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT page_id2)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17, 32, 33, 48, 49)
-			AND insert_at >= %s",
-			$week_ago
-		));
+		if ( $use_file_storage ) {
+			// Get this week's heatmaps from file storage
+			$pages_data_this_week = $file_storage->get_pages_with_heatmap_data();
+
+			// Filter pages that have events from this week
+			$week_ago_timestamp = strtotime( $week_ago );
+			$this_week_heatmaps = 0;
+			foreach ( $pages_data_this_week as $page_data ) {
+				if ( isset( $page_data['last_event_time'] ) && strtotime( $page_data['last_event_time'] ) >= $week_ago_timestamp ) {
+					$this_week_heatmaps++;
+				}
+			}
+		} else {
+			// Get this week's heatmaps from database
+			$this_week_heatmaps = $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(DISTINCT page_id2)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (16, 17, 32, 33, 48, 49)
+				AND insert_at >= %s",
+				$week_ago
+			));
+		}
 
 		// Calculate: (this week count / all-time count) * 100
 		// Shows what % of all-time heatmaps were created this week
@@ -924,10 +955,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 			round(($this_week_heatmaps / $total_heatmaps) * 100) : 0;
 
 		// Total clicks (click events only)
-		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+		if ( $use_file_storage ) {
 			// Get total clicks from file storage
-			$total_clicks = $file_storage->get_total_clicks();
-		} else {
+			// Retrieve pages data again to ensure we have all the data
+			$all_pages_data = $file_storage->get_pages_with_heatmap_data();
+			$total_clicks = 0;
+			foreach ( $all_pages_data as $page_data ) {
+				$total_clicks += ( $page_data['click_pc'] + $page_data['click_mobile'] );
+			}
+		} else{
 			// Get total clicks from database
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event numbers are hardcoded integers
 			$total_clicks = $wpdb->get_var(
@@ -938,13 +974,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 		}
 
 		// Clicks growth (this week vs all time)
-		$this_week_clicks = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17)
-			AND insert_at >= %s",
-			$week_ago
-		));
+		if ( $use_file_storage ) {
+			// Get this week's clicks from file storage
+			$this_week_clicks = $file_storage->get_total_clicks( $week_ago, gmdate('Y-m-d') );
+		} else {
+			// Get this week's clicks from database
+			$this_week_clicks = $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (16, 17)
+				AND insert_at >= %s",
+				$week_ago
+			));
+		}
 
 		// Calculate: (this week clicks / all-time clicks) * 100
 		// Shows what % of all-time clicks happened this week
@@ -955,11 +997,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Mobile percentage - Count PAGES with mobile heatmaps vs total pages (not individual events)
 		// This should match the data shown in the heatmap table
 
-		// Check storage mode to use the same data source as the table
-		$file_storage = $this->heatmap->get_file_storage();
-		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+		// Mobile percentage calculation uses the same file storage check
 
-		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+		if ( $use_file_storage ) {
 			// File storage mode - get page counts from file storage
 			$pages_data = $file_storage->get_pages_with_heatmap_data();
 			$total_pages = count( $pages_data );
@@ -1000,23 +1040,46 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Mobile change - compare THIS WEEK vs ALL TIME mobile page percentage
 		// This shows how this week's mobile traffic compares to the overall average
 		// Calculate this week's mobile percentage
-		$this_week_mobile_pages = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT page_id2)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (17, 33, 49)
-			AND insert_at >= %s",
-			$week_ago
-		));
+		if ( $use_file_storage ) {
+			// Get this week's mobile pages from file storage
+			$pages_data_this_week = $file_storage->get_pages_with_heatmap_data();
 
-		$this_week_total_pages = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT page_id2)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17, 32, 33, 48, 49)
-			AND insert_at >= %s",
-			$week_ago
-		));
+			// Filter pages that have events from this week
+			$week_ago_timestamp = strtotime( $week_ago );
+			$this_week_mobile_pages = 0;
+			$this_week_total_pages = 0;
 
-		$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+			foreach ( $pages_data_this_week as $page_data ) {
+				if ( isset( $page_data['last_event_time'] ) && strtotime( $page_data['last_event_time'] ) >= $week_ago_timestamp ) {
+					$this_week_total_pages++;
+					$mobile_interactions = ( $page_data['click_mobile'] + $page_data['breakaway_mobile'] + $page_data['attention_mobile'] );
+					if ( $mobile_interactions > 0 ) {
+						$this_week_mobile_pages++;
+					}
+				}
+			}
+
+			$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+		} else {
+			// Get this week's mobile pages from database
+			$this_week_mobile_pages = $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(DISTINCT page_id2)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (17, 33, 49)
+				AND insert_at >= %s",
+				$week_ago
+			));
+
+			$this_week_total_pages = $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(DISTINCT page_id2)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (16, 17, 32, 33, 48, 49)
+				AND insert_at >= %s",
+				$week_ago
+			));
+
+			$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+		}
 
 		// Calculate the change: this week's mobile % compared to all-time mobile %
 		// Positive means this week has MORE mobile traffic than overall average
@@ -1046,27 +1109,59 @@ class Opti_Behavior_Heatmap_Dashboard {
 			round((($this_week_avg_time - $avg_time) / $avg_time) * 100) : 0;
 
 		// Hottest page (page with most clicks)
-		$hottest_page = $wpdb->get_row(
-			"SELECT p.title, p.url, COUNT(*) as clicks
-			FROM {$wpdb->prefix}optibehavior_events e
-			LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
-			WHERE e.event IN (16, 17)
-			GROUP BY e.page_id2
-			ORDER BY clicks DESC
-			LIMIT 1"
-		);
+		if ( $use_file_storage ) {
+			// Get hottest page from file storage
+			$pages_data = $file_storage->get_pages_with_heatmap_data();
 
-		$hottest_page_clicks = $hottest_page ? $hottest_page->clicks : 0;
-		$hottest_page_name = $hottest_page ? $hottest_page->title : 'No data';
+			// Find page with most clicks
+			$hottest_page_id = null;
+			$max_clicks = 0;
+
+			foreach ( $pages_data as $page_data ) {
+				$page_clicks = $page_data['click_pc'] + $page_data['click_mobile'];
+				if ( $page_clicks > $max_clicks ) {
+					$max_clicks = $page_clicks;
+					$hottest_page_id = $page_data['page_id'];
+				}
+			}
+
+			// Get page title from database
+			if ( $hottest_page_id ) {
+				$hottest_page = $wpdb->get_row( $wpdb->prepare(
+					"SELECT title, url
+					FROM {$wpdb->prefix}optibehavior_pages
+					WHERE id = %d",
+					$hottest_page_id
+				) );
+
+				$hottest_page_clicks = $max_clicks;
+				$hottest_page_name = $hottest_page ? $hottest_page->title : 'No data';
+			} else {
+				$hottest_page_clicks = 0;
+				$hottest_page_name = 'No data';
+			}
+		} else {
+			// Get hottest page from database
+			$hottest_page = $wpdb->get_row(
+				"SELECT p.title, p.url, COUNT(*) as clicks
+				FROM {$wpdb->prefix}optibehavior_events e
+				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+				WHERE e.event IN (16, 17)
+				GROUP BY e.page_id2
+				ORDER BY clicks DESC
+				LIMIT 1"
+			);
+
+			$hottest_page_clicks = $hottest_page ? $hottest_page->clicks : 0;
+			$hottest_page_name = $hottest_page ? $hottest_page->title : 'No data';
+		}
 
 		// Click-through Rate (CTR) - all time
 		// CTR = (total clicks / total pageviews) * 100
 		// This shows what % of pageviews resulted in a click
-		$total_ctr_clicks = $wpdb->get_var(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17)"
-		);
+
+		// Use already calculated total_clicks value (which handles both storage modes)
+		$total_ctr_clicks = $total_clicks;
 
 		$total_pageviews = $wpdb->get_var(
 			"SELECT COUNT(*)
@@ -1077,13 +1172,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 			round(($total_ctr_clicks / $total_pageviews) * 100, 1) : 0;
 
 		// CTR improvement (this week vs all time)
-		$this_week_ctr_clicks = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_events
-			WHERE event IN (16, 17)
-			AND insert_at >= %s",
-			$week_ago
-		));
+		if ( $use_file_storage ) {
+			// Get this week's clicks from file storage
+			$this_week_ctr_clicks = $file_storage->get_total_clicks( $week_ago, gmdate('Y-m-d') );
+		} else {
+			// Get this week's clicks from database
+			$this_week_ctr_clicks = $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*)
+				FROM {$wpdb->prefix}optibehavior_events
+				WHERE event IN (16, 17)
+				AND insert_at >= %s",
+				$week_ago
+			));
+		}
 
 		$this_week_views = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
@@ -1974,6 +2075,17 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$top_pages_results = $wpdb->get_results( $top_pages_query_fallback );
 		}
 
+		// Get click data from file storage for all pages
+		$file_storage = $this->heatmap->get_file_storage();
+		$clicks_map = array();
+
+		if ( $file_storage ) {
+			$pages_with_heatmap_data = $file_storage->get_pages_with_heatmap_data();
+			foreach ( $pages_with_heatmap_data as $heatmap_page ) {
+				$clicks_map[ $heatmap_page['url'] ] = intval( $heatmap_page['click_pc'] ) + intval( $heatmap_page['click_mobile'] );
+			}
+		}
+
 		$top_pages = array();
 		foreach ($top_pages_results as $page) {
 			// Calculate trend
@@ -2001,10 +2113,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$title = substr($title, 0, 27) . '...';
 			}
 
+			// Get actual click count from heatmap file storage
+			$clicks = isset( $clicks_map[ $page->url ] ) ? $clicks_map[ $page->url ] : 0;
+
 			$top_pages[] = array(
 				'title' => $title,
 				'url' => $page->url,
-				'clicks' => intval($page->views),
+				'clicks' => $clicks,
 				'trend' => $trend,
 				'trend_icon' => $trend_icon,
 				'change' => abs($change)
@@ -2555,21 +2670,87 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_top_pages_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// Try to get data from events first (heatmap interactions).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$results = $wpdb->get_results(
-			$wpdb->prepare(
+		// Get file storage instance
+		$file_storage = $this->heatmap->get_file_storage();
+		$use_file_storage = false;
+		$results = array();
+
+		// Try file storage first (user confirmed data is only in files)
+		if ( $file_storage ) {
+			$pages_data = $file_storage->get_pages_with_heatmap_data();
+
+			if ( ! empty( $pages_data ) ) {
+				$use_file_storage = true;
+
+				// Get page IDs from file storage
+				$page_ids = array();
+				foreach ( $pages_data as $page_data ) {
+					$page_ids[] = intval( $page_data['page_id'] );
+				}
+
+				// Fetch page metadata from database
+				if ( ! empty( $page_ids ) ) {
+					$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
+					$query = "SELECT id as page_id, url, title
+						FROM {$wpdb->prefix}optibehavior_pages
+						WHERE id IN ($placeholders)";
+					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic placeholders are built safely with array_fill and implode, table prefix is from wpdb
+					$pages_info = $wpdb->get_results( $wpdb->prepare(
+						$query,
+						...$page_ids
+					), OBJECT_K );
+				} else {
+					$pages_info = array();
+				}
+
+				// Convert file storage data to expected format
+				foreach ( $pages_data as $page_data ) {
+					$page_id = intval( $page_data['page_id'] );
+
+					// Skip pages without database metadata
+					if ( ! isset( $pages_info[ $page_id ] ) ) {
+						continue;
+					}
+
+					$result = new stdClass();
+					$result->page_id = $page_id;
+					$result->url = $pages_info[ $page_id ]->url;
+					$result->title = $pages_info[ $page_id ]->title;
+
+					// Calculate total interactions (all event types)
+					$result->interactions = intval( $page_data['click_pc'] ) +
+											intval( $page_data['click_mobile'] ) +
+											intval( $page_data['breakaway_pc'] ) +
+											intval( $page_data['breakaway_mobile'] ) +
+											intval( $page_data['attention_pc'] ) +
+											intval( $page_data['attention_mobile'] );
+
+					$results[] = $result;
+				}
+
+				// Sort by interactions descending and limit to top 5
+				usort( $results, function( $a, $b ) {
+					return $b->interactions - $a->interactions;
+				} );
+				$results = array_slice( $results, 0, 5 );
+			}
+		}
+
+		// Fall back to database if file storage didn't return data
+		if ( empty( $results ) ) {
+			// Try to get data from events first (heatmap interactions).
+			// Get all-time data (no date filter) to match heatmaps list behavior
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$results = $wpdb->get_results(
 				"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
 				FROM {$wpdb->prefix}optibehavior_events e
 				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
-				WHERE e.insert_at BETWEEN %s AND %s AND e.event IN (16,17,32,33,48,49)
+				WHERE e.event IN (16,17,32,33,48,49)
 				GROUP BY p.id
 				ORDER BY interactions DESC
-				LIMIT 5",
-				$start_date,
-				$end_date
-			)
-		);
+				LIMIT 5"
+			);
+		}
 
 		// If no events data, fall back to pageviews table (page views).
 		if ( empty( $results ) ) {
@@ -2643,34 +2824,51 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// Get per-page session counts for current period (heatmap sessions per page).
 			$sessions_map = $this->batch_sessions_counts_by_page( $page_ids, $start_date, $end_date );
 
-			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
+			if ( $use_file_storage ) {
+				// Get click data from file storage
+				$pages_with_data = $file_storage->get_pages_with_heatmap_data();
+				foreach ( $pages_with_data as $page_data ) {
+					$page_id = $page_data['page_id'];
+					if ( in_array( $page_id, $page_ids ) ) {
+						$current = intval( $page_data['click_pc'] ) + intval( $page_data['click_mobile'] );
+						$previous = 0; // No previous period comparison available in file storage yet
+						$click_stats[ $page_id ] = array(
+							'current'  => $current,
+							'previous' => $previous,
+						);
+						$total_clicks_current += $current;
+					}
+				}
+			} else {
+				$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
 
-			// Get click counts (events 16,17) for current and previous periods for the same pages.
-			// Try page_id2 first, then fall back to page_id for compatibility
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-			$sql = "
-				SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
-					COUNT(*) AS current_clicks
-				FROM {$wpdb->prefix}optibehavior_events e
-				WHERE e.event IN (16,17)
-					AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
-				GROUP BY COALESCE(e.page_id2, e.page_id)
-			";
+				// Get click counts (events 16,17) for current and previous periods for the same pages.
+				// Try page_id2 first, then fall back to page_id for compatibility
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$sql = "
+					SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
+						COUNT(*) AS current_clicks
+					FROM {$wpdb->prefix}optibehavior_events e
+					WHERE e.event IN (16,17)
+						AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
+					GROUP BY COALESCE(e.page_id2, e.page_id)
+				";
 
-			// No date params needed for all-time click count
-			$params   = array_merge( $page_ids, $page_ids );
+				// No date params needed for all-time click count
+				$params   = array_merge( $page_ids, $page_ids );
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-			$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
-			foreach ( $rows as $row ) {
-				$page_id  = intval( $row->page_id );
-				$current   = intval( $row->current_clicks );
-				$previous  = 0; // No previous period comparison for all-time clicks
-				$click_stats[ $page_id ] = array(
-					'current'  => $current,
-					'previous' => $previous,
-				);
-				$total_clicks_current += $current;
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
+				foreach ( $rows as $row ) {
+					$page_id  = intval( $row->page_id );
+					$current   = intval( $row->current_clicks );
+					$previous  = 0; // No previous period comparison for all-time clicks
+					$click_stats[ $page_id ] = array(
+						'current'  => $current,
+						'previous' => $previous,
+					);
+					$total_clicks_current += $current;
+				}
 			}
 
 			// Get interactions for previous period for trend on heatmap views.
