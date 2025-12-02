@@ -73,6 +73,16 @@
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
 			if (!resp || !resp.success || !resp.data) {
+				// Check if it's because the post is not published
+				if (resp && !resp.success && resp.data && resp.data.not_published) {
+					// Show a message indicating the post needs to be published first
+					if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
+					var emptyEl = qs('#optibehavior-empty');
+					emptyEl.textContent = 'Analytics will be available after this post is published.';
+					emptyEl.style.display = 'block';
+					qs('#optibehavior-chart').style.display = 'none';
+					return;
+				}
 				// Hide loading, show empty message
 				if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
 				qs('#optibehavior-empty').style.display = 'block';

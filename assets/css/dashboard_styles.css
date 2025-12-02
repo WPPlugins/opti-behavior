@@ -2437,3 +2437,18 @@
     order: 3;
     margin-bottom: 8px;
 }
+
+/* Logged-in User Row Highlighting */
+.tu-logged-in-user {
+    background-color: rgba(16, 185, 129, 0.08) !important;
+    border-left: 3px solid #10b981 !important;
+}
+
+.tu-logged-in-user:hover {
+    background-color: rgba(16, 185, 129, 0.15) !important;
+}
+
+/* Make the row stand out more on hover */
+.tu-logged-in-user td {
+    position: relative;
+}

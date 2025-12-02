@@ -864,7 +864,7 @@ class Opti_Behavior_Heatmap_Analytics {
 		}
 
 		if ( empty( $path ) ) {
-			return 'Home Page';
+			return __( 'Home Page', 'opti-behavior' );
 		}
 
 		// Remove language prefix (ru/, en/, etc.)

@@ -265,6 +265,37 @@ class Opti_Behavior_Heatmap_Dashboard {
 			'loading'          => __( 'Loading...', 'opti-behavior' ),
 			'noData'           => __( 'No data available', 'opti-behavior' ),
 			'error'            => __( 'Error loading data', 'opti-behavior' ),
+			// Dashboard widget strings
+			'newVisitors'      => __( 'New Visitors', 'opti-behavior' ),
+			'returningVisitors' => __( 'Returning Visitors', 'opti-behavior' ),
+			'totalVisitors'    => __( 'Total Visitors', 'opti-behavior' ),
+			'loggedInVisitors' => __( 'Logged In Visitors', 'opti-behavior' ),
+			'newRegistrations' => __( 'New Registrations', 'opti-behavior' ),
+			'homePage'         => __( 'Home Page', 'opti-behavior' ),
+			'posts'            => __( 'Posts', 'opti-behavior' ),
+			// User intent
+			'lowIntent'        => __( 'Low intent', 'opti-behavior' ),
+			'mediumIntent'     => __( 'Medium intent', 'opti-behavior' ),
+			'highIntent'       => __( 'High intent', 'opti-behavior' ),
+			// Device types
+			'desktop'          => __( 'Desktop', 'opti-behavior' ),
+			'mobile'           => __( 'Mobile', 'opti-behavior' ),
+			'tablet'           => __( 'Tablet', 'opti-behavior' ),
+			'pc'               => __( 'PC', 'opti-behavior' ),
+			// Operating systems
+			'windows'          => __( 'Windows', 'opti-behavior' ),
+			'chrome'           => __( 'Chrome', 'opti-behavior' ),
+			// Empty state messages
+			'noReferrerData'   => __( 'No referrer data available', 'opti-behavior' ),
+			'noCountryData'    => __( 'No country data available', 'opti-behavior' ),
+			'noScreenResolutionData' => __( 'No screen resolution data available', 'opti-behavior' ),
+			'tryBroadeningDateRange' => __( 'Try broadening the date range or check back later.', 'opti-behavior' ),
+		'noPageData'              => __( 'No page data available', 'opti-behavior' ),
+		'noVisitorData'           => __( 'No visitor data available', 'opti-behavior' ),
+		'noBrowserData'           => __( 'No browser data available', 'opti-behavior' ),
+		'noDeviceData'            => __( 'No device data available', 'opti-behavior' ),
+		'dataWillAppear'          => __( 'Data will appear as visitors interact with your site.', 'opti-behavior' ),
+		'noDataYet'               => __( 'No data yet', 'opti-behavior' ),
 		);
 	}
 
@@ -1285,7 +1316,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			ORDER BY last_event_time DESC";
 
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with no user input
-			$results = $wpdb->get_results($query);
+			$results = $wpdb->get_results( $query );
 		}
 
 		$heatmaps = array();
@@ -2695,10 +2726,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 						FROM {$wpdb->prefix}optibehavior_pages
 						WHERE id IN ($placeholders)";
 					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic placeholders are built safely with array_fill and implode, table prefix is from wpdb
-					$pages_info = $wpdb->get_results( $wpdb->prepare(
-						$query,
-						...$page_ids
-					), OBJECT_K );
+					$pages_info = $wpdb->get_results(
+						// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query variable with dynamic placeholders
+						$wpdb->prepare(
+							$query,
+							...$page_ids
+						),
+						OBJECT_K
+					);
 				} else {
 					$pages_info = array();
 				}

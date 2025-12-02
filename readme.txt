@@ -4,9 +4,9 @@ Donate link: https://optiuser.com/
 Tags: analytics, heatmap, click tracking, user behavior,user insights
 
 Requires at least: 5.8
-Tested up to: 6.9
+Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -44,8 +44,8 @@ Unlike external analytics services, Opti-Behavior keeps all your data local, ens
 
 * **Session Recordings** - Watch real user sessions to see exactly how visitors use your site
 * **Advanced Heatmaps** - Attention heatmaps, scroll maps, and breakaway analysis
-* **Unlimited Pages** - Track as many pages as you need (free limited to 5 pages)
-* **Extended Retention** - Keep data for up to 2 years (free limited to 7 days)
+* **Unlimited Pages** - Track as many pages as you need 
+* **Extended Retention** - Keep data for infinity
 * **Priority Support** - Get help when you need it
 
 [Learn more about Opti-Behavior Pro](https://optiuser.com/)
@@ -96,7 +96,7 @@ Built with performance and security in mind:
 * **Multisite Ready** - Works perfectly on WordPress multisite networks
 * **REST API Ready** - Modern architecture with hooks and filters
 * **Developer Friendly** - Extensive documentation and clean codebase
-* **Minimal Footprint** - Lightweight JavaScript (~15KB minified)
+* **Minimal Footprint** - Lightweight JavaScript (~10KB minified)
 * **Async Loading** - Non-blocking script loading for better page speed
 * **Batch Processing** - Efficient handling of high-traffic scenarios
 
@@ -183,9 +183,6 @@ Unlike Google Analytics, Opti-Behavior stores all data on YOUR server (not Googl
 
 Absolutely! Opti-Behavior works great with WooCommerce. Use heatmaps to optimize product pages, track cart abandonment patterns, and analyze checkout flow behavior to increase conversions.
 
-= What's the difference between Free and Pro? =
-
-The free version includes click heatmaps, real-time analytics, and tracks up to 5 pages with 7-day data retention. Pro unlocks session recordings, advanced heatmaps (attention, scroll, breakaway), unlimited pages, 2-year retention, and priority support. [Compare plans](https://optiuser.com/)
 
 = Does it work with page builders? =
 
@@ -245,6 +242,18 @@ This plugin may connect to external services in limited circumstances:
 6. User journey visualization showing visitor paths
 
 == Changelog ==
+
+= 1.0.7 - 2025-12-02 =
+* Enhancement: Added French language translations for improved internationalization
+* Fix: Resolved sendPageView function issues for accurate page tracking
+* Fix: Corrected Returning Visitors calculation and display
+* Fix: Fixed Logged In Visitors detection and counting
+* Feature: Display username for logged-in visitors in Top Engaged Users widget
+* Enhancement: Extended device type support for all device categories (desktop, mobile, tablet, PC)
+* Code Quality: WordPress coding standards compliance improvements
+* Code Quality: Added debug logging controls via settings page
+* Security: Fixed nonce verification warnings
+* Security: Enhanced prepared SQL statements with proper phpcs annotations
 
 = 1.0.6 - 2025-11-30 =
 * Feature: New vs Returning Visitors analytics dashboard widget
@@ -315,6 +324,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.0.7 =
+Important update with French translations, visitor tracking improvements, and username display in Top Engaged Users. Enhanced coding standards compliance and debug logging controls.
 
 = 1.0.5 =
 WordPress.org submission update: Fixes debug code, timezone handling, and i18n compliance. All users should update for WordPress coding standards compliance.

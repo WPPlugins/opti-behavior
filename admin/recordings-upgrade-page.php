@@ -63,8 +63,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 				</p>
 
 				<a href="https://optiuser.com/" target="_blank" rel="noopener noreferrer" class="button button-primary button-hero">
-					<i data-lucide="download"></i>
-					<?php esc_html_e( 'Download PRO Version', 'opti-behavior' ); ?>
+					<i data-lucide="clock"></i>
+					<?php esc_html_e( 'Coming Soon', 'opti-behavior' ); ?>
 				</a>
 
 				<p class="help-text">

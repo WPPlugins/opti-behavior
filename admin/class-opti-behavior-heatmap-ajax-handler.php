@@ -81,6 +81,10 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		add_action( 'wp_ajax_optibehavior_top_users', array( $this, 'ajax_top_users' ) );
 		add_action( 'wp_ajax_optibehavior_backfill_pageview_times', array( $this, 'ajax_backfill_pageview_times' ) );
 
+		// Heartbeat handler for session duration and scroll depth updates
+		add_action( 'wp_ajax_opti_behavior_heatmap_heartbeat', array( $this, 'ajax_heartbeat' ) );
+		add_action( 'wp_ajax_nopriv_opti_behavior_heatmap_heartbeat', array( $this, 'ajax_heartbeat' ) );
+
 		// Support form email handler
 		add_action( 'wp_ajax_opti_behavior_send_support_email', array( $this, 'ajax_send_support_email' ) );
 	}
@@ -474,9 +478,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		}
 
 		// Create new session with referrer and UTM data
+		// Capture WordPress user ID if user is logged in
+		$user_id = is_user_logged_in() ? get_current_user_id() : null;
+
 		$session_data = array(
 			'id'           => $session_id,
 			'visitor_id'   => $visitor_id,
+			'user_id'      => $user_id,
 			'start_time'   => current_time( 'mysql' ),
 			'end_time'     => current_time( 'mysql' ),
 			'entry_page'   => $url,
@@ -487,12 +495,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'utm_campaign' => ! empty( $utm_campaign ) ? $utm_campaign : null,
 			'utm_term'     => ! empty( $utm_term ) ? $utm_term : null,
 			'utm_content'  => ! empty( $utm_content ) ? $utm_content : null,
+			'is_bounce'    => 1,
 		);
 
 		$wpdb->insert(
 			"{$wpdb->prefix}optibehavior_sessions",
 			$session_data,
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+			array( '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 		);
 
 		// Track referrer in the referrers table for detailed analytics
@@ -644,8 +653,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return;
 		}
 
-		// Create new pageview with default scroll depth of 50%
-		// (This simulates user scrolling halfway down the page)
+		// Create new pageview with scroll depth of 0 (will be updated by JavaScript tracking)
 		$wpdb->insert(
 			"{$wpdb->prefix}optibehavior_pageviews",
 			array(
@@ -655,7 +663,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				'url'         => $url,
 				'title'       => $title,
 				'view_time'   => current_time( 'mysql' ),
-				'scroll_depth' => 50,
+				'scroll_depth' => 0,
 			),
 			array( '%s', '%s', '%d', '%s', '%s', '%s', '%d' )
 		);
@@ -926,8 +934,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$period = isset( $_POST['period'] ) ? sanitize_text_field( wp_unslash( $_POST['period'] ) ) : 'last7days';
 
 		// Build date condition directly in SQL based on whitelisted period
-		$allowed_periods = array( 'today', 'yesterday', 'last7days', 'last30days', 'thismonth' );
+		$allowed_periods = array( 'today', 'yesterday', 'last7days', 'last30days', 'thismonth', 'custom' );
 		if ( ! in_array( $period, $allowed_periods, true ) ) {
+			$period = 'last7days';
+		}
+
+		// Validate custom dates if period is custom
+		if ( $period === 'custom' && ( empty( $start_date ) || empty( $end_date ) ) ) {
 			$period = 'last7days';
 		}
 
@@ -938,6 +951,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			v.country,
 			v.device_type,
 			v.last_visit,
+			MAX(s.user_id) as user_id,
 			COUNT(DISTINCT s.id) as session_count,
 			COALESCE(SUM(s.duration), 0) as total_duration,
 			COALESCE(AVG(s.duration), 0) as avg_duration,
@@ -960,22 +974,71 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			case 'thismonth':
 				$sql .= "s.start_time >= DATE_FORMAT(NOW(), '%Y-%m-01')";
 				break;
+			case 'custom':
+				// Use prepared statement for custom dates
+				$sql .= $wpdb->prepare( 's.start_time >= %s AND s.start_time <= DATE_ADD(%s, INTERVAL 1 DAY)', $start_date, $end_date );
+				break;
 			case 'last7days':
 			default:
 				$sql .= 's.start_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)';
 				break;
 		}
 
+		// Add visitor date filter based on same period
+		$visitor_date_filter = '';
+		switch ( $period ) {
+			case 'today':
+				$visitor_date_filter = ' AND v.last_visit >= CURDATE()';
+				break;
+			case 'yesterday':
+				$visitor_date_filter = ' AND v.last_visit >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND v.last_visit < CURDATE()';
+				break;
+			case 'last30days':
+				$visitor_date_filter = ' AND v.last_visit >= DATE_SUB(NOW(), INTERVAL 30 DAY)';
+				break;
+			case 'thismonth':
+				$visitor_date_filter = " AND v.last_visit >= DATE_FORMAT(NOW(), '%Y-%m-01')";
+				break;
+			case 'custom':
+				$visitor_date_filter = $wpdb->prepare( ' AND v.last_visit >= %s AND v.last_visit <= DATE_ADD(%s, INTERVAL 1 DAY)', $start_date, $end_date );
+				break;
+			case 'last7days':
+			default:
+				$visitor_date_filter = ' AND v.last_visit >= DATE_SUB(NOW(), INTERVAL 7 DAY)';
+				break;
+		}
+
+
 		$sql .= "
 		LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-		WHERE v.last_visit >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+	WHERE 1=1";
+		$sql .= $visitor_date_filter;
+		$sql .= "
 		GROUP BY v.id, v.country_name, v.country, v.device_type, v.last_visit
 		HAVING session_count > 0
 		ORDER BY session_count DESC, total_duration DESC
-		LIMIT 10";
+		LIMIT 100";
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL built from whitelisted period values only, no user input interpolated
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL built from whitelisted period values only, custom dates use $wpdb->prepare(), no user input interpolated
 		$results = $wpdb->get_results( $sql );
+
+		// Debug: Check sessions table for user_id values
+		$debug_manager = $this->core->get_debug_manager();
+		if ( $debug_manager->is_php_debug_enabled() ) {
+			$debug_sessions = $wpdb->get_results( "SELECT visitor_id, user_id, start_time FROM {$wpdb->prefix}optibehavior_sessions WHERE visitor_id LIKE 'visitor_1764698224486%' ORDER BY start_time DESC LIMIT 3" );
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log, WordPress.PHP.DevelopmentFunctions.error_log_print_r -- Debug logging controlled by settings
+			error_log( 'Sessions for hamdo visitor: ' . print_r( $debug_sessions, true ) );
+
+			// Debug: Log the SQL query and first result
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+			error_log( 'Top Users SQL: ' . $sql );
+			if ( ! empty( $results ) ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+				error_log( 'First result username: ' . ( isset( $results[0]->username ) ? $results[0]->username : 'NULL' ) );
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+				error_log( 'First result visitor_id: ' . $results[0]->visitor_id );
+			}
+		}
 
 		// Format the results for frontend consumption with correct field names
 		$formatted_results = array();
@@ -993,13 +1056,24 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				}
 			}
 
-			// Create visitor short ID for display
-			$visitor_short = substr( $row->visitor_id, 0, 8 ) . '...';
+			// Create visitor display - show username for logged-in users, visitor ID otherwise
+			// Get username for logged-in users
+		$username = null;
+		if ( ! empty( $row->user_id ) && $row->user_id > 0 ) {
+			$user = get_user_by( 'id', $row->user_id );
+			if ( $user ) {
+				$username = $user->display_name;
+			}
+		}
+		$visitor_short = ! empty( $username ) ? $username : substr( $row->visitor_id, 0, 8 ) . '...';
 
 			$formatted_results[] = array(
 				'rank'              => $index + 1,
 				'visitor_id'        => $row->visitor_id,
 				'visitor_short'     => $visitor_short,
+				'display_name'      => $username,
+				'user_id'           => ! empty( $row->user_id ) ? intval( $row->user_id ) : null,
+				'profile_url'       => ! empty( $username ) ? admin_url( 'user-edit.php?user_id=' . $row->user_id ) : '',
 				'country'           => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
 				'country_name'      => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
 				'country_code'      => ( $row->country ? strtoupper($row->country) : 'UN' ),
@@ -1020,6 +1094,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			);
 		}
 
+		if ( $debug_manager->is_php_debug_enabled() ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+			error_log( 'Formatted results count: ' . count( $formatted_results ) );
+			if ( ! empty( $formatted_results ) ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+				error_log( 'First formatted result visitor_short: ' . $formatted_results[0]['visitor_short'] );
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+				error_log( 'First formatted result display_name: ' . ( $formatted_results[0]['display_name'] ?? 'NULL' ) );
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
+				error_log( 'First formatted result user_id: ' . ( $formatted_results[0]['user_id'] ?? 'NULL' ) );
+			}
+		}
 		wp_send_json_success( array( 'items' => $formatted_results ) );
 	}
 
@@ -1569,6 +1655,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'device_type'  => isset( $data['device']['deviceType'] ) ? $data['device']['deviceType'] : 'unknown',
 			'browser'      => isset( $data['device']['browser'] ) ? $data['device']['browser'] : 'unknown',
 			'os'           => isset( $data['device']['os'] ) ? $data['device']['os'] : 'unknown',
+			'screen_width' => isset( $data['screen_width'] ) ? intval( $data['screen_width'] ) : null,
+			'screen_height' => isset( $data['screen_height'] ) ? intval( $data['screen_height'] ) : null,
 			'country'      => $country,
 			'country_name' => $country_name,
 			'region'       => $region,
@@ -1583,12 +1671,17 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		) );
 
 		if ( $existing_visitor ) {
-			// Update existing visitor with location data if available
+			// Update existing visitor with device and location data
 			$update_data = array(
-				'last_visit'   => current_time( 'mysql' ),
-				'visit_count'  => $existing_visitor->visit_count + 1,
+				'last_visit'    => current_time( 'mysql' ),
+				'visit_count'   => $existing_visitor->visit_count + 1,
+				'device_type'   => isset( $data['device']['deviceType'] ) ? $data['device']['deviceType'] : 'unknown',
+				'browser'       => isset( $data['device']['browser'] ) ? $data['device']['browser'] : 'unknown',
+				'os'            => isset( $data['device']['os'] ) ? $data['device']['os'] : 'unknown',
+				'screen_width'  => isset( $data['screen_width'] ) ? intval( $data['screen_width'] ) : null,
+				'screen_height' => isset( $data['screen_height'] ) ? intval( $data['screen_height'] ) : null,
 			);
-			$update_format = array( '%s', '%d' );
+			$update_format = array( '%s', '%d', '%s', '%s', '%s', '%d', '%d' );
 
 			// Add location data to update if available
 			if ( $country ) {
@@ -1612,7 +1705,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			$wpdb->insert(
 				"{$wpdb->prefix}optibehavior_visitors",
 				$visitor_data,
-				array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+				array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' )
 			);
 		}
 
@@ -1640,19 +1733,24 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			$debug_manager->log( 'Session updated (existing session): ' . $session_id, 'debug', 'ajax' );
 		} else {
 			// Insert new session
+			// Capture WordPress user ID if user is logged in
+			$user_id = is_user_logged_in() ? get_current_user_id() : null;
+
 			$session_data = array(
 				'id'         => $session_id,
 				'visitor_id' => $visitor_id,
+				'user_id'    => $user_id,
 				'start_time' => current_time( 'mysql' ),
 				'referrer'   => isset( $data['referrer'] ) ? $data['referrer'] : '',
 				'entry_page' => $session_url,
 				'ip'         => $this->get_client_ip(),
+				'is_bounce'  => 1,
 			);
 
 			$wpdb->insert(
 				"{$wpdb->prefix}optibehavior_sessions",
 				$session_data,
-				array( '%s', '%s', '%s', '%s', '%s', '%s' )
+				array( '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d' )
 			);
 			$debug_manager->log( 'New session created: ' . $session_id, 'debug', 'ajax' );
 		}
@@ -1730,6 +1828,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 			// Handle click events for heatmaps
 			if ( $event['type'] === 'click' && isset( $event['data']['x'], $event['data']['y'] ) ) {
+				// A click indicates engagement - session is not a bounce
+				$wpdb->update(
+					"{$wpdb->prefix}optibehavior_sessions",
+					array( 'is_bounce' => 0 ),
+					array( 'id' => $session_id ),
+					array( '%d' ),
+					array( '%s' )
+				);
+				$debug_manager->log( 'Bounce status updated to 0 due to click engagement for session: ' . $session_id, 'debug', 'ajax' );
+
 				$current_url = isset( $event['data']['url'] ) ? $event['data']['url'] : ( isset( $data['url'] ) ? $data['url'] : '' );
 				if ( empty( $current_url ) ) {
 					$current_url = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
@@ -1842,6 +1950,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 						$scroll_depth = min( 100, ( $scroll_position / $event['data']['scrollHeight'] ) * 100 );
 					}
 
+					// If user scrolled more than 25%, consider it engagement - not a bounce
+					if ( $scroll_depth > 25 ) {
+						$wpdb->update(
+							"{$wpdb->prefix}optibehavior_sessions",
+							array( 'is_bounce' => 0 ),
+							array( 'id' => $session_id ),
+							array( '%d' ),
+							array( '%s' )
+						);
+						$debug_manager->log( 'Bounce status updated to 0 due to scroll engagement (' . intval( $scroll_depth ) . '%) for session: ' . $session_id, 'debug', 'ajax' );
+					}
+
 					// Update the pageview record with the latest scroll depth
 					$wpdb->update(
 						"{$wpdb->prefix}optibehavior_pageviews",
@@ -1895,9 +2015,19 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 					$session_id
 				) );
 
-				// It's a bounce if only one page was viewed
-				if ( $pageview_count <= 1 ) {
+				// It's a bounce if only one page was viewed AND no prior engagement was detected
+				// Don't override is_bounce = 0 that was set by scroll/click handlers
+				// First, check current bounce status to preserve engagement flags
+				$current_bounce = $wpdb->get_var( $wpdb->prepare(
+					"SELECT is_bounce FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+					$session_id
+				) );
+
+				if ( $pageview_count <= 1 && intval( $current_bounce ) !== 0 ) {
 					$is_bounce = 1;
+				} else if ( intval( $current_bounce ) === 0 ) {
+					// Preserve engagement flag - user scrolled > 25% or clicked
+					$is_bounce = 0;
 				}
 
 				// Update session duration and bounce status
@@ -2264,6 +2394,98 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				),
 			) );
 		}
+	}
+
+	/**
+	 * AJAX handler for heartbeat updates (session duration and scroll depth)
+	 *
+	 * @since 1.0.6.7
+	 */
+	public function ajax_heartbeat() {
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'AJAX request received: opti_behavior_heatmap_heartbeat', 'debug', 'ajax' );
+
+		// Verify nonce for security
+		if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'opti_behavior_heatmap_nonce' ) ) {
+			$debug_manager->log( 'Heartbeat request failed: invalid nonce', 'warning', 'ajax' );
+			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
+		}
+
+		global $wpdb;
+
+		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+		$visitor_id = isset( $_POST['visitor_id'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_id'] ) ) : '';
+		$url        = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
+		$title      = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
+		$duration   = isset( $_POST['duration'] ) ? intval( $_POST['duration'] ) : 0;
+		$scroll_depth = isset( $_POST['scroll_depth'] ) ? intval( $_POST['scroll_depth'] ) : 0;
+
+		if ( empty( $session_id ) || empty( $visitor_id ) ) {
+			$debug_manager->log( 'Heartbeat request failed: missing session_id or visitor_id', 'warning', 'ajax' );
+			wp_send_json_error( __( 'Invalid session', 'opti-behavior' ) );
+		}
+
+		$debug_manager->log( "Heartbeat update - Session: $session_id, Duration: {$duration}s, Scroll: {$scroll_depth}%", 'info', 'ajax' );
+
+		// Ensure session exists before updating
+		$session_exists = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+			$session_id
+		) );
+
+		if ( ! $session_exists ) {
+			// Session doesn't exist yet, create it using ensure_session_exists
+			$this->ensure_session_exists( $session_id, $visitor_id, $url, '', null, null );
+		}
+
+		// Update session duration and end_time
+		$update_data = array(
+			'end_time' => current_time( 'mysql' ),
+			'duration' => $duration,
+		);
+		$format_array = array( '%s', '%d' );
+
+		// If user scrolled more than 25%, consider it engagement - not a bounce
+		if ( $scroll_depth > 25 ) {
+			$update_data['is_bounce'] = 0;
+			$format_array[] = '%d';
+			$debug_manager->log( 'Bounce status updated to 0 due to scroll engagement (' . intval( $scroll_depth ) . '%) in heartbeat for session: ' . $session_id, 'debug', 'ajax' );
+		}
+
+		$result = $wpdb->update(
+			"{$wpdb->prefix}optibehavior_sessions",
+			$update_data,
+			array( 'id' => $session_id ),
+			$format_array,
+			array( '%s' )
+		);
+
+		$debug_manager->log( "Session update result: " . ($result !== false ? 'success' : 'failed') . ", rows affected: " . ($result ? $result : '0'), 'info', 'ajax' );
+
+		// Update scroll depth in pageviews table
+		$analytics = $this->core->get_analytics();
+		$page_id   = $analytics->get_or_create_page_id( $url, $title );
+
+		// Ensure pageview exists before updating scroll depth
+		$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title );
+
+		$scroll_result = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$wpdb->prefix}optibehavior_pageviews
+			 SET scroll_depth = GREATEST(scroll_depth, %d)
+			 WHERE session_id = %s AND page_id = %d",
+			$scroll_depth,
+			$session_id,
+			$page_id
+		) );
+
+		$debug_manager->log( "Scroll depth update result: rows affected: " . $wpdb->rows_affected, 'info', 'ajax' );
+		$debug_manager->log( "Heartbeat completed - Session duration: {$duration}s, Scroll depth: {$scroll_depth}%", 'info', 'ajax' );
+
+		wp_send_json_success( array(
+			'status' => 'updated',
+			'duration' => $duration,
+			'scroll_depth' => $scroll_depth,
+		) );
 	}
 
 }

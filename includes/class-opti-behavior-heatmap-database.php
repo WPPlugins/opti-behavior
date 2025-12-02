@@ -413,7 +413,7 @@ class Opti_Behavior_Heatmap_Database {
 			duration     int(10)     UNSIGNED DEFAULT 0,
 			page_views   int(5)      UNSIGNED DEFAULT 0,
 			events_count int(10)     UNSIGNED DEFAULT 0,
-			is_bounce    tinyint(1)           DEFAULT 0,
+			is_bounce    tinyint(1)           DEFAULT 1,
 			referrer     text                 DEFAULT NULL,
 			utm_source   varchar(100)         DEFAULT NULL,
 			utm_medium   varchar(100)         DEFAULT NULL,

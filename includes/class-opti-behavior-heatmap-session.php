@@ -155,12 +155,13 @@ class Opti_Behavior_Heatmap_Session {
 				'utm_campaign' => isset( $data['utm_campaign'] ) ? $data['utm_campaign'] : '',
 				'entry_page'   => isset( $data['entry_page'] ) ? $data['entry_page'] : '',
 				'ip'           => $this->get_client_ip(),
+				'is_bounce'    => 1,
 			);
 
 			$wpdb->insert(
 				"{$wpdb->prefix}optibehavior_sessions",
 				$session_data,
-				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 			);
 		}
 	}

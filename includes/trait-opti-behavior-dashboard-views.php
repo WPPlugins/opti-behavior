@@ -276,7 +276,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                     <div class="optibehavior-empty-state is-visible">
                                         <svg viewBox='0 0 24 24' fill='none' stroke='#9ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 3h14a2 2 0 0 1 2 2v14l-4-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/></svg>
                                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No page views yet', 'opti-behavior' ); ?></div>
-                                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Once visitors view pages, you\'ll see them here.', 'opti-behavior' ); ?></div>
+                                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'Once visitors view pages, you will see them here.', 'opti-behavior' ); ?></div>
                                     </div>
                                 <?php else : ?>
                                     <?php foreach ( $dashboard_data['charts']['top_pages'] as $page ) : ?>

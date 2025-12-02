@@ -69,6 +69,13 @@
         this.isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         this.lastSendTime = Date.now();
         this.sendTimer = null;
+        this.sessionStartTime = Date.now();
+        this.maxScrollDepth = 0;
+        this.heartbeatTimer = null;
+        this.lastScrollUpdate = 0;
+        // Store session and visitor IDs in memory for reliable access
+        this.sessionId = null;
+        this.visitorId = null;
     }
     
     /**
@@ -86,19 +93,31 @@
     HeatmapTracker.prototype.start = function() {
         console.log('[Heatmap] start() called');
 
+        // Send initial page view event immediately to create session
+        this.sendPageView();
+
         // Attach click event listener
         document.addEventListener('click', this.handleClick.bind(this), true);
 
         // Attach outbound link click tracker
         document.addEventListener('click', this.handleOutboundClick.bind(this), true);
 
+        // Attach scroll event listener for scroll depth tracking
+        window.addEventListener('scroll', this.handleScroll.bind(this), { passive: true });
+
+        // Calculate initial scroll depth
+        this.updateScrollDepth();
+
         // Start periodic send timer
         this.startSendTimer();
 
-        // Send data before page unload
-        window.addEventListener('beforeunload', this.sendData.bind(this, true));
+        // Start heartbeat timer to update session duration and scroll depth
+        this.startHeartbeat();
 
-        console.log('[Heatmap] Click tracking started');
+        // Send data before page unload
+        window.addEventListener('beforeunload', this.sendSessionEnd.bind(this));
+
+        console.log('[Heatmap] Tracking started (clicks, scroll, duration)');
     };
     
     HeatmapTracker.prototype.handleClick = function(event) {
@@ -267,18 +286,120 @@
         }
     };
 
+    HeatmapTracker.prototype.handleScroll = function() {
+        this.updateScrollDepth();
+    };
+
+    HeatmapTracker.prototype.updateScrollDepth = function() {
+        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+        const windowHeight = window.innerHeight;
+        const documentHeight = Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight
+        );
+
+        const currentScrollDepth = Math.min(100, Math.round(
+            ((scrollTop + windowHeight) / documentHeight) * 100
+        ));
+
+        if (currentScrollDepth > this.maxScrollDepth) {
+            this.maxScrollDepth = currentScrollDepth;
+            console.log('[Heatmap] Max scroll depth updated:', this.maxScrollDepth + '%');
+        }
+    };
+
     HeatmapTracker.prototype.startSendTimer = function() {
         // Clear existing timer
         if (this.sendTimer) {
             clearInterval(this.sendTimer);
         }
-        
+
         // Start new timer
         this.sendTimer = setInterval(function() {
             if (this.eventQueue.length > 0) {
                 this.sendData(false);
             }
         }.bind(this), this.config.ajax_interval);
+    };
+
+    HeatmapTracker.prototype.startHeartbeat = function() {
+        // Clear existing timer
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+        }
+
+        // Send heartbeat every 5 seconds to update session duration and scroll depth
+        this.heartbeatTimer = setInterval(function() {
+            this.sendHeartbeat();
+        }.bind(this), 5000); // 5 seconds
+    };
+
+    HeatmapTracker.prototype.sendHeartbeat = function() {
+        const sessionDuration = Math.round((Date.now() - this.sessionStartTime) / 1000);
+
+        // Use stored IDs instead of reading cookies
+        if (!this.sessionId || !this.visitorId) {
+            console.log('[Heatmap] Heartbeat skipped - no session/visitor ID');
+            return;
+        }
+
+        const sessionId = this.sessionId;
+        const visitorId = this.visitorId;
+
+        const formData = new FormData();
+        formData.append('action', 'opti_behavior_heatmap_heartbeat');
+        formData.append('nonce', this.config.nonce);
+        formData.append('session_id', sessionId);
+        formData.append('visitor_id', visitorId);
+        formData.append('url', window.location.href);
+        formData.append('title', document.title);
+        formData.append('duration', sessionDuration);
+        formData.append('scroll_depth', this.maxScrollDepth);
+
+        console.log('[Heatmap] Sending heartbeat - Duration:', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
+
+        fetch(this.config.ajax_url, {
+            method: 'POST',
+            body: formData,
+            mode: 'same-origin',
+            cache: 'no-cache',
+            keepalive: true
+        }).then(function(response) {
+            return response.json();
+        }).then(function(data) {
+            console.log('[Heatmap] Heartbeat response:', data);
+        }).catch(function(error) {
+            console.error('[Heatmap] Heartbeat error:', error);
+        });
+    };
+
+    HeatmapTracker.prototype.sendSessionEnd = function() {
+        const sessionDuration = Math.round((Date.now() - this.sessionStartTime) / 1000);
+
+        // Use stored IDs instead of reading cookies
+        if (!this.sessionId || !this.visitorId) {
+            return;
+        }
+
+        const sessionId = this.sessionId;
+        const visitorId = this.visitorId;
+
+        const formData = new FormData();
+        formData.append('action', 'opti_behavior_heatmap_heartbeat');
+        formData.append('nonce', this.config.nonce);
+        formData.append('session_id', sessionId);
+        formData.append('visitor_id', visitorId);
+        formData.append('url', window.location.href);
+        formData.append('title', document.title);
+        formData.append('duration', sessionDuration);
+        formData.append('scroll_depth', this.maxScrollDepth);
+
+        console.log('[Heatmap] Session end - Duration:', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
+
+        // Use sendBeacon for reliable delivery on page unload
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon(this.config.ajax_url, formData);
+        }
     };
     
     HeatmapTracker.prototype.sendData = function(isUnload) {
@@ -407,6 +528,166 @@
             });
         }
     };
-    
+
+    /**
+     * Send initial page view to create session immediately on page load
+     * This ensures sessions are tracked even if user doesn't click anything
+     */
+    /**
+     * Detect browser from user agent
+     */
+    HeatmapTracker.prototype.detectBrowser = function(userAgent) {
+        if (!userAgent) return 'unknown';
+
+        if (userAgent.indexOf('Edg') > -1) return 'Edge';
+        if (userAgent.indexOf('Chrome') > -1 && userAgent.indexOf('Edg') === -1) return 'Chrome';
+        if (userAgent.indexOf('Safari') > -1 && userAgent.indexOf('Chrome') === -1) return 'Safari';
+        if (userAgent.indexOf('Firefox') > -1) return 'Firefox';
+        if (userAgent.indexOf('MSIE') > -1 || userAgent.indexOf('Trident') > -1) return 'Internet Explorer';
+        if (userAgent.indexOf('Opera') > -1 || userAgent.indexOf('OPR') > -1) return 'Opera';
+
+        return 'unknown';
+    };
+
+    /**
+     * Detect operating system from user agent
+     */
+    HeatmapTracker.prototype.detectOS = function(userAgent) {
+        if (!userAgent) return 'unknown';
+
+        if (userAgent.indexOf('Win') > -1) return 'Windows';
+        if (userAgent.indexOf('Mac') > -1 && userAgent.indexOf('iPhone') === -1 && userAgent.indexOf('iPad') === -1) return 'macOS';
+        if (userAgent.indexOf('Linux') > -1 && userAgent.indexOf('Android') === -1) return 'Linux';
+        if (userAgent.indexOf('Android') > -1) return 'Android';
+        if (userAgent.indexOf('iPhone') > -1 || userAgent.indexOf('iPad') > -1) return 'iOS';
+
+        return 'unknown';
+    };
+
+    /**
+     * Detect device type from user agent and screen width
+     */
+    HeatmapTracker.prototype.detectDeviceType = function(userAgent, screenWidth) {
+        if (!userAgent) return 'unknown';
+
+        // Check for mobile indicators in user agent
+        const mobileKeywords = ['Mobile', 'Android', 'iPhone', 'iPad', 'iPod', 'BlackBerry', 'IEMobile', 'Opera Mini'];
+        const isMobileUA = mobileKeywords.some(function(keyword) {
+            return userAgent.indexOf(keyword) > -1;
+        });
+
+        // Check for tablet indicators
+        const isTablet = userAgent.indexOf('iPad') > -1 ||
+                        (userAgent.indexOf('Android') > -1 && userAgent.indexOf('Mobile') === -1);
+
+        if (isTablet) return 'tablet';
+        if (isMobileUA) return 'mobile';
+
+        // Fallback to screen width detection
+        if (screenWidth <= 768) return 'mobile';
+        if (screenWidth <= 1024) return 'tablet';
+
+        return 'desktop';
+    };
+
+    HeatmapTracker.prototype.sendPageView = function() {
+        console.log('[Heatmap] sendPageView() called - creating session');
+
+        // Get session ID from cookie (short-lived, per session)
+        let sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
+
+        // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
+        // Fallback to cookie for backwards compatibility
+        let visitorId = null;
+        try {
+            visitorId = localStorage.getItem('optibehavior_vid') || this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+        } catch (e) {
+            // localStorage not available (privacy mode, old browsers), fallback to cookie
+            visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+        }
+
+        const trackingConfig = window.optiBehaviorHeatmapConfig || this.config;
+
+        // Generate IDs if they don't exist
+        if (!sessionId) {
+            sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+            document.cookie = 'optibehavior_sid=' + sessionId + '; path=/; max-age=1800; SameSite=Lax'; // 30 min
+        }
+        if (!visitorId) {
+            visitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+            // Store visitor ID in localStorage (immune to bounce tracker protection)
+            try {
+                localStorage.setItem('optibehavior_vid', visitorId);
+            } catch (e) {
+                // localStorage not available, fallback to cookie
+                document.cookie = 'optibehavior_vid=' + visitorId + '; path=/; max-age=31536000; SameSite=Lax'; // 1 year
+            }
+        }
+
+        // Store IDs in memory for reliable access throughout the session
+        this.sessionId = sessionId;
+        this.visitorId = visitorId;
+
+        console.log('[Heatmap] Page view - Session ID:', sessionId);
+        console.log('[Heatmap] Page view - Visitor ID:', visitorId);
+
+        // Detect device information
+        const userAgent = navigator.userAgent;
+        const screenWidth = window.screen.width;
+        const browser = this.detectBrowser(userAgent);
+        const os = this.detectOS(userAgent);
+        const deviceType = this.detectDeviceType(userAgent, screenWidth);
+
+        console.log('[Heatmap] Device info - Browser:', browser, 'OS:', os, 'Type:', deviceType);
+
+        // Build the data object matching server's expected format
+        const data = {
+            action: 'session_start',
+            sessionId: sessionId,
+            visitorId: visitorId,
+            url: window.location.href,
+            title: document.title,
+            userAgent: userAgent,
+            language: navigator.language || navigator.userLanguage || '',
+            screen_width: screenWidth,
+            screen_height: window.screen.height,
+            referrer: document.referrer || trackingConfig.referrer || '',
+            utm_source: trackingConfig.utm_source || '',
+            utm_medium: trackingConfig.utm_medium || '',
+            utm_campaign: trackingConfig.utm_campaign || '',
+            utm_term: trackingConfig.utm_term || '',
+            utm_content: trackingConfig.utm_content || '',
+            entry_page: window.location.href,
+            device: {
+                browser: browser,
+                os: os,
+                deviceType: deviceType
+            }
+        };
+
+        // Prepare form data
+        const formData = new FormData();
+        formData.append('action', 'opti_behavior_heatmap_record');
+        formData.append('nonce', this.config.nonce);
+        formData.append('data', JSON.stringify(data));
+
+        console.log('[Heatmap] Sending initial session start:', data);
+
+        // Send page view data immediately
+        fetch(this.config.ajax_url, {
+            method: 'POST',
+            body: formData,
+            mode: 'same-origin',
+            cache: 'no-cache'
+        }).then(function(response) {
+            console.log('[Heatmap] Session start response status:', response.status);
+            return response.json();
+        }).then(function(responseData) {
+            console.log('[Heatmap] Session start response data:', responseData);
+        }).catch(function(error) {
+            console.error('[Heatmap] Session start error:', error);
+        });
+    };
+
 })();
 

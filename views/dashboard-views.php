@@ -71,29 +71,29 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_header' ) ) {
 		?>
 		<div class="dashboard-header">
 			<div class="dashboard-title-section">
-				<h1 class="dashboard-title">📊 Analytics Dashboard</h1>
+				<h1 class="dashboard-title"><?php echo esc_html__( '📊 Analytics Dashboard', 'opti-behavior' ); ?></h1>
 				<div class="dashboard-subtitle">
-					<span class="subtitle-text">Real-time insights and user behavior analytics</span>
+					<span class="subtitle-text"><?php echo esc_html__( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
 				</div>
 			</div>
 			<div class="dashboard-controls">
 				<select class="period-selector" id="dashboard-period">
-					<option value="today" <?php selected( $period, 'today' ); ?>>Today</option>
-					<option value="yesterday" <?php selected( $period, 'yesterday' ); ?>>Yesterday</option>
-					<option value="last7days" <?php selected( $period, 'last7days' ); ?>>Last 7 Days</option>
-					<option value="last30days" <?php selected( $period, 'last30days' ); ?>>Last 30 Days</option>
-					<option value="thismonth" <?php selected( $period, 'thismonth' ); ?>>This Month</option>
-					<option value="custom" <?php selected( $period, 'custom' ); ?>>Custom Range</option>
+					<option value="today" <?php selected( $period, 'today' ); ?>><?php echo esc_html__( 'Today', 'opti-behavior' ); ?></option>
+					<option value="yesterday" <?php selected( $period, 'yesterday' ); ?>><?php echo esc_html__( 'Yesterday', 'opti-behavior' ); ?></option>
+					<option value="last7days" <?php selected( $period, 'last7days' ); ?>><?php echo esc_html__( 'Last 7 Days', 'opti-behavior' ); ?></option>
+					<option value="last30days" <?php selected( $period, 'last30days' ); ?>><?php echo esc_html__( 'Last 30 Days', 'opti-behavior' ); ?></option>
+					<option value="thismonth" <?php selected( $period, 'thismonth' ); ?>><?php echo esc_html__( 'This Month', 'opti-behavior' ); ?></option>
+					<option value="custom" <?php selected( $period, 'custom' ); ?>><?php echo esc_html__( 'Custom Range', 'opti-behavior' ); ?></option>
 				</select>
 				<input type="date" id="start-date" value="<?php echo esc_attr( $start_val ); ?>" />
 				<input type="date" id="end-date" value="<?php echo esc_attr( $end_val ); ?>" />
 				<button class="refresh-btn" id="apply-range">
 					<span class="refresh-icon">📅</span>
-					Apply
+					<?php echo esc_html__( 'Apply', 'opti-behavior' ); ?>
 				</button>
 				<button class="refresh-btn" id="refresh-dashboard">
 					<span class="refresh-icon">🔄</span>
-					Refresh
+					<?php echo esc_html__( 'Refresh', 'opti-behavior' ); ?>
 				</button>
 			</div>
 		</div>
@@ -113,7 +113,8 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 	function opti_behavior_views_render_dashboard_stats( $self, $stats, $changes ) {
 		$fmt = function ( $delta ) {
 			$sign = ( $delta > 0 ? '+' : ( $delta < 0 ? '' : '' ) );
-			return $sign . (int) round( $delta ) . '% vs last period';
+			/* translators: %s: percentage change value with sign */
+			return sprintf( esc_html__( '%s%% vs last period', 'opti-behavior' ), $sign . (int) round( $delta ) );
 		};
 		$cls = function ( $delta ) {
 			return $delta > 0 ? 'positive' : ( $delta < 0 ? 'negative' : 'neutral' );
@@ -124,7 +125,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 				<div class="stat-icon">👥</div>
 				<div class="stat-content">
 					<div class="stat-value"><?php echo esc_html( $stats['visitors'] ); ?></div>
-					<div class="stat-label">Visitors</div>
+					<div class="stat-label"><?php echo esc_html__( 'Visitors', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['visitors'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['visitors'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -132,7 +133,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 				<div class="stat-icon">🔗</div>
 				<div class="stat-content">
 					<div class="stat-value"><?php echo esc_html( $stats['sessions'] ); ?></div>
-					<div class="stat-label">Sessions</div>
+					<div class="stat-label"><?php echo esc_html__( 'Sessions', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['sessions'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['sessions'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -140,7 +141,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 				<div class="stat-icon">📄</div>
 				<div class="stat-content">
 					<div class="stat-value"><?php echo esc_html( $stats['pageviews'] ); ?></div>
-					<div class="stat-label">Page Views</div>
+					<div class="stat-label"><?php echo esc_html__( 'Page Views', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['pageviews'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['pageviews'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -153,7 +154,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 						echo esc_html( sprintf( '%d:%02d', floor( $t / 60 ), $t % 60 ) );
 						?>
 					</div>
-					<div class="stat-label">Avg. Session Time</div>
+					<div class="stat-label"><?php echo esc_html__( 'Avg. Session Time', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['avg_session_time'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['avg_session_time'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -161,7 +162,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 				<div class="stat-icon">📜</div>
 				<div class="stat-content">
 					<div class="stat-value"><?php echo esc_html( $stats['avg_scroll_depth'] ); ?>%</div>
-					<div class="stat-label">Avg. Scroll Depth</div>
+					<div class="stat-label"><?php echo esc_html__( 'Avg. Scroll Depth', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['avg_scroll_depth'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['avg_scroll_depth'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -169,7 +170,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 				<div class="stat-icon">📊</div>
 				<div class="stat-content">
 					<div class="stat-value"><?php echo esc_html( $stats['bounce_rate'] ); ?>%</div>
-					<div class="stat-label">Bounce Rate</div>
+					<div class="stat-label"><?php echo esc_html__( 'Bounce Rate', 'opti-behavior' ); ?></div>
 					<div class="stat-change <?php echo esc_attr( $cls( $changes['bounce_rate'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['bounce_rate'] ?? 0 ) ); ?></div>
 				</div>
 			</div>
@@ -195,7 +196,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 					<div class="widget-header">
 						<h3 class="widget-title">
 							<span class="widget-icon">📈</span>
-							Traffic Overview
+							<?php echo esc_html__( 'Traffic Overview', 'opti-behavior' ); ?>
 						</h3>
 					</div>
 					<div class="widget-content">
@@ -206,7 +207,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 				<div id="browsers-widget" class="dashboard-widget browsers-widget">
 					<?php opti_behavior_render_widget_loading(); ?>
 					<div class="widget-header">
-						<h3 class="widget-title"><span class="widget-icon">🧭</span> Browsers</h3>
+						<h3 class="widget-title"><span class="widget-icon">🧭</span> <?php echo esc_html__( 'Browsers', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content compact">
 						<canvas id="browsers-chart"></canvas>
@@ -216,7 +217,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 				<div id="device-types-widget" class="dashboard-widget device-widget">
 					<?php opti_behavior_render_widget_loading(); ?>
 					<div class="widget-header">
-						<h3 class="widget-title"><span class="widget-icon">📱</span> Device Types</h3>
+						<h3 class="widget-title"><span class="widget-icon">📱</span> <?php echo esc_html__( 'Device Types', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content compact">
 						<?php $self->render_device_types_chart(); ?>
@@ -226,7 +227,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 				<div id="operating-systems-widget" class="dashboard-widget os-widget">
 					<?php opti_behavior_render_widget_loading(); ?>
 					<div class="widget-header">
-						<h3 class="widget-title"><span class="widget-icon">💻</span> Operating Systems</h3>
+						<h3 class="widget-title"><span class="widget-icon">💻</span> <?php echo esc_html__( 'Operating Systems', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content compact">
 						<?php $self->render_operating_systems_chart(); ?>
@@ -238,7 +239,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 					<div class="widget-header">
 						<h3 class="widget-title">
 							<span class="widget-icon">🎯</span>
-							User Intent
+							<?php echo esc_html__( 'User Intent', 'opti-behavior' ); ?>
 						</h3>
 					</div>
 					<div class="widget-content compact">
@@ -261,11 +262,11 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 								<tr>
 									<th>#</th>
 									<th><?php echo esc_html__( 'Visitor', 'opti-behavior' ); ?></th>
-									<th title="Average sessions per active day">Daily Freq</th>
-									<th title="Average time per session">Avg Session</th>
+									<th title="Average sessions per active day"><?php echo esc_html__( 'Daily Freq', 'opti-behavior' ); ?></th>
+									<th title="Average time per session"><?php echo esc_html__( 'Avg Session', 'opti-behavior' ); ?></th>
 									<th><?php echo esc_html__( 'Total Time', 'opti-behavior' ); ?></th>
 									<th><?php echo esc_html__( 'Sessions', 'opti-behavior' ); ?></th>
-									<th title="Pages per session">Pages/Sess</th>
+									<th title="Pages per session"><?php echo esc_html__( 'Pages/Sess', 'opti-behavior' ); ?></th>
 									<th><?php echo esc_html__( 'Country', 'opti-behavior' ); ?></th>
 									<th><?php echo esc_html__( 'Last Seen', 'opti-behavior' ); ?></th>
 								</tr>
@@ -286,7 +287,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 				<div id="countries-widget" class="dashboard-widget countries-widget">
 					<?php opti_behavior_render_widget_loading(); ?>
 					<div class="widget-header">
-						<h3 class="widget-title"><span class="widget-icon">🌍</span> Top Countries</h3>
+						<h3 class="widget-title"><span class="widget-icon">🌍</span> <?php echo esc_html__( 'Top Countries', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content compact">
 						<canvas id="countries-chart"></canvas>
@@ -297,8 +298,8 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 					<?php opti_behavior_render_widget_loading(); ?>
 					<div class="widget-header">
 						<h3 class="widget-title">
-							<span class="live-badge" aria-label="Live"><span class="live-dot" aria-hidden="true"></span>Live</span>
-							Real-time Visitors
+							<span class="live-badge" aria-label="Live"><span class="live-dot" aria-hidden="true"></span><?php echo esc_html__( 'Live', 'opti-behavior' ); ?></span>
+							<?php echo esc_html__( 'Real-time Visitors', 'opti-behavior' ); ?>
 							<span class="visitor-count"><?php echo count( $dashboard_data['realtime']['active_visitors'] ); ?></span>
 						</h3>
 					</div>
@@ -314,7 +315,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 									$ip_raw = isset( $visitor['ip'] ) ? (string) $visitor['ip'] : '';
 									$ip_raw = trim( $ip_raw );
 									if ( '' === $ip_raw ) {
-										echo '-';
+										echo esc_html__( '—', 'opti-behavior' );
 									} elseif ( false !== strpos( $ip_raw, ':' ) ) {
 										$start = substr( $ip_raw, 0, 7 );
 										$end   = substr( $ip_raw, -7 );
@@ -330,8 +331,8 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 							<?php if ( empty( $dashboard_data['realtime']['active_visitors'] ) ) : ?>
 							<div class="optibehavior-empty-state is-visible">
 								<svg viewBox='0 0 24 24' fill='none' stroke='#9ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M16 11a4 4 0 1 0-8 0'/><path d='M3 21a7 7 0 0 1 18 0'/></svg>
-								<div class="optibehavior-empty-title">No active visitors right now</div>
-								<div class="optibehavior-empty-sub">Traffic updates in real-time.</div>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No active visitors right now', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Traffic updates in real-time.', 'opti-behavior' ); ?></div>
 							</div>
 							<?php endif; ?>
 						</div>
@@ -340,7 +341,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 
 				<div class="dashboard-widget realtime-map-widget">
 					<div class="widget-header">
-						<h3 class="widget-title"><span class="widget-icon">🗺️</span> Real-time Visitor Map</h3>
+						<h3 class="widget-title"><span class="widget-icon">🗺️</span> <?php echo esc_html__( 'Real-time Visitor Map', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content">
 						<div id="realtime-map" class="realtime-map" aria-label="Interactive world map of live visitors"></div>
@@ -355,7 +356,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
                             <span class="widget-icon" aria-hidden="true">
                                 <svg class="widget-icon-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>
                             </span>
-                            Top Pages
+                            <?php echo esc_html__( 'Top Pages', 'opti-behavior' ); ?>
                         </h3>
                     </div>
                     <div class="widget-content">
@@ -363,8 +364,8 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
                             <?php if ( empty( $dashboard_data['charts']['top_pages'] ) ) : ?>
                                 <div class="optibehavior-empty-state is-visible">
                                     <svg viewBox='0 0 24 24' fill='none' stroke='#9ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 3h14a2 2 0 0 1 2 2v14l-4-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/></svg>
-                                    <div class="optibehavior-empty-title">No page views yet</div>
-                                    <div class="optibehavior-empty-sub">Once visitors view pages, you’ll see them here.</div>
+                                    <div class="optibehavior-empty-title"><?php echo esc_html__( 'No page views yet', 'opti-behavior' ); ?></div>
+                                    <div class="optibehavior-empty-sub"><?php echo esc_html__( 'Once visitors view pages, you\'ll see them here.', 'opti-behavior' ); ?></div>
                                 </div>
                             <?php else : ?>
                                 <?php foreach ( $dashboard_data['charts']['top_pages'] as $page ) : ?>
@@ -402,11 +403,11 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
                                                 <div class="page-actions">
                                                     <a class="optibehavior-heatmap-btn" target="_blank" href="<?php echo esc_url( $page['pc_heatmap'] ); ?>" aria-label="Open PC heatmap for <?php echo esc_attr( $page_title ); ?>">
                                                         <span class="optibehavior-heatmap-icon" aria-hidden="true">🖥️</span>
-                                                        <span class="optibehavior-heatmap-label">PC</span>
+                                                        <span class="optibehavior-heatmap-label"><?php echo esc_html__( 'PC', 'opti-behavior' ); ?></span>
                                                     </a>
                                                     <a class="optibehavior-heatmap-btn alt" target="_blank" href="<?php echo esc_url( $page['mobile_heatmap'] ); ?>" aria-label="Open Mobile heatmap for <?php echo esc_attr( $page_title ); ?>">
                                                         <span class="optibehavior-heatmap-icon" aria-hidden="true">📱</span>
-                                                        <span class="optibehavior-heatmap-label">Mobile</span>
+                                                        <span class="optibehavior-heatmap-label"><?php echo esc_html__( 'Mobile', 'opti-behavior' ); ?></span>
                                                     </a>
                                                 </div>
                                             </div>
@@ -443,7 +444,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
                 <div id="referrers-widget" class="dashboard-widget referrers-widget">
                     <?php opti_behavior_render_widget_loading(); ?>
                     <div class="widget-header">
-                        <h3 class="widget-title"><span class="widget-icon">🔗</span> Top Referrers</h3>
+                        <h3 class="widget-title"><span class="widget-icon">🔗</span> <?php echo esc_html__( 'Top Referrers', 'opti-behavior' ); ?></h3>
                     </div>
                     <div class="widget-content compact">
                         <canvas id="referrers-chart"></canvas>

@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior
  * Plugin URI:  https://optiuser.com/
  * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
- * Version:     1.0.6
+ * Version:     1.0.7
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.4.10' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.7' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -159,8 +159,8 @@ register_uninstall_hook( __FILE__, 'opti_behavior_heatmap_uninstall' );
 add_filter(
 	'override_load_textdomain',
 	function( $override, $domain, $mofile ) {
-		// Only apply to opti-behavior text domain
-		if ( $domain !== 'opti-behavior' ) {
+		// Only apply to opti-behavior and opti-behavior-pro text domains
+		if ( $domain !== 'opti-behavior' && $domain !== 'opti-behavior-pro' ) {
 			return $override;
 		}
 
@@ -177,6 +177,7 @@ add_filter(
 		$opti_behavior_pages = array(
 			'opti-behavior-analytics',
 			'opti-behavior-heatmaps',
+			'opti-behavior-heatmap-detail',
 			'opti-behavior-settings',
 			'opti-behavior-ai-insights',
 		);
@@ -186,7 +187,18 @@ add_filter(
 			$opti_behavior_pages[] = 'opti-behavior-recordings';
 		}
 
-		if ( ! in_array( $current_page, $opti_behavior_pages, true ) ) {
+		// Check if we're doing an AJAX request for Opti-Behavior
+		$is_opti_behavior_ajax = false;
+		if ( wp_doing_ajax() ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- POST parameter used for action identification only (read-only operation, nonce verified in actual AJAX handlers)
+			$ajax_action = isset( $_POST['action'] ) ? sanitize_text_field( wp_unslash( $_POST['action'] ) ) : '';
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			if ( strpos( $ajax_action, 'opti_behavior' ) === 0 || strpos( $ajax_action, 'optibehavior' ) === 0 ) {
+				$is_opti_behavior_ajax = true;
+			}
+		}
+
+		if ( ! in_array( $current_page, $opti_behavior_pages, true ) && ! $is_opti_behavior_ajax ) {
 			return $override; // Return original for non-plugin pages
 		}
 
@@ -213,13 +225,20 @@ add_filter(
 		}
 
 		// If a non-English language is selected, load the custom .mo file
-		$custom_mofile = dirname( __FILE__ ) . '/languages/opti-behavior-' . $selected_language . '.mo';
+		// Determine the plugin directory based on the domain
+		if ( $domain === 'opti-behavior-pro' ) {
+			$plugin_dir = dirname( __FILE__ ) . '/../opti-behavior-pro';
+		} else {
+			$plugin_dir = dirname( __FILE__ );
+		}
+
+		$custom_mofile = $plugin_dir . '/languages/' . $domain . '-' . $selected_language . '.mo';
 
 		// Get debug manager if available
 		if ( class_exists( 'Opti_Behavior_Heatmap_Core' ) ) {
 			$core = Opti_Behavior_Heatmap_Core::get_instance();
 			$debug_manager = $core->get_debug_manager();
-			$debug_manager->log( 'Override load textdomain. Original: ' . $mofile . ', Custom: ' . $custom_mofile . ' (exists: ' . ( file_exists( $custom_mofile ) ? 'yes' : 'no' ) . ')', 'debug', 'i18n' );
+			$debug_manager->log( 'Override load textdomain. Domain: ' . $domain . ', Original: ' . $mofile . ', Custom: ' . $custom_mofile . ' (exists: ' . ( file_exists( $custom_mofile ) ? 'yes' : 'no' ) . ')', 'debug', 'i18n' );
 		}
 
 		if ( file_exists( $custom_mofile ) ) {
@@ -235,10 +254,17 @@ add_filter(
 				if ( class_exists( 'Opti_Behavior_Heatmap_Core' ) ) {
 					$core = Opti_Behavior_Heatmap_Core::get_instance();
 					$debug_manager = $core->get_debug_manager();
-					$debug_manager->log( 'Successfully loaded custom .mo file with ' . count( $mo->entries ) . ' translations', 'info', 'i18n' );
+					$debug_manager->log( 'Successfully loaded custom .mo file for domain "' . $domain . '" with ' . count( $mo->entries ) . ' translations', 'info', 'i18n' );
 				}
 
 				return true; // Tell WordPress we handled the loading
+			} else {
+				// Log failure
+				if ( class_exists( 'Opti_Behavior_Heatmap_Core' ) ) {
+					$core = Opti_Behavior_Heatmap_Core::get_instance();
+					$debug_manager = $core->get_debug_manager();
+					$debug_manager->log( 'Failed to import .mo file for domain "' . $domain . '": ' . $custom_mofile, 'error', 'i18n' );
+				}
 			}
 		}
 

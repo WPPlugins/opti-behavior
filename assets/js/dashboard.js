@@ -182,10 +182,17 @@
 		    legendBody.innerHTML = '';
 
 		    // Prepare device types array with all three types
+		    const i18n = window.opti_behaviorData?.strings || {};
+		    const deviceLabels = {
+		      'Desktop': i18n.desktop || 'Desktop',
+		      'Mobile': i18n.mobile || 'Mobile',
+		      'Tablet': i18n.tablet || 'Tablet'
+		    };
 		    const deviceTypes = ['Desktop', 'Mobile', 'Tablet'].map(name => {
 		      const item = data.find(d => d.name === name);
 		      return {
-		        name: name,
+		        name: deviceLabels[name],
+		        rawName: name,
 		        count: item ? (item.count || 0) : 0,
 		        prevCount: item ? (item.prevCount || 0) : 0,
 		        color: DEVICE_COLORS[name]
@@ -238,11 +245,18 @@
 		    updateDeviceTypesLegend(deviceData);
 
 		    // Prepare chart data
-		    const deviceTypes = ['Desktop', 'Mobile', 'Tablet'];
-		    const chartData = deviceTypes.map(name => {
+		    const i18n = window.opti_behaviorData?.strings || {};
+		    const deviceTypeKeys = ['Desktop', 'Mobile', 'Tablet'];
+		    const deviceLabels = {
+		      'Desktop': i18n.desktop || 'Desktop',
+		      'Mobile': i18n.mobile || 'Mobile',
+		      'Tablet': i18n.tablet || 'Tablet'
+		    };
+		    const chartData = deviceTypeKeys.map(name => {
 		      const item = deviceData.find(d => d.name === name);
 		      return item ? (item.count || 0) : 0;
 		    });
+		    const chartLabels = deviceTypeKeys.map(name => deviceLabels[name]);
 
 		    // Check if we have any data
 		    const totalCount = chartData.reduce((sum, count) => sum + count, 0);
@@ -254,7 +268,8 @@
 		      }
 		      // Show empty state
 		      if (window.optibehavior_showEmptyStateForCanvas) {
-		        window.optibehavior_showEmptyStateForCanvas('device-types-pie', 'device', 'No device data available');
+		        const emptyMsg = i18n.noDeviceData || 'No device data available';
+		        window.optibehavior_showEmptyStateForCanvas('device-types-pie', 'device', emptyMsg);
 		      }
 		      return;
 		    }
@@ -274,7 +289,7 @@
 		      }
 		    }
 
-		    const chartColors = deviceTypes.map(name => DEVICE_COLORS[name]);
+		    const chartColors = deviceTypeKeys.map(name => DEVICE_COLORS[name]);
 
 		    // Destroy existing chart if it exists
 		    const existingChart = Chart.getChart(ctx);
@@ -284,7 +299,7 @@
 		    new Chart(ctx, {
 		      type: 'doughnut',
 		      data: {
-		        labels: deviceTypes,
+		        labels: chartLabels,
 		        datasets: [{
 		          data: chartData,
 		          backgroundColor: chartColors,
@@ -1457,10 +1472,11 @@ x = Math.min(x, maxX);
 			    }
 
 			    // Create rows for each intent type
+			    const i18n = window.opti_behaviorData?.strings || {};
 			    const intentTypes = [
-			      { name: 'Low intent', count: lowSessions, percentage: lowPct, prevCount: prevLowSessions, color: '#e91e63' },
-			      { name: 'Medium intent', count: mediumSessions, percentage: mediumPct, prevCount: prevMediumSessions, color: '#7c3aed' },
-			      { name: 'High intent', count: highSessions, percentage: highPct, prevCount: prevHighSessions, color: '#f59e0b' }
+			      { name: i18n.lowIntent || 'Low intent', count: lowSessions, percentage: lowPct, prevCount: prevLowSessions, color: '#e91e63' },
+			      { name: i18n.mediumIntent || 'Medium intent', count: mediumSessions, percentage: mediumPct, prevCount: prevMediumSessions, color: '#7c3aed' },
+			      { name: i18n.highIntent || 'High intent', count: highSessions, percentage: highPct, prevCount: prevHighSessions, color: '#f59e0b' }
 			    ];
 
 			    tbody.innerHTML = '';
@@ -1500,17 +1516,18 @@ x = Math.min(x, maxX);
 			    const labels = [];
 			    const data = [];
 			    const backgroundColors = ['#e91e63', '#7c3aed', '#f59e0b']; // low, medium, high
+			    const i18n = window.opti_behaviorData?.strings || {};
 
 			    if (lowSessions > 0) {
-			      labels.push('Low intent');
+			      labels.push(i18n.lowIntent || 'Low intent');
 			      data.push(lowSessions);
 			    }
 			    if (mediumSessions > 0) {
-			      labels.push('Medium intent');
+			      labels.push(i18n.mediumIntent || 'Medium intent');
 			      data.push(mediumSessions);
 			    }
 			    if (highSessions > 0) {
-			      labels.push('High intent');
+			      labels.push(i18n.highIntent || 'High intent');
 			      data.push(highSessions);
 			    }
 
@@ -1626,9 +1643,10 @@ x = Math.min(x, maxX);
 		    }
 
 		    // Create rows for each visitor type
+		    const i18n = window.opti_behaviorData?.strings || {};
 		    const visitorTypes = [
-		      { name: 'New Visitors', count: newCount, percentage: newPct, prevCount: prevNewCount, color: '#10B981' },
-		      { name: 'Returning Visitors', count: returningCount, percentage: returningPct, prevCount: prevReturningCount, color: '#6366F1' }
+		      { name: i18n.newVisitors || 'New Visitors', count: newCount, percentage: newPct, prevCount: prevNewCount, color: '#10B981' },
+		      { name: i18n.returningVisitors || 'Returning Visitors', count: returningCount, percentage: returningPct, prevCount: prevReturningCount, color: '#6366F1' }
 		    ];
 
 		    visitorTypes.forEach(type => {
@@ -1702,11 +1720,14 @@ x = Math.min(x, maxX);
 		    const existingChart = Chart.getChart(ctx);
 		    if (existingChart) existingChart.destroy();
 
+		    // Get i18n strings
+		    const i18n = window.opti_behaviorData?.strings || {};
+
 		    // Create Chart.js donut chart
 		    new Chart(ctx, {
 		      type: 'doughnut',
 		      data: {
-		        labels: ['New Visitors', 'Returning Visitors'],
+		        labels: [i18n.newVisitors || 'New Visitors', i18n.returningVisitors || 'Returning Visitors'],
 		        datasets: [{
 		          label: 'Visitors',
 		          data: [newCount, returningCount],
@@ -1766,23 +1787,24 @@ x = Math.min(x, maxX);
 			    const loggedInPct = total > 0 ? Math.round((loggedInVisitors / total) * 100) : 0;
 			    const newRegPct = total > 0 ? Math.round((newRegistrations / total) * 100) : 0;
 
+			    const i18n = window.opti_behaviorData?.strings || {};
 			    const visitorTypes = [
 			      {
-			        name: 'Total Visitors',
+			        name: i18n.totalVisitors || 'Total Visitors',
 			        count: totalVisitors,
 			        percentage: totalPct,
 			        prevCount: prevTotalVisitors,
 			        color: '#3B82F6'
 			      },
 			      {
-			        name: 'Logged In Visitors',
+			        name: i18n.loggedInVisitors || 'Logged In Visitors',
 			        count: loggedInVisitors,
 			        percentage: loggedInPct,
 			        prevCount: prevLoggedIn,
 			        color: '#10B981'
 			      },
 			      {
-			        name: 'New Registrations',
+			        name: i18n.newRegistrations || 'New Registrations',
 			        count: newRegistrations,
 			        percentage: newRegPct,
 			        prevCount: prevRegistrations,
@@ -2224,11 +2246,12 @@ x = Math.min(x, maxX);
 				// Check if we have any data
 				if (!topPages || !topPages.length) {
 					// Show empty state
+					const i18n = window.opti_behaviorData?.strings || {};
 					container.innerHTML = `
 						<div class="optibehavior-empty-state is-visible">
 							<i data-lucide="file-text" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
-							<div class="optibehavior-empty-title">No page data available</div>
-							<div class="optibehavior-empty-sub">Try broadening the date range or check back later.</div>
+							<div class="optibehavior-empty-title">${i18n.noPageData || 'No page data available'}</div>
+							<div class="optibehavior-empty-sub">${i18n.tryBroadeningDateRange || 'Try broadening the date range or check back later.'}</div>
 						</div>
 					`;
 					// Initialize Lucide icons
@@ -2351,7 +2374,7 @@ x = Math.min(x, maxX);
 			if (!hasData) {
 				// Show empty state
 				if (window.optibehavior_showEmptyStateForCanvas) {
-					window.optibehavior_showEmptyStateForCanvas('sessions-chart', 'sessions', 'No visitor data available');
+					const i18n = window.opti_behaviorData?.strings || {}; window.optibehavior_showEmptyStateForCanvas('sessions-chart', 'sessions', i18n.noVisitorData || 'No visitor data available');
 				}
 				return;
 			}
@@ -2429,9 +2452,10 @@ x = Math.min(x, maxX);
 							emptyState = document.createElement('div');
 							emptyState.className = 'optibehavior-empty-state is-visible';
 							emptyState.innerHTML = `
+t					const i18n = window.opti_behaviorData?.strings || {};
 								<i data-lucide="compass" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
-								<div class="optibehavior-empty-title">No browser data available</div>
-								<div class="optibehavior-empty-sub">Try broadening the date range or check back later.</div>
+								<div class="optibehavior-empty-title">${i18n.noBrowserData || "No browser data available"}</div>
+								<div class="optibehavior-empty-sub">${i18n.tryBroadeningDateRange || "Try broadening the date range or check back later."}</div>
 							`;
 							widgetContent.appendChild(emptyState);
 							// Initialize Lucide icons
@@ -3518,8 +3542,9 @@ x = Math.min(x, maxX);
 
 				var rows = resp.data.items.map(function(it,idx){
 					// Display username with profile link if available, otherwise show visitor ID
+					var isLoggedIn = it.user_id && it.user_id > 0 && it.display_name;
 					var visitorDisplay = '';
-					if (it.user_id && it.user_id > 0 && it.display_name) {
+					if (isLoggedIn) {
 						// User is a logged-in WordPress user - show display name with profile link
 						visitorDisplay = '<a href="' + esc(it.profile_url||'') + '" target="_blank" rel="noopener" title="View user profile">' +
 							esc(it.display_name) + '</a>';
@@ -3528,7 +3553,7 @@ x = Math.min(x, maxX);
 						visitorDisplay = esc(it.visitor_id||'');
 					}
 
-					return '<tr>'+
+					return '<tr'+ (isLoggedIn ? ' class="tu-logged-in-user"' : '') +'>'+
 						'<td class="tu-rank">'+ (idx+1) +'</td>'+
 						'<td class="tu-visitor">'+ visitorDisplay +'</td>'+
 						'<td class="tu-num">'+ (it.daily_freq||0).toFixed(2) +'</td>'+

@@ -369,7 +369,7 @@ class Opti_Behavior_Heatmap_Core {
 
 		wp_register_script(
 			'opti-behavior',
-			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-heatmap.min.js',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-heatmap-simple.js',
 			array( 'jquery', 'opti-behavior-debug' ),
 			OPTI_BEHAVIOR_HEATMAP_VERSION,
 			false

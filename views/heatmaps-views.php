@@ -40,7 +40,7 @@ if ( ! function_exists( 'opti_behavior_views_render_heatmaps_header' ) ) {
 	function opti_behavior_views_render_heatmaps_header( $self, $preset ) {
 		?>
 		<div class="heatmaps-header">
-			<h1 class="heatmaps-title">🔥 Heatmaps</h1>
+			<h1 class="heatmaps-title"><?php esc_html_e( '🔥 Heatmaps', 'opti-behavior' ); ?></h1>
 			<div class="heatmaps-controls">
 				<select id="heatmaps-preset">
 					<option value="popular" <?php selected( $preset, 'popular' ); ?>>Popular</option>
@@ -48,7 +48,7 @@ if ( ! function_exists( 'opti_behavior_views_render_heatmaps_header' ) ) {
 					<option value="top-bounce" <?php selected( $preset, 'top-bounce' ); ?>>Top Bounce</option>
 					<option value="top-engagement" <?php selected( $preset, 'top-engagement' ); ?>>Top Engagement</option>
 				</select>
-				<button id="refresh-heatmaps" class="button">Refresh</button>
+				<button id="refresh-heatmaps" class="button"><?php esc_html_e( 'Refresh', 'opti-behavior' ); ?></button>
 			</div>
 		</div>
 		<?php

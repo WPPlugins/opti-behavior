@@ -369,20 +369,30 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	 */
 	public function ajax_post_analytics() {
 		if ( ! isset( $_POST['post_id'] ) ) {
-			wp_send_json_error( array( 'message' => 'No post_id provided' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'No post_id provided', 'opti-behavior' ) ) );
 		}
 
 		$post_id = intval( $_POST['post_id'] );
 		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
 
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			wp_send_json_error( array( 'message' => 'Permission denied' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied', 'opti-behavior' ) ) );
+		}
+
+		// Check if post is published - only show analytics for published posts
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_error( array(
+				'message' => esc_html__( 'Post not published yet', 'opti-behavior' ),
+				'not_published' => true,
+				'post_status' => $post_status
+			) );
 		}
 
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
-			wp_send_json_error( array( 'message' => 'No permalink found' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'No permalink found', 'opti-behavior' ) ) );
 		}
 
 		// Get page_id for this URL (needed for file storage)
@@ -761,20 +771,34 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	 */
 	public function ajax_post_analytics_chart() {
 		if ( ! isset( $_POST['post_id'] ) ) {
-			wp_send_json_error( array( 'message' => 'No post_id provided' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'No post_id provided', 'opti-behavior' ) ) );
 		}
 
 		$post_id = intval( $_POST['post_id'] );
 		check_ajax_referer( 'optibehavior_post_analytics_' . $post_id, 'nonce' );
 
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			wp_send_json_error( array( 'message' => 'Permission denied' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied', 'opti-behavior' ) ) );
+		}
+
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array(
+				'labels' => array(),
+				'total_visitors' => array(),
+				'desktop_visitors' => array(),
+				'mobile_visitors' => array(),
+				'desktop_events' => array(),
+				'mobile_events' => array(),
+				'group' => '%Y-%m-%d',
+			) );
 		}
 
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
-			wp_send_json_error( array( 'message' => 'No permalink found' ) );
+			wp_send_json_error( array( 'message' => esc_html__( 'No permalink found', 'opti-behavior' ) ) );
 		}
 
 		$range = isset( $_POST['range'] ) ? sanitize_text_field( wp_unslash( $_POST['range'] ) ) : '7d';
@@ -1124,6 +1148,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			wp_send_json_error();
 		}
 
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array() );
+		}
+
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
@@ -1198,6 +1228,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
 			wp_send_json_error();
+		}
+
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array() );
 		}
 
 		global $wpdb;
@@ -1350,6 +1386,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			wp_send_json_error();
 		}
 
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array() );
+		}
+
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
@@ -1401,6 +1443,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			wp_send_json_error();
 		}
 
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array() );
+		}
+
 		global $wpdb;
 		$url = get_permalink( $post_id );
 		if ( ! $url ) {
@@ -1450,6 +1498,12 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
 			wp_send_json_error();
+		}
+
+		// Check if post is published
+		$post_status = get_post_status( $post_id );
+		if ( 'publish' !== $post_status ) {
+			wp_send_json_success( array() );
 		}
 
 		global $wpdb;

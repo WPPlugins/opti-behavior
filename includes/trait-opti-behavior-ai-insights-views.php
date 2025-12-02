@@ -200,30 +200,30 @@ trait Opti_Behavior_AI_Insights_Views_Trait {
 
                     <form id="opti-behavior-support-form" class="support-form">
                         <div class="form-group">
-                            <label for="support-name">Your Name</label>
+                            <label for="support-name"><?php esc_html_e( 'Your Name', 'opti-behavior' ); ?></label>
                             <input type="text" id="support-name" name="support_name" required class="form-control" />
                         </div>
 
                         <div class="form-group">
-                            <label for="support-email">Your Email</label>
+                            <label for="support-email"><?php esc_html_e( 'Your Email', 'opti-behavior' ); ?></label>
                             <input type="email" id="support-email" name="support_email" value="<?php echo esc_attr( $user_email ); ?>" required class="form-control" />
-                            <small class="form-hint">We will use this to respond to your message</small>
+                            <small class="form-hint"><?php esc_html_e( 'We will use this to respond to your message', 'opti-behavior' ); ?></small>
                         </div>
 
                         <div class="form-group">
-                            <label for="support-subject">Subject</label>
+                            <label for="support-subject"><?php esc_html_e( 'Subject', 'opti-behavior' ); ?></label>
                             <input type="text" id="support-subject" name="support_subject" required class="form-control" />
                         </div>
 
                         <div class="form-group">
-                            <label for="support-message">Message</label>
+                            <label for="support-message"><?php esc_html_e( 'Message', 'opti-behavior' ); ?></label>
                             <textarea id="support-message" name="support_message" rows="5" required class="form-control"></textarea>
                         </div>
 
                         <div class="form-actions">
                             <button type="submit" class="feedback-btn primary">
                                 <span>&#128231;</span>
-                                Send Message
+                                <?php esc_html_e( 'Send Message', 'opti-behavior' ); ?>
                             </button>
                         </div>
 

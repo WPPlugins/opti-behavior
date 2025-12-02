@@ -695,8 +695,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <?php if ($settings_saved): ?>
                             <div class="notice notice-success is-dismissible" style="margin: 20px 0;">
-                                <p><?php esc_html_e('Language settings saved successfully. The new language will be applied on the next page load.', 'opti-behavior'); ?></p>
+                                <p><?php esc_html_e('Language settings saved successfully. Reloading page to apply new language...', 'opti-behavior'); ?></p>
                             </div>
+                            <script>
+                                // Auto-reload page after 1 second to apply new language
+                                setTimeout(function() {
+                                    window.location.reload();
+                                }, 1000);
+                            </script>
                         <?php endif; ?>
 
                         <div class="settings-grid">
