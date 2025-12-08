@@ -43,14 +43,18 @@
 }
 
 .optibehavior-heatmap-container .count-bar {
-	font-size: 12px;
+	font-size: 18px;
 	position: absolute;
-	right: 0;
-	min-width: 48px;
+	left: 0;
+	min-width: 60px;
 	height: 40px;
 	text-align: center;
 	line-height: 40px;
-	background: #ef96;
+	background: #4a90e2;
+	color: #ffffff;
+	font-weight: 700;
+	border-radius: 6px;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
 
 .optibehavior-nav .nav-tab-disabled {

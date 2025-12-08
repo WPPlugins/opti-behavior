@@ -1510,7 +1510,22 @@ x = Math.min(x, maxX);
 				fd.append('start_date', sEl && sEl.value ? sEl.value : '');
 				fd.append('end_date', eEl && eEl.value ? eEl.value : '');
 			}
-			function cc2flag(cc){ try{ var s=(cc||'').toString().trim().toUpperCase(); if(/^[A-Z]{2}$/.test(s)){ var base=127397; return String.fromCodePoint(s.charCodeAt(0)+base, s.charCodeAt(1)+base); } }catch(e){} return '🌐'; }
+			// Function to get flag image HTML for a country code
+			function getFlagHTML(cc, countryName) {
+				try {
+					var code = (cc||'').toString().trim().toUpperCase();
+					if(/^[A-Z]{2}$/.test(code)) {
+						// Use flagcdn.com for high-quality flag images
+						return '<img src="https://flagcdn.com/w20/' + code.toLowerCase() + '.png" ' +
+							'srcset="https://flagcdn.com/w40/' + code.toLowerCase() + '.png 2x" ' +
+							'alt="' + (countryName || code) + '" ' +
+							'class="tu-flag-img" ' +
+							'style="width:20px;height:15px;margin-right:6px;vertical-align:middle;border-radius:2px;box-shadow:0 1px 2px rgba(0,0,0,0.1);" />';
+					}
+				} catch(e) {}
+				// Fallback to globe emoji for unknown countries
+				return '<span style="margin-right:6px;">🌐</span>';
+			}
 
 			fetch('" . esc_url(admin_url('admin-ajax.php')) . "', {method:'POST', credentials:'same-origin', body: fd})
 			.then(r=>r.json()).then(function(resp){
@@ -1542,7 +1557,7 @@ x = Math.min(x, maxX);
 						'<td class=\"tu-num\">'+ fmt(it.total_time||0) +'</td>'+
 						'<td class=\"tu-num\"><span class=\"tu-badge\">'+ (it.sessions||0) +'</span></td>'+
 						'<td class=\"tu-num\">'+ (it.pages_per_session||0).toFixed(2) +'</td>'+
-						'<td><span class=\"tu-flag\">'+ cc2flag(it.country_code) +'</span><span class=\"tu-country-name\">'+ esc(it.country_name||'') +'</span></td>'+
+						'<td>'+ getFlagHTML(it.country_code, it.country_name) +'<span class=\"tu-country-name\">'+ esc(it.country_name||'') +'</span></td>'+
 						'<td class=\"tu-last\">'+ esc(it.last_seen_human||'') +'</td>'+
 					'</tr>';
 				}).join('');

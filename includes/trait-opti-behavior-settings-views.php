@@ -1705,18 +1705,18 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $intent_rules = array(
                 'low_intent' => array(
                     'time_spent' => isset( $intent_data['low_intent']['time_spent'] ) ? absint( $intent_data['low_intent']['time_spent'] ) : 10,
-                    'clicks' => isset( $intent_data['low_intent']['clicks'] ) ? absint( $intent_data['low_intent']['clicks'] ) : 1,
-                    'scroll_depth' => isset( $intent_data['low_intent']['scroll_depth'] ) ? absint( $intent_data['low_intent']['scroll_depth'] ) : 25,
+                    'clicks' => isset( $intent_data['low_intent']['clicks'] ) ? absint( $intent_data['low_intent']['clicks'] ) : 0,
+                    'scroll_depth' => isset( $intent_data['low_intent']['scroll_depth'] ) ? absint( $intent_data['low_intent']['scroll_depth'] ) : 0,
                 ),
                 'medium_intent' => array(
                     'time_spent' => isset( $intent_data['medium_intent']['time_spent'] ) ? absint( $intent_data['medium_intent']['time_spent'] ) : 30,
-                    'clicks' => isset( $intent_data['medium_intent']['clicks'] ) ? absint( $intent_data['medium_intent']['clicks'] ) : 3,
-                    'scroll_depth' => isset( $intent_data['medium_intent']['scroll_depth'] ) ? absint( $intent_data['medium_intent']['scroll_depth'] ) : 50,
+                    'clicks' => isset( $intent_data['medium_intent']['clicks'] ) ? absint( $intent_data['medium_intent']['clicks'] ) : 1,
+                    'scroll_depth' => isset( $intent_data['medium_intent']['scroll_depth'] ) ? absint( $intent_data['medium_intent']['scroll_depth'] ) : 15,
                 ),
                 'high_intent' => array(
-                    'time_spent' => isset( $intent_data['high_intent']['time_spent'] ) ? absint( $intent_data['high_intent']['time_spent'] ) : 60,
-                    'clicks' => isset( $intent_data['high_intent']['clicks'] ) ? absint( $intent_data['high_intent']['clicks'] ) : 5,
-                    'scroll_depth' => isset( $intent_data['high_intent']['scroll_depth'] ) ? absint( $intent_data['high_intent']['scroll_depth'] ) : 75,
+                    'time_spent' => isset( $intent_data['high_intent']['time_spent'] ) ? absint( $intent_data['high_intent']['time_spent'] ) : 45,
+                    'clicks' => isset( $intent_data['high_intent']['clicks'] ) ? absint( $intent_data['high_intent']['clicks'] ) : 2,
+                    'scroll_depth' => isset( $intent_data['high_intent']['scroll_depth'] ) ? absint( $intent_data['high_intent']['scroll_depth'] ) : 50,
                 ),
             );
 
@@ -1897,18 +1897,18 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $intent_rules = get_option( 'opti_behavior_intent_rules', array(
                 'low_intent' => array(
                     'time_spent' => 10,
-                    'clicks' => 1,
-                    'scroll_depth' => 25,
+                    'clicks' => 0,
+                    'scroll_depth' => 0,
                 ),
                 'medium_intent' => array(
                     'time_spent' => 30,
-                    'clicks' => 3,
-                    'scroll_depth' => 50,
+                    'clicks' => 1,
+                    'scroll_depth' => 15,
                 ),
                 'high_intent' => array(
-                    'time_spent' => 60,
-                    'clicks' => 5,
-                    'scroll_depth' => 75,
+                    'time_spent' => 45,
+                    'clicks' => 2,
+                    'scroll_depth' => 50,
                 ),
             ) );
 
@@ -1919,7 +1919,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             <form method="post" action="" class="opti-behavior-category-form">
                 <?php wp_nonce_field( 'opti_behavior_intent_rules_submit', 'opti_behavior_intent_nonce' ); ?>
 
-                <p class="category-description"><?php esc_html_e( 'Define rules for classifying user intent levels based on engagement metrics.', 'opti-behavior' ); ?></p>
+                <p class="category-description"><?php esc_html_e( 'Define rules for classifying user intent levels based on engagement metrics. A visitor is classified as high/medium intent if they meet at least 2 out of 3 criteria below.', 'opti-behavior' ); ?></p>
 
                 <!-- Low Intent Rules -->
                 <div class="intent-level-section">
@@ -1934,25 +1934,25 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <input type="number" name="opti_behavior_intent[low_intent][time_spent]"
                                        value="<?php echo esc_attr( isset( $low_intent['time_spent'] ) ? $low_intent['time_spent'] : 10 ); ?>"
                                        min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Maximum time spent on page for low intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for time spent consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[low_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $low_intent['clicks'] ) ? $low_intent['clicks'] : 1 ); ?>"
+                                       value="<?php echo esc_attr( isset( $low_intent['clicks'] ) ? $low_intent['clicks'] : 0 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Maximum number of clicks for low intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for clicks consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[low_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $low_intent['scroll_depth'] ) ? $low_intent['scroll_depth'] : 25 ); ?>"
+                                       value="<?php echo esc_attr( isset( $low_intent['scroll_depth'] ) ? $low_intent['scroll_depth'] : 0 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Maximum scroll depth percentage for low intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                     </table>
@@ -1971,25 +1971,25 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <input type="number" name="opti_behavior_intent[medium_intent][time_spent]"
                                        value="<?php echo esc_attr( isset( $medium_intent['time_spent'] ) ? $medium_intent['time_spent'] : 30 ); ?>"
                                        min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum time spent on page for medium intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for time spent. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[medium_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $medium_intent['clicks'] ) ? $medium_intent['clicks'] : 3 ); ?>"
+                                       value="<?php echo esc_attr( isset( $medium_intent['clicks'] ) ? $medium_intent['clicks'] : 1 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum number of clicks for medium intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for clicks. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[medium_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $medium_intent['scroll_depth'] ) ? $medium_intent['scroll_depth'] : 50 ); ?>"
+                                       value="<?php echo esc_attr( isset( $medium_intent['scroll_depth'] ) ? $medium_intent['scroll_depth'] : 15 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum scroll depth percentage for medium intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                     </table>
@@ -2006,27 +2006,27 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <th scope="row"><?php esc_html_e( 'Time Spent (seconds)', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[high_intent][time_spent]"
-                                       value="<?php echo esc_attr( isset( $high_intent['time_spent'] ) ? $high_intent['time_spent'] : 60 ); ?>"
+                                       value="<?php echo esc_attr( isset( $high_intent['time_spent'] ) ? $high_intent['time_spent'] : 45 ); ?>"
                                        min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum time spent on page for high intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for time spent. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[high_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $high_intent['clicks'] ) ? $high_intent['clicks'] : 5 ); ?>"
+                                       value="<?php echo esc_attr( isset( $high_intent['clicks'] ) ? $high_intent['clicks'] : 2 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum number of clicks for high intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for clicks. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                         <tr>
                             <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
                             <td>
                                 <input type="number" name="opti_behavior_intent[high_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $high_intent['scroll_depth'] ) ? $high_intent['scroll_depth'] : 75 ); ?>"
+                                       value="<?php echo esc_attr( isset( $high_intent['scroll_depth'] ) ? $high_intent['scroll_depth'] : 50 ); ?>"
                                        min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Minimum scroll depth percentage for high intent classification.', 'opti-behavior' ); ?></p>
+                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
                             </td>
                         </tr>
                     </table>

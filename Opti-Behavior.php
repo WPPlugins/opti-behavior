@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior
  * Plugin URI:  https://optiuser.com/
  * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
- * Version:     1.0.7
+ * Version:     1.0.8
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -79,13 +79,25 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.7' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.8' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
 define( 'OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'admin/' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PUBLIC_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'public/' );
 define( 'OPTI_BEHAVIOR_HEATMAP_ASSETS_URL', OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL . 'assets/' );
+
+/**
+ * API Environment Configuration
+ * Set the environment for API connections:
+ * - 'local'  => Uses http://localhost/API/ for local development
+ * - 'live'   => Uses https://api.optiuser.com/ for production (default)
+ *
+ * Change this value to switch between local and live API servers.
+ */
+if ( ! defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) ) {
+	define( 'OPTI_BEHAVIOR_ENVIRONMENT', 'live' ); // Options: 'local' or 'live'
+}
 
 if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
 	/**

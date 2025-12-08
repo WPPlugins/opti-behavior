@@ -76,6 +76,10 @@
         // Store session and visitor IDs in memory for reliable access
         this.sessionId = null;
         this.visitorId = null;
+        // Track last activity time for inactivity timeout (30 minutes like Pro version)
+        this.lastActivityTime = Date.now();
+        this.inactivityTimeout = 30 * 60 * 1000; // 30 minutes in milliseconds
+        this.maxSessionDuration = 60 * 60 * 1000; // Cap session at 1 hour max
     }
     
     /**
@@ -122,6 +126,9 @@
     
     HeatmapTracker.prototype.handleClick = function(event) {
         console.log('[Heatmap] Click detected!', event);
+
+        // Update activity timestamp
+        this.lastActivityTime = Date.now();
 
         // Get click coordinates
         const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
@@ -287,6 +294,8 @@
     };
 
     HeatmapTracker.prototype.handleScroll = function() {
+        // Update activity timestamp on scroll
+        this.lastActivityTime = Date.now();
         this.updateScrollDepth();
     };
 
@@ -335,7 +344,27 @@
     };
 
     HeatmapTracker.prototype.sendHeartbeat = function() {
-        const sessionDuration = Math.round((Date.now() - this.sessionStartTime) / 1000);
+        const now = Date.now();
+        const timeSinceLastActivity = now - this.lastActivityTime;
+        const totalSessionTime = now - this.sessionStartTime;
+
+        // Stop heartbeat if user has been inactive for 30 minutes
+        if (timeSinceLastActivity > this.inactivityTimeout) {
+            console.log('[Heatmap] Session inactive for 30+ minutes, stopping heartbeat');
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+            return;
+        }
+
+        // Stop heartbeat if session exceeds 1 hour (prevents inflated durations)
+        if (totalSessionTime > this.maxSessionDuration) {
+            console.log('[Heatmap] Session exceeded 1 hour max, stopping heartbeat');
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+            return;
+        }
+
+        const sessionDuration = Math.round(totalSessionTime / 1000);
 
         // Use stored IDs instead of reading cookies
         if (!this.sessionId || !this.visitorId) {

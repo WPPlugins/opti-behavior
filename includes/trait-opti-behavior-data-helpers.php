@@ -219,11 +219,15 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			// Get new registered users data
 			$new_registered_users = method_exists( $this, 'get_new_registered_users_data_impl' ) ? $this->get_new_registered_users_data_impl( $start_date, $end_date ) : array();
 
+			// Get daily history data for stats cards
+			$daily_history = $this->get_daily_stats_history( $start_date, $end_date );
+
 			return array(
 				'stats'      => $stats,
 				'period'     => $period,
 				'date_range' => $date_range,
 				'changes'    => $changes,
+				'daily_history' => $daily_history,
 				// Empty arrays/structures for widgets - will be loaded async
 				'charts'                 => array(
 					'sessions_chart'     => array(),
@@ -1555,6 +1559,189 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			'previous_logged_in_visitors' => $prev_logged_in,
 			'previous_new_registrations' => $prev_registrations,
 			'total' => $total_visitors,
+		);
+
+		return $result;
+	}
+
+	/**
+	 * Get daily breakdown stats for history bar charts
+	 *
+	 * @param string $start_date Start date (Y-m-d H:i:s).
+	 * @param string $end_date End date (Y-m-d H:i:s).
+	 * @return array Daily stats breakdown for all metrics.
+	 */
+	private function get_daily_stats_history( $start_date, $end_date ) {
+		global $wpdb;
+
+		// Initialize result arrays
+		$daily_data = array(
+			'visitors'         => array(),
+			'sessions'         => array(),
+			'pageviews'        => array(),
+			'avg_session_time' => array(),
+			'avg_scroll_depth' => array(),
+			'bounce_rate'      => array(),
+			'dates'            => array(),
+		);
+
+		// Get all dates in the range
+		$start_dt = new DateTime( $start_date );
+		$end_dt   = new DateTime( $end_date );
+		$interval = DateInterval::createFromDateString( '1 day' );
+		$period   = new DatePeriod( $start_dt, $interval, $end_dt->modify( '+1 day' ) );
+
+		// Initialize all dates with zero values
+		foreach ( $period as $dt ) {
+			$date_key = $dt->format( 'Y-m-d' );
+			$daily_data['dates'][]            = $date_key;
+			$daily_data['visitors'][ $date_key ]         = 0;
+			$daily_data['sessions'][ $date_key ]         = 0;
+			$daily_data['pageviews'][ $date_key ]        = 0;
+			$daily_data['avg_session_time'][ $date_key ] = 0;
+			$daily_data['avg_scroll_depth'][ $date_key ] = 0;
+			$daily_data['bounce_rate'][ $date_key ]      = 0;
+		}
+
+		// Get daily visitors count
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$visitors_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(s.start_time) as date,
+					COUNT(DISTINCT s.visitor_id) as count
+				FROM {$wpdb->prefix}optibehavior_sessions s
+				WHERE s.start_time BETWEEN %s AND %s
+				GROUP BY DATE(s.start_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $visitors_data as $row ) {
+			$daily_data['visitors'][ $row['date'] ] = intval( $row['count'] );
+		}
+
+		// Get daily sessions count
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$sessions_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(start_time) as date,
+					COUNT(*) as count
+				FROM {$wpdb->prefix}optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s
+				GROUP BY DATE(start_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $sessions_data as $row ) {
+			$daily_data['sessions'][ $row['date'] ] = intval( $row['count'] );
+		}
+
+		// Get daily pageviews count
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$pageviews_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(view_time) as date,
+					COUNT(*) as count
+				FROM {$wpdb->prefix}optibehavior_pageviews
+				WHERE view_time BETWEEN %s AND %s
+				GROUP BY DATE(view_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $pageviews_data as $row ) {
+			$daily_data['pageviews'][ $row['date'] ] = intval( $row['count'] );
+		}
+
+		// Get daily average session time
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$session_time_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(start_time) as date,
+					AVG(duration) as avg_time
+				FROM {$wpdb->prefix}optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s
+				GROUP BY DATE(start_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $session_time_data as $row ) {
+			$daily_data['avg_session_time'][ $row['date'] ] = round( floatval( $row['avg_time'] ) );
+		}
+
+		// Get daily average scroll depth
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$scroll_depth_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(pv.view_time) as date,
+					AVG(pv.scroll_depth) as avg_depth
+				FROM {$wpdb->prefix}optibehavior_pageviews pv
+				WHERE pv.view_time BETWEEN %s AND %s
+				AND pv.scroll_depth > 0
+				GROUP BY DATE(pv.view_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $scroll_depth_data as $row ) {
+			$daily_data['avg_scroll_depth'][ $row['date'] ] = round( floatval( $row['avg_depth'] ), 1 );
+		}
+
+		// Get daily bounce rate
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$bounce_rate_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					DATE(start_time) as date,
+					SUM(CASE WHEN is_bounce = 1 THEN 1 ELSE 0 END) as bounces,
+					COUNT(*) as total
+				FROM {$wpdb->prefix}optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s
+				GROUP BY DATE(start_time)
+				ORDER BY date ASC",
+				$start_date,
+				$end_date
+			),
+			ARRAY_A
+		);
+
+		foreach ( $bounce_rate_data as $row ) {
+			$total   = intval( $row['total'] );
+			$bounces = intval( $row['bounces'] );
+			$daily_data['bounce_rate'][ $row['date'] ] = $total > 0 ? round( ( $bounces / $total ) * 100, 1 ) : 0;
+		}
+
+		// Convert associative arrays to indexed arrays for easier JS consumption
+		$result = array(
+			'dates'            => $daily_data['dates'],
+			'visitors'         => array_values( $daily_data['visitors'] ),
+			'sessions'         => array_values( $daily_data['sessions'] ),
+			'pageviews'        => array_values( $daily_data['pageviews'] ),
+			'avg_session_time' => array_values( $daily_data['avg_session_time'] ),
+			'avg_scroll_depth' => array_values( $daily_data['avg_scroll_depth'] ),
+			'bounce_rate'      => array_values( $daily_data['bounce_rate'] ),
 		);
 
 		return $result;

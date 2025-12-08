@@ -107,7 +107,7 @@ if ( ! function_exists( 'opti_behavior_views_render_sessions_content' ) ) {
 							<td><?php echo (int) ( $i + 1 ); ?></td>
 							<td><code><?php echo esc_html( $r['visitor_short'] ?? $r['visitor_id'] ); ?></code></td>
 							<td><?php echo esc_html( $r['device'] ?? '' ); ?></td>
-							<td><?php echo esc_html( ( $r['country_flag'] ?? '' ) . ' ' . ( $r['country'] ?? '' ) ); ?></td>
+							<td><?php echo esc_html( $r['country_flag'] ?? '' ) . ' ' . esc_html( $r['country'] ?? '' ); ?></td>
 							<td class="column-numeric"><?php echo esc_html( $r['duration_human'] ?? '' ); ?></td>
 							<td class="column-numeric"><?php echo (int) ( $r['pages'] ?? 0 ); ?></td>
 							<td class="col-url" title="<?php echo esc_attr( $r['last_url'] ?? '' ); ?>">

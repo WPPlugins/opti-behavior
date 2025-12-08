@@ -49,7 +49,7 @@
 				const periodEl = document.getElementById('dashboard-period');
 				const startEl = document.getElementById('start-date');
 				const endEl = document.getElementById('end-date');
-				const period = periodEl ? (periodEl.value || 'last7days') : 'last7days';
+				const period = periodEl ? (periodEl.value || 'last30days') : 'last30days';
 				const startDate = startEl ? startEl.value : '';
 				const endDate = endEl ? endEl.value : '';
 
@@ -666,6 +666,16 @@ x = Math.min(x, maxX);
 				if (rEl && charts.referrers) {
 				  var rl = charts.referrers.map(function(i){return i.referrer||'Direct / None'});
 				  var rd = charts.referrers.map(function(i){return i.count||0});
+
+				  // Store favicon URLs for later use
+				  window.referrersFaviconData = charts.referrers.map(function(i) {
+				    return {
+				      referrer: i.referrer || 'Direct / None',
+				      domain: i.domain || '',
+				      favicon_url: i.favicon_url || ''
+				    };
+				  });
+
 				  new Chart(rEl, {
 				    type: 'bar',
 				    data: { labels: rl, datasets: [{ label: 'Referrers', data: rd, backgroundColor: colors(rd.length) }] },
@@ -675,7 +685,16 @@ x = Math.min(x, maxX);
 				      responsive: true,
 				      maintainAspectRatio: false,
 				      layout: { padding: { top: 8, right: 64, bottom: 8, left: 12 } },
-				      plugins: { legend: { display: false } },
+				      plugins: {
+				        legend: { display: false },
+				        tooltip: {
+				          callbacks: {
+				            label: function(context) {
+				              return context.dataset.label + ': ' + context.parsed.x;
+				            }
+				          }
+				        }
+				      },
 				      elements: { bar: { borderRadius: 6, borderSkipped: false } },
 				      scales: {
 				        x: {
@@ -684,12 +703,62 @@ x = Math.min(x, maxX);
 				        },
 				        y: {
 
-				          ticks: { color: '#6b7280', font: { size: 12 } },
+				          ticks: {
+				            color: '#6b7280',
+				            font: { size: 12 },
+				            padding: 8,
+				            callback: function(value, index, ticks) {
+				              // Return label with extra padding for favicon
+				              return '     ' + this.getLabelForValue(value);
+				            }
+				          },
 				          grid: { display: false }
 				        }
 				      }
 				    }
 				  });
+
+				  // Add favicons to the chart after rendering
+				  setTimeout(function() {
+				    var canvas = rEl;
+				    var chartContainer = canvas.parentElement;
+
+				    // Remove any existing favicon overlay
+				    var existingOverlay = chartContainer.querySelector('.referrer-favicon-overlay');
+				    if (existingOverlay) existingOverlay.parentNode.removeChild(existingOverlay);
+
+				    // Create overlay container
+				    var overlay = document.createElement('div');
+				    overlay.className = 'referrer-favicon-overlay';
+				    overlay.style.cssText = 'position: absolute; top: 0; left: 0; pointer-events: none;';
+
+				    // Get chart instance to calculate positions
+				    var chart = Chart.getChart(rEl);
+				    if (chart && window.referrersFaviconData) {
+				      var scale = chart.scales.y;
+				      var faviconData = window.referrersFaviconData;
+
+				      faviconData.forEach(function(item, index) {
+				        if (item.favicon_url) {
+				          var y = scale.getPixelForValue(index);
+
+				          // Create favicon image with fallback
+				          var img = document.createElement('img');
+				          img.src = item.favicon_url;
+				          img.style.cssText = 'position: absolute; left: 12px; top: ' + (y - 8) + 'px; width: 16px; height: 16px; border-radius: 2px;';
+				          img.onerror = function() {
+				            // Fallback to default icon
+				            this.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8cmVjdCB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHJ4PSIyIiBmaWxsPSIjRTVFN0VCIi8+CiAgPHBhdGggZD0iTTggM0M1LjIzODU4IDMgMyA1LjIzODU4IDMgOEMzIDEwLjc2MTQgNS4yMzg1OCAxMyA4IDEzQzEwLjc2MTQgMTMgMTMgMTAuNzYxNCAxMyA4QzEzIDUuMjM4NTggMTAuNzYxNCAzIDggM1pNOCA0LjVDOC41NTIyOCA0LjUgOSA0Ljk0NzcyIDkgNS41QzkgNi4wNTIyOCA4LjU1MjI4IDYuNSA4IDYuNUM3LjQ0NzcyIDYuNSA3IDYuMDUyMjggNyA1LjVDNyA0Ljk0NzcyIDcuNDQ3NzIgNC41IDggNC41Wk05LjUgMTAuNUg2LjVWOUg3LjVWOEg4LjVWMTBIOC41VjkuNUg5LjVWMTAuNVoiIGZpbGw9IiM5Q0EzQUYiLz4KPC9zdmc+';
+				          };
+
+				          overlay.appendChild(img);
+				        }
+				      });
+
+				      chartContainer.style.position = 'relative';
+				      chartContainer.appendChild(overlay);
+				    }
+				  }, 100);
 				}
 
 		    }
@@ -925,7 +994,7 @@ x = Math.min(x, maxX);
 		    var hasAnyData = !!(charts && ((charts.device_types&&charts.device_types.length) || (charts.browsers&&charts.browsers.length) || (charts.operating_systems&&charts.operating_systems.length) || (charts.countries&&charts.countries.length) || (charts.referrers&&charts.referrers.length)));
 		    if (!hasAnyData){
 		      var ajaxUrl = (window.opti_behaviorData && (window.opti_behaviorData.ajaxUrl||window.opti_behaviorData.ajaxurl)) || (window.ajaxurl) || '/wp-admin/admin-ajax.php';
-		      var per = document.getElementById('dashboard-period') ? (document.getElementById('dashboard-period').value||'last7days') : 'last7days';
+		      var per = document.getElementById('dashboard-period') ? (document.getElementById('dashboard-period').value||'last30days') : 'last30days';
 		      var s = document.getElementById('start-date') ? (document.getElementById('start-date').value||'') : '';
 		      var e = document.getElementById('end-date') ? (document.getElementById('end-date').value||'') : '';
 		      var body = 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(per) + '&nonce=' + encodeURIComponent((window.opti_behaviorData&&window.opti_behaviorData.nonce)||'');
@@ -1394,9 +1463,18 @@ x = Math.min(x, maxX);
 			    const items = (window.opti_behaviorData.dashboard.charts?.referrers)||[];
 			    const labels = items.map(i=>i.referrer||'Direct / None');
 			    const data = items.map(i=>i.count||0);
+
+			    // Store favicon URLs for later use
+			    window.referrersFaviconData = items.map(i => ({
+			      referrer: i.referrer || 'Direct / None',
+			      domain: i.domain || '',
+			      favicon_url: i.favicon_url || ''
+			    }));
+
 			    // Destroy existing chart if it exists
 			    const existingReferrersChart = Chart.getChart(rEl);
 			    if (existingReferrersChart) existingReferrersChart.destroy();
+
 			    new Chart(rEl, {
       plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
 			      type: 'bar',
@@ -1406,7 +1484,16 @@ x = Math.min(x, maxX);
 			        responsive: true,
 			        maintainAspectRatio: false,
 			        layout: { padding: { top: 8, right: 64, bottom: 8, left: 12 } },
-			        plugins: { legend: { display: false } },
+			        plugins: {
+			          legend: { display: false },
+			          tooltip: {
+			            callbacks: {
+			              label: function(context) {
+			                return context.dataset.label + ': ' + context.parsed.x;
+			              }
+			            }
+			          }
+			        },
 			        elements: { bar: { borderRadius: 6, borderSkipped: false } },
 			        scales: {
 			          x: {
@@ -1414,13 +1501,62 @@ x = Math.min(x, maxX);
 			            display: false
 			          },
 			          y: {
-
-			            ticks: { color: '#6b7280', font: { size: 12 } },
+			            ticks: {
+			              color: '#6b7280',
+			              font: { size: 12 },
+			              padding: 8,
+			              callback: function(value, index, ticks) {
+			                // Return label with extra padding for favicon
+			                return '     ' + this.getLabelForValue(value);
+			              }
+			            },
 			            grid: { display: false }
 			          }
 			        }
 			      }
 			    });
+
+			    // Add favicons to the chart after rendering
+			    setTimeout(() => {
+			      const canvas = rEl;
+			      const chartContainer = canvas.parentElement;
+
+			      // Remove any existing favicon overlay
+			      const existingOverlay = chartContainer.querySelector('.referrer-favicon-overlay');
+			      if (existingOverlay) existingOverlay.remove();
+
+			      // Create overlay container
+			      const overlay = document.createElement('div');
+			      overlay.className = 'referrer-favicon-overlay';
+			      overlay.style.cssText = 'position: absolute; top: 0; left: 0; pointer-events: none;';
+
+			      // Get chart instance to calculate positions
+			      const chart = Chart.getChart(rEl);
+			      if (chart && window.referrersFaviconData) {
+			        const scale = chart.scales.y;
+			        const faviconData = window.referrersFaviconData;
+
+			        faviconData.forEach((item, index) => {
+			          if (item.favicon_url) {
+			            const y = scale.getPixelForValue(index);
+
+			            // Create favicon image with fallback
+			            const img = document.createElement('img');
+			            img.src = item.favicon_url;
+			            img.style.cssText = `position: absolute; left: 12px; top: ${y - 8}px; width: 16px; height: 16px; border-radius: 2px;`;
+			            img.onerror = function() {
+			              // Fallback to default icon
+			              this.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8cmVjdCB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHJ4PSIyIiBmaWxsPSIjRTVFN0VCIi8+CiAgPHBhdGggZD0iTTggM0M1LjIzODU4IDMgMyA1LjIzODU4IDMgOEMzIDEwLjc2MTQgNS4yMzg1OCAxMyA4IDEzQzEwLjc2MTQgMTMgMTMgMTAuNzYxNCAxMyA4QzEzIDUuMjM4NTggMTAuNzYxNCAzIDggM1pNOCA0LjVDOC41NTIyOCA0LjUgOSA0Ljk0NzcyIDkgNS41QzkgNi4wNTIyOCA4LjU1MjI4IDYuNSA4IDYuNUM3LjQ0NzcyIDYuNSA3IDYuMDUyMjggNyA1LjVDNyA0Ljk0NzcyIDcuNDQ3NzIgNC41IDggNC41Wk05LjUgMTAuNUg2LjVWOUg3LjVWOEg4LjVWMTBIOC41VjkuNUg5LjVWMTAuNVoiIGZpbGw9IiM5Q0EzQUYiLz4KPC9zdmc+';
+			            };
+
+			            overlay.appendChild(img);
+			          }
+			        });
+
+			        chartContainer.style.position = 'relative';
+			        chartContainer.appendChild(overlay);
+			      }
+			    }, 100);
 			  }
 
 			  // USER INTENT PIE - Update legend table
@@ -2071,7 +2207,7 @@ x = Math.min(x, maxX);
 				if (document.hidden) return;
 				if (optibehaviorRefreshing) return;
 				optibehaviorRefreshing = true;
-				const period = document.getElementById('dashboard-period')?.value || 'last7days';
+				const period = document.getElementById('dashboard-period')?.value || 'last30days';
 				fetch(ajaxurl, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -3166,14 +3302,12 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 						const rows = tbody.querySelectorAll('tr');
 						rows.forEach(function(row) {
-							const labelNode = row.querySelector('.referrer-name');
-							if (!labelNode) {
-								return;
-							}
+							// Get favicon URL from data attribute (provided by PHP)
+							const faviconUrl = row.getAttribute('data-favicon-url');
+							const domain = row.getAttribute('data-domain');
 
-							const label = labelNode.textContent || '';
-							const faviconUrl = getFaviconUrlFromReferrer(label);
-							if (!faviconUrl) {
+							if (!faviconUrl || !domain) {
+								// No favicon URL provided by PHP, skip this row
 								return;
 							}
 
@@ -3182,18 +3316,57 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 								return;
 							}
 
+							// Save the original SVG for fallback
+							const originalSVG = iconContainer.innerHTML;
+
+							// Create img element and add to DOM immediately
 							const img = document.createElement('img');
 							img.className = 'ob-referrer-favicon';
-							img.src = faviconUrl;
 							img.alt = '';
 							img.loading = 'lazy';
+							img.style.cssText = 'width: 20px; height: 20px; border-radius: 3px; object-fit: contain;';
+
+							// Fallback chain with multiple sources
+							let fallbackIndex = 0;
+							const fallbackUrls = [
+								'https://www.google.com/s2/favicons?sz=32&domain=' + domain, // Google favicon service (most reliable)
+								faviconUrl, // Primary: domain.com/favicon.ico
+								'https://icons.duckduckgo.com/ip3/' + domain + '.ico' // DuckDuckGo favicon service
+							];
+
+							function tryNextFallback() {
+								if (fallbackIndex < fallbackUrls.length) {
+									img.src = fallbackUrls[fallbackIndex];
+									fallbackIndex++;
+								} else {
+									// All fallbacks failed, restore the SVG icon
+									iconContainer.innerHTML = originalSVG;
+								}
+							}
+
 							img.addEventListener('error', function() {
-								img.style.display = 'none';
+								// Try next fallback on error
+								tryNextFallback();
 							});
 
-							// Replace existing SVG-only icon content so layout stays consistent
-							iconContainer.innerHTML = '';
+							img.addEventListener('load', function() {
+								// Successfully loaded, check if it's a valid image
+								// Some services return 1x1 transparent pixel for missing favicons
+								if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+									// Valid favicon loaded - image is already in DOM, just hide SVG
+									const svg = iconContainer.querySelector('svg');
+									if (svg) {
+										svg.style.display = 'none';
+									}
+								} else {
+									// Invalid image, try next fallback
+									tryNextFallback();
+								}
+							});
+
+							// Add image to DOM immediately, then start loading
 							iconContainer.appendChild(img);
+							img.src = fallbackUrls[0];
 						});
 					}
 
@@ -3204,6 +3377,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					const count = item.count || 0;
 					const percentage = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
 					const referrerIconSVG = getReferrerIconSVG(referrer);
+					const faviconUrl = item.favicon_url || '';
+					const domain = item.domain || '';
 
 					// Calculate trend (for now, show as new since we don't have previous data)
 					const previousCount = item.previous_count || 0;
@@ -3233,6 +3408,13 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					}
 
 					const row = document.createElement('tr');
+					// Store favicon data as data attributes
+					if (faviconUrl) {
+						row.setAttribute('data-favicon-url', faviconUrl);
+					}
+					if (domain) {
+						row.setAttribute('data-domain', domain);
+					}
 					row.innerHTML = `
 						<td class="referrer-name-cell">
 							<span class="ob-metric-main">
@@ -3306,10 +3488,15 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 			let html = '';
 			visitors.forEach(visitor => {
+				// Get country code for flag icon
+				const countryCode = (visitor.country_code || '').toLowerCase();
+				const flagUrl = countryCode && countryCode.length === 2 ? `https://flagcdn.com/w40/${countryCode}.png` : '';
+				const flagHtml = flagUrl ? `<img src="${flagUrl}" alt="${visitor.country}" class="visitor-flag-icon" />` : '<span class="visitor-flag">${visitor.flag}</span>';
+
 				html += `
 					<div class="visitor-item grid">
 						<span class="visitor-datetime">${(visitor.visited_at || '') + (visitor.time_ago ? ' - <span class="ago">' + visitor.time_ago + '</span>' : '')}</span>
-						<span class="visitor-flag-country"><span class="visitor-flag">${visitor.flag}</span> <span class="visitor-location">${visitor.country}</span></span>
+						<span class="visitor-flag-country">${flagHtml} <span class="visitor-location">${visitor.country}</span></span>
 						<span class="visitor-pageblock"><span class="visitor-title">${visitor.page_title || ''}</span><a class="visitor-url" href="${visitor.current_url || '#'}" target="_blank" rel="noopener">${visitor.current_url || ''}</a></span>
 						<span class="visitor-ip-col"><span class="visitor-ip-pill">${shortIP(visitor.ip)}<\/span></span>
 					</div>
@@ -3504,7 +3691,22 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				fd.append('start_date', sEl && sEl.value ? sEl.value : '');
 				fd.append('end_date', eEl && eEl.value ? eEl.value : '');
 			}
-			function cc2flag(cc){ try{ var s=(cc||'').toString().trim().toUpperCase(); if(/^[A-Z]{2}$/.test(s)){ var base=127397; return String.fromCodePoint(s.charCodeAt(0)+base, s.charCodeAt(1)+base); } }catch(e){} return '🌐'; }
+			// Function to get flag image HTML for a country code
+			function getFlagHTML(cc, countryName) {
+				try {
+					var code = (cc||'').toString().trim().toUpperCase();
+					if(/^[A-Z]{2}$/.test(code)) {
+						// Use flagcdn.com for high-quality flag images
+						return '<img src="https://flagcdn.com/w20/' + code.toLowerCase() + '.png" ' +
+							'srcset="https://flagcdn.com/w40/' + code.toLowerCase() + '.png 2x" ' +
+							'alt="' + (countryName || code) + '" ' +
+							'class="tu-flag-img" ' +
+							'style="width:20px;height:15px;margin-right:6px;vertical-align:middle;border-radius:2px;box-shadow:0 1px 2px rgba(0,0,0,0.1);" />';
+					}
+				} catch(e) {}
+				// Fallback to globe emoji for unknown countries
+				return '<span style="margin-right:6px;">🌐</span>';
+			}
 
 			fetch('' + opti_behaviorDashboard.ajaxUrl + '', {method:'POST', credentials:'same-origin', body: fd})
 			.then(r=>r.json()).then(function(resp){
@@ -3561,7 +3763,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						'<td class="tu-num">'+ fmt(it.total_time||0) +'</td>'+
 						'<td class="tu-num"><span class="tu-badge">'+ (it.sessions||0) +'</span></td>'+
 						'<td class="tu-num">'+ (it.pages_per_session||0).toFixed(2) +'</td>'+
-						'<td><span class="tu-flag">'+ cc2flag(it.country_code) +'</span><span class="tu-country-name">'+ esc(it.country_name||'') +'</span></td>'+
+						'<td>'+ getFlagHTML(it.country_code, it.country_name) +'<span class="tu-country-name">'+ esc(it.country_name||'') +'</span></td>'+
 						'<td class="tu-last">'+ esc(it.last_seen_human||'') +'</td>'+
 					'</tr>';
 				}).join('');
@@ -3618,7 +3820,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			var periodEl = document.getElementById('dashboard-period');
 			var startEl = document.getElementById('start-date');
 			var endEl = document.getElementById('end-date');
-			var period = periodEl ? (periodEl.value || 'last7days') : 'last7days';
+			var period = periodEl ? (periodEl.value || 'last30days') : 'last30days';
 
 			var ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || (window.ajaxurl) || '/wp-admin/admin-ajax.php';
 			var nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
@@ -4123,6 +4325,136 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		return div.innerHTML;
 	}
 
+	/**
+	 * Initialize mini bar charts for stat cards history
+	 */
+	function initStatHistoryCharts() {
+		// Check if Chart.js is loaded
+		if (typeof Chart === 'undefined') {
+			console.warn('Chart.js not loaded, skipping stat history charts');
+			return;
+		}
+
+		// Get daily history data from window object
+		const data = window.opti_behaviorData;
+		if (!data || !data.dashboard || !data.dashboard.daily_history) {
+			console.warn('Daily history data not available');
+			return;
+		}
+
+		const dailyHistory = data.dashboard.daily_history;
+		const dates = dailyHistory.dates || [];
+
+		// Format dates for display (e.g., "Dec 1", "Dec 2")
+		const labels = dates.map(dateStr => {
+			const date = new Date(dateStr);
+			return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+		});
+
+		// Define color scheme for each metric
+		const colors = {
+			visitors: '#3b82f6',         // Blue
+			sessions: '#8b5cf6',         // Purple
+			pageviews: '#f59e0b',        // Orange
+			avg_session_time: '#14b8a6', // Teal
+			avg_scroll_depth: '#6366f1', // Indigo
+			bounce_rate: '#ef4444'       // Red
+		};
+
+		// Chart configuration template
+		const getChartConfig = (metricKey, label, data, color) => ({
+			type: 'bar',
+			data: {
+				labels: labels,
+				datasets: [{
+					label: label,
+					data: data,
+					backgroundColor: color,
+					borderColor: color,
+					borderWidth: 0,
+					borderRadius: 2,
+					barPercentage: 0.8,
+					categoryPercentage: 0.9
+				}]
+			},
+			options: {
+				responsive: true,
+				maintainAspectRatio: false,
+				plugins: {
+					legend: { display: false },
+					tooltip: {
+						enabled: true,
+						backgroundColor: 'rgba(0, 0, 0, 0.8)',
+						padding: 8,
+						displayColors: false,
+						callbacks: {
+							title: (tooltipItems) => tooltipItems[0].label,
+							label: (context) => {
+								let value = context.parsed.y;
+								// Format based on metric type
+								if (metricKey === 'avg_session_time') {
+									const minutes = Math.floor(value / 60);
+									const seconds = value % 60;
+									return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+								} else if (metricKey === 'avg_scroll_depth' || metricKey === 'bounce_rate') {
+									return `${value}%`;
+								}
+								return value.toString();
+							}
+						}
+					}
+				},
+				scales: {
+					x: {
+						display: false,
+						grid: { display: false }
+					},
+					y: {
+						display: false,
+						grid: { display: false },
+						beginAtZero: true
+					}
+				},
+				animation: {
+					duration: 500,
+					easing: 'easeInOutQuart'
+				}
+			}
+		});
+
+		// Initialize each chart
+		const metrics = [
+			{ key: 'visitors', label: 'Visitors', canvasId: 'history-visitors' },
+			{ key: 'sessions', label: 'Sessions', canvasId: 'history-sessions' },
+			{ key: 'pageviews', label: 'Page Views', canvasId: 'history-pageviews' },
+			{ key: 'avg_session_time', label: 'Avg. Session Time', canvasId: 'history-avg-session-time' },
+			{ key: 'avg_scroll_depth', label: 'Avg. Scroll Depth', canvasId: 'history-avg-scroll-depth' },
+			{ key: 'bounce_rate', label: 'Bounce Rate', canvasId: 'history-bounce-rate' }
+		];
+
+		metrics.forEach(metric => {
+			const canvas = document.getElementById(metric.canvasId);
+			if (!canvas) {
+				console.warn(`Canvas not found: ${metric.canvasId}`);
+				return;
+			}
+
+			const ctx = canvas.getContext('2d');
+			const chartData = dailyHistory[metric.key] || [];
+			const color = colors[metric.key];
+
+			// Create the chart
+			new Chart(ctx, getChartConfig(metric.key, metric.label, chartData, color));
+		});
+	}
+
+	// Initialize stat history charts when DOM is ready
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', initStatHistoryCharts);
+	} else {
+		initStatHistoryCharts();
+	}
+
 	// Expose widget rendering functions to window for async loader callbacks
 	window.updateSessionsChart = updateSessionsChart;
 	window.updateTopPagesEnhanced = updateTopPagesEnhanced;
@@ -4135,4 +4467,5 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	window.initTrafficClassificationWidget = initTrafficClassificationWidget;
 	window.initBotTrafficWidget = initBotTrafficWidget;
 	window.initScreenResolutionChart = initScreenResolutionChart;
+	window.initStatHistoryCharts = initStatHistoryCharts;
 })();

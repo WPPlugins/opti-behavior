@@ -30,7 +30,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 		 * @param array  $date_range Date range.
 		 * @param string $period Period.
 		 */
-		private function render_dashboard_header( $date_range = null, $period = 'last7days' ) {
+		private function render_dashboard_header( $date_range = null, $period = 'last30days' ) {
             $start_val = $date_range && isset($date_range['start']) ? substr($date_range['start'],0,10) : '';
             $end_val = $date_range && isset($date_range['end']) ? substr($date_range['end'],0,10) : '';
             ?>
@@ -80,6 +80,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php echo esc_html($stats['visitors']); ?></div>
                         <div class="stat-label"><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['visitors'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['visitors'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-visitors" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -89,6 +92,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php echo esc_html($stats['sessions']); ?></div>
                         <div class="stat-label"><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['sessions'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['sessions'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-sessions" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -98,6 +104,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php echo esc_html($stats['pageviews']); ?></div>
                         <div class="stat-label"><?php esc_html_e( 'Page Views', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['pageviews'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['pageviews'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-pageviews" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -107,6 +116,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php $t=(int)($stats['avg_session_time']??0); echo esc_html( sprintf('%d:%02d', floor($t/60), $t%60) ); ?></div>
                         <div class="stat-label"><?php esc_html_e( 'Avg. Session Time', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['avg_session_time'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_session_time'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-avg-session-time" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -116,6 +128,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php echo esc_html($stats['avg_scroll_depth']); ?>%</div>
                         <div class="stat-label"><?php esc_html_e( 'Avg. Scroll Depth', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['avg_scroll_depth'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_scroll_depth'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-avg-scroll-depth" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -125,6 +140,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <div class="stat-value"><?php echo esc_html($stats['bounce_rate']); ?>%</div>
                         <div class="stat-label"><?php esc_html_e( 'Bounce Rate', 'opti-behavior' ); ?></div>
                         <div class="stat-change <?php echo esc_attr($cls($changes['bounce_rate'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['bounce_rate'] ?? 0)); ?></div>
+                        <div class="stat-history">
+                            <canvas id="history-bounce-rate" width="280" height="50"></canvas>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -177,7 +195,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                 <?php foreach ($dashboard_data['realtime']['active_visitors'] as $visitor): ?>
                                 <div class="visitor-item grid">
                                     <span class="visitor-datetime"><?php echo esc_html($visitor['visited_at'] ?? ''); ?><?php if(!empty($visitor['time_ago'])): ?> - <span class="ago"><?php echo esc_html($visitor['time_ago']); ?></span><?php endif; ?></span>
-                                    <span class="visitor-flag-country"><span class="visitor-flag"><?php echo esc_html($visitor['flag']); ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
+                                    <span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Flag emoji is safe, generated from validated ISO country code ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
                                     <span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
                                     <span class="visitor-ip-col"><span class="visitor-ip-pill"><?php $ip_raw = isset($visitor['ip']) ? (string)$visitor['ip'] : ''; $ip_raw = trim($ip_raw); if ($ip_raw === '') { echo '-'; } else if (strpos($ip_raw, ':') !== false) { $start = substr($ip_raw, 0, 7); $end = substr($ip_raw, -7); echo esc_html($start . '…' . $end); } else { echo esc_html($ip_raw); } ?></span></span>
                                 </div>
@@ -591,21 +609,45 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 $start_date = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
             }
 
+            // Get user-defined intent rules from settings
+            $intent_rules = get_option( 'opti_behavior_intent_rules', array(
+                'low_intent' => array(
+                    'time_spent' => 10,
+                    'clicks' => 1,
+                    'scroll_depth' => 25,
+                ),
+                'medium_intent' => array(
+                    'time_spent' => 30,
+                    'clicks' => 3,
+                    'scroll_depth' => 50,
+                ),
+                'high_intent' => array(
+                    'time_spent' => 60,
+                    'clicks' => 5,
+                    'scroll_depth' => 75,
+                ),
+            ) );
+
+            $low_rules = $intent_rules['low_intent'];
+            $medium_rules = $intent_rules['medium_intent'];
+            $high_rules = $intent_rules['high_intent'];
+
             // Calculate previous period
             $duration = max(1, strtotime($end_date) - strtotime($start_date) + 1);
             $prev_end = gmdate('Y-m-d H:i:s', strtotime($start_date) - 1);
             $prev_start = gmdate('Y-m-d H:i:s', strtotime($start_date) - $duration);
 
-            // Get current period session data
+            // Get current period session data with scroll depth
             $sql = $wpdb->prepare(
                 "SELECT
                     s.id,
                     s.duration,
                     COUNT(e.id) as interaction_count,
                     COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
-                    COUNT(CASE WHEN e.event IN (32, 33) THEN 1 END) as scroll_count
+                    MAX(pv.scroll_depth) as max_scroll_depth
                 FROM {$wpdb->prefix}optibehavior_sessions s
                 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
+                LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
                 WHERE s.start_time >= %s AND s.start_time <= %s
                 GROUP BY s.id",
                 $start_date,
@@ -622,9 +664,10 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     s.duration,
                     COUNT(e.id) as interaction_count,
                     COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
-                    COUNT(CASE WHEN e.event IN (32, 33) THEN 1 END) as scroll_count
+                    MAX(pv.scroll_depth) as max_scroll_depth
                 FROM {$wpdb->prefix}optibehavior_sessions s
                 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
+                LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
                 WHERE s.start_time >= %s AND s.start_time <= %s
                 GROUP BY s.id",
                 $prev_start,
@@ -634,7 +677,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
             $prev_sessions = $wpdb->get_results($prev_sql);
 
-            // Current period classification
+            // Current period classification using user-defined rules
             $low_intent = 0;
             $medium_intent = 0;
             $high_intent = 0;
@@ -642,17 +685,35 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 
             foreach ($sessions as $session) {
                 $duration = (int) $session->duration;
-                $interactions = (int) $session->interaction_count;
                 $clicks = (int) $session->click_count;
-                $scrolls = (int) $session->scroll_count;
+                $scroll_depth = (int) ($session->max_scroll_depth ?? 0);
 
-                // Classify based on Microsoft Clarity criteria
-                if ($duration < 5 || ($duration >= 5 && $interactions == 0)) {
-                    $low_intent++;
-                } elseif ($duration >= 5 && ($clicks > 0 || $scrolls > 0) && $interactions < 5) {
-                    $medium_intent++;
-                } else {
+                // Classify based on user-defined rules using scoring system
+                // Count how many high intent criteria are met (need at least 2 out of 3)
+                $high_score = 0;
+                if ($duration >= $high_rules['time_spent']) $high_score++;
+                if ($clicks >= $high_rules['clicks']) $high_score++;
+                if ($scroll_depth >= $high_rules['scroll_depth']) $high_score++;
+
+                // High intent: At least 2 out of 3 criteria meet high thresholds
+                if ($high_score >= 2) {
                     $high_intent++;
+                }
+                else {
+                    // Count how many medium intent criteria are met (need at least 2 out of 3)
+                    $medium_score = 0;
+                    if ($duration >= $medium_rules['time_spent']) $medium_score++;
+                    if ($clicks >= $medium_rules['clicks']) $medium_score++;
+                    if ($scroll_depth >= $medium_rules['scroll_depth']) $medium_score++;
+
+                    // Medium intent: At least 2 out of 3 criteria meet medium thresholds
+                    if ($medium_score >= 2) {
+                        $medium_intent++;
+                    }
+                    // Low intent: Does not meet at least 2 medium thresholds
+                    else {
+                        $low_intent++;
+                    }
                 }
             }
 
@@ -663,16 +724,35 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 
             foreach ($prev_sessions as $session) {
                 $duration = (int) $session->duration;
-                $interactions = (int) $session->interaction_count;
                 $clicks = (int) $session->click_count;
-                $scrolls = (int) $session->scroll_count;
+                $scroll_depth = (int) ($session->max_scroll_depth ?? 0);
 
-                if ($duration < 5 || ($duration >= 5 && $interactions == 0)) {
-                    $prev_low_intent++;
-                } elseif ($duration >= 5 && ($clicks > 0 || $scrolls > 0) && $interactions < 5) {
-                    $prev_medium_intent++;
-                } else {
+                // Use same classification logic for previous period
+                // Count how many high intent criteria are met (need at least 2 out of 3)
+                $high_score = 0;
+                if ($duration >= $high_rules['time_spent']) $high_score++;
+                if ($clicks >= $high_rules['clicks']) $high_score++;
+                if ($scroll_depth >= $high_rules['scroll_depth']) $high_score++;
+
+                // High intent: At least 2 out of 3 criteria meet high thresholds
+                if ($high_score >= 2) {
                     $prev_high_intent++;
+                }
+                else {
+                    // Count how many medium intent criteria are met (need at least 2 out of 3)
+                    $medium_score = 0;
+                    if ($duration >= $medium_rules['time_spent']) $medium_score++;
+                    if ($clicks >= $medium_rules['clicks']) $medium_score++;
+                    if ($scroll_depth >= $medium_rules['scroll_depth']) $medium_score++;
+
+                    // Medium intent: At least 2 out of 3 criteria meet medium thresholds
+                    if ($medium_score >= 2) {
+                        $prev_medium_intent++;
+                    }
+                    // Low intent: Does not meet at least 2 medium thresholds
+                    else {
+                        $prev_low_intent++;
+                    }
                 }
             }
 

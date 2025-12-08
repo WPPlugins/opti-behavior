@@ -675,6 +675,132 @@ class Opti_Behavior_Heatmap_File_Storage {
 	}
 
 	/**
+	 * List all recordings from file storage with pagination and filtering
+	 *
+	 * @param int    $limit Number of recordings to return (0 = no limit).
+	 * @param int    $offset Offset for pagination.
+	 * @param string $start_date Optional start date filter (Y-m-d format).
+	 * @param string $end_date Optional end date filter (Y-m-d format).
+	 * @param string $sort_order Sort order ('asc' or 'desc').
+	 * @return array Array with 'recordings' and 'total' count.
+	 */
+	public function list_recordings( $limit = 0, $offset = 0, $start_date = null, $end_date = null, $sort_order = 'desc', $sort_by = 'date' ) {
+		$this->log( '[Opti-FREE] list_recordings START - sort_by=' . $sort_by . ', sort_order=' . $sort_order . ', limit=' . $limit, 'debug' );
+		$recordings_dir = $this->base_dir . 'recordings/';
+
+		if ( ! file_exists( $recordings_dir ) ) {
+			return array(
+				'recordings' => array(),
+				'total' => 0,
+			);
+		}
+
+		$all_recordings = array();
+
+		// Determine date range to scan
+		if ( $start_date && $end_date ) {
+			$start_timestamp = strtotime( $start_date );
+			$end_timestamp = strtotime( $end_date . ' 23:59:59' );
+		} else {
+			// Scan all files if no date range specified
+			$start_timestamp = 0;
+			$end_timestamp = PHP_INT_MAX;
+		}
+
+		// Recursively scan recordings directory
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $recordings_dir, RecursiveDirectoryIterator::SKIP_DOTS )
+		);
+
+		foreach ( $iterator as $file ) {
+			if ( ! $file->isFile() || $file->getFilename() === 'index.php' || $file->getFilename() === '.htaccess' ) {
+				continue;
+			}
+
+			// Parse filename: session_[id]_[timestamp].json.gz
+			$filename = $file->getFilename();
+			if ( ! preg_match( '/^session_(.+)_(\d+)\.json(\.gz)?$/', $filename, $matches ) ) {
+				continue;
+			}
+
+			$session_id = $matches[1];
+			$file_timestamp = intval( $matches[2] );
+
+			// Check if file is within date range
+			if ( $file_timestamp < $start_timestamp || $file_timestamp > $end_timestamp ) {
+				continue;
+			}
+
+			// Get file path relative to base dir
+			$relative_path = str_replace( $this->base_dir, '', $file->getPathname() );
+			$relative_path = str_replace( '\\', '/', $relative_path ); // Normalize path separators
+
+			// Read file metadata (we'll load full data only when viewing specific recording)
+			$all_recordings[] = array(
+				'session_id' => $session_id,
+				'file_path' => $relative_path,
+				'file_size' => $file->getSize(),
+				'start_time' => gmdate( 'Y-m-d H:i:s', $file_timestamp ),
+				'timestamp' => $file_timestamp,
+			);
+		}
+
+		// Sort by timestamp
+		usort( $all_recordings, function( $a, $b ) use ( $sort_order ) {
+			if ( $sort_order === 'asc' ) {
+				return $a['timestamp'] - $b['timestamp'];
+			} else {
+				return $b['timestamp'] - $a['timestamp'];
+			}
+		});
+
+		$total = count( $all_recordings );
+
+		// Apply pagination
+		if ( $limit > 0 ) {
+			$all_recordings = array_slice( $all_recordings, $offset, $limit );
+		}
+
+		// If sorting by duration, read duration from files AFTER pagination (only for displayed items)
+		if ( $sort_by === 'duration' ) {
+			$this->log( '[Opti-FREE] DURATION SORTING ACTIVE - Reading durations...', 'debug' );
+			foreach ( $all_recordings as &$recording ) {
+				try {
+					$file_data = $this->read_recording( $recording['file_path'] );
+					if ( $file_data && isset( $file_data['duration'] ) ) {
+						$recording['duration'] = intval( $file_data['duration'] );
+						$this->log( '[Opti-FREE] Session ' . $recording['session_id'] . ' duration: ' . $recording['duration'] . 's', 'debug' );
+					}
+				} catch ( Exception $e ) {
+					$this->log( '[Opti-FREE] Error reading duration: ' . $recording['file_path'], 'error' );
+				}
+			}
+			unset( $recording ); // Break reference
+
+			$this->log( '[Opti-FREE] Sorting by duration (' . $sort_order . ')...', 'debug' );
+			// Now sort by duration
+			usort( $all_recordings, function( $a, $b ) use ( $sort_order ) {
+				if ( $sort_order === 'asc' ) {
+					return $a['duration'] - $b['duration'];
+				} else {
+					return $b['duration'] - $a['duration'];
+				}
+			});
+
+			// Log final order after sorting
+			$this->log( '[Opti-FREE] After duration sort - Final order:', 'debug' );
+			foreach ( $all_recordings as $rec ) {
+				$this->log( '[Opti-FREE]   => ' . $rec['session_id'] . ': ' . $rec['duration'] . 's', 'debug' );
+			}
+		}
+
+		return array(
+			'recordings' => $all_recordings,
+			'total' => $total,
+		);
+	}
+
+	/**
 	 * Get pages with heatmap data from file storage
 	 *
 	 * @return array Array of page data with event counts.

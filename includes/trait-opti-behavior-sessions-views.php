@@ -175,7 +175,7 @@ if ( ! trait_exists( 'Opti_Behavior_Sessions_Views_Trait' ) ) {
 										<span class="visitor-country"><?php echo esc_html( $session['country'] ); ?></span>
 									</div>
 									<div class="visitor-flag">
-										<span class="flag-icon"><?php echo esc_html( $session['flag'] ); ?></span>
+										<span class="flag-icon"><?php echo $session['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 									</div>
 								</div>
 							</td>

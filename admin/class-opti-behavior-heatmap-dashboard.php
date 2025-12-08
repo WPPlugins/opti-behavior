@@ -320,7 +320,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 	public function render_dashboard() {
 		// Determine initial filter from querystring
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- GET parameters for filtering dashboard view (read-only operation)
-		$period = isset($_GET['period']) ? sanitize_text_field( wp_unslash( $_GET['period'] ) ) : 'last7days';
+		$period = isset($_GET['period']) ? sanitize_text_field( wp_unslash( $_GET['period'] ) ) : 'last30days';
 		$start_q = isset($_GET['start_date']) ? sanitize_text_field( wp_unslash( $_GET['start_date'] ) ) : null;
 		$end_q   = isset($_GET['end_date']) ? sanitize_text_field( wp_unslash( $_GET['end_date'] ) ) : null;
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
@@ -477,7 +477,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 							<?php foreach ($dashboard_data['realtime']['active_visitors'] as $visitor): ?>
 							<div class="visitor-item grid">
 								<span class="visitor-datetime"><?php echo esc_html($visitor['visited_at'] ?? ''); ?><?php if(!empty($visitor['time_ago'])): ?> - <span class="ago"><?php echo esc_html($visitor['time_ago']); ?></span><?php endif; ?></span>
-								<span class="visitor-flag-country"><span class="visitor-flag"><?php echo esc_html($visitor['flag']); ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
+								<span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
 								<span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
 								<span class="visitor-ip-col"><span class="visitor-ip-pill"><?php $ip_raw = isset($visitor['ip']) ? (string)$visitor['ip'] : ''; $ip_raw = trim($ip_raw); if ($ip_raw === '') { echo '-'; } else if (strpos($ip_raw, ':') !== false) { $start = substr($ip_raw, 0, 7); $end = substr($ip_raw, -7); echo esc_html($start . '…' . $end); } else { echo esc_html($ip_raw); } ?></span></span>
 							</div>
@@ -661,7 +661,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 									<span class="visitor-country"><?php echo esc_html($session['country']); ?></span>
 								</div>
 								<div class="visitor-flag">
-									<span class="flag-icon"><?php echo esc_html($session['flag']); ?></span>
+									<span class="flag-icon"><?php echo $session['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 								</div>
 							</div>
 						</td>
@@ -799,7 +799,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$orderby = isset($args['orderby']) ? $args['orderby'] : 'last_updated';
 			$order   = isset($args['order']) ? $args['order'] : 'desc';
 			$page    = isset($args['page']) ? $args['page'] : 1;
-			$period  = isset($args['period']) ? $args['period'] : 'last7days';
+			$period  = isset($args['period']) ? $args['period'] : 'last30days';
 			$start   = isset($args['start']) ? $args['start'] : '';
 			$end     = isset($args['end']) ? $args['end'] : '';
 
@@ -1315,7 +1315,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			HAVING (click_pc + click_mobile + breakaway_pc + breakaway_mobile + attention_pc + attention_mobile) > 0
 			ORDER BY last_event_time DESC";
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with no user input
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with no user input, no dynamic parameters
 			$results = $wpdb->get_results( $query );
 		}
 
@@ -3083,6 +3083,46 @@ class Opti_Behavior_Heatmap_Dashboard {
 	}
 
 	/**
+	 * Extract main domain from a hostname (removes subdomains)
+	 * Examples: api.pfbaza.website -> pfbaza.website, www.example.com -> example.com
+	 *
+	 * @param string $hostname The hostname to extract from.
+	 * @return string The main domain.
+	 */
+	private function extract_main_domain( $hostname ) {
+		if ( empty( $hostname ) ) {
+			return '';
+		}
+
+		// Remove 'www.' prefix if present
+		$hostname = preg_replace( '/^www\./i', '', $hostname );
+
+		// Split by dots
+		$parts = explode( '.', $hostname );
+		$count = count( $parts );
+
+		// If only 2 parts (e.g., example.com), return as-is
+		if ( $count <= 2 ) {
+			return $hostname;
+		}
+
+		// Known two-part TLDs (e.g., .co.uk, .com.au)
+		$two_part_tlds = array( 'co.uk', 'com.au', 'co.za', 'co.nz', 'com.br', 'co.in', 'co.jp' );
+		$last_two = $parts[ $count - 2 ] . '.' . $parts[ $count - 1 ];
+
+		if ( in_array( $last_two, $two_part_tlds, true ) ) {
+			// Return domain.co.uk format (3 parts)
+			if ( $count >= 3 ) {
+				return $parts[ $count - 3 ] . '.' . $parts[ $count - 2 ] . '.' . $parts[ $count - 1 ];
+			}
+			return $hostname;
+		}
+
+		// Standard TLD: return last 2 parts (domain.tld)
+		return $parts[ $count - 2 ] . '.' . $parts[ $count - 1 ];
+	}
+
+	/**
 	 * Get top referrers data
 	 *
 	 * @param string $start_date Start date.
@@ -3175,7 +3215,60 @@ class Opti_Behavior_Heatmap_Dashboard {
 		arsort($agg);
 		$out = array();
 		foreach ( array_slice(array_keys($agg), 0, 10) as $k ) {
-			$out[] = array( 'referrer' => $k, 'count' => intval($agg[$k]) );
+			// Extract domain for favicon
+			$domain = '';
+			$favicon_url = '';
+
+			// Try to extract domain from referrer label
+			if ( $k !== 'Direct / None' && $k !== 'Paid Ads' && $k !== 'Paid Search' && $k !== 'Email' && $k !== 'Social' ) {
+				// Check if it's a known service (e.g., "Google", "Facebook")
+				$known_domains = array(
+					'Google' => 'google.com',
+					'Bing' => 'bing.com',
+					'DuckDuckGo' => 'duckduckgo.com',
+					'Yahoo' => 'yahoo.com',
+					'Yandex' => 'yandex.com',
+					'Baidu' => 'baidu.com',
+					'Naver' => 'naver.com',
+					'Ecosia' => 'ecosia.org',
+					'Startpage' => 'startpage.com',
+					'Qwant' => 'qwant.com',
+					'Facebook' => 'facebook.com',
+					'Instagram' => 'instagram.com',
+					'Twitter/X' => 'twitter.com',
+					'LinkedIn' => 'linkedin.com',
+					'Pinterest' => 'pinterest.com',
+					'Reddit' => 'reddit.com',
+					'TikTok' => 'tiktok.com',
+					'Snapchat' => 'snapchat.com',
+					'YouTube' => 'youtube.com',
+					'Google Ads' => 'google.com',
+					'Microsoft Ads' => 'bing.com',
+					'Facebook Ads' => 'facebook.com',
+					'Twitter Ads' => 'twitter.com',
+					'TikTok Ads' => 'tiktok.com',
+				);
+
+				if ( isset( $known_domains[ $k ] ) ) {
+					$domain = $known_domains[ $k ];
+				} else {
+					// It's a domain or subdomain (e.g., "api.pfbaza.website")
+					// Extract main domain for favicon (api.pfbaza.website -> pfbaza.website)
+					$domain = $this->extract_main_domain( $k );
+				}
+
+				// Build favicon URL using the main domain
+				if ( $domain ) {
+					$favicon_url = 'https://' . $domain . '/favicon.ico';
+				}
+			}
+
+			$out[] = array(
+				'referrer' => $k,
+				'count' => intval($agg[$k]),
+				'domain' => $domain,
+				'favicon_url' => $favicon_url
+			);
 		}
 		return $out;
 	}
@@ -3486,7 +3579,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 */
 	private function get_overview_analytics( $date_range ) {
 		return array(
-			'summary' => $this->get_dashboard_data( 'last7days' ),
+			'summary' => $this->get_dashboard_data( 'last30days' ),
 			'trends' => array(),
 		);
 	}

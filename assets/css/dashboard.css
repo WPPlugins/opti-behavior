@@ -318,6 +318,16 @@
     border-radius: 2px;
 }
 
+.visitor-flag-icon {
+    width: 1rem;
+    height: 0.75rem;
+    object-fit: cover;
+    border-radius: 2px;
+    margin-right: 0.5rem;
+    display: inline-block;
+    vertical-align: middle;
+}
+
 .session-actions {
     display: flex;
     gap: 0.5rem;

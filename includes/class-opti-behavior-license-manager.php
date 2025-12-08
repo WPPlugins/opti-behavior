@@ -15,8 +15,28 @@ class Opti_Behavior_License_Manager {
 	
 	/**
 	 * API base URL
+	 *
+	 * Environment is controlled by OPTI_BEHAVIOR_ENVIRONMENT constant in Opti-Behavior.php:
+	 * - 'local' => http://localhost/api/
+	 * - 'live'  => https://api.optiuser.com/ (default)
+	 *
+	 * Can also be overridden in wp-config.php using:
+	 * define( 'OPTI_BEHAVIOR_API_URL', 'https://custom-api.com/' );
 	 */
-	const API_URL = 'https://api.optiuser.com/';
+	private static function get_api_url() {
+		// Check if API URL is manually defined in wp-config.php (highest priority)
+		if ( defined( 'OPTI_BEHAVIOR_API_URL' ) && ! empty( OPTI_BEHAVIOR_API_URL ) ) {
+			return trailingslashit( OPTI_BEHAVIOR_API_URL );
+		}
+
+		// Use environment-based URL
+		if ( defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) && OPTI_BEHAVIOR_ENVIRONMENT === 'local' ) {
+			return 'http://localhost/api/';
+		}
+
+		// Default to production API
+		return 'https://api.optiuser.com/';
+	}
 	
 	/**
 	 * Option names
@@ -84,28 +104,53 @@ class Opti_Behavior_License_Manager {
 	 * Auto-register with API
 	 */
 	public function auto_register() {
+		$this->debug_manager->log( '=== Starting Auto-Registration ===' , 'info', 'license' );
+		$this->debug_manager->log( 'API URL: ' . self::get_api_url(), 'info', 'license' );
+
 		// Generate client keypair
+		$this->debug_manager->log( 'Generating client keypair...', 'debug', 'license' );
 		$keypair = $this->generate_client_keypair();
 
 		if ( ! $keypair ) {
 			$this->debug_manager->log( 'Failed to generate client keypair', 'error', 'license' );
 			return false;
 		}
-		
+
+		$this->debug_manager->log( 'Client keypair generated successfully', 'debug', 'license' );
+
 		// Get domain name
 		$domain = $this->get_domain();
-		
+		$this->debug_manager->log( 'Domain: ' . $domain, 'info', 'license' );
+
+		// Get site information
+		$admin_email = get_option( 'admin_email' );
+		$site_url = get_site_url();
+		$site_name = get_bloginfo( 'name' );
+
+		$this->debug_manager->log( 'Site URL: ' . $site_url, 'info', 'license' );
+		$this->debug_manager->log( 'Site Name: ' . $site_name, 'info', 'license' );
+		$this->debug_manager->log( 'Admin Email: ' . $admin_email, 'info', 'license' );
+
 		// Register with API
+		$this->debug_manager->log( 'Calling API /register endpoint...', 'info', 'license' );
 		$response = $this->call_api( 'register', array(
 			'domain' => $domain,
 			'client_public_key' => $keypair['public_key'],
+			'email' => $admin_email,
+			'site_url' => $site_url,
+			'site_name' => $site_name,
 		), 'POST' );
 
 		if ( ! $response || ! isset( $response['success'] ) || ! $response['success'] ) {
-			$this->debug_manager->log( 'Registration failed: ' . wp_json_encode( $response ), 'error', 'license' );
+			$error_details = $response ? wp_json_encode( $response ) : 'NULL response';
+			$this->debug_manager->log( 'Registration failed: ' . $error_details, 'error', 'license' );
+			$this->debug_manager->log( '=== Auto-Registration FAILED ===' , 'error', 'license' );
 			return false;
 		}
-		
+
+		$this->debug_manager->log( 'Registration successful! Storing installation data...', 'info', 'license' );
+		$this->debug_manager->log( 'Installation ID: ' . $response['data']['installation_id'], 'info', 'license' );
+
 		// Store installation data
 		update_option( self::OPTION_INSTALLATION_ID, $response['data']['installation_id'] );
 		update_option( self::OPTION_CLIENT_PUBLIC_KEY, $keypair['public_key'] );
@@ -113,11 +158,15 @@ class Opti_Behavior_License_Manager {
 		update_option( self::OPTION_REGISTERED, true );
 		update_option( self::OPTION_REGISTRATION_DATE, current_time( 'mysql' ) );
 
+		$this->debug_manager->log( 'Installation options saved to WordPress database', 'debug', 'license' );
+
 		// Store master_secret for API authentication (encrypted)
 		if ( isset( $response['data']['master_secret'] ) ) {
 			$encrypted_master_secret = $this->encrypt_secret_key( $response['data']['master_secret'] );
 			update_option( 'opti_behavior_master_secret', $response['data']['master_secret'] );
 			$this->debug_manager->log( 'Master secret stored for API authentication', 'info', 'license' );
+		} else {
+			$this->debug_manager->log( 'WARNING: No master_secret in API response!', 'warning', 'license' );
 		}
 
 		// Clear sensitive data from memory (only if native extension is available)
@@ -127,6 +176,7 @@ class Opti_Behavior_License_Manager {
 			unset( $keypair['secret_key'] );
 		}
 
+		$this->debug_manager->log( '=== Auto-Registration COMPLETED SUCCESSFULLY ===' , 'info', 'license' );
 		return true;
 	}
 	
@@ -224,8 +274,16 @@ class Opti_Behavior_License_Manager {
 	 * Call API endpoint
 	 */
 	public function call_api( $endpoint, $data = array(), $method = 'GET' ) {
-		$url = self::API_URL . $endpoint;
+		$this->debug_manager->log( '--- API Call Start ---', 'debug', 'license' );
+		$this->debug_manager->log( 'Endpoint: ' . $endpoint, 'info', 'license' );
+		$this->debug_manager->log( 'Method: ' . $method, 'info', 'license' );
+
+		$url = self::get_api_url() . $endpoint;
+		$this->debug_manager->log( 'Full URL: ' . $url, 'info', 'license' );
+
 		$installation_id = $this->get_installation_id();
+		$this->debug_manager->log( 'Installation ID: ' . ( $installation_id ? $installation_id : 'EMPTY' ), 'info', 'license' );
+
 		$timestamp = time();
 
 		// Prepare request data for signature
@@ -237,10 +295,15 @@ class Opti_Behavior_License_Manager {
 			$data_to_sign = wp_json_encode( $data, JSON_UNESCAPED_SLASHES );
 		}
 
+		$this->debug_manager->log( 'Request Data: ' . $data_to_sign, 'debug', 'license' );
+
 		// Generate HMAC signature (only if registered)
 		$signature = '';
 		if ( ! empty( $installation_id ) && $endpoint !== 'register' ) {
 			$signature = $this->generate_api_signature( $data_to_sign, $timestamp );
+			$this->debug_manager->log( 'HMAC Signature generated: ' . substr( $signature, 0, 20 ) . '...', 'debug', 'license' );
+		} else {
+			$this->debug_manager->log( 'No signature required (registration or no installation ID)', 'debug', 'license' );
 		}
 
 		$args = array(
@@ -258,17 +321,35 @@ class Opti_Behavior_License_Manager {
 			$args['body'] = wp_json_encode( $data );
 		} elseif ( $method === 'GET' && ! empty( $data ) ) {
 			$url = add_query_arg( $data, $url );
+			$this->debug_manager->log( 'URL with query params: ' . $url, 'debug', 'license' );
 		}
 
+		$this->debug_manager->log( 'Sending wp_remote_request...', 'debug', 'license' );
 		$response = wp_remote_request( $url, $args );
 
 		if ( is_wp_error( $response ) ) {
-			$this->debug_manager->log( 'API call failed: ' . $response->get_error_message(), 'error', 'license' );
+			$error_message = $response->get_error_message();
+			$this->debug_manager->log( 'wp_remote_request ERROR: ' . $error_message, 'error', 'license' );
+			$this->debug_manager->log( '--- API Call FAILED (WP_Error) ---', 'error', 'license' );
 			return false;
 		}
 
+		$http_code = wp_remote_retrieve_response_code( $response );
+		$this->debug_manager->log( 'HTTP Response Code: ' . $http_code, 'info', 'license' );
+
 		$body = wp_remote_retrieve_body( $response );
+		$this->debug_manager->log( 'Response Body (first 500 chars): ' . substr( $body, 0, 500 ), 'debug', 'license' );
+
 		$decoded = json_decode( $body, true );
+
+		if ( json_last_error() !== JSON_ERROR_NONE ) {
+			$this->debug_manager->log( 'JSON decode error: ' . json_last_error_msg(), 'error', 'license' );
+			$this->debug_manager->log( '--- API Call FAILED (Invalid JSON) ---', 'error', 'license' );
+			return false;
+		}
+
+		$this->debug_manager->log( 'API Response: ' . wp_json_encode( $decoded ), 'debug', 'license' );
+		$this->debug_manager->log( '--- API Call End ---', 'debug', 'license' );
 
 		return $decoded;
 	}
@@ -303,29 +384,128 @@ class Opti_Behavior_License_Manager {
 	}
 	
 	/**
-	 * Get quota information
+	 * Get quota information from API with encrypted caching
+	 *
+	 * SECURITY: Uses encrypted cache with HMAC integrity verification
+	 * Cache is invalidated if tampered or every 5 minutes to stay fresh
 	 */
 	public function get_quota() {
+		$this->debug_manager->log( '--- get_quota() called ---', 'debug', 'license' );
+
 		$installation_id = $this->get_installation_id();
 
 		if ( empty( $installation_id ) ) {
+			$this->debug_manager->log( 'get_quota failed: No installation ID found (not registered)', 'error', 'license' );
 			return false;
 		}
 
+		$this->debug_manager->log( 'Installation ID found: ' . $installation_id, 'debug', 'license' );
+
+		// Try to get from encrypted cache first
+		$cached_quota = $this->get_cached_quota( $installation_id );
+		if ( $cached_quota !== false ) {
+			$this->debug_manager->log( 'Using cached quota data', 'debug', 'license' );
+			return $cached_quota;
+		}
+
+		$this->debug_manager->log( 'No cached quota, fetching from API...', 'debug', 'license' );
+
+		// Fetch fresh data from API
 		$response = $this->call_api( 'quota', array(
 			'installation_id' => $installation_id,
 		), 'GET' );
 
 		if ( ! $response || ! isset( $response['success'] ) || ! $response['success'] ) {
+			$error_details = $response ? wp_json_encode( $response ) : 'NULL response';
+			$this->debug_manager->log( 'Failed to fetch quota from API: ' . $error_details, 'error', 'license' );
 			return false;
 		}
 
+		$this->debug_manager->log( 'Quota API response successful', 'debug', 'license' );
+
 		// Return just the current_month data
 		if ( isset( $response['data']['current_month'] ) ) {
-			return $response['data']['current_month'];
+			$quota_data = $response['data']['current_month'];
+
+			// Cache the quota data securely
+			$this->cache_quota( $installation_id, $quota_data );
+
+			$this->debug_manager->log( 'Quota data cached and returned', 'debug', 'license' );
+			return $quota_data;
 		}
 
+		$this->debug_manager->log( 'Quota API response missing current_month data', 'error', 'license' );
 		return false;
+	}
+
+	/**
+	 * Get cached quota with integrity verification
+	 *
+	 * @param string $installation_id Installation ID
+	 * @return array|false Quota data or false if cache invalid/expired
+	 */
+	private function get_cached_quota( $installation_id ) {
+		$cache_option = 'opti_behavior_quota_cache_' . substr( md5( $installation_id ), 0, 16 );
+		$cached = get_transient( $cache_option );
+
+		if ( ! $cached || ! is_array( $cached ) ) {
+			return false;
+		}
+
+		// Verify cache has required fields
+		if ( ! isset( $cached['data'], $cached['hash'], $cached['timestamp'] ) ) {
+			$this->debug_manager->log( 'Cache missing required fields', 'warning', 'license' );
+			delete_transient( $cache_option );
+			return false;
+		}
+
+		// Verify integrity hash (prevents tampering)
+		$expected_hash = $this->calculate_quota_hash( $cached['data'], $cached['timestamp'], $installation_id );
+		if ( ! hash_equals( $expected_hash, $cached['hash'] ) ) {
+			$this->debug_manager->log( 'Cache integrity check failed - possible tampering detected', 'error', 'license' );
+			delete_transient( $cache_option );
+			return false;
+		}
+
+		return $cached['data'];
+	}
+
+	/**
+	 * Cache quota data with integrity protection
+	 *
+	 * @param string $installation_id Installation ID
+	 * @param array $quota_data Quota data to cache
+	 */
+	private function cache_quota( $installation_id, $quota_data ) {
+		$cache_option = 'opti_behavior_quota_cache_' . substr( md5( $installation_id ), 0, 16 );
+		$timestamp = time();
+
+		$cache_data = array(
+			'data' => $quota_data,
+			'timestamp' => $timestamp,
+			'hash' => $this->calculate_quota_hash( $quota_data, $timestamp, $installation_id ),
+		);
+
+		// Cache for 1 minute - allows admin changes to be visible quickly
+		// Admin can change quota limits in API, so we need short cache
+		set_transient( $cache_option, $cache_data, 60 );
+	}
+
+	/**
+	 * Calculate integrity hash for quota cache
+	 *
+	 * @param array $data Quota data
+	 * @param int $timestamp Cache timestamp
+	 * @param string $installation_id Installation ID
+	 * @return string HMAC hash
+	 */
+	private function calculate_quota_hash( $data, $timestamp, $installation_id ) {
+		// Use site-specific secrets to prevent cross-site tampering
+		$secret = defined( 'AUTH_KEY' ) ? AUTH_KEY : 'opti-behavior-secret';
+		$salt = defined( 'NONCE_SALT' ) ? NONCE_SALT : get_option( 'siteurl' );
+
+		$message = wp_json_encode( $data ) . $timestamp . $installation_id . $salt;
+		return hash_hmac( 'sha256', $message, $secret );
 	}
 
 	/**
@@ -340,14 +520,18 @@ class Opti_Behavior_License_Manager {
 	/**
 	 * Check if user can record a new session
 	 *
-	 * @return bool True if user can record, false if quota exceeded
+	 * SECURITY: FAIL CLOSED - if we can't verify quota, deny recording
+	 * This prevents bypass attempts when API is unreachable
+	 *
+	 * @return bool True if user can record, false if quota exceeded or cannot verify
 	 */
 	public function can_record_session() {
 		$quota = $this->get_quota();
 
+		// SECURITY: Fail closed - deny if we can't get quota info
 		if ( ! $quota ) {
-			// If we can't get quota info, allow recording (fail open)
-			return true;
+			$this->debug_manager->log( 'Cannot verify quota - denying recording for security', 'warning', 'license' );
+			return false;
 		}
 
 		// Check if remaining quota is greater than 0
@@ -355,6 +539,7 @@ class Opti_Behavior_License_Manager {
 			return true;
 		}
 
+		$this->debug_manager->log( 'Quota exceeded or invalid', 'info', 'license' );
 		return false;
 	}
 
@@ -387,8 +572,22 @@ class Opti_Behavior_License_Manager {
 			return false;
 		}
 
+		// SECURITY: Clear quota cache to force fresh fetch on next check
+		$this->clear_quota_cache( $installation_id );
+
 		$this->debug_manager->log( 'Quota incremented successfully. Session: ' . $session_id, 'info', 'license' );
 		return true;
+	}
+
+	/**
+	 * Clear quota cache
+	 *
+	 * @param string $installation_id Installation ID
+	 */
+	private function clear_quota_cache( $installation_id ) {
+		$cache_option = 'opti_behavior_quota_cache_' . substr( md5( $installation_id ), 0, 16 );
+		delete_transient( $cache_option );
+		$this->debug_manager->log( 'Quota cache cleared', 'debug', 'license' );
 	}
 }
 

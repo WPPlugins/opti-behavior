@@ -87,6 +87,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Support form email handler
 		add_action( 'wp_ajax_opti_behavior_send_support_email', array( $this, 'ajax_send_support_email' ) );
+
+		// Country data cleanup handler
+		add_action( 'wp_ajax_opti_behavior_reset_country_data', array( $this, 'ajax_reset_country_data' ) );
 	}
 
 	/**
@@ -104,6 +107,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'opti_behavior_heatmap_nonce' ) ) {
 			$debug_manager->log( 'AJAX request failed: invalid nonce', 'warning', 'ajax' );
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
+		}
+
+		// Don't track admin users (unless in test mode)
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
+		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
+			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
+			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+			return;
 		}
 
 		// Handle FormData format (data is sent as data[0][event], data[0][x], etc.)
@@ -817,6 +830,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
 		}
 
+		// Don't track admin users (unless in test mode)
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
+		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
+			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
+			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+			return;
+		}
+
 		if ( ! isset( $_POST['data'] ) ) {
 			$debug_manager->log( 'Session record failed: No data provided', 'warning', 'ajax' );
 			wp_send_json_error( __( 'No data provided', 'opti-behavior' ) );
@@ -1204,9 +1227,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			}
 		}
 
-		// For local/private IPs, use browser language as fallback
+		// For local/private IPs, return unknown (don't use browser language as it's unreliable)
 		if ( $this->is_private_ip( $ip ) ) {
-			return $this->get_country_from_browser_language();
+			return array(
+				'country'      => null,
+				'country_name' => null,
+				'region'       => null,
+				'city'         => null,
+				'timezone'     => '',
+				'source'       => 'local',
+			);
 		}
 
 		// Try to get from cache first (1 hour TTL)
@@ -1230,32 +1260,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			// API request failed, try browser language fallback
-			$browser_geo = $this->get_country_from_browser_language();
-			if ( ! empty( $browser_geo['country'] ) && $browser_geo['country'] !== 'UN' ) {
-				$result = array(
-					'country'      => $browser_geo['country'],
-					'country_name' => $browser_geo['country_name'],
-					'region'       => 'Unknown',
-					'city'         => 'Unknown',
-					'timezone'     => '',
-					'source'       => 'browser_language_fallback',
-				);
-				// Cache for shorter time on fallback (15 minutes)
-				set_transient( $cache_key, $result, 15 * MINUTE_IN_SECONDS );
-				return $result;
-			}
-
-			// Last resort: return unknown
+			// API request failed, return null to avoid storing incorrect data
 			$result = array(
-				'country'      => 'UN',
-				'country_name' => 'Unknown',
-				'region'       => 'Unknown',
-				'city'         => 'Unknown',
+				'country'      => null,
+				'country_name' => null,
+				'region'       => null,
+				'city'         => null,
 				'timezone'     => '',
 				'source'       => 'error',
 			);
-			// Cache for shorter time on error (5 minutes)
+			// Cache for shorter time on error (5 minutes) to allow retry
 			set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
 			return $result;
 		}
@@ -1266,10 +1280,10 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		if ( isset( $data['status'] ) && $data['status'] === 'success' ) {
 			$result = array(
-				'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : 'UN',
-				'country_name' => isset( $data['country'] ) ? sanitize_text_field( $data['country'] ) : 'Unknown',
-				'region'       => isset( $data['regionName'] ) ? sanitize_text_field( $data['regionName'] ) : 'Unknown',
-				'city'         => isset( $data['city'] ) ? sanitize_text_field( $data['city'] ) : 'Unknown',
+				'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : null,
+				'country_name' => isset( $data['country'] ) ? sanitize_text_field( $data['country'] ) : null,
+				'region'       => isset( $data['regionName'] ) ? sanitize_text_field( $data['regionName'] ) : null,
+				'city'         => isset( $data['city'] ) ? sanitize_text_field( $data['city'] ) : null,
 				'timezone'     => isset( $data['timezone'] ) ? sanitize_text_field( $data['timezone'] ) : '',
 				'source'       => 'ip-api',
 			);
@@ -1278,32 +1292,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return $result;
 		}
 
-		// API returned error or invalid data, try browser language fallback
-		$browser_geo = $this->get_country_from_browser_language();
-		if ( ! empty( $browser_geo['country'] ) && $browser_geo['country'] !== 'UN' ) {
-			$result = array(
-				'country'      => $browser_geo['country'],
-				'country_name' => $browser_geo['country_name'],
-				'region'       => 'Unknown',
-				'city'         => 'Unknown',
-				'timezone'     => '',
-				'source'       => 'browser_language_fallback',
-			);
-			// Cache for shorter time on fallback (15 minutes)
-			set_transient( $cache_key, $result, 15 * MINUTE_IN_SECONDS );
-			return $result;
-		}
-
-		// Last resort: return unknown
+		// API returned error or invalid data, return null to avoid storing incorrect data
 		$result = array(
-			'country'      => 'UN',
-			'country_name' => 'Unknown',
-			'region'       => 'Unknown',
-			'city'         => 'Unknown',
+			'country'      => null,
+			'country_name' => null,
+			'region'       => null,
+			'city'         => null,
 			'timezone'     => '',
 			'source'       => 'failed',
 		);
-		// Cache for shorter time on failure (5 minutes)
+		// Cache for shorter time on failure (5 minutes) to allow retry
 		set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
 		return $result;
 	}
@@ -1622,16 +1620,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$region = ! empty( $geo_data['region'] ) ? $geo_data['region'] : null;
 				$city = ! empty( $geo_data['city'] ) ? $geo_data['city'] : null;
 				$timezone = ! empty( $geo_data['timezone'] ) ? $geo_data['timezone'] : $timezone;
-			} elseif ( $geo_data['source'] === 'local' ) {
-				// For local/private IPs, try to detect from browser Accept-Language header
-				$detected = $this->detect_country_from_browser();
-				if ( ! empty( $detected['country'] ) && $detected['country'] !== 'UN' ) {
-					$country = $detected['country'];
-					$country_name = $detected['country_name'];
-					$region = $detected['region'];
-					$city = $detected['city'];
-				}
 			}
+			// Note: For local/private IPs, we no longer attempt browser language detection as it's unreliable
 		}
 
 		// If country code exists but country_name is empty, resolve it from the code
@@ -2411,6 +2401,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
 		}
 
+		// Don't track admin users (unless in test mode)
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
+		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
+			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
+			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+			return;
+		}
+
 		global $wpdb;
 
 		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
@@ -2419,6 +2419,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$title      = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
 		$duration   = isset( $_POST['duration'] ) ? intval( $_POST['duration'] ) : 0;
 		$scroll_depth = isset( $_POST['scroll_depth'] ) ? intval( $_POST['scroll_depth'] ) : 0;
+
+		// VALIDATION: Cap session duration at 1 hour (3600 seconds) to prevent inflated averages
+		// This protects against sessions left open for hours/days in background tabs
+		$max_duration = 3600; // 1 hour in seconds
+		if ( $duration > $max_duration ) {
+			$debug_manager->log( "Duration capped from {$duration}s to {$max_duration}s for session: {$session_id}", 'warning', 'ajax' );
+			$duration = $max_duration;
+		}
 
 		if ( empty( $session_id ) || empty( $visitor_id ) ) {
 			$debug_manager->log( 'Heartbeat request failed: missing session_id or visitor_id', 'warning', 'ajax' );
@@ -2485,6 +2493,70 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'status' => 'updated',
 			'duration' => $duration,
 			'scroll_depth' => $scroll_depth,
+		) );
+	}
+
+	/**
+	 * AJAX handler to reset country data for all visitors.
+	 *
+	 * This clears country data that was incorrectly detected from browser language settings.
+	 * After running this, visitors will have their country re-detected on their next visit.
+	 *
+	 * @since 1.0.7
+	 */
+	public function ajax_reset_country_data() {
+		// Security checks
+		check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array(
+				'message' => __( 'You do not have permission to perform this action.', 'opti-behavior' ),
+			) );
+		}
+
+		global $wpdb;
+		$visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
+
+		// Reset country data to NULL for all visitors
+		// This allows the system to re-detect countries on next visit
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name from $wpdb->prefix with hardcoded suffix, properly escaped with esc_sql()
+		$result = $wpdb->query(
+			"UPDATE {$visitors_table} SET country = NULL, country_name = NULL WHERE country IS NOT NULL"
+		);
+
+		if ( $result === false ) {
+			wp_send_json_error( array(
+				'message' => __( 'Failed to reset country data. Please try again.', 'opti-behavior' ),
+			) );
+		}
+
+		// Clear the geo-location cache
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE %s OR option_name LIKE %s",
+				$wpdb->esc_like( '_transient_opti_geo_' ) . '%',
+				$wpdb->esc_like( '_transient_timeout_opti_geo_' ) . '%'
+			)
+		);
+
+		// Clear the top users cache
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE %s OR option_name LIKE %s",
+				$wpdb->esc_like( '_transient_optibehavior_top_users_' ) . '%',
+				$wpdb->esc_like( '_transient_timeout_optibehavior_top_users_' ) . '%'
+			)
+		);
+
+		$affected_rows = $result !== false ? $result : 0;
+
+		wp_send_json_success( array(
+			'message' => sprintf(
+				/* translators: %d: number of visitor records updated */
+				__( 'Successfully reset country data for %d visitors. Countries will be re-detected on their next visit.', 'opti-behavior' ),
+				$affected_rows
+			),
+			'affected_rows' => $affected_rows,
 		) );
 	}
 

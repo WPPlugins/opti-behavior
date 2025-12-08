@@ -1,12 +1,12 @@
-=== Opti-Behavior ===
+=== Opti-Behavior - Analytics That Grows Your Business ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
 Tags: analytics, heatmap, click tracking, user behavior,user insights
 
 Requires at least: 5.8
-Tested up to: 6.8
+Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -243,6 +243,11 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.0.8 - 2025-12-08 =
+* Feature: User Intent Rules - Advanced system for analyzing and categorizing user behavior patterns
+* Enhancement: Analytics Dashboard time filter now defaults to 30 Days for better data overview
+* Fix: Improved favicon handling for referrer websites with proper fallback support
+
 = 1.0.7 - 2025-12-02 =
 * Enhancement: Added French language translations for improved internationalization
 * Fix: Resolved sendPageView function issues for accurate page tracking
@@ -324,6 +329,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.0.8 =
+New User Intent Rules feature for behavior analysis, Analytics Dashboard now defaults to 30-day view, and improved favicon handling for referrer websites.
 
 = 1.0.7 =
 Important update with French translations, visitor tracking improvements, and username display in Top Engaged Users. Enhanced coding standards compliance and debug logging controls.

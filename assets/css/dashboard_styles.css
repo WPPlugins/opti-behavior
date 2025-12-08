@@ -199,6 +199,19 @@
     color: #6c757d;
 }
 
+/* Stat History Mini Chart */
+.stat-history {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.stat-history canvas {
+    max-height: 50px !important;
+    width: 100% !important;
+    display: block;
+}
+
 /* Dashboard Content */
 .dashboard-content {
     max-width: 1200px;
