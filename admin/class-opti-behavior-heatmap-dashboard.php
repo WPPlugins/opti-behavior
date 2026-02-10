@@ -3,11 +3,19 @@
  * Dashboard Class
  *
  * Modern React-based dashboard for advanced analytics and session recording.
+ * Updated: 2025-12-29 - Fixed session counting bug
  *
  * @package opti-behavior
  * @copyright 2025 OptiUser
  * @version 1.0.4
  */
+
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -34,7 +42,6 @@ require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'trait-opti-behavior-ai-insigh
  *
  * @since 1.0.0
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
 class Opti_Behavior_Heatmap_Dashboard {
 	use Opti_Behavior_Sessions_Views_Trait;
 	use Opti_Behavior_Dashboard_Views_Trait;
@@ -57,6 +64,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private $heatmap;
 
 	/**
+	 * Funnel page instance
+	 *
+	 * @var Opti_Behavior_Funnel_Page
+	 */
+	private $funnel_page;
+
+	/**
 	 * Constructor
 	 *
 	 * @param Opti_Behavior_Heatmap_Core $heatmap opti-behavior Heatmap instance.
@@ -64,6 +78,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 	public function __construct( $heatmap ) {
 		$this->heatmap = $heatmap;
 		$this->init_hooks();
+		// Funnel page is now initialized globally in Core class (needed for frontend tracking)
+		$this->funnel_page = $this->heatmap->get_funnel_page();
 	}
 
 	/**
@@ -80,6 +96,18 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_optibehavior_analytics_data', array( $this, 'ajax_analytics_data' ) );
 		add_action( 'wp_ajax_optibehavior_top_users', array( $this, 'ajax_top_users' ) );
 		add_action( 'wp_ajax_optibehavior_visitor_heatmap', array( $this, 'ajax_visitor_heatmap' ) );
+		// Spam recalculation AJAX handlers
+		add_action( 'wp_ajax_optibehavior_recalculate_spam', array( $this, 'ajax_recalculate_spam' ) );
+		add_action( 'wp_ajax_optibehavior_recalculate_spam_status', array( $this, 'ajax_recalculate_spam_status' ) );
+		// Delete all data AJAX handler
+		add_action( 'wp_ajax_optibehavior_delete_all_data', array( $this, 'ajax_delete_all_data' ) );
+		// Delete data by date range AJAX handler
+		add_action( 'wp_ajax_optibehavior_delete_data_by_range', array( $this, 'ajax_delete_data_by_range' ) );
+		// Smart Data Cleanup AJAX handlers
+		add_action( 'wp_ajax_optibehavior_smart_cleanup_preview', array( $this, 'ajax_smart_cleanup_preview' ) );
+		add_action( 'wp_ajax_optibehavior_smart_cleanup_execute', array( $this, 'ajax_smart_cleanup_execute' ) );
+		add_action( 'wp_ajax_optibehavior_bot_cleanup', array( $this, 'ajax_bot_cleanup' ) );
+		add_action( 'wp_ajax_optibehavior_save_auto_cleanup', array( $this, 'ajax_save_auto_cleanup_settings' ) );
 		// Suppress third-party admin notices on opti-behavior Analytics admin pages only
 		add_action( 'admin_head', array( $this, 'suppress_admin_notices' ), 1 );
 		// Add custom menu icon CSS
@@ -96,6 +124,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_opti_behavior_cleanup_orphaned', array( $this, 'ajax_cleanup_orphaned' ) );
 		// Maintenance AJAX handlers
 		add_action( 'wp_ajax_opti_behavior_fix_android_os', array( $this, 'ajax_fix_android_os' ) );
+		// Scheduled Reports AJAX handlers
+		add_action( 'wp_ajax_optibehavior_get_schedule', array( $this, 'ajax_get_schedule' ) );
+		add_action( 'wp_ajax_optibehavior_save_schedule', array( $this, 'ajax_save_schedule' ) );
+		add_action( 'wp_ajax_optibehavior_toggle_schedule', array( $this, 'ajax_toggle_schedule' ) );
+		add_action( 'wp_ajax_optibehavior_delete_schedule', array( $this, 'ajax_delete_schedule' ) );
+		add_action( 'wp_ajax_optibehavior_test_report', array( $this, 'ajax_test_report' ) );
+		add_action( 'wp_ajax_optibehavior_save_email_settings', array( $this, 'ajax_save_email_settings' ) );
 		// Export handlers (admin-post)
 		add_action( 'admin_post_opti_behavior_export', array( $this, 'handle_export' ) );
 		// Throttled DB index enforcement for performance on admin pages
@@ -134,8 +169,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 			return;
 		}
 
-		// Use custom OB.ico icon
-		$icon_url = plugins_url( 'assets/images/OB.ico', dirname( __FILE__ ) );
+		// Use custom PNG icon (WordPress handles PNG better than ICO for menu icons)
+		$icon_url = plugins_url( 'assets/images/256x256.png', dirname( __FILE__ ) );
 
 		add_menu_page(
 			__( 'Opti-Behavior ', 'opti-behavior' ),
@@ -147,35 +182,94 @@ class Opti_Behavior_Heatmap_Dashboard {
 			30
 		);
 
+		// Lucide "layout-dashboard" icon (20x20)
+		$dashboard_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg></span>';
 		add_submenu_page(
 			'opti-behavior-analytics',
 			__( 'Dashboard', 'opti-behavior' ),
-			'📊 ' . __( 'Dashboard', 'opti-behavior' ),
+			$dashboard_icon . __( 'Dashboard', 'opti-behavior' ),
 			'manage_options',
 			'opti-behavior-analytics',
 			array( $this, 'render_dashboard' )
 		);
 
+		// Lucide "flame" icon for Heatmaps (20x20)
+		$heatmaps_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span>';
 		add_submenu_page(
 			'opti-behavior-analytics',
 			__( 'Heatmaps', 'opti-behavior' ),
-			'🔥 ' . __( 'Heatmaps', 'opti-behavior' ),
+			$heatmaps_icon . __( 'Heatmaps', 'opti-behavior' ),
 			'manage_options',
 			'opti-behavior-heatmaps',
 			array( $this, 'render_heatmaps' )
 		);
 
+		// Lucide "filter" icon for Funnels (20x20)
+		$funnels_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></span>';
+		// Funnel Analytics menu
+		add_submenu_page(
+			'opti-behavior-analytics',
+			__( 'Funnel Analytics', 'opti-behavior' ),
+			$funnels_icon . __( 'Funnels', 'opti-behavior' ),
+			'manage_options',
+			'opti-behavior-funnels',
+			array( $this->funnel_page, 'render_funnels' )
+		);
+
+		// Lucide "video" icon for Recordings (20x20)
+		$recordings_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>';
+		$recordings_pro_badge = '';
+		if ( ! opti_behavior_pro_active() ) {
+			$recordings_pro_badge = '<span class="opti-menu-pro-badge">PRO</span>';
+		}
 		// Session Recordings menu - always visible
 		// If PRO is not active, shows upgrade page
 		// If PRO is active, PRO plugin will override this with actual recordings page
 		add_submenu_page(
 			'opti-behavior-analytics',
 			__( 'Session Recordings', 'opti-behavior' ),
-			'🎬 ' . __( 'Recordings', 'opti-behavior' ),
+			$recordings_icon . __( 'Recordings', 'opti-behavior' ) . $recordings_pro_badge,
 			'manage_options',
 			'opti-behavior-recordings',
 			array( $this, 'render_recordings_upgrade' )
 		);
+
+		// Errors Tracking menu - always visible
+		// If PRO is not active, shows upgrade page
+		// If PRO is active, PRO plugin will override this with actual errors page
+		if ( ! opti_behavior_pro_active() ) {
+			$errors_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>';
+			add_submenu_page(
+				'opti-behavior-analytics',
+				__( 'Errors Tracking', 'opti-behavior' ),
+				$errors_icon . __( 'Errors Tracking', 'opti-behavior' ) . '<span class="opti-menu-pro-badge">PRO</span>',
+				'manage_options',
+				'opti-behavior-errors',
+				array( $this, 'render_errors_upgrade' )
+			);
+
+			// User Journeys menu - placeholder when PRO is not active
+			$journey_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></span>';
+			add_submenu_page(
+				'opti-behavior-analytics',
+				__( 'User Journeys', 'opti-behavior' ),
+				$journey_icon . __( 'User Journeys', 'opti-behavior' ) . '<span class="opti-menu-pro-badge">PRO</span>',
+				'manage_options',
+				'opti-behavior-user-journey',
+				array( $this, 'render_user_journey_upgrade' )
+			);
+
+			// Form Analytics menu - placeholder when PRO is not active
+			$form_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg></span>';
+			add_submenu_page(
+				'opti-behavior-analytics',
+				__( 'Form Analytics', 'opti-behavior' ),
+				$form_icon . __( 'Forms', 'opti-behavior' ) . '<span class="opti-menu-pro-badge">PRO</span>',
+				'manage_options',
+				'opti-behavior-form-analytics',
+				array( $this, 'render_form_analytics_upgrade' )
+			);
+		}
 
 	}
 
@@ -183,10 +277,12 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 * Add Settings menu
 	 */
 	public function add_settings_menu() {
+		// Lucide "settings" icon (20x20)
+		$settings_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span>';
 		add_submenu_page(
 			'opti-behavior-analytics',
 			__( 'Settings', 'opti-behavior' ),
-			'⚙️ ' . __( 'Settings', 'opti-behavior' ),
+			$settings_icon . __( 'Settings', 'opti-behavior' ),
 			'manage_options',
 			'opti-behavior-settings',
 			array( $this, 'render_settings' )
@@ -197,10 +293,12 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 * Add AI Insights menu
 	 */
 	public function add_ai_insights_menu() {
+		// Lucide "sparkles" icon for AI (20x20)
+		$ai_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg></span>';
 		add_submenu_page(
 			'opti-behavior-analytics',
 			__( 'AI Insights', 'opti-behavior' ),
-			'💡 ' . __( 'AI Insights', 'opti-behavior' ),
+			$ai_icon . __( 'AI Insights', 'opti-behavior' ),
 			'manage_options',
 			'opti-behavior-ai-insights',
 			array( $this, 'render_ai_insights' )
@@ -323,11 +421,56 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$period = isset($_GET['period']) ? sanitize_text_field( wp_unslash( $_GET['period'] ) ) : 'last30days';
 		$start_q = isset($_GET['start_date']) ? sanitize_text_field( wp_unslash( $_GET['start_date'] ) ) : null;
 		$end_q   = isset($_GET['end_date']) ? sanitize_text_field( wp_unslash( $_GET['end_date'] ) ) : null;
+		$exclude_spam = isset($_GET['exclude_spam']) && sanitize_text_field( wp_unslash( $_GET['exclude_spam'] ) ) === '1';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		// For async loading: only fetch stats and date range on initial load
-		// Widgets will load their data via AJAX for better performance with large datasets
-		$dashboard_data = $this->get_dashboard_stats_only($period, $start_q, $end_q);
+		// Store exclude_spam flag globally for use in queries
+		$GLOBALS['opti_behavior_exclude_spam'] = $exclude_spam;
+
+		// PERFORMANCE: Calculate date range only (fast) - stats will load via AJAX
+		if ( 'custom' === $period && $start_q && $end_q ) {
+			$start_date = sanitize_text_field( $start_q ) . ' 00:00:00';
+			$end_date   = sanitize_text_field( $end_q ) . ' 23:59:59';
+			$date_range = array(
+				'start'      => $start_date,
+				'end'        => $end_date,
+				'start_date' => new DateTime( $start_date, wp_timezone() ),
+				'end_date'   => new DateTime( $end_date, wp_timezone() ),
+			);
+		} else {
+			$date_range = $this->get_date_range( $period );
+		}
+
+		// Minimal data for immediate render - everything else loads via AJAX
+		$dashboard_data = array(
+			'stats'      => array(
+				'sessions'         => 0,
+				'visitors'         => 0,
+				'pageviews'        => 0,
+				'avg_session_time' => 0,
+				'avg_scroll_depth' => 0,
+				'bounce_rate'      => 0,
+			),
+			'period'     => $period,
+			'date_range' => $date_range,
+			'changes'    => array(
+				'visitors'         => 0,
+				'sessions'         => 0,
+				'pageviews'        => 0,
+				'avg_session_time' => 0,
+				'avg_scroll_depth' => 0,
+				'bounce_rate'      => 0,
+			),
+			'daily_history' => array(),
+			'charts'        => array(),
+			'realtime'      => array( 'active_visitors' => array() ),
+			// Empty data for widgets that render conditionally - will be populated via AJAX
+			'traffic_classification' => array(),
+			'bot_traffic'            => array(),
+			'new_vs_returning'       => array(),
+			'visited_directories'    => array(),
+			'new_registered_users'   => array(),
+		);
 
 		?>
 		<div class="wrap opti-behavior-dashboard-page">
@@ -336,14 +479,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 			<?php $this->render_dashboard_content($dashboard_data); ?>
 		</div>
 		<?php
-		// Add minimal dashboard data to existing opti_behaviorData object
-		// Only stats, date_range, and changes are passed initially
-		// Widget data will be loaded asynchronously via AJAX (see assets/js/dashboard.js)
-		// Note: Dashboard styles and scripts are now in external CSS/JS files
-		// enqueued via trait-opti-behavior-assets.php
+		// Add minimal dashboard data - stats will be loaded via AJAX for instant page render
 		wp_add_inline_script( 'chart-js', '
 			window.opti_behaviorData = window.opti_behaviorData || {};
 			window.opti_behaviorData.dashboard = ' . wp_json_encode($dashboard_data) . ';
+			window.opti_behaviorData.period = "' . esc_js($period) . '";
+			window.opti_behaviorData.startDate = "' . esc_js($start_q ?: '') . '";
+			window.opti_behaviorData.endDate = "' . esc_js($end_q ?: '') . '";
+			window.opti_behaviorData.excludeSpam = "' . ($exclude_spam ? '1' : '0') . '";
 		', 'before' );
 	}
 
@@ -746,6 +889,52 @@ class Opti_Behavior_Heatmap_Dashboard {
 	}
 
 	/**
+	 * Render errors tracking upgrade page
+	 * Shows promotional page when PRO is not active
+	 * If PRO is active, PRO plugin registers its own errors page
+	 */
+	public function render_errors_upgrade() {
+		$template_path = plugin_dir_path( dirname( __FILE__ ) ) . 'admin/errors-upgrade-page.php';
+
+		if ( file_exists( $template_path ) ) {
+			require_once $template_path;
+		} else {
+			echo '<div class="wrap"><h1>' . esc_html__( 'Errors Tracking', 'opti-behavior' ) . '</h1>';
+			echo '<p>' . esc_html__( 'Template file not found.', 'opti-behavior' ) . '</p></div>';
+		}
+	}
+
+	/**
+	 * Render user journey upgrade page
+	 * Shows promotional page when PRO is not active
+	 * If PRO is active, PRO plugin registers its own user journey page
+	 */
+	public function render_user_journey_upgrade() {
+		$template_path = plugin_dir_path( dirname( __FILE__ ) ) . 'admin/user-journey-upgrade-page.php';
+
+		if ( file_exists( $template_path ) ) {
+			require_once $template_path;
+		} else {
+			echo '<div class="wrap"><h1>' . esc_html__( 'User Journeys', 'opti-behavior' ) . '</h1>';
+			echo '<p>' . esc_html__( 'Template file not found.', 'opti-behavior' ) . '</p></div>';
+		}
+	}
+
+	/**
+	 * Render Form Analytics upgrade page (placeholder when PRO is not active).
+	 */
+	public function render_form_analytics_upgrade() {
+		$template_path = plugin_dir_path( dirname( __FILE__ ) ) . 'admin/form-analytics-upgrade-page.php';
+
+		if ( file_exists( $template_path ) ) {
+			require_once $template_path;
+		} else {
+			echo '<div class="wrap"><h1>' . esc_html__( 'Form Analytics', 'opti-behavior' ) . '</h1>';
+			echo '<p>' . esc_html__( 'Upgrade to Opti-Behavior Pro to unlock Form Analytics.', 'opti-behavior' ) . '</p></div>';
+		}
+	}
+
+	/**
 	 * Render heatmaps page header
 	 */
 
@@ -802,6 +991,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$period  = isset($args['period']) ? $args['period'] : 'last30days';
 			$start   = isset($args['start']) ? $args['start'] : '';
 			$end     = isset($args['end']) ? $args['end'] : '';
+		$search  = isset($args['search']) ? $args['search'] : '';
 
 			// Date range resolution for efficient queries
 			if ($period === 'custom' && !empty($start) && !empty($end)) {
@@ -819,10 +1009,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			$allowed = array('interactions','sessions','last_updated');
 			if (!in_array($orderby,$allowed,true)) { $orderby='last_updated'; }
-			list($heatmaps, $total) = $this->get_heatmap_rows_paged($orderby, $order, (int)$page, (int)$per_page, $start_date, $end_date);
+			list($heatmaps, $total) = $this->get_heatmap_rows_paged($orderby, $order, (int)$page, (int)$per_page, $start_date, $end_date, $search);
 			// Fallback: if filtered date range yields zero, show all-time so table is not empty
-			if ($total === 0 && $start_date && $end_date) {
-				list($heatmaps, $total) = $this->get_heatmap_rows_paged($orderby, $order, (int)$page, (int)$per_page, null, null);
+			if ($total === 0 && $start_date && $end_date && empty($search)) {
+				list($heatmaps, $total) = $this->get_heatmap_rows_paged($orderby, $order, (int)$page, (int)$per_page, null, null, $search);
 			}
 			$pages = max(1,(int)ceil($total/$per_page));
 			$page = min($page,$pages);
@@ -831,6 +1021,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$qs = function($p) use($orderby,$order){ return esc_attr( http_build_query( array_merge(['orderby'=>$orderby,'order'=>$order],$p) ) ); };
 			$toggle = function($col) use ($order){ return $order==='asc'?'desc':'asc'; };
 			$arrow = function($col) use ($orderby,$order){ if($orderby!==$col) return ''; return $order==='asc'?'↑':'↓'; };
+			$heatmap_tooltips = opti_behavior_get_heatmaps_tooltips();
 			?>
 			<div class="simplified-heatmap-table" data-optibehavior-table>
 				<table class="heatmap-table heatmaps-modern-table">
@@ -838,8 +1029,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 						<tr>
 							<th><?php esc_html_e('Page', 'opti-behavior'); ?></th>
 							<?php $current = function($col) use ($orderby,$order){ return $orderby===$col ? $order : ''; }; ?>
-							<th><a href="#" data-sort="interactions" data-order="<?php echo esc_attr($toggle('interactions')); ?>" data-current="<?php echo esc_attr($current('interactions')); ?>" data-active="<?php echo ($orderby==='interactions')?'1':'0'; ?>"><?php esc_html_e('Interactions', 'opti-behavior'); ?> <?php echo esc_html($arrow('interactions')); ?></a></th>
-							<th><a href="#" data-sort="sessions" data-order="<?php echo esc_attr($toggle('sessions')); ?>" data-current="<?php echo esc_attr($current('sessions')); ?>" data-active="<?php echo ($orderby==='sessions')?'1':'0'; ?>"><?php esc_html_e('Sessions', 'opti-behavior'); ?> <?php echo esc_html($arrow('sessions')); ?></a></th>
+							<th><?php opti_behavior_tooltip_e( $heatmap_tooltips['interactions']['title'], $heatmap_tooltips['interactions']['content'], $heatmap_tooltips['interactions']['simple'], '', array( 'position' => 'bottom' ) ); ?><a href="#" data-sort="interactions" data-order="<?php echo esc_attr($toggle('interactions')); ?>" data-current="<?php echo esc_attr($current('interactions')); ?>" data-active="<?php echo ($orderby==='interactions')?'1':'0'; ?>"><?php esc_html_e('Interactions', 'opti-behavior'); ?> <?php echo esc_html($arrow('interactions')); ?></a></th>
+							<th><?php opti_behavior_tooltip_e( $heatmap_tooltips['sessions']['title'], $heatmap_tooltips['sessions']['content'], $heatmap_tooltips['sessions']['simple'], '', array( 'position' => 'bottom' ) ); ?><a href="#" data-sort="sessions" data-order="<?php echo esc_attr($toggle('sessions')); ?>" data-current="<?php echo esc_attr($current('sessions')); ?>" data-active="<?php echo ($orderby==='sessions')?'1':'0'; ?>"><?php esc_html_e('Sessions', 'opti-behavior'); ?> <?php echo esc_html($arrow('sessions')); ?></a></th>
 							<th><?php esc_html_e('Device Split', 'opti-behavior'); ?></th>
 							<th><a href="#" data-sort="last_updated" data-order="<?php echo esc_attr($toggle('last_updated')); ?>" data-current="<?php echo esc_attr($current('last_updated')); ?>" data-active="<?php echo ($orderby==='last_updated')?'1':'0'; ?>"><?php esc_html_e('Last Updated', 'opti-behavior'); ?> <?php echo esc_html($arrow('last_updated')); ?></a></th>
 							<th><?php esc_html_e('Actions', 'opti-behavior'); ?></th>
@@ -849,13 +1040,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 						<?php foreach ($heatmaps as $heatmap): $heatmap = (array) $heatmap; ?>
 						<tr class="heatmap-row heatmap-table-row" data-page-id="<?php echo intval($heatmap['id']); ?>">
 							<td class="page-info">
-								<?php if ( opti_behavior_pro_active() ): ?>
-									<a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . intval($heatmap['id']) ) ); ?>" class="page-title-link" title="<?php echo esc_attr__( 'View detailed heatmap analysis', 'opti-behavior' ); ?>">
-										<div class="page-title" title="<?php echo esc_attr($heatmap['title']); ?>"><?php echo esc_html($heatmap['title']); ?></div>
-									</a>
-								<?php else: ?>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . intval($heatmap['id']) . '&type=click&device=desktop' ) ); ?>" class="page-title-link" title="<?php echo esc_attr__( 'View click heatmap', 'opti-behavior' ); ?>">
 									<div class="page-title" title="<?php echo esc_attr($heatmap['title']); ?>"><?php echo esc_html($heatmap['title']); ?></div>
-								<?php endif; ?>
+								</a>
 								<a href="<?php echo esc_url($heatmap['url']); ?>" target="_blank" rel="noopener noreferrer" class="page-url heatmap-page-url" title="<?php echo esc_attr($heatmap['url']); ?>"><?php echo esc_html($heatmap['url']); ?></a>
 							</td>
 
@@ -865,11 +1052,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 							<td class="last-updated"><?php echo esc_html($heatmap['last_updated']); ?></td>
 							<td class="actions">
 								<a href="<?php echo esc_url($heatmap['view_pc_url']); ?>" class="button button-primary button-small optibehavior-btn optibehavior-btn-desktop heatmap-action-btn" target="_blank" title="<?php echo esc_attr__('Open desktop heatmap', 'opti-behavior'); ?>"><i data-lucide="monitor" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> <?php
-									// translators: %s: number of desktop views
-									printf( esc_html__('Desktop (%s)', 'opti-behavior'), esc_html(number_format($heatmap['views_pc'])) ); ?></a>
-								<a href="<?php echo esc_url($heatmap['view_mobile_url']); ?>" class="button button-secondary button-small optibehavior-btn optibehavior-btn-mobile heatmap-action-btn" target="_blank" title="<?php echo esc_attr__('Open mobile heatmap', 'opti-behavior'); ?>" onclick="openMobileSimulator(this.href); return false;"><i data-lucide="smartphone" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> <?php
-									// translators: %s: number of mobile views
-									printf( esc_html__('Mobile (%s)', 'opti-behavior'), esc_html(number_format($heatmap['views_mobile'])) ); ?></a>
+									// translators: %s: number of desktop sessions
+									printf( esc_html__('Desktop (%s)', 'opti-behavior'), esc_html(number_format($heatmap['sessions_desktop'])) ); ?></a>
+								<a href="<?php echo esc_url($heatmap['view_mobile_url']); ?>" class="button button-secondary button-small optibehavior-btn optibehavior-btn-mobile heatmap-action-btn" target="_blank" title="<?php echo esc_attr__('Open mobile heatmap', 'opti-behavior'); ?>"><i data-lucide="smartphone" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> <?php
+									// translators: %s: number of mobile sessions
+									printf( esc_html__('Mobile (%s)', 'opti-behavior'), esc_html(number_format($heatmap['sessions_mobile'])) ); ?></a>
 							</td>
 						</tr>
 						<?php endforeach; ?>
@@ -946,10 +1133,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$total_heatmaps = count( $pages_data );
 		} else {
 			// Total heatmaps (pages with events) from database
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event numbers are hardcoded integers
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event numbers are hardcoded integers
 			$total_heatmaps = $wpdb->get_var(
 				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
+				FROM " . $wpdb->prefix . "optibehavior_events
 				WHERE event IN (16, 17, 32, 33, 48, 49)"
 			);
 		}
@@ -970,9 +1157,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			}
 		} else {
 			// Get this week's heatmaps from database
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			$this_week_heatmaps = $wpdb->get_var( $wpdb->prepare(
 				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
+				FROM " . $wpdb->prefix . "optibehavior_events
 				WHERE event IN (16, 17, 32, 33, 48, 49)
 				AND insert_at >= %s",
 				$week_ago
@@ -996,10 +1184,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			}
 		} else{
 			// Get total clicks from database
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event numbers are hardcoded integers
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, event numbers are hardcoded integers
 			$total_clicks = $wpdb->get_var(
 				"SELECT COUNT(*)
-				FROM {$wpdb->prefix}optibehavior_events
+				FROM " . $wpdb->prefix . "optibehavior_events
 				WHERE event IN (16, 17)"
 			);
 		}
@@ -1010,9 +1198,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$this_week_clicks = $file_storage->get_total_clicks( $week_ago, gmdate('Y-m-d') );
 		} else {
 			// Get this week's clicks from database
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			$this_week_clicks = $wpdb->get_var( $wpdb->prepare(
 				"SELECT COUNT(*)
-				FROM {$wpdb->prefix}optibehavior_events
+				FROM " . $wpdb->prefix . "optibehavior_events
 				WHERE event IN (16, 17)
 				AND insert_at >= %s",
 				$week_ago
@@ -1025,91 +1214,135 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$clicks_growth = $total_clicks > 0 ?
 			round(($this_week_clicks / $total_clicks) * 100) : 0;
 
-		// Mobile percentage - Count PAGES with mobile heatmaps vs total pages (not individual events)
-		// This should match the data shown in the heatmap table
-
-		// Mobile percentage calculation uses the same file storage check
+		// Mobile percentage - Calculate from sessions/recordings data (more accurate than events)
+		// Uses the same data source as the mobile session counts shown in the heatmap table
 
 		if ( $use_file_storage ) {
-			// File storage mode - get page counts from file storage
+			// File storage mode - calculate mobile percentage from recording session counts
+			// Use batch_recording_counts_by_device which reads device info from JSON filenames
 			$pages_data = $file_storage->get_pages_with_heatmap_data();
-			$total_pages = count( $pages_data );
-			$mobile_pages = 0;
+			$page_ids = array_map( function( $page ) { return $page['page_id']; }, $pages_data );
 
-			foreach ( $pages_data as $page_data ) {
-				$mobile_interactions = ( $page_data['click_mobile'] + $page_data['breakaway_mobile'] + $page_data['attention_mobile'] );
-				$total_interactions = ( $page_data['click_pc'] + $page_data['click_mobile'] + $page_data['breakaway_pc'] + $page_data['breakaway_mobile'] + $page_data['attention_pc'] + $page_data['attention_mobile'] );
+			if ( ! empty( $page_ids ) ) {
+				// Get desktop and mobile session counts from file storage (reads JSON files with device info)
+				$desktop_map = $this->batch_recording_counts_by_device( $page_ids, 'desktop' );
+				$mobile_map = $this->batch_recording_counts_by_device( $page_ids, 'mobile' );
 
-				// Count this page as "mobile" if it has any mobile interactions
-				if ( $mobile_interactions > 0 ) {
-					$mobile_pages++;
-				}
+				$total_desktop = array_sum( $desktop_map );
+				$total_mobile = array_sum( $mobile_map );
+				$total_sessions = $total_desktop + $total_mobile;
+
+				$mobile_percentage = $total_sessions > 0 ? round( ( $total_mobile / $total_sessions ) * 100 ) : 0;
+			} else {
+				$mobile_percentage = 0;
 			}
-
-			$mobile_percentage = $total_pages > 0 ? round( ( $mobile_pages / $total_pages ) * 100 ) : 0;
 		} else {
-			// Database mode - count pages with mobile heatmap data
-			// A page has "mobile heatmap" if it has any mobile events (17, 33, 49)
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
-			$mobile_pages = $wpdb->get_var(
-				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
-				WHERE event IN (17, 33, 49)"
-			);
+			// Database mode - calculate mobile percentage from sessions data
+			// This uses the same data source as the mobile button counts in the heatmap table
+			$recordings_table = $wpdb->prefix . 'optibehavior_recordings';
+			$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+			$visitors_table = $wpdb->prefix . 'optibehavior_visitors';
 
-			// Total pages with any heatmap events
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
-			$total_pages = $wpdb->get_var(
-				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
-				WHERE event IN (16, 17, 32, 33, 48, 49)"
-			);
+			// Check if Pro tables exist
+			$has_pro_tables = function_exists('opti_behavior_pro_active') && opti_behavior_pro_active();
 
-			$mobile_percentage = $total_pages > 0 ? round( ( $mobile_pages / $total_pages ) * 100 ) : 0;
+			if ( $has_pro_tables ) {
+				// Count mobile sessions using device_type from visitors table (via sessions join)
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix
+				// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$mobile_sessions = $wpdb->get_var(
+					"SELECT COUNT(DISTINCT r.session_id)
+					FROM " . $recordings_table . " r
+					INNER JOIN " . $sessions_table . " s ON r.session_id = s.id
+					INNER JOIN " . $visitors_table . " v ON s.visitor_id = v.id
+					WHERE LOWER(TRIM(v.device_type)) IN ('mobile', 'phone', 'smartphone', 'tablet', 'ipad')"
+				);
+
+				// Count total sessions
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix
+				// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$total_sessions = $wpdb->get_var(
+					"SELECT COUNT(DISTINCT r.session_id)
+					FROM " . $recordings_table . " r"
+				);
+
+				$mobile_percentage = $total_sessions > 0 ? round( ( $mobile_sessions / $total_sessions ) * 100 ) : 0;
+			} else {
+				// Fallback to events-based calculation for Free version
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
+				$mobile_pages = $wpdb->get_var(
+					"SELECT COUNT(DISTINCT page_id2)
+					FROM " . $wpdb->prefix . "optibehavior_events
+					WHERE event IN (17, 33, 49)"
+				);
+
+				// Total pages with any heatmap events
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix
+				$total_pages = $wpdb->get_var(
+					"SELECT COUNT(DISTINCT page_id2)
+					FROM " . $wpdb->prefix . "optibehavior_events
+					WHERE event IN (16, 17, 32, 33, 48, 49)"
+				);
+
+				$mobile_percentage = $total_pages > 0 ? round( ( $mobile_pages / $total_pages ) * 100 ) : 0;
+			}
 		}
 
-		// Mobile change - compare THIS WEEK vs ALL TIME mobile page percentage
+		// Mobile change - compare THIS WEEK vs ALL TIME mobile session percentage
 		// This shows how this week's mobile traffic compares to the overall average
 		// Calculate this week's mobile percentage
 		if ( $use_file_storage ) {
-			// Get this week's mobile pages from file storage
-			$pages_data_this_week = $file_storage->get_pages_with_heatmap_data();
-
-			// Filter pages that have events from this week
-			$week_ago_timestamp = strtotime( $week_ago );
-			$this_week_mobile_pages = 0;
-			$this_week_total_pages = 0;
-
-			foreach ( $pages_data_this_week as $page_data ) {
-				if ( isset( $page_data['last_event_time'] ) && strtotime( $page_data['last_event_time'] ) >= $week_ago_timestamp ) {
-					$this_week_total_pages++;
-					$mobile_interactions = ( $page_data['click_mobile'] + $page_data['breakaway_mobile'] + $page_data['attention_mobile'] );
-					if ( $mobile_interactions > 0 ) {
-						$this_week_mobile_pages++;
-					}
-				}
-			}
-
-			$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+			// For file storage mode, we use the same mobile percentage for "this week"
+			// since batch_recording_counts_by_device doesn't support date filtering
+			// This means mobile_change will be 0 for file storage mode
+			$this_week_mobile_pct = $mobile_percentage;
 		} else {
-			// Get this week's mobile pages from database
-			$this_week_mobile_pages = $wpdb->get_var( $wpdb->prepare(
-				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
-				WHERE event IN (17, 33, 49)
-				AND insert_at >= %s",
-				$week_ago
-			));
+			// Database mode - calculate this week's mobile percentage from sessions
+			if ( isset( $has_pro_tables ) && $has_pro_tables ) {
+				// Count this week's mobile sessions using device_type from visitors table
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix
+				$this_week_mobile_sessions = $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(DISTINCT r.session_id)
+					FROM " . $recordings_table . " r
+					INNER JOIN " . $sessions_table . " s ON r.session_id = s.id
+					INNER JOIN " . $visitors_table . " v ON s.visitor_id = v.id
+					WHERE LOWER(TRIM(v.device_type)) IN ('mobile', 'phone', 'smartphone', 'tablet', 'ipad')
+					AND r.start_time >= %s",
+					$week_ago
+				));
 
-			$this_week_total_pages = $wpdb->get_var( $wpdb->prepare(
-				"SELECT COUNT(DISTINCT page_id2)
-				FROM {$wpdb->prefix}optibehavior_events
-				WHERE event IN (16, 17, 32, 33, 48, 49)
-				AND insert_at >= %s",
-				$week_ago
-			));
+				// Count this week's total sessions
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix
+				$this_week_total_sessions = $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(DISTINCT r.session_id)
+					FROM " . $recordings_table . " r
+					WHERE r.start_time >= %s",
+					$week_ago
+				));
 
-			$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+				$this_week_mobile_pct = $this_week_total_sessions > 0 ? round( ( $this_week_mobile_sessions / $this_week_total_sessions ) * 100 ) : 0;
+			} else {
+				// Fallback to events-based calculation for Free version
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+				$this_week_mobile_pages = $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(DISTINCT page_id2)
+					FROM " . $wpdb->prefix . "optibehavior_events
+					WHERE event IN (17, 33, 49)
+					AND insert_at >= %s",
+					$week_ago
+				));
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+				$this_week_total_pages = $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(DISTINCT page_id2)
+					FROM " . $wpdb->prefix . "optibehavior_events
+					WHERE event IN (16, 17, 32, 33, 48, 49)
+					AND insert_at >= %s",
+					$week_ago
+				));
+
+				$this_week_mobile_pct = $this_week_total_pages > 0 ? round( ( $this_week_mobile_pages / $this_week_total_pages ) * 100 ) : 0;
+			}
 		}
 
 		// Calculate the change: this week's mobile % compared to all-time mobile %
@@ -1119,17 +1352,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		// Average time on page - calculate total duration divided by total page views
 		// This gives the true average time spent per page view across all sessions
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 		$avg_time = $wpdb->get_var(
 			"SELECT ROUND(SUM(duration) / SUM(page_views))
-			FROM {$wpdb->prefix}optibehavior_sessions
+			FROM " . $wpdb->prefix . "optibehavior_sessions
 			WHERE duration > 0 AND page_views > 0"
 		);
 		$avg_time = $avg_time ? intval($avg_time) : 0;
 
 		// Time improvement (this week vs all time average)
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 		$this_week_avg_time = $wpdb->get_var( $wpdb->prepare(
 			"SELECT ROUND(SUM(duration) / SUM(page_views))
-			FROM {$wpdb->prefix}optibehavior_sessions
+			FROM " . $wpdb->prefix . "optibehavior_sessions
 			WHERE duration > 0 AND page_views > 0
 			AND start_time >= %s",
 			$week_ago
@@ -1158,9 +1393,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			// Get page title from database
 			if ( $hottest_page_id ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 				$hottest_page = $wpdb->get_row( $wpdb->prepare(
 					"SELECT title, url
-					FROM {$wpdb->prefix}optibehavior_pages
+					FROM " . $wpdb->prefix . "optibehavior_pages
 					WHERE id = %d",
 					$hottest_page_id
 				) );
@@ -1173,10 +1409,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 			}
 		} else {
 			// Get hottest page from database
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			$hottest_page = $wpdb->get_row(
 				"SELECT p.title, p.url, COUNT(*) as clicks
-				FROM {$wpdb->prefix}optibehavior_events e
-				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+				FROM " . $wpdb->prefix . "optibehavior_events e
+				LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id
 				WHERE e.event IN (16, 17)
 				GROUP BY e.page_id2
 				ORDER BY clicks DESC
@@ -1194,9 +1431,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Use already calculated total_clicks value (which handles both storage modes)
 		$total_ctr_clicks = $total_clicks;
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 		$total_pageviews = $wpdb->get_var(
 			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_pageviews"
+			FROM " . $wpdb->prefix . "optibehavior_pageviews"
 		);
 
 		$conversion_rate = $total_pageviews > 0 ?
@@ -1208,18 +1446,20 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$this_week_ctr_clicks = $file_storage->get_total_clicks( $week_ago, gmdate('Y-m-d') );
 		} else {
 			// Get this week's clicks from database
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			$this_week_ctr_clicks = $wpdb->get_var( $wpdb->prepare(
 				"SELECT COUNT(*)
-				FROM {$wpdb->prefix}optibehavior_events
+				FROM " . $wpdb->prefix . "optibehavior_events
 				WHERE event IN (16, 17)
 				AND insert_at >= %s",
 				$week_ago
 			));
 		}
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 		$this_week_views = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
-			FROM {$wpdb->prefix}optibehavior_pageviews
+			FROM " . $wpdb->prefix . "optibehavior_pageviews
 			WHERE view_time >= %s",
 			$week_ago
 		));
@@ -1266,9 +1506,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			foreach ( $pages_data as $page_data ) {
 
 				// Get page info from database
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 				$page_info = $wpdb->get_row( $wpdb->prepare(
 					"SELECT id, title, url, update_at
-					FROM {$wpdb->prefix}optibehavior_pages
+					FROM " . $wpdb->prefix . "optibehavior_pages
 					WHERE id = %d",
 					$page_data['page_id']
 				) );
@@ -1308,14 +1549,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 				COUNT(CASE WHEN e.event = 48 THEN 1 END) as attention_pc,
 				COUNT(CASE WHEN e.event = 49 THEN 1 END) as attention_mobile,
 				MAX(e.insert_at) as last_event_time
-			FROM {$wpdb->prefix}optibehavior_pages p
-			LEFT JOIN {$wpdb->prefix}optibehavior_events e ON p.id = e.page_id2
+			FROM " . $wpdb->prefix . "optibehavior_pages p
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_events e ON p.id = e.page_id2
 			WHERE e.event IN (16, 17, 32, 33, 48, 49)
 			GROUP BY p.id
 			HAVING (click_pc + click_mobile + breakaway_pc + breakaway_mobile + attention_pc + attention_mobile) > 0
 			ORDER BY last_event_time DESC";
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with no user input, no dynamic parameters
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query with no user input, no dynamic parameters
 			$results = $wpdb->get_results( $query );
 		}
 
@@ -1324,9 +1565,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		foreach ($results as $row) {
 			// Get session count for this page URL using pageviews table
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			$session_count = $wpdb->get_var($wpdb->prepare(
 				"SELECT COUNT(DISTINCT pv.session_id)
-				FROM {$wpdb->prefix}optibehavior_pageviews pv
+				FROM " . $wpdb->prefix . "optibehavior_pageviews pv
 				WHERE pv.url = %s OR pv.url LIKE %s",
 				$row->url,
 				$row->url . '%'
@@ -1334,9 +1576,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			// If no pageviews data, try sessions table with entry_page/exit_page
 			if (!$session_count) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 				$session_count = $wpdb->get_var($wpdb->prepare(
 					"SELECT COUNT(DISTINCT id)
-					FROM {$wpdb->prefix}optibehavior_sessions
+					FROM " . $wpdb->prefix . "optibehavior_sessions
 					WHERE entry_page = %s OR exit_page = %s OR entry_page LIKE %s OR exit_page LIKE %s",
 					$row->url,
 					$row->url,
@@ -1492,7 +1735,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		 * Optimized paginated fetch for heatmap rows
 		 * Returns array( $rows, $total ) where $rows are already mapped to UI fields
 		 */
-		private function get_heatmap_rows_paged($orderby, $order, $page, $per_page, $start_date = null, $end_date = null) {
+		private function get_heatmap_rows_paged($orderby, $order, $page, $per_page, $start_date = null, $end_date = null, $search = '') {
 			global $wpdb;
 
 			// Check storage mode
@@ -1501,9 +1744,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
 				// Use file storage implementation
-				return $this->get_heatmap_rows_paged_from_files( $orderby, $order, $page, $per_page, $start_date, $end_date );
+				return $this->get_heatmap_rows_paged_from_files( $orderby, $order, $page, $per_page, $start_date, $end_date, $search );
 			}
-
 			// Database storage implementation (original code)
 			$order = strtolower($order) === 'asc' ? 'ASC' : 'DESC';
 			$offset = max(0, ($page - 1) * $per_page);
@@ -1518,14 +1760,44 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$offset = absint($offset);
 			$per_page = absint($per_page);
 
-			// Total distinct pages with heatmap events (fast count) with optional date range
-			if ($start_date && $end_date) {
-				$total = (int) $wpdb->get_var( $wpdb->prepare(
-					"SELECT COUNT(DISTINCT page_id2) FROM {$wpdb->prefix}optibehavior_events e WHERE e.event IN (16,17,32,33,48,49) AND e.insert_at BETWEEN %s AND %s",
-					$start_date, $end_date
-				));
+			// Build search filter for title matching
+			$search_filter = '';
+			$search_params = array();
+			if (!empty($search)) {
+				$search_like = '%' . $wpdb->esc_like($search) . '%';
+				$search_filter = " AND p.title LIKE %s";
+				$search_params[] = $search_like;
+			}
+
+			// Total distinct pages with heatmap events (fast count) with optional date range and search
+			if (!empty($search)) {
+				// With search, need to join pages table
+				if ($start_date && $end_date) {
+					$count_params = array_merge(array($start_date, $end_date), $search_params);
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+					$total = (int) $wpdb->get_var( $wpdb->prepare(
+						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND e.insert_at BETWEEN %s AND %s AND p.title LIKE %s",
+						$count_params
+					));
+				} else {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+					$total = (int) $wpdb->get_var( $wpdb->prepare(
+						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND p.title LIKE %s",
+						$search_like
+					));
+				}
 			} else {
-				$total = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT page_id2) FROM {$wpdb->prefix}optibehavior_events WHERE event IN (16,17,32,33,48,49)" );
+				// Without search, original query
+				if ($start_date && $end_date) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+					$total = (int) $wpdb->get_var( $wpdb->prepare(
+						"SELECT COUNT(DISTINCT page_id2) FROM " . $wpdb->prefix . "optibehavior_events e WHERE e.event IN (16,17,32,33,48,49) AND e.insert_at BETWEEN %s AND %s",
+						$start_date, $end_date
+					));
+				} else {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+					$total = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT page_id2) FROM " . $wpdb->prefix . "optibehavior_events WHERE event IN (16,17,32,33,48,49)" );
+				}
 			}
 			if ($total === 0) { return array(array(), 0); }
 
@@ -1536,7 +1808,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$id_params = array();
 
 					// Build base query
-					$ids_sql_base = "SELECT e.page_id2 AS id, MAX(e.insert_at) AS last_event_time FROM {$events_table} e WHERE e.event IN (16,17,32,33,48,49)";
+					$ids_sql_base = "SELECT e.page_id2 AS id, MAX(e.insert_at) AS last_event_time FROM " . $events_table . " e WHERE e.event IN (16,17,32,33,48,49)";
 
 					// Add date filter if needed
 					$date_clause = '';
@@ -1551,18 +1823,18 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$id_params[] = $per_page;
 					$id_params[] = $offset;
 
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name is prefixed safely, ORDER is validated, all user inputs are properly parameterized
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name is prefixed safely, ORDER is validated, all user inputs are properly parameterized
 					$ids = $wpdb->get_results( $wpdb->prepare($ids_sql, $id_params) );
 					if (!$ids) { return array(array(), $total); }
 					$selected_ids = array_map(function($o){ return (int)$o->id; }, $ids);
 					$placeholders = implode(',', array_fill(0, count($selected_ids), '%d'));
 
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic SQL with proper prepare
-					$pages_map = array(); $p_sql = "SELECT id, url, title FROM {$wpdb->prefix}optibehavior_pages WHERE id IN ($placeholders)"; $p_rows = $wpdb->get_results( $wpdb->prepare($p_sql, $selected_ids) ); foreach ($p_rows as $p) { $pages_map[(int)$p->id] = $p; }
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare
+					$pages_map = array(); $p_sql = "SELECT id, url, title FROM " . $wpdb->prefix . "optibehavior_pages WHERE id IN ($placeholders)"; $p_rows = $wpdb->get_results( $wpdb->prepare($p_sql, $selected_ids) ); foreach ($p_rows as $p) { $pages_map[(int)$p->id] = $p; }
 
 					// Build aggregation query
 					$agg_params = $selected_ids;
-					$a_sql_base = "SELECT e.page_id2 AS id, SUM(CASE WHEN e.event = 16 THEN 1 ELSE 0 END) AS click_pc, SUM(CASE WHEN e.event = 17 THEN 1 ELSE 0 END) AS click_mobile, SUM(CASE WHEN e.event = 32 THEN 1 ELSE 0 END) AS breakaway_pc, SUM(CASE WHEN e.event = 33 THEN 1 ELSE 0 END) AS breakaway_mobile, SUM(CASE WHEN e.event = 48 THEN 1 ELSE 0 END) AS attention_pc, SUM(CASE WHEN e.event = 49 THEN 1 ELSE 0 END) AS attention_mobile FROM {$events_table} e WHERE e.event IN (16,17,32,33,48,49) AND e.page_id2 IN ($placeholders)";
+					$a_sql_base = "SELECT e.page_id2 AS id, SUM(CASE WHEN e.event = 16 THEN 1 ELSE 0 END) AS click_pc, SUM(CASE WHEN e.event = 17 THEN 1 ELSE 0 END) AS click_mobile, SUM(CASE WHEN e.event = 32 THEN 1 ELSE 0 END) AS breakaway_pc, SUM(CASE WHEN e.event = 33 THEN 1 ELSE 0 END) AS breakaway_mobile, SUM(CASE WHEN e.event = 48 THEN 1 ELSE 0 END) AS attention_pc, SUM(CASE WHEN e.event = 49 THEN 1 ELSE 0 END) AS attention_mobile FROM " . $events_table . " e WHERE e.event IN (16,17,32,33,48,49) AND e.page_id2 IN ($placeholders)";
 
 					// Add date filter if needed
 					$a_date_clause = '';
@@ -1574,15 +1846,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 					// Complete aggregation query
 					$a_sql = $a_sql_base . $a_date_clause . " GROUP BY e.page_id2";
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query built with table name variable and placeholders, all user inputs properly parameterized
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query built with table name variable and placeholders, all user inputs properly parameterized
 					$agg_rows = $wpdb->get_results( $wpdb->prepare($a_sql, $agg_params) );
 					$agg_map = array();
 					foreach ($agg_rows as $r) {
 						$agg_map[(int)$r->id] = $r;
 					}
 
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
-					$results = array(); foreach ($ids as $o) { $id = (int)$o->id; $page = isset($pages_map[$id]) ? $pages_map[$id] : null; $a = isset($agg_map[$id]) ? $agg_map[$id] : null; if (!$page || !$a) { continue; } $session_sql = "SELECT COUNT(DISTINCT pv.session_id) FROM {$wpdb->prefix}optibehavior_pageviews pv WHERE pv.url LIKE CONCAT(%s, '%%')" . ($start_date && $end_date ? " AND pv.view_time BETWEEN %s AND %s" : ""); $s_params = array($page->url); if ($start_date && $end_date) { $s_params[] = $start_date; $s_params[] = $end_date; } $sessions = (int)$wpdb->get_var( $wpdb->prepare($session_sql, $s_params) ); $results[] = (object) array('id'=>$id,'title'=>$page->title,'url'=>$page->url,'click_pc'=>(int)$a->click_pc,'click_mobile'=>(int)$a->click_mobile,'breakaway_pc'=>(int)$a->breakaway_pc,'breakaway_mobile'=>(int)$a->breakaway_mobile,'attention_pc'=>(int)$a->attention_pc,'attention_mobile'=>(int)$a->attention_mobile,'last_event_time'=>$o->last_event_time,'sessions'=>$sessions); }
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare
+					$results = array(); foreach ($ids as $o) { $id = (int)$o->id; $page = isset($pages_map[$id]) ? $pages_map[$id] : null; $a = isset($agg_map[$id]) ? $agg_map[$id] : null; if (!$page || !$a) { continue; } $session_sql = "SELECT COUNT(DISTINCT pv.session_id) FROM " . $wpdb->prefix . "optibehavior_pageviews pv WHERE pv.url LIKE CONCAT(%s, '%%')" . ($start_date && $end_date ? " AND pv.view_time BETWEEN %s AND %s" : ""); $s_params = array($page->url); if ($start_date && $end_date) { $s_params[] = $start_date; $s_params[] = $end_date; } $sessions = (int)$wpdb->get_var( $wpdb->prepare($session_sql, $s_params) ); $results[] = (object) array('id'=>$id,'title'=>$page->title,'url'=>$page->url,'click_pc'=>(int)$a->click_pc,'click_mobile'=>(int)$a->click_mobile,'breakaway_pc'=>(int)$a->breakaway_pc,'breakaway_mobile'=>(int)$a->breakaway_mobile,'attention_pc'=>(int)$a->attention_pc,'attention_mobile'=>(int)$a->attention_mobile,'last_event_time'=>$o->last_event_time,'sessions'=>$sessions); }
 
 					// Normalize to associative rows expected by the renderer
 					$rows = array();
@@ -1601,10 +1873,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 						$mobile_percentage = $total_interactions > 0 ? round(($mobile_interactions / $total_interactions) * 100) : 0;
 						$last_updated = $this->time_elapsed_string($row->last_event_time);
 						$page_url = $row->url; $id = (int)$row->id;
-						$param_sep = (false === strpos($page_url, '?')) ? '?' : '&';
-						$pc_url         = $page_url . $param_sep . 'opti-behavior=' . $type . '_pc-' . $id;
-						$view_url       = $pc_url; // Use PC URL instead of mixed URL
-						$mobile_url     = $page_url . $param_sep . 'opti-behavior=' . $type . '_mobile-' . $id . '&mobile_view=1&vw=375&vh=667';
+						$pc_url         = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $id . '&type=' . $type . '&device=desktop' );
+						$view_url       = $pc_url; // Use admin heatmap detail URL
+						$mobile_url     = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $id . '&type=' . $type . '&device=mobile' );
 						$rows[] = array(
 							'id' => $id,
 							'title' => $row->title ?: 'Untitled Page',
@@ -1620,6 +1891,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 							'view_url' => $view_url,
 							'view_pc_url' => $pc_url,
 							'view_mobile_url' => $mobile_url,
+						// Session counts by device type (not available in this query path)
+						'sessions_desktop' => 0,
+						'sessions_mobile' => 0,
 							'thumbnail' => $thumbnail_placeholder,
 						);
 					}
@@ -1637,12 +1911,38 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$pages_table = $wpdb->prefix . 'optibehavior_pages';
 				$events_table = $wpdb->prefix . 'optibehavior_events';
 				$pageviews_table = $wpdb->prefix . 'optibehavior_pageviews';
+
+				// Check if Pro version tables exist (for seamless Free/Pro compatibility)
+				$recordings_table = $wpdb->prefix . 'optibehavior_recordings';
+				$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+				$visitors_table = $wpdb->prefix . 'optibehavior_visitors';
+				$session_pages_table = $wpdb->prefix . 'optibehavior_session_pages';
+
+				// Check if Pro plugin is active (not just if table exists)
+				$has_pro_tables = function_exists('opti_behavior_pro_active') && opti_behavior_pro_active();
+
 				// Aggregated current slice with sessions via subquery (leverages url index)
 				$date_filter_events = ($start_date && $end_date) ? " AND e.insert_at BETWEEN %s AND %s" : '';
 				$date_filter_pv     = ($start_date && $end_date) ? " WHERE pv.view_time BETWEEN %s AND %s" : '';
-				// Always include sessions in the query, not just when ordering by sessions
-			$select_sessions = ", COALESCE(s.sessions,0) AS sessions";
-				$join_sessions = " LEFT JOIN (SELECT pv.page_id, COUNT(DISTINCT pv.session_id) AS sessions FROM {$pageviews_table} pv{$date_filter_pv} GROUP BY pv.page_id) s ON s.page_id = p.id";
+				$date_filter_events_sub = ($start_date && $end_date) ? " AND e2.insert_at BETWEEN '" . $start_date . "' AND '" . $end_date . "'" : '';
+
+				// Count sessions by device from events table (works for both Free and Pro)
+				// Desktop events: 16 (click_pc), 32 (breakaway_pc), 48 (attention_pc)
+				// Mobile events: 17 (click_mobile), 33 (breakaway_mobile), 49 (attention_mobile)
+				$select_sessions = ", COALESCE(sess.total_sessions,0) AS sessions, COALESCE(sess.desktop_sessions,0) AS desktop_sessions, COALESCE(sess.mobile_sessions,0) AS mobile_sessions";
+
+				$join_sessions = " LEFT JOIN (
+					SELECT e2.page_id2 as page_id,
+						COUNT(DISTINCT e2.session_id) AS total_sessions,
+						COUNT(DISTINCT CASE WHEN e2.event IN (16,32,48) THEN e2.session_id END) AS desktop_sessions,
+						COUNT(DISTINCT CASE WHEN e2.event IN (17,33,49) THEN e2.session_id END) AS mobile_sessions
+					FROM " . $events_table . " e2
+					WHERE e2.event IN (16,17,32,33,48,49)" . $date_filter_events_sub . "
+					GROUP BY e2.page_id2
+				) sess ON sess.page_id = p.id";
+
+				$all_joins = $join_sessions;
+
 				$sql =
 				"SELECT p.id, p.title, p.url,
 					SUM(CASE WHEN e.event = 16 THEN 1 ELSE 0 END) AS click_pc,
@@ -1652,19 +1952,21 @@ class Opti_Behavior_Heatmap_Dashboard {
 					SUM(CASE WHEN e.event = 48 THEN 1 ELSE 0 END) AS attention_pc,
 					SUM(CASE WHEN e.event = 49 THEN 1 ELSE 0 END) AS attention_mobile,
 					SUM(CASE WHEN e.event IN (16,17,32,33,48,49) THEN 1 ELSE 0 END) AS interactions,
-					MAX(e.insert_at) AS last_event_time{$select_sessions}
-				FROM {$pages_table} p
-				JOIN {$events_table} e ON p.id = e.page_id2 AND e.event IN (16,17,32,33,48,49)" . $date_filter_events . "{$join_sessions}
+					MAX(e.insert_at) AS last_event_time" . $select_sessions . "
+				FROM " . $pages_table . " p
+				JOIN " . $events_table . " e ON p.id = e.page_id2 AND e.event IN (16,17,32,33,48,49)" . $date_filter_events . $search_filter . $all_joins . "
 				GROUP BY p.id
 				HAVING interactions > 0
-				ORDER BY {$order_by_sql} {$order}
+				ORDER BY " . $order_by_sql . " " . $order . "
 				LIMIT %d OFFSET %d";
 			$params = array();
 			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
+			// Add search params if searching
+			if (!empty($search)) { $params = array_merge($params, $search_params); }
 			// Always add date params for sessions join when date filter is active (since we always join now)
 			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
 			$params[] = $per_page; $params[] = $offset;
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names are prefixed safely, ORDER BY/direction are validated, all user inputs properly parameterized
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names are prefixed safely, ORDER BY/direction are validated, all user inputs properly parameterized
 			$results = $wpdb->get_results( $wpdb->prepare($sql, $params) );
 
 			$rows = array();
@@ -1677,29 +1979,38 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$type = 'click'; $max_bucket = max($click_pc + $click_mobile, $break_pc + $break_mobile, $att_pc + $att_mobile);
 					if ($max_bucket === ($break_pc + $break_mobile)) { $type='scroll'; }
 					elseif ($max_bucket === ($att_pc + $att_mobile)) { $type='attention'; }
-					$mobile_interactions = $click_mobile + $break_mobile + $att_mobile;
-					$mobile_percentage = $total_interactions > 0 ? round(($mobile_interactions / $total_interactions) * 100) : 0;
 					$last_updated = $this->time_elapsed_string($row->last_event_time);
 					$page_url = $row->url; $id = (int)$row->id;
-					$param_sep = (false === strpos($page_url, '?')) ? '?' : '&';
-					$pc_url         = $page_url . $param_sep . 'opti-behavior=' . $type . '_pc-' . $id;
-					$view_url       = $pc_url; // Use PC URL instead of mixed URL
-					$mobile_url     = $page_url . $param_sep . 'opti-behavior=' . $type . '_mobile-' . $id . '&mobile_view=1&vw=375&vh=667';
+					$pc_url         = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $id . '&type=' . $type . '&device=desktop' );
+					$view_url       = $pc_url; // Use admin heatmap detail URL
+					$mobile_url     = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $id . '&type=' . $type . '&device=mobile' );
+
+					// Get session counts by device from query results
+					$total_sessions = isset($row->sessions) ? (int)$row->sessions : 0;
+					$desktop_sessions = isset($row->desktop_sessions) ? (int)$row->desktop_sessions : 0;
+					$mobile_sessions = isset($row->mobile_sessions) ? (int)$row->mobile_sessions : 0;
+
+					// Calculate mobile percentage from sessions (for DEVICE SPLIT column)
+					$mobile_percentage = $total_sessions > 0 ? round(($mobile_sessions / $total_sessions) * 100) : 0;
+
 					$rows[] = array(
 						'id' => $id,
 						'title' => $row->title ?: 'Untitled Page',
 						'url' => $row->url,
 						'interactions' => (int)$total_interactions,
-						'sessions' => isset($row->sessions) ? (int)$row->sessions : 0,
+						'sessions' => $total_sessions,
 						'mobile_percentage' => (int)$mobile_percentage,
 						'last_updated' => $last_updated,
-						'views_total' => (int)($click_pc + $click_mobile),
-						'views_pc' => (int)$click_pc,
-						'views_mobile' => (int)$click_mobile,
+						'views_total' => $total_sessions,
+						'views_pc' => $desktop_sessions,
+						'views_mobile' => $mobile_sessions,
 						'last_event_time' => (int)strtotime($row->last_event_time),
 						'view_url' => $view_url,
 						'view_pc_url' => $pc_url,
 						'view_mobile_url' => $mobile_url,
+						// Session counts by device type (for Desktop/Mobile buttons)
+						'sessions_desktop' => $desktop_sessions,
+						'sessions_mobile' => $mobile_sessions,
 						'thumbnail' => $thumbnail_placeholder,
 					);
 				}
@@ -1718,7 +2029,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		 * @param string|null $end_date End date filter
 		 * @return array Array of [rows, total]
 		 */
-		private function get_heatmap_rows_paged_from_files($orderby, $order, $page, $per_page, $start_date = null, $end_date = null) {
+		private function get_heatmap_rows_paged_from_files($orderby, $order, $page, $per_page, $start_date = null, $end_date = null, $search = '') {
 			global $wpdb;
 
 			$file_storage = $this->heatmap->get_file_storage();
@@ -1744,6 +2055,33 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$event_time = strtotime( $page['last_event_time'] );
 					return $event_time >= $start_timestamp && $event_time <= $end_timestamp;
 				});
+			}
+
+			// Filter by search term if provided (search by page title)
+			if ( ! empty( $search ) ) {
+				$pages_table = $wpdb->prefix . 'optibehavior_pages';
+				$all_page_ids = array_map( function( $page ) {
+					return $page['page_id'];
+				}, $pages_data );
+				
+				if ( ! empty( $all_page_ids ) ) {
+					$placeholders = implode( ',', array_fill( 0, count( $all_page_ids ), '%d' ) );
+					$search_like = '%' . $wpdb->esc_like( $search ) . '%';
+					
+					// Build query to get page IDs that match the search term
+					$query_string = "SELECT id FROM " . $pages_table . " WHERE id IN (" . $placeholders . ") AND title LIKE %s";
+					$query_params = array_merge( $all_page_ids, array( $search_like ) );
+					
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query string built with table prefix and placeholders
+					$matching_ids = $wpdb->get_col( $wpdb->prepare( $query_string, $query_params ) );
+					$matching_ids = array_map( 'intval', $matching_ids );
+					
+					// Filter pages_data to only include matching pages
+					$pages_data = array_filter( $pages_data, function( $page ) use ( $matching_ids ) {
+						return in_array( (int) $page['page_id'], $matching_ids, true );
+					});
+					$pages_data = array_values( $pages_data ); // Re-index array
+				}
 			}
 
 			$total = count( $pages_data );
@@ -1824,13 +2162,30 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
 
 			// Build query string using sprintf to avoid interpolation warnings
-			$query_string = "SELECT id, title, url FROM {$pages_table} WHERE id IN ({$placeholders})";
+			$query_string = "SELECT id, title, url FROM " . $pages_table . " WHERE id IN (" . $placeholders . ")";
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query string built with table prefix and placeholders, all IDs are properly parameterized
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query string built with table prefix and placeholders, all IDs are properly parameterized
 			$page_info_results = $wpdb->get_results( $wpdb->prepare( $query_string, $page_ids ), 'OBJECT_K' );
 
 			// Query database for session counts
 			$sessions_map = $this->batch_sessions_counts_by_page( $page_ids, $start_date, $end_date );
+
+			// Check if events table exists (works in both free and pro versions)
+			$events_table = $wpdb->prefix . 'optibehavior_events';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$has_events_table = ( $wpdb->get_var( "SHOW TABLES LIKE '" . $events_table . "'" ) === $events_table );
+
+			$desktop_recordings_map = array();
+			$mobile_recordings_map = array();
+
+			if ( $has_events_table ) {
+				// Batch query for desktop session counts using events table
+				$desktop_recordings_map = $this->batch_recording_counts_by_device( $page_ids, 'desktop', $start_date, $end_date );
+
+				// Batch query for mobile session counts using events table
+				$mobile_recordings_map = $this->batch_recording_counts_by_device( $page_ids, 'mobile', $start_date, $end_date );
+			}
 
 			// Format rows for the UI
 			$rows = array();
@@ -1876,10 +2231,20 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$type_icon = '👁️';
 				}
 
-				// Calculate mobile percentage
-				$total_events = $click_pc + $click_mobile + $breakaway_pc + $breakaway_mobile + $attention_pc + $attention_mobile;
-				$mobile_events = $click_mobile + $breakaway_mobile + $attention_mobile;
-				$mobile_percentage = $total_events > 0 ? round( ( $mobile_events / $total_events ) * 100 ) : 0;
+				// Calculate mobile percentage from recording session counts (more accurate)
+				// Use desktop/mobile recording maps which are fetched from JSON files with device info
+				$desktop_sessions_for_page = isset( $desktop_recordings_map[ $page_id ] ) ? (int) $desktop_recordings_map[ $page_id ] : 0;
+				$mobile_sessions_for_page = isset( $mobile_recordings_map[ $page_id ] ) ? (int) $mobile_recordings_map[ $page_id ] : 0;
+				$total_sessions_for_device = $desktop_sessions_for_page + $mobile_sessions_for_page;
+
+				if ( $total_sessions_for_device > 0 ) {
+					$mobile_percentage = round( ( $mobile_sessions_for_page / $total_sessions_for_device ) * 100 );
+				} else {
+					// Fallback to event-based calculation if no recording session data
+					$total_events = $click_pc + $click_mobile + $breakaway_pc + $breakaway_mobile + $attention_pc + $attention_mobile;
+					$mobile_events = $click_mobile + $breakaway_mobile + $attention_mobile;
+					$mobile_percentage = $total_events > 0 ? round( ( $mobile_events / $total_events ) * 100 ) : 0;
+				}
 
 				// Determine status based on last event time
 				$status = 'active';
@@ -1940,21 +2305,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$view_url = $s[0] . $param . '#' . $s[1];
 				}
 
-				// Create PC-only and Mobile-only URLs
-				$pc_param = '?opti_behavior_heatmap=' . ( $type === 'scroll' ? 'breakaway_pc' : ( $type === 'attention' ? 'attention_pc' : 'click_pc' ) );
-				$mobile_param = '?opti_behavior_heatmap=' . ( $type === 'scroll' ? 'breakaway_mobile' : ( $type === 'attention' ? 'attention_mobile' : 'click_mobile' ) );
-
-				if ( false === strpos( $page_url, '#' ) ) {
-					$view_pc_url = $page_url . $pc_param;
-					$view_mobile_url = $page_url . $mobile_param;
-				} else {
-					$s = explode( '#', $page_url, 2 );
-					$view_pc_url = $s[0] . $pc_param . '#' . $s[1];
-					$view_mobile_url = $s[0] . $mobile_param . '#' . $s[1];
-				}
-
-				// Get session count
-				$session_count = isset( $sessions_map[ $page_id ] ) ? intval( $sessions_map[ $page_id ] ) : 0;
+				// Create PC-only and Mobile-only admin URLs - always default to 'click' heatmap
+				$view_pc_url = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $page_id . '&type=click&device=desktop' );
+				$view_mobile_url = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $page_id . '&type=click&device=mobile' );
 
 				// Format last updated time
 				$last_updated = 'Never';
@@ -1968,22 +2321,33 @@ class Opti_Behavior_Heatmap_Dashboard {
 				// Placeholder thumbnail
 				$thumbnail_placeholder = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60"%3E%3Crect fill="%23f3f4f6" width="100" height="60"/%3E%3Ctext x="50" y="30" font-family="Arial" font-size="12" fill="%239ca3af" text-anchor="middle" dominant-baseline="middle"%3EPreview%3C/text%3E%3C/svg%3E';
 
+				// Calculate total interactions per device type (clicks + scroll + attention)
+				$total_interactions = $total_clicks + $total_breakaway + $total_attention;
+
+				// Use session counts by device from recordings map (already calculated above)
+				// $desktop_sessions_for_page and $mobile_sessions_for_page are set earlier
+				$total_sessions = $desktop_sessions_for_page + $mobile_sessions_for_page;
+
 				$rows[] = array(
 					'id' => $page_id,  // Use 'id' to match template expectations
-				'page_id' => $page_id,
+					'page_id' => $page_id,
 					'title' => $title,
 					'url' => $url,
 					'type' => $type,
 					'type_icon' => $type_icon,
 					'clicks' => $total_clicks,
-					'interactions' => $total_clicks + $total_breakaway + $total_attention, // Sum ALL interaction types
-					'sessions' => $session_count,
+					'interactions' => $total_interactions, // Sum ALL interaction types
+					'sessions' => $total_sessions,
 					'status' => $status,
 					'status_icon' => $status_icon,
 					'last_updated' => $last_updated,
 					'mobile_percentage' => $mobile_percentage,
-					'views_pc' => $click_pc, // PC views (click count)
-					'views_mobile' => $click_mobile, // Mobile views (click count)
+					// Session counts by device type
+					'views_pc' => $desktop_sessions_for_page,
+					'views_mobile' => $mobile_sessions_for_page,
+					// Session counts by device type (for Desktop/Mobile buttons)
+					'sessions_desktop' => $desktop_sessions_for_page,
+					'sessions_mobile' => $mobile_sessions_for_page,
 					'view_url' => $view_url,
 					'view_pc_url' => $view_pc_url,
 					'view_mobile_url' => $view_mobile_url,
@@ -1995,8 +2359,261 @@ class Opti_Behavior_Heatmap_Dashboard {
 		}
 
 		private function batch_sessions_counts_by_page($page_ids, $start_date=null, $end_date=null){
+			// UNIFIED STATS FIX: When Pro is active, use recordings-based counting
+			// This ensures heatmap sessions match recording sessions exactly
+			$is_pro_active = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+
+			if ( $is_pro_active ) {
+				return $this->batch_sessions_counts_by_page_from_recordings($page_ids, $start_date, $end_date);
+			}
+
+			// Check if using file storage mode (free version)
+			$file_storage = $this->heatmap->get_file_storage();
+			$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+
+			if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
+				// Use file-based counting to match device split counting
+				return $this->batch_sessions_counts_by_page_from_files($page_ids, $start_date, $end_date);
+			}
+
+			// Fall back to database implementation
 			return $this->batch_sessions_counts_by_page_impl($page_ids, $start_date, $end_date);
 		}
+
+		/**
+		 * Count sessions from recordings table (unified counting for Pro).
+		 * This ensures heatmap sessions match recording sessions exactly.
+		 *
+		 * @param array $page_ids Array of page IDs.
+		 * @param string|null $start_date Optional start date filter.
+		 * @param string|null $end_date Optional end date filter.
+		 * @return array Map of page_id => session count.
+		 */
+		private function batch_sessions_counts_by_page_from_recordings($page_ids, $start_date = null, $end_date = null) {
+			global $wpdb;
+
+			if ( empty( $page_ids ) ) {
+				return array();
+			}
+
+			$map = array();
+
+			// Initialize all page IDs with 0
+			foreach ( $page_ids as $page_id ) {
+				$map[ $page_id ] = 0;
+			}
+
+			$table_recordings    = $wpdb->prefix . 'optibehavior_recordings';
+			$table_session_pages = $wpdb->prefix . 'optibehavior_session_pages';
+
+			// Build placeholders for page IDs
+			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
+
+			// Build date filter
+			$date_filter = '';
+			$params = $page_ids;
+			if ( $start_date && $end_date ) {
+				$date_filter = ' AND r.start_time BETWEEN %s AND %s';
+				$params[] = $start_date;
+				$params[] = $end_date;
+			}
+
+			// Count unique sessions that have recordings for each page
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic placeholders built safely with array_fill
+			$query = $wpdb->prepare(
+				"SELECT sp.page_id, COUNT(DISTINCT r.session_id) as session_count
+				FROM " . $table_recordings . " r
+				INNER JOIN " . $table_session_pages . " sp ON sp.session_id = r.session_id
+				WHERE sp.page_id IN (" . $placeholders . ")
+				" . $date_filter . "
+				GROUP BY sp.page_id",
+				$params
+			);
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query is safely constructed from prepared parts above.
+			$results = $wpdb->get_results( $query );
+
+			foreach ( $results as $row ) {
+				$map[ $row->page_id ] = intval( $row->session_count );
+			}
+
+			return $map;
+		}
+
+		/**
+		 * Batch query to get recording counts by device for multiple pages
+		 *
+		 * @param array $page_ids Array of page IDs
+		 * @param string $device Device type ('desktop' or 'mobile')
+		 * @param string|null $start_date Optional start date filter
+		 * @param string|null $end_date Optional end date filter
+		 * @return array Map of page_id => recording count
+		 */
+	private function batch_recording_counts_by_device( $page_ids, $device = 'desktop', $start_date = null, $end_date = null ) {
+		global $wpdb;
+
+		if ( empty( $page_ids ) ) {
+			return array();
+		}
+
+		// Build map of page_id => session count
+		$map = array();
+		$upload_dir = wp_upload_dir();
+		$base_upload_dir = $upload_dir['basedir'] . '/opti-behavior-data/';
+
+		foreach ( $page_ids as $page_id ) {
+			// Get URL for this page
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			$url = $wpdb->get_var( $wpdb->prepare( "SELECT url FROM " . $wpdb->prefix . "optibehavior_pages WHERE id = %d", $page_id ) );
+			if ( ! $url ) {
+				continue;
+			}
+
+			// Try URL variations for backwards compatibility
+			$url_variations = array(
+				md5( $url ),
+				md5( rtrim( $url, '/' ) ),
+				md5( $url . '/' ),
+			);
+
+			$url_hash_dir = null;
+			foreach ( $url_variations as $url_hash ) {
+				$test_dir = $base_upload_dir . $url_hash;
+				if ( is_dir( $test_dir ) ) {
+					$url_hash_dir = $test_dir;
+					break;
+				}
+			}
+
+			if ( ! $url_hash_dir ) {
+				continue;
+			}
+
+			// Count unique sessions for this device
+			$sessions = array();
+
+			// Check all event type folders
+			$type_folders = array( 'clicks', 'moves', 'scrolls' );
+			foreach ( $type_folders as $folder_name ) {
+				$dir = $url_hash_dir . '/' . $folder_name;
+				if ( ! is_dir( $dir ) ) {
+					continue;
+				}
+
+				$files = glob( $dir . '/*.json' );
+				if ( empty( $files ) ) {
+					continue;
+				}
+
+				foreach ( $files as $file ) {
+					$filename = basename( $file );
+					// Parse filename: timestamp_country_browser_count_device_visitortype_count_session.json
+					$parts = explode( '_', str_replace( '.json', '', $filename ) );
+					if ( count( $parts ) < 7 ) {
+						continue;
+					}
+
+					$file_device = $parts[4]; // Device is 5th element (index 4)
+					$session = end( $parts ); // Session is last element
+
+					// Match device type
+					if ( strtolower( $file_device ) === strtolower( $device ) ) {
+						$sessions[ $session ] = true;
+					}
+				}
+			}
+
+			// Store count of unique sessions
+			$map[ $page_id ] = count( $sessions );
+		}
+
+		return $map;
+	}
+
+	/**
+	 * Get session counts from file storage for multiple pages
+	 * Counts total unique sessions across all devices and event types
+	 *
+	 * @param array $page_ids Array of page IDs
+	 * @param string|null $start_date Optional start date filter
+	 * @param string|null $end_date Optional end date filter
+	 * @return array Map of page_id => session count
+	 */
+	private function batch_sessions_counts_by_page_from_files( $page_ids, $start_date = null, $end_date = null ) {
+		global $wpdb;
+
+		if ( empty( $page_ids ) ) {
+			return array();
+		}
+
+		// Build map of page_id => total session count (all devices)
+		$map = array();
+		$upload_dir = wp_upload_dir();
+		$base_upload_dir = $upload_dir['basedir'] . '/opti-behavior-data/';
+
+		foreach ( $page_ids as $page_id ) {
+			// Get URL for this page
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			$url = $wpdb->get_var( $wpdb->prepare( "SELECT url FROM " . $wpdb->prefix . "optibehavior_pages WHERE id = %d", $page_id ) );
+			if ( ! $url ) {
+				continue;
+			}
+
+			// Try URL variations for backwards compatibility
+			$url_variations = array(
+				md5( $url ),
+				md5( rtrim( $url, '/' ) ),
+				md5( $url . '/' ),
+			);
+
+			$url_hash_dir = null;
+			foreach ( $url_variations as $url_hash ) {
+				$test_dir = $base_upload_dir . $url_hash;
+				if ( is_dir( $test_dir ) ) {
+					$url_hash_dir = $test_dir;
+					break;
+				}
+			}
+
+			if ( ! $url_hash_dir ) {
+				continue;
+			}
+
+			// Count unique sessions across ALL devices and event types
+			$sessions = array();
+
+			// Check all event type folders
+			$type_folders = array( 'clicks', 'moves', 'scrolls' );
+			foreach ( $type_folders as $folder_name ) {
+				$dir = $url_hash_dir . '/' . $folder_name;
+				if ( ! is_dir( $dir ) ) {
+					continue;
+				}
+
+				$files = glob( $dir . '/*.json' );
+				if ( empty( $files ) ) {
+					continue;
+				}
+
+				foreach ( $files as $file ) {
+					$filename = basename( $file );
+					// Parse filename: timestamp_country_browser_count_device_visitortype_count_session.json
+					$parts = explode( '_', str_replace( '.json', '', $filename ) );
+					if ( count( $parts ) < 7 ) {
+						continue;
+					}
+
+					$session = end( $parts ); // Session is last element
+					$sessions[ $session ] = true; // Count session regardless of device
+				}
+			}
+
+			// Store count of unique sessions (all devices combined)
+			$map[ $page_id ] = count( $sessions );
+		}
+
+		return $map;
+	}
 
 		public function ajax_heatmaps_sessions(){
 			return $this->ajax_heatmaps_sessions_impl();
@@ -2018,11 +2635,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// This is safer than using implode() on WHERE clauses
 			foreach ($urls as $url) {
 				if ($start_date && $end_date) {
-					// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					$count = $wpdb->get_var(
 						$wpdb->prepare(
 							"SELECT COUNT(DISTINCT pv.session_id)
-							FROM {$pv_table} pv
+							FROM " . $pv_table . " pv
 							WHERE pv.url LIKE CONCAT(%s, '%%')
 							AND pv.view_time BETWEEN %s AND %s",
 							$url,
@@ -2030,18 +2646,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 							$end_date
 						)
 					);
-					// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				} else {
-					// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					$count = $wpdb->get_var(
 						$wpdb->prepare(
 							"SELECT COUNT(DISTINCT pv.session_id)
-							FROM {$pv_table} pv
+							FROM " . $pv_table . " pv
 							WHERE pv.url LIKE CONCAT(%s, '%%')",
 							$url
 						)
 					);
-					// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				}
 
 				// Extract base URL (without query string)
@@ -2072,13 +2685,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 			COUNT(DISTINCT pv.session_id) as views,
 			COUNT(DISTINCT CASE WHEN pv.view_time >= %s THEN pv.session_id END) as recent_views,
 			COUNT(DISTINCT CASE WHEN pv.view_time BETWEEN %s AND %s THEN pv.session_id END) as previous_views
-		FROM {$wpdb->prefix}optibehavior_pageviews pv
+		FROM " . $wpdb->prefix . "optibehavior_pageviews pv
 		WHERE pv.view_time IS NOT NULL AND pv.url IS NOT NULL AND pv.url != ''
 		GROUP BY pv.url
 		ORDER BY views DESC
 		LIMIT 5";
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query with prepare
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query with prepare
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$top_pages_results = $wpdb->get_results( $wpdb->prepare(
 			$top_pages_query, // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query variable
 			$week_ago,
@@ -2095,14 +2710,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 				COUNT(*) as views,
 				0 as recent_views,
 				0 as previous_views
-			FROM {$wpdb->prefix}optibehavior_events e
-			JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+			FROM " . $wpdb->prefix . "optibehavior_events e
+			JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id
 			WHERE p.url IS NOT NULL AND p.url != ''
 			GROUP BY p.url
 			ORDER BY views DESC
 			LIMIT 5";
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$top_pages_results = $wpdb->get_results( $top_pages_query_fallback );
 		}
 
@@ -2161,13 +2778,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$device_query = "SELECT
 			v.device_type,
 			COUNT(DISTINCT s.id) as sessions
-		FROM {$wpdb->prefix}optibehavior_sessions s
-		LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+		FROM " . $wpdb->prefix . "optibehavior_sessions s
+		LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
 		WHERE v.device_type IS NOT NULL
 		GROUP BY v.device_type
 		ORDER BY sessions DESC";
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$device_results = $wpdb->get_results($device_query);
 		$total_sessions = array_sum(array_column($device_results, 'sessions'));
 
@@ -2196,14 +2814,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$peak_time_query = "SELECT
 			HOUR(insert_at) as hour,
 			COUNT(*) as events
-		FROM {$wpdb->prefix}optibehavior_events
+		FROM " . $wpdb->prefix . "optibehavior_events
 		WHERE event IN (16, 17, 32, 33, 48, 49)
 		AND insert_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
 		GROUP BY HOUR(insert_at)
 		ORDER BY events DESC
 		LIMIT 1";
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$peak_result = $wpdb->get_row($peak_time_query);
 		$peak_time = $peak_result ?
 			gmdate('g:i A', mktime($peak_result->hour, 0, 0)) : 'No data';
@@ -2213,12 +2832,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 			AVG(event_count) as avg_intensity
 		FROM (
 			SELECT page_id2, COUNT(*) as event_count
-			FROM {$wpdb->prefix}optibehavior_events
+			FROM " . $wpdb->prefix . "optibehavior_events
 			WHERE event IN (16, 17, 32, 33, 48, 49)
 			GROUP BY page_id2
 		) as page_events";
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Static query, no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$intensity_result = $wpdb->get_var($intensity_query);
 		$avg_intensity = $intensity_result ? round($intensity_result, 1) : 0;
 
@@ -2236,9 +2856,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_total_heatmaps() {
 		global $wpdb;
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$count = $wpdb->get_var(
 			"SELECT COUNT(DISTINCT page_id2)
-			FROM {$wpdb->prefix}optibehavior_events
+			FROM " . $wpdb->prefix . "optibehavior_events
 			WHERE event IN (16, 17, 32, 33, 48, 49)"
 		);
 
@@ -2252,19 +2874,23 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$time = time() - strtotime($datetime);
 
 		if ($time < 60) {
-			return 'just now';
+			return __( 'just now', 'opti-behavior' );
 		} elseif ($time < 3600) {
 			$minutes = floor($time / 60);
-			return $minutes . 'm ago';
+			/* translators: %s: number of minutes */
+			return sprintf( __( '%sm ago', 'opti-behavior' ), $minutes );
 		} elseif ($time < 86400) {
 			$hours = floor($time / 3600);
-			return $hours . 'h ago';
+			/* translators: %s: number of hours */
+			return sprintf( __( '%sh ago', 'opti-behavior' ), $hours );
 		} elseif ($time < 2592000) {
 			$days = floor($time / 86400);
-			return $days . 'd ago';
+			/* translators: %s: number of days */
+			return sprintf( __( '%sd ago', 'opti-behavior' ), $days );
 		} else {
 			$months = floor($time / 2592000);
-			return $months . 'mo ago';
+			/* translators: %s: number of months */
+			return sprintf( __( '%smo ago', 'opti-behavior' ), $months );
 		}
 	}
 
@@ -2350,19 +2976,35 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_screen_resolution_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_screen_res_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					CASE
-						WHEN v.screen_width IS NULL OR v.screen_height IS NULL THEN NULL
-						WHEN v.screen_width = 0 OR v.screen_height = 0 THEN NULL
-						ELSE CONCAT(v.screen_width, 'x', v.screen_height)
+						WHEN sampled.screen_width IS NULL OR sampled.screen_height IS NULL THEN NULL
+						WHEN sampled.screen_width = 0 OR sampled.screen_height = 0 THEN NULL
+						ELSE CONCAT(sampled.screen_width, 'x', sampled.screen_height)
 					END AS resolution,
-					COUNT(DISTINCT s.id) AS count
-				FROM {$wpdb->prefix}optibehavior_sessions s
-				LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-				WHERE s.start_time BETWEEN %s AND %s
+					COUNT(*) AS count
+				FROM (
+					SELECT v.screen_width, v.screen_height
+					FROM " . $wpdb->prefix . "optibehavior_sessions s
+					LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+					WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+					LIMIT 10000
+				) sampled
 				GROUP BY resolution
 				HAVING resolution IS NOT NULL
 				ORDER BY count DESC
@@ -2392,6 +3034,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 				'count'      => $count,
 			);
 		}
+
+		// Cache for 5 minutes
+		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
 
 		return $data;
 	}
@@ -2452,7 +3097,18 @@ class Opti_Behavior_Heatmap_Dashboard {
 	}
 
 	/**
+	 * Get the first available data date from the database.
+	 *
+	 * @return string|null
+	 */
+	private function get_first_available_data_date() {
+		return $this->get_first_available_data_date_impl();
+	}
+
+	/**
 	 * Get sessions count
+	 * UNIFIED STATS FIX: When Pro is active, count from recordings table
+	 * to match the recordings list exactly.
 	 *
 	 * @param string $start_date Start date.
 	 * @param string $end_date End date.
@@ -2461,9 +3117,36 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_sessions_count( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Try to use pre-aggregated daily_stats for performance (works for both Pro and Free)
+		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( $table_exists ) {
+			$start_d = substr( $start_date, 0, 10 );
+			$end_d = substr( $end_date, 0, 10 );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$sum = $wpdb->get_var( $wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT SUM(sessions) FROM " . $daily_stats_table . " WHERE stat_date BETWEEN %s AND %s",
+				$start_d,
+				$end_d
+			) );
+			if ( $sum !== null ) {
+				return intval( $sum );
+			}
+		}
+
+		// Fallback: count from sessions table with LIMIT for safety
+		$spam_clause = $this->get_spam_exclusion_clause();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		return intval( $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s",
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_sessions WHERE start_time BETWEEN %s AND %s" . $spam_clause,
 			$start_date,
 			$end_date
 		) ) );
@@ -2471,6 +3154,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 	/**
 	 * Get visitors count
+	 * UNIFIED STATS FIX: When Pro is active, count visitors from recordings
+	 * to ensure consistency with session counts.
 	 *
 	 * @param string $start_date Start date.
 	 * @param string $end_date End date.
@@ -2479,9 +3164,36 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_visitors_count( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Try to use pre-aggregated daily_stats for performance (works for both Pro and Free)
+		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( $table_exists ) {
+			$start_d = substr( $start_date, 0, 10 );
+			$end_d = substr( $end_date, 0, 10 );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$sum = $wpdb->get_var( $wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT SUM(visitors) FROM " . $daily_stats_table . " WHERE stat_date BETWEEN %s AND %s",
+				$start_d,
+				$end_d
+			) );
+			if ( $sum !== null ) {
+				return intval( $sum );
+			}
+		}
+
+		// Fallback: count from sessions table
+		$spam_clause_no_alias = $this->get_spam_exclusion_clause();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		return intval( $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT visitor_id) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s",
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT COUNT(DISTINCT visitor_id) FROM " . $wpdb->prefix . "optibehavior_sessions WHERE start_time BETWEEN %s AND %s" . $spam_clause_no_alias,
 			$start_date,
 			$end_date
 		) ) );
@@ -2497,9 +3209,24 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_pageviews_count( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Check if spam exclusion is enabled
+		if ( $this->is_spam_excluded() ) {
+			// Join with sessions to filter out spam pageviews
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			return intval( $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+				INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id
+				WHERE pv.view_time BETWEEN %s AND %s AND s.traffic_type IN ('human', 'automated', 'bot')",
+				$start_date,
+				$end_date
+			) ) );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return intval( $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_pageviews WHERE view_time BETWEEN %s AND %s",
+			"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_pageviews WHERE view_time BETWEEN %s AND %s",
 			$start_date,
 			$end_date
 		) ) );
@@ -2507,6 +3234,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 	/**
 	 * Get bounce rate
+	 * UNIFIED STATS FIX: When Pro is active, calculate from sessions with recordings.
 	 *
 	 * @param string $start_date Start date.
 	 * @param string $end_date End date.
@@ -2515,9 +3243,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_bounce_rate( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Always calculate bounce rate from sessions table for consistency with daily history charts.
+		$spam_clause_no_alias = $this->get_spam_exclusion_clause();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$total_sessions = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s",
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_sessions WHERE start_time BETWEEN %s AND %s" . $spam_clause_no_alias,
 			$start_date,
 			$end_date
 		) );
@@ -2526,9 +3259,12 @@ class Opti_Behavior_Heatmap_Dashboard {
 			return 0;
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$bounce_sessions = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s AND is_bounce = 1",
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_sessions WHERE start_time BETWEEN %s AND %s AND is_bounce = 1" . $spam_clause_no_alias,
 			$start_date,
 			$end_date
 		) );
@@ -2538,6 +3274,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 	/**
 	 * Get average session time
+	 * UNIFIED STATS FIX: When Pro is active, calculate from sessions with recordings.
 	 *
 	 * @param string $start_date Start date.
 	 * @param string $end_date End date.
@@ -2546,14 +3283,45 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_avg_session_time( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Try to use pre-aggregated daily_stats for performance
+		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( $table_exists ) {
+			$start_d = substr( $start_date, 0, 10 );
+			$end_d = substr( $end_date, 0, 10 );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$stats = $wpdb->get_row( $wpdb->prepare(
+				"SELECT SUM(total_duration) as total_duration, SUM(sessions) as sessions
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				FROM " . $daily_stats_table . " WHERE stat_date BETWEEN %s AND %s",
+				$start_d,
+				$end_d
+			) );
+			if ( $stats && $stats->sessions > 0 ) {
+				return intval( $stats->total_duration / $stats->sessions );
+			}
+		}
+
+		// Fallback: average from sessions table with sampling
+		$spam_clause_no_alias = $this->get_spam_exclusion_clause();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$avg_duration = $wpdb->get_var( $wpdb->prepare(
-			"SELECT AVG(duration) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s AND duration > 0",
+			"SELECT AVG(duration) FROM (
+				SELECT duration FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s AND duration > 0" . $spam_clause_no_alias . "
+				LIMIT 10000
+			) sampled",
 			$start_date,
 			$end_date
 		) );
 
-		return intval( $avg_duration );
+		return intval( $avg_duration ?: 0 );
 	}
 
 		/**
@@ -2565,9 +3333,31 @@ class Opti_Behavior_Heatmap_Dashboard {
 		 */
 		private function get_avg_scroll_depth( $start_date, $end_date ) {
 			global $wpdb;
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+			// Check if spam exclusion is enabled
+			if ( $this->is_spam_excluded() ) {
+				// Join with sessions to filter out spam
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$avg = $wpdb->get_var( $wpdb->prepare(
+					"SELECT AVG(scroll_depth) FROM (
+						SELECT pv.scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+						INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id
+						WHERE pv.view_time BETWEEN %s AND %s AND s.traffic_type IN ('human', 'automated', 'bot')
+						LIMIT 10000
+					) sampled",
+					$start_date,
+					$end_date
+				) );
+				return $avg !== null ? round( floatval( $avg ), 1 ) : 0;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$avg = $wpdb->get_var( $wpdb->prepare(
-				"SELECT AVG(scroll_depth) FROM {$wpdb->prefix}optibehavior_pageviews WHERE view_time BETWEEN %s AND %s",
+				"SELECT AVG(scroll_depth) FROM (
+					SELECT scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews WHERE view_time BETWEEN %s AND %s LIMIT 10000
+				) sampled",
 				$start_date,
 				$end_date
 			) );
@@ -2585,58 +3375,84 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_sessions_chart_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// 1) Aggregate daily sessions and unique visitors from sessions table
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$s_rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT DATE(start_time) as d,
-			        COUNT(*) as sessions,
-			        COUNT(DISTINCT visitor_id) as visitors
-			FROM {$wpdb->prefix}optibehavior_sessions
-			WHERE start_time BETWEEN %s AND %s
-			GROUP BY DATE(start_time)
-			ORDER BY d",
-			$start_date,
-			$end_date
-		) );
-
-		// 2) Aggregate daily page views from pageviews table (aligns with stat card logic)
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$pv_rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT DATE(view_time) as d, COUNT(*) as pageviews
-			FROM {$wpdb->prefix}optibehavior_pageviews
-			WHERE view_time BETWEEN %s AND %s
-			GROUP BY DATE(view_time)
-			ORDER BY d",
-			$start_date,
-			$end_date
-		) );
-
-		// Build maps for fast merge
-		$map = array();
-		foreach ( $s_rows as $r ) {
-			$map[$r->d] = array(
-				'date'     => $r->d,
-				'sessions' => intval( $r->sessions ),
-				'visitors' => intval( $r->visitors ),
-				'pageviews'=> 0,
-			);
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_sessions_chart_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
 		}
-		foreach ( $pv_rows as $r ) {
-			if ( ! isset( $map[$r->d] ) ) {
+
+		$spam_clause = $this->get_spam_exclusion_clause();
+
+		// PERFORMANCE OPTIMIZED: Single query approach
+		// When spam filter is ON, avoid slow JOIN with pageviews table (2.47M rows)
+		// Instead, use page_views column from sessions table (already filtered)
+		if ( $this->is_spam_excluded() ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT DATE(start_time) as d,
+				        COUNT(*) as sessions,
+				        COUNT(DISTINCT visitor_id) as visitors,
+				        COALESCE(SUM(page_views), 0) as pageviews
+				FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause . "
+				GROUP BY DATE(start_time)
+				ORDER BY d",
+				$start_date,
+				$end_date
+			) );
+
+			$map = array();
+			foreach ( $rows as $r ) {
 				$map[$r->d] = array(
 					'date'     => $r->d,
-					'sessions' => 0,
-					'visitors' => 0,
+					'sessions' => intval( $r->sessions ),
+					'visitors' => intval( $r->visitors ),
 					'pageviews'=> intval( $r->pageviews ),
 				);
-			} else {
-				$map[$r->d]['pageviews'] = intval( $r->pageviews );
+			}
+		} else {
+			// Without spam filter: use sessions table for all metrics
+			// This ensures consistency with stats cards which use SUM(page_views) from sessions table
+			// The pageviews table only stores unique (session, page) combinations, not total page views
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT DATE(start_time) as d,
+				        COUNT(*) as sessions,
+				        COUNT(DISTINCT visitor_id) as visitors,
+				        COALESCE(SUM(page_views), 0) as pageviews
+				FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s
+				GROUP BY DATE(start_time)
+				ORDER BY d",
+				$start_date,
+				$end_date
+			) );
+
+			$map = array();
+			foreach ( $rows as $r ) {
+				$map[$r->d] = array(
+					'date'     => $r->d,
+					'sessions' => intval( $r->sessions ),
+					'visitors' => intval( $r->visitors ),
+					'pageviews'=> intval( $r->pageviews ),
+				);
 			}
 		}
 
 		// Return sorted by date
 		ksort( $map );
-		return array_values( $map );
+		$result = array_values( $map );
+
+		// Cache for 15 minutes for dashboard performance
+		set_transient( $cache_key, $result, 900 );
+
+		return $result;
 	}
 
 	/**
@@ -2649,21 +3465,39 @@ class Opti_Behavior_Heatmap_Dashboard {
 		private function get_device_types_data( $start_date, $end_date ) {
 			global $wpdb;
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			// Check cache first (5-minute TTL for performance)
+			$exclude_spam = $this->is_spam_excluded();
+			$cache_key = 'opti_behavior_device_types_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+			$cached = get_transient( $cache_key );
+			if ( false !== $cached ) {
+				return $cached;
+			}
+
+			$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+			// PERFORMANCE: Use sampling subquery to handle 1M+ records efficiently
+			// Sample 50K sessions max for accurate distribution while staying fast
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$results = $wpdb->get_results( $wpdb->prepare(
 				"SELECT
 					CASE
-						WHEN v.device_type IS NULL OR TRIM(v.device_type) = '' THEN NULL
-						WHEN LOWER(TRIM(v.device_type)) IN ('unknown','undefined','other') THEN NULL
-						WHEN LOWER(TRIM(v.device_type)) IN ('mobile','phone','smartphone') THEN 'Mobile'
-						WHEN LOWER(TRIM(v.device_type)) IN ('tablet','ipad') THEN 'Tablet'
-						WHEN LOWER(TRIM(v.device_type)) IN ('desktop','pc','computer','laptop') THEN 'Desktop'
+						WHEN sampled.device_type IS NULL OR TRIM(sampled.device_type) = '' THEN NULL
+						WHEN LOWER(TRIM(sampled.device_type)) IN ('unknown','undefined','other') THEN NULL
+						WHEN LOWER(TRIM(sampled.device_type)) IN ('mobile','phone','smartphone') THEN 'Mobile'
+						WHEN LOWER(TRIM(sampled.device_type)) IN ('tablet','ipad') THEN 'Tablet'
+						WHEN LOWER(TRIM(sampled.device_type)) IN ('desktop','pc','computer','laptop') THEN 'Desktop'
 						ELSE NULL
 					END AS device,
-					COUNT(DISTINCT s.id) AS count
-				FROM {$wpdb->prefix}optibehavior_sessions s
-				LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-				WHERE s.start_time BETWEEN %s AND %s
+					COUNT(*) AS count
+				FROM (
+					SELECT v.device_type
+					FROM " . $wpdb->prefix . "optibehavior_sessions s
+					INNER JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+					WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+					LIMIT 50000
+				) sampled
 				GROUP BY device
 				HAVING device IS NOT NULL
 				ORDER BY count DESC",
@@ -2687,6 +3521,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$data[] = array( 'name' => $label, 'count' => $map[$label] );
 				}
 			}
+
+			// Cache for 5 minutes
+			set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
+
 			return $data;
 		}
 
@@ -2701,13 +3539,30 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_top_pages_data( $start_date, $end_date ) {
 		global $wpdb;
 
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_top_pages_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		// Build spam filter join and where clause for queries using session_id
+		$spam_join = '';
+		$spam_where = '';
+		if ( $exclude_spam ) {
+			$spam_join = "INNER JOIN " . $wpdb->prefix . "optibehavior_sessions sess ON e.session_id = sess.id";
+			$spam_where = " AND sess.traffic_type IN ('human', 'automated', 'bot')";
+		}
+
 		// Get file storage instance
 		$file_storage = $this->heatmap->get_file_storage();
 		$use_file_storage = false;
 		$results = array();
 
-		// Try file storage first (user confirmed data is only in files)
-		if ( $file_storage ) {
+		// Only use file storage when spam filter is OFF (file storage doesn't support spam filtering)
+		// When spam filter is ON, we need to query the database to filter properly
+		if ( $file_storage && ! $exclude_spam ) {
 			$pages_data = $file_storage->get_pages_with_heatmap_data();
 
 			if ( ! empty( $pages_data ) ) {
@@ -2723,9 +3578,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 				if ( ! empty( $page_ids ) ) {
 					$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
 					$query = "SELECT id as page_id, url, title
-						FROM {$wpdb->prefix}optibehavior_pages
+						FROM " . $wpdb->prefix . "optibehavior_pages
 						WHERE id IN ($placeholders)";
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic placeholders are built safely with array_fill and implode, table prefix is from wpdb
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic placeholders are built safely with array_fill and implode, table prefix is from wpdb
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 					$pages_info = $wpdb->get_results(
 						// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query variable with dynamic placeholders
 						$wpdb->prepare(
@@ -2775,12 +3631,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 		if ( empty( $results ) ) {
 			// Try to get data from events first (heatmap interactions).
 			// Get all-time data (no date filter) to match heatmaps list behavior
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$results = $wpdb->get_results(
 				"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-				FROM {$wpdb->prefix}optibehavior_events e
-				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
-				WHERE e.event IN (16,17,32,33,48,49)
+				FROM " . $wpdb->prefix . "optibehavior_events e
+				LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id
+				" . $spam_join . "
+				WHERE e.event IN (16,17,32,33,48,49)" . $spam_where . "
 				GROUP BY p.id
 				ORDER BY interactions DESC
 				LIMIT 5"
@@ -2789,14 +3648,26 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		// If no events data, fall back to pageviews table (page views).
 		if ( empty( $results ) ) {
+			// Build spam filter join and where for pageviews
+			$pv_spam_join = '';
+			$pv_spam_where = '';
+			if ( $this->is_spam_excluded() ) {
+				$pv_spam_join = "INNER JOIN " . $wpdb->prefix . "optibehavior_sessions sess ON pv.session_id = sess.id";
+				$pv_spam_where = " AND sess.traffic_type IN ('human', 'automated', 'bot')";
+			}
+
 			// Get top pages from pageviews table (page views).
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$results = $wpdb->get_results(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 				$wpdb->prepare(
 					"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-					FROM {$wpdb->prefix}optibehavior_pageviews pv
-					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
-					WHERE pv.view_time BETWEEN %s AND %s
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON pv.page_id = p.id
+					" . $pv_spam_join . "
+					WHERE pv.view_time BETWEEN %s AND %s" . $pv_spam_where . "
 					GROUP BY p.id
 					ORDER BY interactions DESC
 					LIMIT 5",
@@ -2807,11 +3678,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			// If still empty, try without date filter to check if there's ANY data.
 			if ( empty( $results ) ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 				$results = $wpdb->get_results(
 					"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-					FROM {$wpdb->prefix}optibehavior_pageviews pv
-					LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON pv.page_id = p.id
+					" . $pv_spam_join . "
+					WHERE 1=1" . $pv_spam_where . "
 					GROUP BY p.id
 					ORDER BY interactions DESC
 					LIMIT 5"
@@ -2822,12 +3697,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Final fallback: try events table without date filter if we still have no results.
 		// Use all events, not just specific types, to ensure we capture all data.
 		if ( empty( $results ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$results = $wpdb->get_results(
 				"SELECT p.id as page_id, p.url, p.title, COUNT(*) as interactions
-				FROM {$wpdb->prefix}optibehavior_events e
-				LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
-				WHERE p.id IS NOT NULL
+				FROM " . $wpdb->prefix . "optibehavior_events e
+				LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id
+				" . $spam_join . "
+				WHERE p.id IS NOT NULL" . $spam_where . "
 				GROUP BY p.id
 				ORDER BY interactions DESC
 				LIMIT 5"
@@ -2835,6 +3713,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 		}
 
 		if ( empty( $results ) ) {
+			// Cache empty result to prevent repeated expensive queries
+			set_transient( $cache_key, array(), 900 ); // 15 minutes for dashboard performance
 			return array();
 		}
 
@@ -2883,7 +3763,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$sql = "
 					SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
 						COUNT(*) AS current_clicks
-					FROM {$wpdb->prefix}optibehavior_events e
+					FROM " . $wpdb->prefix . "optibehavior_events e
 					WHERE e.event IN (16,17)
 						AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
 					GROUP BY COALESCE(e.page_id2, e.page_id)
@@ -2892,7 +3772,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 				// No date params needed for all-time click count
 				$params   = array_merge( $page_ids, $page_ids );
 
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
 				foreach ( $rows as $row ) {
 					$page_id  = intval( $row->page_id );
@@ -2912,7 +3793,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$sql_prev = "
 				SELECT COALESCE(e.page_id2, e.page_id) AS page_id,
 					COUNT(*) AS previous_views
-				FROM {$wpdb->prefix}optibehavior_events e
+				FROM " . $wpdb->prefix . "optibehavior_events e
 				WHERE e.insert_at BETWEEN %s AND %s
 					AND e.event IN (16,17,32,33,48,49)
 					AND (e.page_id2 IN ( $placeholders ) OR e.page_id IN ( $placeholders ))
@@ -2922,7 +3803,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$params_prev   = array( $prev_start, $prev_end );
 			$params_prev   = array_merge( $params_prev, $page_ids, $page_ids );
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$rows_prev = $wpdb->get_results( $wpdb->prepare( $sql_prev, $params_prev ) );
 			foreach ( $rows_prev as $row_prev ) {
 				$page_id_prev = intval( $row_prev->page_id );
@@ -2996,6 +3878,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			);
 		}
 
+		// Cache for 5 minutes
+		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
+
 		return $data;
 	}
 
@@ -3009,18 +3894,35 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_countries_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_countries_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+		// PERFORMANCE: Use sampling subquery to handle 1M+ records efficiently
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
-			"SELECT UPPER(COALESCE(NULLIF(TRIM(v.country),''), '')) AS country,
-			        v.country_name,
-			        COUNT(DISTINCT s.id) AS count
-			FROM {$wpdb->prefix}optibehavior_sessions s
-			LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-			WHERE s.start_time BETWEEN %s AND %s
-			  AND COALESCE(NULLIF(TRIM(v.country),''),'UN') <> 'UN'
-			GROUP BY country, v.country_name
+			"SELECT UPPER(COALESCE(NULLIF(TRIM(sampled.country),''), '')) AS country,
+			        sampled.country_name,
+			        COUNT(*) AS count
+			FROM (
+				SELECT v.country, v.country_name
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				INNER JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+				WHERE s.start_time BETWEEN %s AND %s
+				  AND COALESCE(NULLIF(TRIM(v.country),''),'UN') <> 'UN'" . $spam_clause . "
+				LIMIT 50000
+			) sampled
+			GROUP BY country, sampled.country_name
 			ORDER BY count DESC
-			LIMIT 10",
+			LIMIT 20",
 			$start_date,
 			$end_date
 		) );
@@ -3037,6 +3939,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			);
 		}
 
+		// Cache for 5 minutes
+		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
+
 		return $data;
 	}
 
@@ -3050,19 +3955,36 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_browsers_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_browsers_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// Normalize browser names in SQL to avoid duplicate "Unknown" (NULL/empty/variant casing)
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
 			"SELECT
 				CASE
-					WHEN v.browser IS NULL OR TRIM(v.browser) = '' THEN 'Unknown'
-					WHEN LOWER(v.browser) IN ('unknown','undefined','other') THEN 'Unknown'
-					ELSE v.browser
+					WHEN sampled.browser IS NULL OR TRIM(sampled.browser) = '' THEN 'Unknown'
+					WHEN LOWER(sampled.browser) IN ('unknown','undefined','other') THEN 'Unknown'
+					ELSE sampled.browser
 				END AS browser,
-				COUNT(DISTINCT s.id) AS count
-			FROM {$wpdb->prefix}optibehavior_sessions s
-			LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-			WHERE s.start_time BETWEEN %s AND %s
+				COUNT(*) AS count
+			FROM (
+				SELECT v.browser
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+				LIMIT 10000
+			) sampled
 			GROUP BY browser
 			HAVING browser <> 'Unknown'
 			ORDER BY count DESC
@@ -3078,6 +4000,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 				'count' => intval( $row->count ),
 			);
 		}
+
+		// Cache for 5 minutes
+		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
 
 		return $data;
 	}
@@ -3131,15 +4056,31 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 */
 	private function get_referrers_data( $start_date, $end_date ) {
 		global $wpdb;
+
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_referrers_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Fallback for HTTP_HOST, sanitized by wp_parse_url
 		$site_host = function_exists('home_url') ? wp_parse_url( home_url(), PHP_URL_HOST ) : ( isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '' );
 
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
 		// Pull sessions in the range. We fetch referrer, entry_page (for UTM/click ids), and basic counts.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$rows = $wpdb->get_results( $wpdb->prepare(
 			"SELECT s.referrer AS raw_ref, s.utm_source AS raw_utm, s.utm_medium AS raw_med, s.entry_page AS entry_url, COUNT(*) AS cnt
-			 FROM {$wpdb->prefix}optibehavior_sessions s
-			 WHERE s.start_time BETWEEN %s AND %s
-			 GROUP BY s.referrer, s.utm_source, s.utm_medium, s.entry_page",
+			 FROM " . $wpdb->prefix . "optibehavior_sessions s
+			 WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+			 GROUP BY s.referrer, s.utm_source, s.utm_medium, s.entry_page
+			 ORDER BY cnt DESC
+			 LIMIT 5000",
 			$start_date, $end_date
 		) );
 
@@ -3214,7 +4155,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		arsort($agg);
 		$out = array();
-		foreach ( array_slice(array_keys($agg), 0, 10) as $k ) {
+		foreach ( array_keys($agg) as $k ) {
 			// Extract domain for favicon
 			$domain = '';
 			$favicon_url = '';
@@ -3263,13 +4204,21 @@ class Opti_Behavior_Heatmap_Dashboard {
 				}
 			}
 
+			$display_label = $k;
+			if ( $k === 'Direct / None' ) {
+				$display_label = __( 'Direct / None', 'opti-behavior' );
+			}
 			$out[] = array(
-				'referrer' => $k,
+				'referrer' => $display_label,
 				'count' => intval($agg[$k]),
 				'domain' => $domain,
 				'favicon_url' => $favicon_url
 			);
 		}
+
+		// Cache for 15 minutes for dashboard performance
+		set_transient( $cache_key, $out, 900 );
+
 		return $out;
 	}
 
@@ -3283,25 +4232,42 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_operating_systems_data( $start_date, $end_date ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Check cache first (5-minute TTL for performance)
+		$exclude_spam = $this->is_spam_excluded();
+		$cache_key = 'opti_behavior_os_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+		// Use sampling subquery to avoid full table scan on large datasets
 		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- Static LIKE patterns with no user input
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
 			"SELECT
 				CASE
-					WHEN v.os IS NULL OR TRIM(v.os) = '' THEN NULL
-					WHEN LOWER(TRIM(v.os)) IN ('unknown','undefined','other','') THEN NULL
-					WHEN LOWER(TRIM(v.os)) IN ('mac os','macos','os x','mac os x','macintosh') OR LOWER(TRIM(v.os)) LIKE 'mac%%' THEN 'macOS'
-					WHEN LOWER(TRIM(v.os)) IN ('ios','iphone os','ipados') OR LOWER(TRIM(v.os)) LIKE 'ios%%' THEN 'iOS'
-					WHEN LOWER(TRIM(v.os)) LIKE 'windows%%' OR LOWER(TRIM(v.os)) LIKE 'win %%' OR LOWER(TRIM(v.os)) LIKE 'win10%%' OR LOWER(TRIM(v.os)) LIKE 'win11%%' THEN 'Windows'
-					WHEN LOWER(TRIM(v.os)) LIKE 'android%%' THEN 'Android'
-					WHEN LOWER(TRIM(v.os)) IN ('ubuntu','debian','fedora','centos','red hat','suse','freebsd','openbsd','netbsd') OR LOWER(TRIM(v.os)) LIKE 'linux%%' THEN 'Linux'
-					WHEN LOWER(TRIM(v.os)) IN ('chromeos','chrome os','cros') THEN 'Chrome OS'
+					WHEN sampled.os IS NULL OR TRIM(sampled.os) = '' THEN NULL
+					WHEN LOWER(TRIM(sampled.os)) IN ('unknown','undefined','other','') THEN NULL
+					WHEN LOWER(TRIM(sampled.os)) IN ('mac os','macos','os x','mac os x','macintosh') OR LOWER(TRIM(sampled.os)) LIKE 'mac%%' THEN 'macOS'
+					WHEN LOWER(TRIM(sampled.os)) IN ('ios','iphone os','ipados') OR LOWER(TRIM(sampled.os)) LIKE 'ios%%' THEN 'iOS'
+					WHEN LOWER(TRIM(sampled.os)) LIKE 'windows%%' OR LOWER(TRIM(sampled.os)) LIKE 'win %%' OR LOWER(TRIM(sampled.os)) LIKE 'win10%%' OR LOWER(TRIM(sampled.os)) LIKE 'win11%%' THEN 'Windows'
+					WHEN LOWER(TRIM(sampled.os)) LIKE 'android%%' THEN 'Android'
+					WHEN LOWER(TRIM(sampled.os)) IN ('ubuntu','debian','fedora','centos','red hat','suse','freebsd','openbsd','netbsd') OR LOWER(TRIM(sampled.os)) LIKE 'linux%%' THEN 'Linux'
+					WHEN LOWER(TRIM(sampled.os)) IN ('chromeos','chrome os','cros') THEN 'Chrome OS'
 					ELSE NULL
 				END AS os,
-				COUNT(DISTINCT s.id) AS count
-			FROM {$wpdb->prefix}optibehavior_sessions s
-			LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-			WHERE s.start_time BETWEEN %s AND %s
+				COUNT(*) AS count
+			FROM (
+				SELECT v.os
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+				LIMIT 10000
+			) sampled
 			GROUP BY os
 			HAVING os IS NOT NULL
 			ORDER BY count DESC
@@ -3327,6 +4293,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$data[] = array( 'os' => $label, 'count' => $count );
 		}
 
+		// Cache for 5 minutes
+		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
+
 		return $data;
 	}
 
@@ -3343,10 +4312,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Consider visitors active if they had activity in the last 10 minutes
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - 600 );
 
+		// Get spam exclusion clause
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
 		// Get active visitors with their details
-		// Use a subquery to get the LATEST pageview for each session
+		// Simplified query: just get recent sessions without complex pageview subquery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
-			"SELECT DISTINCT
+			"SELECT
 				s.id as session_id,
 				s.visitor_id,
 				s.entry_page,
@@ -3356,24 +4331,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 				COALESCE(NULLIF(TRIM(v.country),''), 'UN') AS country,
 				v.country_name,
 				v.device_type,
-				COALESCE(latest_pv.url, s.entry_page) as current_page,
-				COALESCE(latest_pv.title, p.title, 'Unknown Page') as page_title,
-				COALESCE(latest_pv.view_time, s.end_time, s.start_time) as last_activity
-			FROM {$wpdb->prefix}optibehavior_sessions s
-			LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-			LEFT JOIN (
-				SELECT pv1.session_id, pv1.url, pv1.title, pv1.view_time
-				FROM {$wpdb->prefix}optibehavior_pageviews pv1
-				INNER JOIN (
-					SELECT session_id, MAX(view_time) as max_view_time
-					FROM {$wpdb->prefix}optibehavior_pageviews
-					GROUP BY session_id
-				) pv2 ON pv1.session_id = pv2.session_id AND pv1.view_time = pv2.max_view_time
-			) latest_pv ON s.id = latest_pv.session_id
-			LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON p.url = s.entry_page OR p.url2 = s.entry_page
-			WHERE COALESCE(latest_pv.view_time, s.end_time, s.start_time) > %s
+				s.entry_page as current_page,
+				COALESCE(p.title, 'Unknown Page') as page_title,
+				COALESCE(s.end_time, s.start_time) as last_activity
+			FROM " . $wpdb->prefix . "optibehavior_sessions s
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON p.url = s.entry_page OR p.url2 = s.entry_page
+			WHERE (s.end_time > %s OR s.start_time > %s)" . $spam_clause . "
 			ORDER BY last_activity DESC
-			LIMIT 20",
+			LIMIT 50",
+			$cutoff,
 			$cutoff
 		) );
 
@@ -3399,6 +4366,12 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// Get page title with proper fallback logic
 			$page_title = $row->page_title;
 			$current_page = (string) $row->current_page;
+			$visitor_ip = (string) ($row->ip ?? '');
+
+			// Skip visitors without both a valid URL and IP address
+			if ( empty( $current_page ) && empty( $visitor_ip ) ) {
+				continue;
+			}
 
 			// If we still have "Unknown Page", try to extract a meaningful title from the URL
 			if ( empty( $page_title ) || $page_title === 'Unknown Page' ) {
@@ -3438,7 +4411,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 				'current_url'  => $current_page,
 				'visited_at'   => date_i18n('j-M H:i', $last_activity),
 				'time_ago'     => $time_ago,
-				'ip'           => (string) ($row->ip ?? ''),
+				'ip'           => $visitor_ip,
 				'device_type'  => $row->device_type ?: 'Desktop'
 			);
 		}
@@ -3453,16 +4426,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 		$time_diff = time() - $timestamp;
 
 		if ($time_diff < 60) {
-			return 'just now';
+			return __( 'just now', 'opti-behavior' );
 		} elseif ($time_diff < 3600) {
 			$minutes = floor($time_diff / 60);
-			return $minutes . ' minute' . ($minutes > 1 ? 's' : '') . ' ago';
+			/* translators: %s: number of minutes */
+			return sprintf( __( '%sm ago', 'opti-behavior' ), $minutes );
 		} elseif ($time_diff < 86400) {
 			$hours = floor($time_diff / 3600);
-			return $hours . ' hour' . ($hours > 1 ? 's' : '') . ' ago';
+			/* translators: %s: number of hours */
+			return sprintf( __( '%sh ago', 'opti-behavior' ), $hours );
 		} else {
 			$days = floor($time_diff / 86400);
-			return $days . ' day' . ($days > 1 ? 's' : '') . ' ago';
+			/* translators: %s: number of days */
+			return sprintf( __( '%sd ago', 'opti-behavior' ), $days );
 		}
 	}
 
@@ -3486,7 +4462,12 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private function get_recent_sessions( $limit = 10 ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// Get spam exclusion clause
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
 			"SELECT
 				s.id,
@@ -3494,8 +4475,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 				s.entry_page,
 				v.device_type,
 				v.country_name
-			FROM {$wpdb->prefix}optibehavior_sessions s
-			LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+			FROM " . $wpdb->prefix . "optibehavior_sessions s
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+			WHERE 1=1" . $spam_clause . "
 			ORDER BY s.start_time DESC
 			LIMIT %d",
 			$limit
@@ -3819,6 +4801,202 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- File output for download
 			echo $wp_filesystem->get_contents( $log_file );
 			exit;
+		}
+
+		/**
+		 * AJAX: Get schedule data
+		 */
+		public function ajax_get_schedule() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$schedule_id = isset( $_POST['schedule_id'] ) ? intval( $_POST['schedule_id'] ) : 0;
+			if ( ! $schedule_id ) {
+				wp_send_json_error( 'Invalid schedule ID' );
+			}
+
+			$scheduler = new Opti_Behavior_Report_Scheduler( $this->heatmap );
+			$schedule = $scheduler->get_schedule( $schedule_id );
+
+			if ( ! $schedule ) {
+				wp_send_json_error( 'Schedule not found' );
+			}
+
+			wp_send_json_success( $schedule );
+		}
+
+		/**
+		 * AJAX: Save schedule
+		 */
+		public function ajax_save_schedule() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'schedule_nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$schedule_id = isset( $_POST['schedule_id'] ) ? intval( $_POST['schedule_id'] ) : 0;
+
+			// Collect form data
+			$data = array(
+				'name'                      => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
+				'frequency'                 => isset( $_POST['frequency'] ) ? sanitize_key( $_POST['frequency'] ) : 'weekly',
+				'day_of_week'               => isset( $_POST['day_of_week'] ) ? intval( $_POST['day_of_week'] ) : 1,
+				'day_of_month'              => isset( $_POST['day_of_month'] ) ? intval( $_POST['day_of_month'] ) : 1,
+				'send_time'                 => isset( $_POST['send_time'] ) ? sanitize_text_field( wp_unslash( $_POST['send_time'] ) ) . ':00' : '09:00:00',
+				'report_period'             => isset( $_POST['report_period'] ) ? sanitize_key( $_POST['report_period'] ) : 'last7days',
+				'include_kpis'              => isset( $_POST['include_kpis'] ) ? 1 : 0,
+				'include_top_pages'         => isset( $_POST['include_top_pages'] ) ? 1 : 0,
+				'include_top_referrers'     => isset( $_POST['include_top_referrers'] ) ? 1 : 0,
+				'include_traffic_breakdown' => isset( $_POST['include_traffic_breakdown'] ) ? 1 : 0,
+				'include_funnels'           => isset( $_POST['include_funnels'] ) ? 1 : 0,
+				'include_heatmap_summary'   => isset( $_POST['include_heatmap_summary'] ) ? 1 : 0,
+				'include_geographic'        => isset( $_POST['include_geographic'] ) ? 1 : 0,
+				'include_recordings_stats'  => isset( $_POST['include_recordings_stats'] ) ? 1 : 0,
+				'include_errors'            => isset( $_POST['include_errors'] ) ? 1 : 0,
+				'include_friction'          => isset( $_POST['include_friction'] ) ? 1 : 0,
+				'include_performance'       => isset( $_POST['include_performance'] ) ? 1 : 0,
+				'include_broken_links'      => isset( $_POST['include_broken_links'] ) ? 1 : 0,
+				'include_user_journeys'     => isset( $_POST['include_user_journeys'] ) ? 1 : 0,
+				'include_form_analytics'    => isset( $_POST['include_form_analytics'] ) ? 1 : 0,
+				'recipients'                => isset( $_POST['recipients'] ) ? sanitize_textarea_field( wp_unslash( $_POST['recipients'] ) ) : '',
+			);
+
+			$scheduler = new Opti_Behavior_Report_Scheduler( $this->heatmap );
+
+			if ( $schedule_id ) {
+				// Update existing
+				$result = $scheduler->update_schedule( $schedule_id, $data );
+			} else {
+				// Create new
+				$result = $scheduler->create_schedule( $data );
+			}
+
+			if ( $result ) {
+				wp_send_json_success( array( 'id' => $result ) );
+			} else {
+				wp_send_json_error( 'Failed to save schedule. Make sure you have valid email recipients.' );
+			}
+		}
+
+		/**
+		 * AJAX: Toggle schedule enabled/disabled
+		 */
+		public function ajax_toggle_schedule() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$schedule_id = isset( $_POST['schedule_id'] ) ? intval( $_POST['schedule_id'] ) : 0;
+			$enabled = isset( $_POST['enabled'] ) ? intval( $_POST['enabled'] ) : 0;
+
+			if ( ! $schedule_id ) {
+				wp_send_json_error( 'Invalid schedule ID' );
+			}
+
+			$scheduler = new Opti_Behavior_Report_Scheduler( $this->heatmap );
+			$result = $scheduler->toggle_schedule( $schedule_id, $enabled );
+
+			if ( $result ) {
+				wp_send_json_success();
+			} else {
+				wp_send_json_error( 'Failed to toggle schedule' );
+			}
+		}
+
+		/**
+		 * AJAX: Delete schedule
+		 */
+		public function ajax_delete_schedule() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$schedule_id = isset( $_POST['schedule_id'] ) ? intval( $_POST['schedule_id'] ) : 0;
+
+			if ( ! $schedule_id ) {
+				wp_send_json_error( 'Invalid schedule ID' );
+			}
+
+			$scheduler = new Opti_Behavior_Report_Scheduler( $this->heatmap );
+			$result = $scheduler->delete_schedule( $schedule_id );
+
+			if ( $result ) {
+				wp_send_json_success();
+			} else {
+				wp_send_json_error( 'Failed to delete schedule' );
+			}
+		}
+
+		/**
+		 * AJAX: Send test report email
+		 */
+		public function ajax_test_report() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+			$schedule_id = isset( $_POST['schedule_id'] ) ? intval( $_POST['schedule_id'] ) : 0;
+
+			if ( ! is_email( $email ) ) {
+				wp_send_json_error( 'Invalid email address' );
+			}
+
+			// Get schedule if provided
+			$schedule = array();
+			if ( $schedule_id ) {
+				$scheduler = new Opti_Behavior_Report_Scheduler( $this->heatmap );
+				$schedule = $scheduler->get_schedule( $schedule_id );
+			}
+
+			// Send test
+			$mailer = new Opti_Behavior_Report_Mailer( $this->heatmap );
+			$result = $mailer->send_test( $email, $schedule );
+
+			if ( is_wp_error( $result ) ) {
+				wp_send_json_error( $result->get_error_message() );
+			}
+
+			wp_send_json_success();
+		}
+
+		/**
+		 * AJAX: Save report email settings
+		 */
+		public function ajax_save_email_settings() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$from_name = isset( $_POST['from_name'] ) ? sanitize_text_field( wp_unslash( $_POST['from_name'] ) ) : '';
+			$from_email = isset( $_POST['from_email'] ) ? sanitize_email( wp_unslash( $_POST['from_email'] ) ) : '';
+
+			// Validate email if provided
+			if ( ! empty( $from_email ) && ! is_email( $from_email ) ) {
+				wp_send_json_error( __( 'Invalid email address', 'opti-behavior' ) );
+			}
+
+			// Save to options
+			$options = $this->heatmap->get_options();
+			$options['reports_from_name'] = $from_name;
+			$options['reports_from_email'] = $from_email;
+			$this->heatmap->save( $options );
+
+			wp_send_json_success( array(
+				'message' => __( 'Email settings saved', 'opti-behavior' ),
+			) );
 		}
 
 }

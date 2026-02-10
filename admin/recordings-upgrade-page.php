@@ -13,14 +13,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 ?>
 
 <div class="wrap opti-behavior-recordings-upgrade-page">
-	<!-- Purple Header -->
+	<!-- Header -->
 	<div class="recordings-header">
-		<div class="recordings-title-section">
-			<h1 class="recordings-title">
-				<i data-lucide="video"></i> <?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?>
-			</h1>
-			<div class="recordings-subtitle">
-				<span class="subtitle-text"><?php esc_html_e( 'Watch real user sessions to understand behavior patterns and identify UX issues.', 'opti-behavior' ); ?></span>
+		<div class="recordings-header-content">
+			<div class="recordings-title-section">
+				<div class="recordings-icon"><i data-lucide="video"></i></div>
+				<div class="recordings-title-text">
+					<h1 class="recordings-title"><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></h1>
+					<div class="recordings-subtitle"><?php esc_html_e( 'Watch real user sessions to understand behavior patterns and identify UX issues.', 'opti-behavior' ); ?></div>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -37,7 +38,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<p class="upgrade-description">
 				<?php esc_html_e( 'Session Recordings is a premium module that allows you to watch real user sessions, understand behavior patterns, and identify UX issues.', 'opti-behavior' ); ?>
 				<br />
-				<?php esc_html_e( 'Good news: Session Recordings will soon be available for free with a 3-month trial. After that, you’ll continue to receive a free monthly quota indefinitely.', 'opti-behavior' ); ?>
+				<?php esc_html_e( 'Good news: Session Recordings will soon be available for free with a 3-month trial. After that, you will continue to receive a free monthly quota indefinitely.', 'opti-behavior' ); ?>
 			</p>
 
 			<div class="upgrade-features">

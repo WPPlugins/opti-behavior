@@ -71,9 +71,12 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_header' ) ) {
 		?>
 		<div class="dashboard-header">
 			<div class="dashboard-title-section">
-				<h1 class="dashboard-title"><?php echo esc_html__( '📊 Analytics Dashboard', 'opti-behavior' ); ?></h1>
-				<div class="dashboard-subtitle">
-					<span class="subtitle-text"><?php echo esc_html__( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
+				<div class="dashboard-icon"><i data-lucide="bar-chart-3"></i></div>
+				<div class="dashboard-title-text">
+					<h1 class="dashboard-title"><?php echo esc_html__( 'Analytics Dashboard', 'opti-behavior' ); ?></h1>
+					<div class="dashboard-subtitle">
+						<span class="subtitle-text"><?php echo esc_html__( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
+					</div>
 				</div>
 			</div>
 			<div class="dashboard-controls">
@@ -88,11 +91,11 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_header' ) ) {
 				<input type="date" id="start-date" value="<?php echo esc_attr( $start_val ); ?>" />
 				<input type="date" id="end-date" value="<?php echo esc_attr( $end_val ); ?>" />
 				<button class="refresh-btn" id="apply-range">
-					<span class="refresh-icon">📅</span>
+					<i data-lucide="calendar"></i>
 					<?php echo esc_html__( 'Apply', 'opti-behavior' ); ?>
 				</button>
 				<button class="refresh-btn" id="refresh-dashboard">
-					<span class="refresh-icon">🔄</span>
+					<i data-lucide="refresh-cw"></i>
 					<?php echo esc_html__( 'Refresh', 'opti-behavior' ); ?>
 				</button>
 			</div>
@@ -124,9 +127,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="visitors">
 				<div class="stat-icon">👥</div>
 				<div class="stat-content">
-					<div class="stat-value"><?php echo esc_html( $stats['visitors'] ); ?></div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Visitors', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['visitors'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['visitors'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-visitors" width="280" height="50"></canvas>
 					</div>
@@ -135,9 +138,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="sessions">
 				<div class="stat-icon">🔗</div>
 				<div class="stat-content">
-					<div class="stat-value"><?php echo esc_html( $stats['sessions'] ); ?></div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Sessions', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['sessions'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['sessions'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-sessions" width="280" height="50"></canvas>
 					</div>
@@ -146,9 +149,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="pageviews">
 				<div class="stat-icon">📄</div>
 				<div class="stat-content">
-					<div class="stat-value"><?php echo esc_html( $stats['pageviews'] ); ?></div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Page Views', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['pageviews'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['pageviews'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-pageviews" width="280" height="50"></canvas>
 					</div>
@@ -157,14 +160,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="avg_session_time">
 				<div class="stat-icon">⏱️</div>
 				<div class="stat-content">
-					<div class="stat-value">
-						<?php
-						$t = (int) ( $stats['avg_session_time'] ?? 0 );
-						echo esc_html( sprintf( '%d:%02d', floor( $t / 60 ), $t % 60 ) );
-						?>
-					</div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Avg. Session Time', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['avg_session_time'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['avg_session_time'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-avg-session-time" width="280" height="50"></canvas>
 					</div>
@@ -173,9 +171,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="avg_scroll_depth">
 				<div class="stat-icon">📜</div>
 				<div class="stat-content">
-					<div class="stat-value"><?php echo esc_html( $stats['avg_scroll_depth'] ); ?>%</div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Avg. Scroll Depth', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['avg_scroll_depth'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['avg_scroll_depth'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-avg-scroll-depth" width="280" height="50"></canvas>
 					</div>
@@ -184,9 +182,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_stats' ) ) {
 			<div class="stat-card" data-stat="bounce_rate">
 				<div class="stat-icon">📊</div>
 				<div class="stat-content">
-					<div class="stat-value"><?php echo esc_html( $stats['bounce_rate'] ); ?>%</div>
+					<div class="stat-value"><span class="stat-value-spinner"></span></div>
 					<div class="stat-label"><?php echo esc_html__( 'Bounce Rate', 'opti-behavior' ); ?></div>
-					<div class="stat-change <?php echo esc_attr( $cls( $changes['bounce_rate'] ?? 0 ) ); ?>"><?php echo esc_html( $fmt( $changes['bounce_rate'] ?? 0 ) ); ?></div>
+					<div class="stat-change neutral"><?php echo esc_html__( '0% vs last period', 'opti-behavior' ); ?></div>
 					<div class="stat-history">
 						<canvas id="history-bounce-rate" width="280" height="50"></canvas>
 					</div>
@@ -218,7 +216,9 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 						</h3>
 					</div>
 					<div class="widget-content">
-						<canvas id="sessions-chart" width="400" height="200"></canvas>
+						<div class="chart-container">
+							<canvas id="sessions-chart"></canvas>
+						</div>
 					</div>
 				</div>
 

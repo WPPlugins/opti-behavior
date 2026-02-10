@@ -30,10 +30,11 @@ if ( ! trait_exists( 'Opti_Behavior_Sessions_Views_Trait' ) ) {
 		 */
 		private function render_sessions_header() {
 			$current_date = gmdate( 'm/d/Y' );
+			$tooltips = opti_behavior_get_sessions_tooltips();
 			?>
 			<div class="sessions-header">
 				<div class="sessions-title-section">
-					<h1 class="sessions-title"><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></h1>
+					<h1 class="sessions-title"><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['sessions_list']['title'], $tooltips['sessions_list']['content'], $tooltips['sessions_list']['simple'], '', array( 'position' => 'bottom' ) ); ?></h1>
 					<div class="sessions-notification">
 						<span class="notification-icon">📹</span>
 						<span class="notification-text">

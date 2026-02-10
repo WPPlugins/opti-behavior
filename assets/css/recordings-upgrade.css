@@ -6,12 +6,12 @@
 }
 
 .recordings-header {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #6d28d9 100%);
     color: #ffffff;
-    padding: 48px 40px;
-    margin: 0 0 40px -20px;
-    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.25);
-    border-bottom: 4px solid rgba(255, 255, 255, 0.15);
+    padding: 28px 32px;
+    margin: -1px -20px 24px -20px;
+    box-shadow: 0 4px 20px rgba(79, 70, 229, 0.25);
+    border-radius: 0;
     position: relative;
     overflow: hidden;
 }
@@ -28,35 +28,55 @@
     opacity: 0.3;
 }
 
-.recordings-title-section {
-    max-width: 1400px;
-    margin: 0 auto;
+.recordings-header-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
     position: relative;
     z-index: 1;
 }
 
-.recordings-title {
+.recordings-title-section {
     display: flex;
     align-items: center;
-    gap: 14px;
-    font-size: 32px;
-    font-weight: 700;
-    margin: 0 0 12px;
-    color: #ffffff !important;
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    gap: 16px;
+    position: relative;
+    z-index: 1;
 }
 
-.recordings-title i {
-    width: 32px;
-    height: 32px;
-    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1));
+.recordings-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 12px;
+    color: #fff;
+}
+
+.recordings-icon svg,
+.recordings-icon i {
+    width: 24px;
+    height: 24px;
+}
+
+.recordings-title {
+    color: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 .recordings-subtitle {
-    font-size: 16px;
-    opacity: 0.95;
-    font-weight: 400;
-    letter-spacing: 0.01em;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 13px;
+    margin: 4px 0 0 0;
 }
 
 .recordings-upgrade-content {
@@ -91,7 +111,8 @@
     justify-content: center;
 }
 
-.upgrade-icon i {
+.upgrade-icon i,
+.upgrade-icon svg {
     width: 80px;
     height: 80px;
     color: #6366f1;
@@ -171,7 +192,8 @@
     transform: translateX(4px);
 }
 
-.features-list li i {
+.features-list li i,
+.features-list li svg {
     color: #10b981;
     width: 24px;
     height: 24px;
@@ -211,7 +233,8 @@
     }
 }
 
-.free-badge i {
+.free-badge i,
+.free-badge svg {
     width: 20px;
     height: 20px;
 }
@@ -250,7 +273,8 @@
     box-shadow: 0 8px 16px rgba(34, 113, 177, 0.3);
 }
 
-.button-hero i {
+.button-hero i,
+.button-hero svg {
     width: 22px;
     height: 22px;
     flex-shrink: 0;

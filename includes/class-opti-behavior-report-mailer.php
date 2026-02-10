@@ -1,0 +1,602 @@
+<?php
+/**
+ * Report Mailer Class
+ *
+ * Handles email delivery for scheduled reports including
+ * template rendering and sending via wp_mail().
+ *
+ * @package opti-behavior
+ * @since 1.1.0
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Report Mailer Class
+ *
+ * Sends scheduled report emails.
+ *
+ * @since 1.1.0
+ */
+class Opti_Behavior_Report_Mailer {
+
+	/**
+	 * Core instance.
+	 *
+	 * @var Opti_Behavior_Heatmap_Core
+	 */
+	private $core;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Opti_Behavior_Heatmap_Core $core Core instance.
+	 */
+	public function __construct( $core ) {
+		$this->core = $core;
+	}
+
+	/**
+	 * Send a report email.
+	 *
+	 * @param array $schedule Schedule data (includes recipients).
+	 * @param array $report   Report data from generator.
+	 * @return array Result with success status and counts.
+	 */
+	public function send( $schedule, $report ) {
+		$recipients = $schedule['recipients'] ?? array();
+
+		$result = array(
+			'success'    => false,
+			'partial'    => false,
+			'sent_count' => 0,
+			'total'      => count( $recipients ),
+			'error'      => null,
+		);
+
+		if ( empty( $recipients ) ) {
+			$result['error'] = __( 'No recipients specified', 'opti-behavior' );
+			return $result;
+		}
+
+		// Generate email content
+		$subject = $this->get_subject( $report, $schedule );
+		$html_body = $this->render_html( $report, $schedule );
+		$text_body = $this->render_text( $report, $schedule );
+
+		// Get from headers
+		$headers = $this->get_headers();
+
+		$errors = array();
+		$sent_count = 0;
+
+		foreach ( $recipients as $email ) {
+			$email = sanitize_email( $email );
+			if ( ! is_email( $email ) ) {
+				/* translators: %s: email address */
+			$errors[] = sprintf( __( 'Invalid email: %s', 'opti-behavior' ), $email );
+				continue;
+			}
+
+			// Set content type to HTML
+			add_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
+
+			$sent = wp_mail( $email, $subject, $html_body, $headers );
+
+			// Remove filter to avoid conflicts
+			remove_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
+
+			if ( $sent ) {
+				$sent_count++;
+			} else {
+				/* translators: %s: email address */
+			$errors[] = sprintf( __( 'Failed to send to: %s', 'opti-behavior' ), $email );
+			}
+		}
+
+		$result['sent_count'] = $sent_count;
+		$result['success']    = ( $sent_count === count( $recipients ) );
+		$result['partial']    = ( $sent_count > 0 && $sent_count < count( $recipients ) );
+		$result['error']      = ! empty( $errors ) ? implode( '; ', $errors ) : null;
+
+		return $result;
+	}
+
+	/**
+	 * Set HTML content type for wp_mail.
+	 *
+	 * @return string
+	 */
+	public function set_html_content_type() {
+		return 'text/html';
+	}
+
+	/**
+	 * Get email subject line.
+	 *
+	 * @param array $report   Report data.
+	 * @param array $schedule Schedule data.
+	 * @return string
+	 */
+	private function get_subject( $report, $schedule ) {
+		$subject = sprintf(
+			/* translators: 1: site name, 2: report name, 3: period */
+			__( '[%1$s] %2$s - %3$s', 'opti-behavior' ),
+			$report['site_name'],
+			$schedule['name'],
+			$report['period_label']
+		);
+
+		/**
+		 * Filter the report email subject.
+		 *
+		 * @param string $subject  Email subject.
+		 * @param array  $report   Report data.
+		 * @param array  $schedule Schedule data.
+		 */
+		return apply_filters( 'opti_behavior_report_subject', $subject, $report, $schedule );
+	}
+
+	/**
+	 * Get email headers.
+	 *
+	 * @return array
+	 */
+	private function get_headers() {
+		$options = $this->core->get_options();
+
+		$from_name = ! empty( $options['reports_from_name'] )
+			? $options['reports_from_name']
+			: get_bloginfo( 'name' );
+
+		$from_email = ! empty( $options['reports_from_email'] )
+			? $options['reports_from_email']
+			: get_option( 'admin_email' );
+
+		$headers = array(
+			'Content-Type: text/html; charset=UTF-8',
+			sprintf( 'From: %s <%s>', $from_name, $from_email ),
+		);
+
+		/**
+		 * Filter the report email headers.
+		 *
+		 * @param array $headers Email headers.
+		 */
+		return apply_filters( 'opti_behavior_report_email_headers', $headers );
+	}
+
+	/**
+	 * Render HTML email template.
+	 *
+	 * @param array $report   Report data.
+	 * @param array $schedule Schedule data.
+	 * @return string
+	 */
+	public function render_html( $report, $schedule ) {
+		ob_start();
+
+		// Try to load custom template first
+		$template = locate_template( 'opti-behavior/emails/report-email-html.php' );
+		if ( ! $template ) {
+			$template = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'views/emails/report-email-html.php';
+		}
+
+		if ( file_exists( $template ) ) {
+			include $template;
+		} else {
+			// Fallback to inline template
+			echo wp_kses_post( $this->get_fallback_html_template( $report, $schedule ) );
+		}
+
+		$html = ob_get_clean();
+
+		/**
+		 * Filter the report email HTML content.
+		 *
+		 * @param string $html     Email HTML.
+		 * @param array  $report   Report data.
+		 * @param array  $schedule Schedule data.
+		 */
+		return apply_filters( 'opti_behavior_report_content', $html, $report, $schedule );
+	}
+
+	/**
+	 * Render plain text email template.
+	 *
+	 * @param array $report   Report data.
+	 * @param array $schedule Schedule data.
+	 * @return string
+	 */
+	public function render_text( $report, $schedule ) {
+		ob_start();
+
+		$template = locate_template( 'opti-behavior/emails/report-email-text.php' );
+		if ( ! $template ) {
+			$template = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'views/emails/report-email-text.php';
+		}
+
+		if ( file_exists( $template ) ) {
+			include $template;
+		} else {
+			echo esc_html( $this->get_fallback_text_template( $report, $schedule ) );
+		}
+
+		return ob_get_clean();
+	}
+
+	/**
+	 * Get fallback HTML template.
+	 *
+	 * @param array $report   Report data.
+	 * @param array $schedule Schedule data.
+	 * @return string
+	 */
+	private function get_fallback_html_template( $report, $schedule ) {
+		$kpis = $report['sections']['kpis'] ?? array();
+
+		$html = '<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>' . esc_html( $schedule['name'] ) . '</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, \'Helvetica Neue\', Arial, sans-serif; background-color: #f4f4f5;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f4f5; padding: 20px 0;">
+        <tr>
+            <td align="center">
+                <table width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+                    <!-- Header -->
+                    <tr>
+                        <td style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%); padding: 30px; text-align: center;">
+                            <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 600;">
+                                ' . esc_html( $schedule['name'] ) . '
+                            </h1>
+                            <p style="color: rgba(255,255,255,0.9); margin: 10px 0 0; font-size: 14px;">
+                                ' . esc_html( $report['period_label'] ) . ' | ' . esc_html( $report['site_name'] ) . '
+                            </p>
+                        </td>
+                    </tr>';
+
+		// KPIs Section
+		if ( ! empty( $kpis ) ) {
+			$html .= '
+                    <!-- KPIs -->
+                    <tr>
+                        <td style="padding: 30px;">
+                            <h2 style="margin: 0 0 20px; font-size: 18px; color: #18181b;">Key Metrics</h2>
+                            <table width="100%" cellpadding="0" cellspacing="0">
+                                <tr>';
+
+			$kpi_items = array(
+				'visitors'         => array( 'label' => 'Visitors', 'icon' => '&#128100;' ),
+				'sessions'         => array( 'label' => 'Sessions', 'icon' => '&#128203;' ),
+				'pageviews'        => array( 'label' => 'Page Views', 'icon' => '&#128196;' ),
+				'bounce_rate'      => array( 'label' => 'Bounce Rate', 'icon' => '&#8617;', 'suffix' => '%' ),
+				'avg_session_time' => array( 'label' => 'Avg. Time', 'icon' => '&#9201;', 'formatted' => true ),
+				'avg_scroll_depth' => array( 'label' => 'Scroll Depth', 'icon' => '&#8595;', 'suffix' => '%' ),
+			);
+
+			$count = 0;
+			foreach ( $kpi_items as $key => $config ) {
+				if ( ! isset( $kpis[ $key ] ) ) {
+					continue;
+				}
+
+				$kpi = $kpis[ $key ];
+				$value = isset( $config['formatted'] ) && $config['formatted'] && isset( $kpi['formatted'] )
+					? $kpi['formatted']
+					: $kpi['value'] . ( $config['suffix'] ?? '' );
+
+				$change = $kpi['change'] ?? array();
+				$change_text = '';
+				if ( ! empty( $change['value'] ) ) {
+					$arrow = 'up' === $change['direction'] ? '&#9650;' : ( 'down' === $change['direction'] ? '&#9660;' : '' );
+					$color = true === $change['positive'] ? '#16a34a' : ( false === $change['positive'] ? '#dc2626' : '#71717a' );
+					$change_text = '<span style="color: ' . $color . '; font-size: 12px;">' . $arrow . ' ' . $change['value'] . '%</span>';
+				}
+
+				if ( 3 === $count ) {
+					$html .= '</tr><tr>';
+				}
+
+				$html .= '
+                                    <td width="33%" style="padding: 10px; text-align: center; vertical-align: top;">
+                                        <div style="background: #f9fafb; border-radius: 8px; padding: 15px;">
+                                            <div style="font-size: 11px; color: #71717a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px;">
+                                                ' . $config['icon'] . ' ' . esc_html( $config['label'] ) . '
+                                            </div>
+                                            <div style="font-size: 24px; font-weight: 700; color: #18181b;">
+                                                ' . esc_html( $value ) . '
+                                            </div>
+                                            ' . $change_text . '
+                                        </div>
+                                    </td>';
+				$count++;
+			}
+
+			$html .= '
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>';
+		}
+
+		// Top Pages Section
+		if ( ! empty( $report['sections']['top_pages'] ) ) {
+			$html .= '
+                    <!-- Top Pages -->
+                    <tr>
+                        <td style="padding: 0 30px 30px;">
+                            <h2 style="margin: 0 0 15px; font-size: 18px; color: #18181b;">&#128200; Top Pages</h2>
+                            <table width="100%" cellpadding="0" cellspacing="0" style="border: 1px solid #e4e4e7; border-radius: 8px; overflow: hidden;">
+                                <tr style="background: #f9fafb;">
+                                    <th style="padding: 12px; text-align: left; font-size: 12px; color: #71717a; text-transform: uppercase;">Page</th>
+                                    <th style="padding: 12px; text-align: right; font-size: 12px; color: #71717a; text-transform: uppercase;">Views</th>
+                                    <th style="padding: 12px; text-align: right; font-size: 12px; color: #71717a; text-transform: uppercase;">Avg. Time</th>
+                                </tr>';
+
+			foreach ( array_slice( $report['sections']['top_pages'], 0, 5 ) as $page ) {
+				$html .= '
+                                <tr>
+                                    <td style="padding: 12px; border-top: 1px solid #e4e4e7; font-size: 14px; color: #18181b;">
+                                        ' . esc_html( mb_strimwidth( $page['title'], 0, 40, '...' ) ) . '
+                                    </td>
+                                    <td style="padding: 12px; border-top: 1px solid #e4e4e7; text-align: right; font-size: 14px; color: #18181b; font-weight: 600;">
+                                        ' . number_format( $page['views'] ) . '
+                                    </td>
+                                    <td style="padding: 12px; border-top: 1px solid #e4e4e7; text-align: right; font-size: 14px; color: #71717a;">
+                                        ' . esc_html( $page['avg_time_formatted'] ) . '
+                                    </td>
+                                </tr>';
+			}
+
+			$html .= '
+                            </table>
+                        </td>
+                    </tr>';
+		}
+
+		// Top Referrers Section
+		if ( ! empty( $report['sections']['top_referrers'] ) ) {
+			$html .= '
+                    <!-- Top Referrers -->
+                    <tr>
+                        <td style="padding: 0 30px 30px;">
+                            <h2 style="margin: 0 0 15px; font-size: 18px; color: #18181b;">&#128279; Top Referrers</h2>
+                            <table width="100%" cellpadding="0" cellspacing="0" style="border: 1px solid #e4e4e7; border-radius: 8px; overflow: hidden;">
+                                <tr style="background: #f9fafb;">
+                                    <th style="padding: 12px; text-align: left; font-size: 12px; color: #71717a; text-transform: uppercase;">Source</th>
+                                    <th style="padding: 12px; text-align: right; font-size: 12px; color: #71717a; text-transform: uppercase;">Visits</th>
+                                </tr>';
+
+			foreach ( array_slice( $report['sections']['top_referrers'], 0, 5 ) as $ref ) {
+				$html .= '
+                                <tr>
+                                    <td style="padding: 12px; border-top: 1px solid #e4e4e7; font-size: 14px; color: #18181b;">
+                                        ' . esc_html( $ref['source'] ) . '
+                                    </td>
+                                    <td style="padding: 12px; border-top: 1px solid #e4e4e7; text-align: right; font-size: 14px; color: #18181b; font-weight: 600;">
+                                        ' . number_format( $ref['visits'] ) . '
+                                    </td>
+                                </tr>';
+			}
+
+			$html .= '
+                            </table>
+                        </td>
+                    </tr>';
+		}
+
+		// Pro Sections
+		if ( $report['is_pro'] ) {
+			// Errors Section
+			if ( ! empty( $report['sections']['errors'] ) ) {
+				$errors = $report['sections']['errors'];
+				$html .= '
+                    <!-- Errors -->
+                    <tr>
+                        <td style="padding: 0 30px 30px;">
+                            <h2 style="margin: 0 0 15px; font-size: 18px; color: #18181b;">&#9888; JavaScript Errors</h2>
+                            <table width="100%" cellpadding="0" cellspacing="0">
+                                <tr>
+                                    <td style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 15px; text-align: center;">
+                                        <div style="font-size: 32px; font-weight: 700; color: #dc2626;">' . number_format( $errors['total'] ) . '</div>
+                                        <div style="font-size: 12px; color: #991b1b;">Total Errors (' . number_format( $errors['unresolved'] ) . ' unresolved)</div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>';
+			}
+
+			// Performance Section
+			if ( ! empty( $report['sections']['performance'] ) ) {
+				$perf = $report['sections']['performance'];
+				$html .= '
+                    <!-- Performance -->
+                    <tr>
+                        <td style="padding: 0 30px 30px;">
+                            <h2 style="margin: 0 0 15px; font-size: 18px; color: #18181b;">&#9889; Web Vitals</h2>
+                            <table width="100%" cellpadding="0" cellspacing="0">
+                                <tr>
+                                    <td width="25%" style="padding: 5px; text-align: center;">
+                                        <div style="background: #f9fafb; border-radius: 8px; padding: 10px;">
+                                            <div style="font-size: 10px; color: #71717a;">LCP</div>
+                                            <div style="font-size: 18px; font-weight: 700; color: #18181b;">' . $perf['lcp'] . 's</div>
+                                        </div>
+                                    </td>
+                                    <td width="25%" style="padding: 5px; text-align: center;">
+                                        <div style="background: #f9fafb; border-radius: 8px; padding: 10px;">
+                                            <div style="font-size: 10px; color: #71717a;">FID</div>
+                                            <div style="font-size: 18px; font-weight: 700; color: #18181b;">' . $perf['fid'] . 'ms</div>
+                                        </div>
+                                    </td>
+                                    <td width="25%" style="padding: 5px; text-align: center;">
+                                        <div style="background: #f9fafb; border-radius: 8px; padding: 10px;">
+                                            <div style="font-size: 10px; color: #71717a;">CLS</div>
+                                            <div style="font-size: 18px; font-weight: 700; color: #18181b;">' . $perf['cls'] . '</div>
+                                        </div>
+                                    </td>
+                                    <td width="25%" style="padding: 5px; text-align: center;">
+                                        <div style="background: #f9fafb; border-radius: 8px; padding: 10px;">
+                                            <div style="font-size: 10px; color: #71717a;">INP</div>
+                                            <div style="font-size: 18px; font-weight: 700; color: #18181b;">' . $perf['inp'] . 'ms</div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>';
+			}
+		}
+
+		// Footer
+		$html .= '
+                    <!-- Footer -->
+                    <tr>
+                        <td style="background: #f9fafb; padding: 20px 30px; text-align: center; border-top: 1px solid #e4e4e7;">
+                            <p style="margin: 0 0 10px; font-size: 12px; color: #71717a;">
+                                This report was automatically generated by Opti-Behavior
+                            </p>
+                            <p style="margin: 0; font-size: 12px;">
+                                <a href="' . esc_url( admin_url( 'admin.php?page=opti-behavior-settings&tab=reports' ) ) . '" style="color: #4f46e5; text-decoration: none;">
+                                    Manage report settings
+                                </a>
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>';
+
+		return $html;
+	}
+
+	/**
+	 * Get fallback plain text template.
+	 *
+	 * @param array $report   Report data.
+	 * @param array $schedule Schedule data.
+	 * @return string
+	 */
+	private function get_fallback_text_template( $report, $schedule ) {
+		$text = $schedule['name'] . "\n";
+		$text .= $report['period_label'] . ' | ' . $report['site_name'] . "\n";
+		$text .= str_repeat( '=', 50 ) . "\n\n";
+
+		// KPIs
+		if ( ! empty( $report['sections']['kpis'] ) ) {
+			$text .= "KEY METRICS\n";
+			$text .= str_repeat( '-', 30 ) . "\n";
+
+			$kpis = $report['sections']['kpis'];
+			$kpi_labels = array(
+				'visitors'         => 'Visitors',
+				'sessions'         => 'Sessions',
+				'pageviews'        => 'Page Views',
+				'bounce_rate'      => 'Bounce Rate',
+				'avg_session_time' => 'Avg. Session Time',
+				'avg_scroll_depth' => 'Avg. Scroll Depth',
+			);
+
+			foreach ( $kpi_labels as $key => $label ) {
+				if ( isset( $kpis[ $key ] ) ) {
+					$value = isset( $kpis[ $key ]['formatted'] ) ? $kpis[ $key ]['formatted'] : $kpis[ $key ]['value'];
+					$suffix = in_array( $key, array( 'bounce_rate', 'avg_scroll_depth' ), true ) ? '%' : '';
+					$change = '';
+					if ( ! empty( $kpis[ $key ]['change']['value'] ) ) {
+						$arrow = 'up' === $kpis[ $key ]['change']['direction'] ? '+' : '-';
+						$change = ' (' . $arrow . $kpis[ $key ]['change']['value'] . '%)';
+					}
+					$text .= sprintf( "%-20s %s%s%s\n", $label . ':', $value, $suffix, $change );
+				}
+			}
+			$text .= "\n";
+		}
+
+		// Top Pages
+		if ( ! empty( $report['sections']['top_pages'] ) ) {
+			$text .= "TOP PAGES\n";
+			$text .= str_repeat( '-', 30 ) . "\n";
+			foreach ( array_slice( $report['sections']['top_pages'], 0, 5 ) as $i => $page ) {
+				$text .= sprintf( "%d. %s - %s views\n", $i + 1, $page['title'], number_format( $page['views'] ) );
+			}
+			$text .= "\n";
+		}
+
+		// Top Referrers
+		if ( ! empty( $report['sections']['top_referrers'] ) ) {
+			$text .= "TOP REFERRERS\n";
+			$text .= str_repeat( '-', 30 ) . "\n";
+			foreach ( array_slice( $report['sections']['top_referrers'], 0, 5 ) as $i => $ref ) {
+				$text .= sprintf( "%d. %s - %s visits\n", $i + 1, $ref['source'], number_format( $ref['visits'] ) );
+			}
+			$text .= "\n";
+		}
+
+		$text .= str_repeat( '=', 50 ) . "\n";
+		$text .= "Generated by Opti-Behavior\n";
+		$text .= admin_url( 'admin.php?page=opti-behavior-settings&tab=reports' ) . "\n";
+
+		return $text;
+	}
+
+	/**
+	 * Send a test email to verify configuration.
+	 *
+	 * @param string $email    Email address.
+	 * @param array  $schedule Schedule data.
+	 * @return bool|WP_Error
+	 */
+	public function send_test( $email, $schedule = array() ) {
+		$email = sanitize_email( $email );
+		if ( ! is_email( $email ) ) {
+			return new WP_Error( 'invalid_email', __( 'Invalid email address', 'opti-behavior' ) );
+		}
+
+		// Create sample schedule if not provided
+		if ( empty( $schedule ) ) {
+			$schedule = array(
+				'name'                      => __( 'Test Report', 'opti-behavior' ),
+				'report_period'             => 'last7days',
+				'include_kpis'              => 1,
+				'include_top_pages'         => 1,
+				'include_top_referrers'     => 1,
+				'include_traffic_breakdown' => 1,
+				'include_heatmap_summary'   => 1,
+				'include_funnels'           => 1,
+				'include_geographic'        => 1,
+				'include_recordings_stats'  => 1,
+				'include_errors'            => 1,
+				'include_friction'          => 1,
+				'include_performance'       => 1,
+				'include_broken_links'      => 1,
+				'include_user_journeys'     => 1,
+				'include_form_analytics'    => 1,
+			);
+		}
+
+		// Generate report
+		$generator = new Opti_Behavior_Report_Generator( $this->core, $schedule );
+		$report = $generator->generate();
+
+		// Add the test email to schedule recipients
+		$schedule['recipients'] = array( $email );
+
+		// Send
+		$result = $this->send( $schedule, $report );
+
+		if ( $result['success'] ) {
+			return true;
+		}
+
+		return new WP_Error( 'send_failed', $result['error'] ?? __( 'Failed to send test email', 'opti-behavior' ) );
+	}
+}

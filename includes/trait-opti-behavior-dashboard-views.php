@@ -20,7 +20,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * @since 1.0.0
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 	trait Opti_Behavior_Dashboard_Views_Trait {
 		/**
@@ -33,12 +37,19 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 		private function render_dashboard_header( $date_range = null, $period = 'last30days' ) {
             $start_val = $date_range && isset($date_range['start']) ? substr($date_range['start'],0,10) : '';
             $end_val = $date_range && isset($date_range['end']) ? substr($date_range['end'],0,10) : '';
+            $tooltips = opti_behavior_get_dashboard_tooltips();
             ?>
             <div class="dashboard-header">
                 <div class="dashboard-title-section">
-                    <h1 class="dashboard-title"><i data-lucide="bar-chart-3"></i> <?php esc_html_e( 'Analytics Dashboard', 'opti-behavior' ); ?></h1>
-                    <div class="dashboard-subtitle">
-                        <span class="subtitle-text"><?php esc_html_e( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
+                    <div class="dashboard-icon"><i data-lucide="bar-chart-3"></i></div>
+                    <div class="dashboard-title-text">
+                        <h1 class="dashboard-title">
+                            <?php esc_html_e( 'Analytics Dashboard', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['dashboard_overview']['title'], $tooltips['dashboard_overview']['content'], $tooltips['dashboard_overview']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+                        </h1>
+                        <div class="dashboard-subtitle">
+                            <span class="subtitle-text"><?php esc_html_e( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
+                        </div>
                     </div>
                 </div>
                 <div class="dashboard-controls">
@@ -53,12 +64,16 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <input type="date" id="start-date" value="<?php echo esc_attr($start_val); ?>" />
                     <input type="date" id="end-date" value="<?php echo esc_attr($end_val); ?>" />
                     <button class="refresh-btn" id="apply-range">
-                        <span class="refresh-icon"><i data-lucide="calendar-check"></i></span>
+                        <i data-lucide="calendar"></i>
                         <?php esc_html_e( 'Apply', 'opti-behavior' ); ?>
                     </button>
                     <button class="refresh-btn" id="refresh-dashboard">
-                        <span class="refresh-icon"><i data-lucide="refresh-cw"></i></span>
+                        <i data-lucide="refresh-cw"></i>
                         <?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
+                    </button>
+                    <button class="filter-btn" id="exclude-spam-toggle" title="<?php esc_attr_e( 'Exclude spam traffic from all statistics', 'opti-behavior' ); ?>">
+                        <span class="filter-icon"><i data-lucide="shield-off"></i></span>
+                        <span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>
                     </button>
                 </div>
             </div>
@@ -72,14 +87,18 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             /* translators: %s: percentage change value */
             $fmt = function($delta){ $sign = ($delta > 0 ? '+' : ($delta < 0 ? '' : '')); return $sign . (int)round($delta) . esc_html__( '% vs last period', 'opti-behavior' ); };
             $cls = function($delta){ return $delta > 0 ? 'positive' : ($delta < 0 ? 'negative' : 'neutral'); };
+            $tooltips = opti_behavior_get_dashboard_tooltips();
             ?>
             <div class="dashboard-stats">
                 <div class="stat-card" data-stat="visitors">
                     <div class="stat-icon"><i data-lucide="users"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php echo esc_html($stats['visitors']); ?></div>
-                        <div class="stat-label"><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['visitors'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['visitors'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Visitors', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['visitors']['title'], $tooltips['visitors']['content'], $tooltips['visitors']['simple'], $tooltips['visitors']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-visitors" width="280" height="50"></canvas>
                         </div>
@@ -89,9 +108,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 <div class="stat-card" data-stat="sessions">
                     <div class="stat-icon"><i data-lucide="activity"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php echo esc_html($stats['sessions']); ?></div>
-                        <div class="stat-label"><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['sessions'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['sessions'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Sessions', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['sessions']['title'], $tooltips['sessions']['content'], $tooltips['sessions']['simple'], $tooltips['sessions']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-sessions" width="280" height="50"></canvas>
                         </div>
@@ -101,9 +123,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 <div class="stat-card" data-stat="pageviews">
                     <div class="stat-icon"><i data-lucide="file-text"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php echo esc_html($stats['pageviews']); ?></div>
-                        <div class="stat-label"><?php esc_html_e( 'Page Views', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['pageviews'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['pageviews'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Page Views', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['pageviews']['title'], $tooltips['pageviews']['content'], $tooltips['pageviews']['simple'], $tooltips['pageviews']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-pageviews" width="280" height="50"></canvas>
                         </div>
@@ -113,9 +138,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 <div class="stat-card" data-stat="avg_session_time">
                     <div class="stat-icon"><i data-lucide="clock"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php $t=(int)($stats['avg_session_time']??0); echo esc_html( sprintf('%d:%02d', floor($t/60), $t%60) ); ?></div>
-                        <div class="stat-label"><?php esc_html_e( 'Avg. Session Time', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['avg_session_time'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_session_time'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Avg. Session Time', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['avg_session_time']['title'], $tooltips['avg_session_time']['content'], $tooltips['avg_session_time']['simple'], $tooltips['avg_session_time']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-avg-session-time" width="280" height="50"></canvas>
                         </div>
@@ -125,9 +153,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 <div class="stat-card" data-stat="avg_scroll_depth">
                     <div class="stat-icon"><i data-lucide="scroll-text"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php echo esc_html($stats['avg_scroll_depth']); ?>%</div>
-                        <div class="stat-label"><?php esc_html_e( 'Avg. Scroll Depth', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['avg_scroll_depth'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['avg_scroll_depth'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Avg. Scroll Depth', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['avg_scroll_depth']['title'], $tooltips['avg_scroll_depth']['content'], $tooltips['avg_scroll_depth']['simple'], $tooltips['avg_scroll_depth']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-avg-scroll-depth" width="280" height="50"></canvas>
                         </div>
@@ -137,9 +168,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 <div class="stat-card" data-stat="bounce_rate">
                     <div class="stat-icon"><i data-lucide="trending-down"></i></div>
                     <div class="stat-content">
-                        <div class="stat-value"><?php echo esc_html($stats['bounce_rate']); ?>%</div>
-                        <div class="stat-label"><?php esc_html_e( 'Bounce Rate', 'opti-behavior' ); ?></div>
-                        <div class="stat-change <?php echo esc_attr($cls($changes['bounce_rate'] ?? 0)); ?>"><?php echo esc_html($fmt($changes['bounce_rate'] ?? 0)); ?></div>
+                        <div class="stat-value"><span class="stat-value-spinner"></span></div>
+                        <div class="stat-label">
+                            <?php esc_html_e( 'Bounce Rate', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['bounce_rate']['title'], $tooltips['bounce_rate']['content'], $tooltips['bounce_rate']['simple'], $tooltips['bounce_rate']['example'], array( 'position' => 'bottom', 'size' => 'sm' ) ); ?>
+                        </div>
+                        <div class="stat-change neutral"><?php esc_html_e( '0% vs last period', 'opti-behavior' ); ?></div>
                         <div class="stat-history">
                             <canvas id="history-bounce-rate" width="280" height="50"></canvas>
                         </div>
@@ -152,6 +186,8 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          * Render dashboard content
          */
         private function render_dashboard_content_view($dashboard_data) {
+            // Get tooltips for all widgets
+            $tooltips = opti_behavior_get_dashboard_tooltips();
             ?>
             <div class="dashboard-content">
                 <div class="dashboard-grid">
@@ -188,6 +224,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                 <span class="live-badge" aria-label="<?php esc_attr_e( 'Live', 'opti-behavior' ); ?>"><span class="live-dot" aria-hidden="true"></span><?php esc_html_e( 'Live', 'opti-behavior' ); ?></span>
                                 <?php esc_html_e( 'Real-time Visitors', 'opti-behavior' ); ?>
                                 <span class="visitor-count"><?php echo count($dashboard_data['realtime']['active_visitors']); ?></span>
+                                <?php opti_behavior_tooltip_e( $tooltips['realtime_visitors']['title'], $tooltips['realtime_visitors']['content'], $tooltips['realtime_visitors']['simple'], $tooltips['realtime_visitors']['example'] ?? '', array( 'position' => 'bottom' ) ); ?>
                             </h3>
                         </div>
                         <div class="widget-content">
@@ -216,7 +253,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="realtime-map-widget" class="dashboard-widget realtime-map-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="map"></i></span> <?php esc_html_e( 'Real-time Visitor Map', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="map"></i></span> <?php esc_html_e( 'Real-time Visitor Map', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['realtime_map']['title'], $tooltips['realtime_map']['content'], $tooltips['realtime_map']['simple'], '', array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content">
                             <div id="realtime-map" class="realtime-map" aria-label="<?php esc_attr_e( 'Interactive world map of live visitors', 'opti-behavior' ); ?>"></div>
@@ -233,6 +270,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                             <h3 class="widget-title">
                                 <span class="widget-icon"><i data-lucide="chart-spline"></i></span>
                                 <?php esc_html_e( 'Traffic Overview', 'opti-behavior' ); ?>
+                                <?php opti_behavior_tooltip_e( $tooltips['traffic_overview']['title'], $tooltips['traffic_overview']['content'], $tooltips['traffic_overview']['simple'], $tooltips['traffic_overview']['example'], array( 'position' => 'bottom' ) ); ?>
                             </h3>
                         </div>
                         <div class="widget-content">
@@ -248,7 +286,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="top-users-widget" class="dashboard-widget top-users-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="user-check"></i></span> <?php echo esc_html__('Top Engaged Users','opti-behavior'); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="user-check"></i></span> <?php echo esc_html__('Top Engaged Users','opti-behavior'); ?><?php opti_behavior_tooltip_e( $tooltips['top_engaged_users']['title'], $tooltips['top_engaged_users']['content'], $tooltips['top_engaged_users']['simple'], $tooltips['top_engaged_users']['example'], array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content">
                             <div class="optibehavior-table-wrap" style="display: none;">
@@ -286,6 +324,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                             <h3 class="widget-title">
                                 <i data-lucide="file-text"></i>
                                 <?php esc_html_e( 'Top Pages', 'opti-behavior' ); ?>
+                                <?php opti_behavior_tooltip_e( $tooltips['top_pages']['title'], $tooltips['top_pages']['content'], $tooltips['top_pages']['simple'], '', array( 'position' => 'bottom' ) ); ?>
                             </h3>
                         </div>
                         <div class="widget-content">
@@ -379,6 +418,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                             <h3 class="widget-title">
                                 <span class="widget-icon"><i data-lucide="flame"></i></span>
                                 <?php echo esc_html__( 'Visitor Activity Heatmap', 'opti-behavior' ); ?>
+                                <?php opti_behavior_tooltip_e( $tooltips['visitor_heatmap']['title'], $tooltips['visitor_heatmap']['content'], $tooltips['visitor_heatmap']['simple'], $tooltips['visitor_heatmap']['example'], array( 'position' => 'bottom' ) ); ?>
                             </h3>
                         </div>
                         <div class="widget-content">
@@ -430,6 +470,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                             <h3 class="widget-title">
                                 <span class="widget-icon"><i data-lucide="target"></i></span>
                                 <?php esc_html_e( 'User Intent', 'opti-behavior' ); ?>
+                                <?php opti_behavior_tooltip_e( $tooltips['user_intent']['title'], $tooltips['user_intent']['content'], $tooltips['user_intent']['simple'], $tooltips['user_intent']['example'], array( 'position' => 'bottom' ) ); ?>
                             </h3>
                         </div>
                         <div class="widget-content">
@@ -442,7 +483,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="referrers-widget" class="dashboard-widget referrers-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="link"></i></span> <?php esc_html_e( 'Top Referrers', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="link"></i></span> <?php esc_html_e( 'Referrers', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['referrers']['title'], $tooltips['referrers']['content'], $tooltips['referrers']['simple'], $tooltips['referrers']['example'] ?? '', array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content">
                             <div class="referrers-table-container" style="display: none;">
@@ -463,7 +504,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="countries-widget" class="dashboard-widget countries-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="globe"></i></span> <?php esc_html_e( 'Top Countries', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="globe"></i></span> <?php esc_html_e( 'Countries', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['countries']['title'], $tooltips['countries']['content'], $tooltips['countries']['simple'], '', array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content">
                             <div class="countries-table-container">
@@ -487,7 +528,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="browsers-widget" class="dashboard-widget browsers-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="compass"></i></span> <?php esc_html_e( 'Browsers', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="compass"></i></span> <?php esc_html_e( 'Browsers', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['browsers']['title'], $tooltips['browsers']['content'], $tooltips['browsers']['simple'], $tooltips['browsers']['example'], array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content">
                             <div class="browsers-table-container" style="display: none;">
@@ -510,7 +551,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="device-types-widget" class="dashboard-widget device-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="smartphone"></i></span> <?php esc_html_e( 'Device Types', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="smartphone"></i></span> <?php esc_html_e( 'Device Types', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['device_types']['title'], $tooltips['device_types']['content'], $tooltips['device_types']['simple'], '', array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content compact">
                             <?php $this->render_device_types_chart(); ?>
@@ -521,7 +562,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="operating-systems-widget" class="dashboard-widget os-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor"></i></span> <?php esc_html_e( 'Operating Systems', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor"></i></span> <?php esc_html_e( 'Operating Systems', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['operating_systems']['title'], $tooltips['operating_systems']['content'], $tooltips['operating_systems']['simple'], '', array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content compact">
                             <?php $this->render_operating_systems_chart(); ?>
@@ -532,7 +573,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     <div id="screen-resolution-widget" class="dashboard-widget resolution-widget">
                         <?php opti_behavior_render_widget_loading(); ?>
                         <div class="widget-header">
-                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor-dot"></i></span> <?php echo esc_html__( 'Screen Resolution', 'opti-behavior' ); ?></h3>
+                            <h3 class="widget-title"><span class="widget-icon"><i data-lucide="monitor-dot"></i></span> <?php echo esc_html__( 'Screen Resolution', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['screen_resolution']['title'], $tooltips['screen_resolution']['content'], $tooltips['screen_resolution']['simple'], $tooltips['screen_resolution']['example'], array( 'position' => 'bottom' ) ); ?></h3>
                         </div>
                         <div class="widget-content compact">
                             <?php $this->render_screen_resolution_chart(); ?>
@@ -609,6 +650,17 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 $start_date = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
             }
 
+            // Check cache first (5-minute TTL for performance)
+            $exclude_spam = $this->is_spam_excluded();
+            $cache_key = 'opti_behavior_user_intent_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+            $cached = get_transient( $cache_key );
+            if ( false !== $cached ) {
+                return $cached;
+            }
+
+            // Get spam exclusion clause
+            $spam_clause = $this->get_spam_exclusion_clause( 's' );
+
             // Get user-defined intent rules from settings
             $intent_rules = get_option( 'opti_behavior_intent_rules', array(
                 'low_intent' => array(
@@ -638,6 +690,8 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             $prev_start = gmdate('Y-m-d H:i:s', strtotime($start_date) - $duration);
 
             // Get current period session data with scroll depth
+            // Using LIMIT 10000 to sample data for performance (prevents timeout on large datasets)
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic SQL with spam clause
             $sql = $wpdb->prepare(
                 "SELECT
                     s.id,
@@ -648,16 +702,19 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 FROM {$wpdb->prefix}optibehavior_sessions s
                 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
                 LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-                WHERE s.start_time >= %s AND s.start_time <= %s
-                GROUP BY s.id",
+                WHERE s.start_time >= %s AND s.start_time <= %s{$spam_clause}
+                GROUP BY s.id
+                LIMIT 10000",
                 $start_date,
                 $end_date
             );
 
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare; analytics queries.
             $sessions = $wpdb->get_results($sql);
 
             // Get previous period session data
+            // Using LIMIT 10000 to sample data for performance (prevents timeout on large datasets)
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic SQL with spam clause
             $prev_sql = $wpdb->prepare(
                 "SELECT
                     s.id,
@@ -668,13 +725,14 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 FROM {$wpdb->prefix}optibehavior_sessions s
                 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
                 LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-                WHERE s.start_time >= %s AND s.start_time <= %s
-                GROUP BY s.id",
+                WHERE s.start_time >= %s AND s.start_time <= %s{$spam_clause}
+                GROUP BY s.id
+                LIMIT 10000",
                 $prev_start,
                 $prev_end
             );
 
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL with proper prepare
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare; analytics queries.
             $prev_sessions = $wpdb->get_results($prev_sql);
 
             // Current period classification using user-defined rules
@@ -765,7 +823,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 $low_percentage = $medium_percentage = $high_percentage = 0;
             }
 
-            return array(
+            $result = array(
                 'low_sessions' => $low_intent,
                 'medium_sessions' => $medium_intent,
                 'high_sessions' => $high_intent,
@@ -777,6 +835,11 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 'prev_medium_sessions' => $prev_medium_intent,
                 'prev_high_sessions' => $prev_high_intent
             );
+
+            // Cache for 15 minutes for dashboard performance
+            set_transient( $cache_key, $result, 900 );
+
+            return $result;
         }
 
         /**
@@ -968,10 +1031,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             ?>
             <div id="traffic-classification-widget" class="dashboard-widget traffic-classification-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
+                <?php $tooltips = opti_behavior_get_dashboard_tooltips(); ?>
                 <div class="widget-header">
                     <h3 class="widget-title">
                         <span class="widget-icon"><i data-lucide="traffic-cone"></i></span>
                         <?php esc_html_e( 'Traffic Classification', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['traffic_classification']['title'], $tooltips['traffic_classification']['content'], $tooltips['traffic_classification']['simple'], $tooltips['traffic_classification']['example'], array( 'position' => 'bottom' ) ); ?>
                     </h3>
                 </div>
                 <div class="widget-content">
@@ -1008,10 +1073,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             ?>
             <div id="bot-traffic-widget" class="dashboard-widget bot-traffic-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
+                <?php $tooltips = opti_behavior_get_dashboard_tooltips(); ?>
                 <div class="widget-header">
                     <h3 class="widget-title">
                         <span class="widget-icon"><i data-lucide="bot"></i></span>
                         <?php esc_html_e( 'Bot Traffic', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['bot_traffic']['title'], $tooltips['bot_traffic']['content'], $tooltips['bot_traffic']['simple'], $tooltips['bot_traffic']['example'], array( 'position' => 'bottom' ) ); ?>
                     </h3>
                     <div class="widget-meta" id="bot-traffic-meta" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
                         <span class="total-count"><span id="bot-traffic-total"><?php echo esc_html( number_format( $total ) ); ?></span> <?php esc_html_e( 'visits', 'opti-behavior' ); ?></span>
@@ -1232,10 +1299,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             ?>
             <div id="new-vs-returning-widget" class="dashboard-widget new-vs-returning-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
+                <?php $tooltips = opti_behavior_get_dashboard_tooltips(); ?>
                 <div class="widget-header">
                     <h3 class="widget-title">
                         <span class="widget-icon"><i data-lucide="users-round"></i></span>
                         <?php esc_html_e( 'New vs Returning Visitors', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['new_vs_returning']['title'], $tooltips['new_vs_returning']['content'], $tooltips['new_vs_returning']['simple'], $tooltips['new_vs_returning']['example'], array( 'position' => 'bottom' ) ); ?>
                     </h3>
                 </div>
                 <div class="widget-content">
@@ -1267,10 +1336,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             ?>
             <div id="visited-directories-widget" class="dashboard-widget visited-directories-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
+                <?php $tooltips = opti_behavior_get_dashboard_tooltips(); ?>
                 <div class="widget-header">
                     <h3 class="widget-title">
                         <span class="widget-icon"><i data-lucide="folder-tree"></i></span>
                         <?php esc_html_e( 'Visited Directories', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['visited_directories']['title'], $tooltips['visited_directories']['content'], $tooltips['visited_directories']['simple'], $tooltips['visited_directories']['example'], array( 'position' => 'bottom' ) ); ?>
                     </h3>
                 </div>
                 <div class="widget-content">
@@ -1301,10 +1372,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             ?>
             <div id="new-registered-users-widget" class="dashboard-widget new-registered-users-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
+                <?php $tooltips = opti_behavior_get_dashboard_tooltips(); ?>
                 <div class="widget-header">
                     <h3 class="widget-title">
                         <span class="widget-icon"><i data-lucide="user-plus"></i></span>
                         <?php esc_html_e( 'Visitor Authentication', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['visitor_auth']['title'], $tooltips['visitor_auth']['content'], $tooltips['visitor_auth']['simple'], '', array( 'position' => 'bottom' ) ); ?>
                     </h3>
                 </div>
                 <div class="widget-content">

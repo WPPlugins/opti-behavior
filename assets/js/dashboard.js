@@ -10,6 +10,105 @@
 			const widgetLoaders = [];
 			let loadingInProgress = false;
 
+			// ========================================
+			// PERFORMANCE BENCHMARK TRACKING
+			// ========================================
+			const performanceBenchmark = {
+				dashboardStartTime: performance.now(),
+				widgetTimings: {},
+				widgetsTotal: 0,
+				widgetsCompleted: 0,
+				allWidgetsLoadedTime: null
+			};
+
+			// Expose benchmark to window for console access
+			window.optiBenchmark = performanceBenchmark;
+
+			// Log widget timing
+			function logWidgetTiming(widgetName, startTime, endTime, success) {
+				const duration = (endTime - startTime).toFixed(0);
+				const status = success ? '✓' : '✗';
+				const color = success ? 'color: #10B981;' : 'color: #EF4444;';
+				console.log(
+					`%c[Widget ${status}] %c${widgetName}%c loaded in %c${duration}ms`,
+					color + 'font-weight: bold;',
+					'color: #3B82F6; font-weight: bold;',
+					'color: inherit;',
+					'color: #F59E0B; font-weight: bold;'
+				);
+
+				// Store timing
+				performanceBenchmark.widgetTimings[widgetName] = {
+					duration: parseFloat(duration),
+					success: success,
+					startTime: startTime,
+					endTime: endTime
+				};
+
+				// Check if all widgets completed
+				performanceBenchmark.widgetsCompleted++;
+				if (performanceBenchmark.widgetsCompleted >= performanceBenchmark.widgetsTotal) {
+					performanceBenchmark.allWidgetsLoadedTime = performance.now();
+					printFinalBenchmark();
+				}
+			}
+
+			// Print final benchmark summary
+			function printFinalBenchmark() {
+				const totalTime = (performanceBenchmark.allWidgetsLoadedTime - performanceBenchmark.dashboardStartTime).toFixed(0);
+
+				console.log('\n%c╔════════════════════════════════════════════════════════════╗', 'color: #10B981;');
+				console.log('%c║         OPTI-BEHAVIOR DASHBOARD BENCHMARK RESULTS          ║', 'color: #10B981; font-weight: bold;');
+				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
+				console.log(`%c║  Total Dashboard Load Time: %c${totalTime}ms`, 'color: #10B981;', 'color: #F59E0B; font-weight: bold;');
+				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
+				console.log('%c║  Widget Load Times (sorted by duration):                   ║', 'color: #10B981;');
+				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
+
+				// Sort widgets by duration (slowest first)
+				const sortedWidgets = Object.entries(performanceBenchmark.widgetTimings)
+					.sort((a, b) => b[1].duration - a[1].duration);
+
+				sortedWidgets.forEach(([name, data]) => {
+					const status = data.success ? '✓' : '✗';
+					const paddedName = name.padEnd(25);
+					const paddedDuration = String(data.duration.toFixed(0)).padStart(6);
+					const bar = '█'.repeat(Math.min(20, Math.ceil(data.duration / 500)));
+					console.log(`%c║  ${status} ${paddedName} ${paddedDuration}ms %c${bar}`,
+						data.success ? 'color: #10B981;' : 'color: #EF4444;',
+						'color: #3B82F6;');
+				});
+
+				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
+
+				// Calculate stats
+				const durations = Object.values(performanceBenchmark.widgetTimings).map(w => w.duration);
+				const avgTime = (durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(0);
+				const maxTime = Math.max(...durations).toFixed(0);
+				const minTime = Math.min(...durations).toFixed(0);
+				const successCount = Object.values(performanceBenchmark.widgetTimings).filter(w => w.success).length;
+
+				console.log(`%c║  Average Widget Load: %c${avgTime}ms`, 'color: #10B981;', 'color: #F59E0B; font-weight: bold;');
+				console.log(`%c║  Slowest Widget:      %c${maxTime}ms`, 'color: #10B981;', 'color: #EF4444; font-weight: bold;');
+				console.log(`%c║  Fastest Widget:      %c${minTime}ms`, 'color: #10B981;', 'color: #10B981; font-weight: bold;');
+				console.log(`%c║  Success Rate:        %c${successCount}/${performanceBenchmark.widgetsTotal}`, 'color: #10B981;', 'color: #3B82F6; font-weight: bold;');
+				console.log('%c╚════════════════════════════════════════════════════════════╝', 'color: #10B981;');
+
+				// Also log as a simple object for easy copying
+				console.log('\n%cBenchmark Data (copy-friendly):', 'color: #6B7280; font-style: italic;');
+				console.log({
+					totalLoadTimeMs: parseFloat(totalTime),
+					widgetCount: performanceBenchmark.widgetsTotal,
+					avgWidgetTimeMs: parseFloat(avgTime),
+					slowestWidgetMs: parseFloat(maxTime),
+					fastestWidgetMs: parseFloat(minTime),
+					widgets: performanceBenchmark.widgetTimings
+				});
+			}
+
+			// Expose function to manually print benchmark
+			window.printOptiBenchmark = printFinalBenchmark;
+
 			/**
 			 * Show loading indicator for a widget
 			 */
@@ -44,6 +143,9 @@
 			 * Load a specific widget's data via AJAX
 			 */
 			function loadWidget(widgetName, callback, widgetId) {
+				// START TIMING IMMEDIATELY - first line to capture total time
+				const widgetStartTime = performance.now();
+
 				const ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || window.ajaxurl || '/wp-admin/admin-ajax.php';
 				const nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
 				const periodEl = document.getElementById('dashboard-period');
@@ -52,13 +154,16 @@
 				const period = periodEl ? (periodEl.value || 'last30days') : 'last30days';
 				const startDate = startEl ? startEl.value : '';
 				const endDate = endEl ? endEl.value : '';
+				// Check URL parameter directly instead of button class (avoids race condition)
+				const urlParams = new URLSearchParams(window.location.search);
+				const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
 
 				// Show loading indicator
 				if (widgetId) {
 					showWidgetLoading(widgetId);
 				}
 
-				let body = 'action=optibehavior_dashboard_data&widget=' + encodeURIComponent(widgetName) + '&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(nonce);
+				let body = 'action=optibehavior_dashboard_data&widget=' + encodeURIComponent(widgetName) + '&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(nonce) + '&exclude_spam=' + excludeSpam;
 				if (period === 'custom' && startDate && endDate) {
 					body += '&start_date=' + encodeURIComponent(startDate) + '&end_date=' + encodeURIComponent(endDate);
 				}
@@ -70,7 +175,13 @@
 				})
 				.then(function(response) { return response.json(); })
 				.then(function(result) {
+					// Record end time
+					const widgetEndTime = performance.now();
+
 					if (result && result.success && result.data) {
+						// Log successful widget timing
+						logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, true);
+
 						// Merge widget data into global opti_behaviorData
 						window.opti_behaviorData = window.opti_behaviorData || {};
 						window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || { charts: {} };
@@ -96,10 +207,16 @@
 						if (widgetId) {
 							hideWidgetLoading(widgetId);
 						}
+					} else {
+						// Log failed widget timing (no data)
+						logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, false);
 					}
 				})
 				.catch(function(error) {
-					// console.error('Error loading widget ' + widgetName + ':', error);
+					// Record end time and log failed timing
+					const widgetEndTime = performance.now();
+					logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, false);
+					console.error('Error loading widget ' + widgetName + ':', error);
 					// Hide loading indicator even on error
 					if (widgetId) {
 						hideWidgetLoading(widgetId);
@@ -111,25 +228,293 @@
 			 * Initialize async widget loading on page load
 			 */
 			function initAsyncWidgets() {
+				// Reset benchmark for fresh load
+				performanceBenchmark.dashboardStartTime = performance.now();
+				performanceBenchmark.widgetTimings = {};
+				performanceBenchmark.widgetsCompleted = 0;
+				performanceBenchmark.allWidgetsLoadedTime = null;
+
+				// Log benchmark start
+				const urlParams = new URLSearchParams(window.location.search);
+				const spamFilterStatus = urlParams.get('exclude_spam') === '1' ? 'ON' : 'OFF';
+				console.log(`%c[Opti-Behavior] Dashboard loading started (Spam Filter: ${spamFilterStatus})`, 'color: #3B82F6; font-weight: bold;');
+
+				// Function to update stats cards with loaded data
+				function updateStatsCards(data) {
+					if (!data || !data.stats) return;
+					const stats = data.stats;
+					const changes = data.changes || {};
+
+					// Update each stat card
+					const statMappings = [
+						{ id: 'visitors', value: stats.visitors, change: changes.visitors },
+						{ id: 'sessions', value: stats.sessions, change: changes.sessions },
+						{ id: 'pageviews', value: stats.pageviews, change: changes.pageviews },
+						{ id: 'avg_session_time', value: stats.avg_session_time, change: changes.avg_session_time, format: 'time' },
+						{ id: 'avg_scroll_depth', value: stats.avg_scroll_depth, change: changes.avg_scroll_depth, format: 'percent' },
+						{ id: 'bounce_rate', value: stats.bounce_rate, change: changes.bounce_rate, format: 'percent' }
+					];
+
+					statMappings.forEach(function(mapping) {
+						const valueEl = document.querySelector('[data-stat="' + mapping.id + '"] .stat-value, .stat-card[data-stat="' + mapping.id + '"] .stat-value');
+						const changeEl = document.querySelector('[data-stat="' + mapping.id + '"] .stat-change, .stat-card[data-stat="' + mapping.id + '"] .stat-change');
+
+						// Also try by stat name class
+						const altValueEl = document.querySelector('.stat-' + mapping.id.replace('stat-', '') + ' .stat-value');
+						const altChangeEl = document.querySelector('.stat-' + mapping.id.replace('stat-', '') + ' .stat-change');
+
+						const targetValue = valueEl || altValueEl;
+						const targetChange = changeEl || altChangeEl;
+
+						if (targetValue) {
+							let displayValue = mapping.value;
+							if (mapping.format === 'time') {
+								const mins = Math.floor(displayValue / 60);
+								const secs = Math.floor(displayValue % 60);
+								displayValue = mins + ':' + String(secs).padStart(2, '0');
+							} else if (mapping.format === 'percent') {
+								displayValue = displayValue.toFixed(1) + '%';
+							} else {
+								displayValue = Number(displayValue).toLocaleString();
+							}
+							targetValue.textContent = displayValue;
+						}
+
+						if (targetChange && mapping.change !== undefined) {
+							const sign = mapping.change > 0 ? '+' : '';
+							const _i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+							targetChange.textContent = sign + Math.round(mapping.change) + (_i18n.vsLastPeriod || '% vs last period');
+							targetChange.className = 'stat-change ' + (mapping.change >= 0 ? 'positive' : 'negative');
+						}
+					});
+
+					// Also update the main stat number elements by their container class
+					document.querySelectorAll('.summary-card').forEach(function(card) {
+						const title = card.querySelector('.card-title, .summary-title')?.textContent?.toLowerCase() || '';
+						const valueEl = card.querySelector('.summary-value, .card-value');
+						const changeEl = card.querySelector('.summary-change, .card-change');
+
+						let statKey = null;
+						if (title.includes('visitor')) statKey = 'visitors';
+						else if (title.includes('session') && !title.includes('time')) statKey = 'sessions';
+						else if (title.includes('page')) statKey = 'pageviews';
+						else if (title.includes('time')) statKey = 'avg_session_time';
+						else if (title.includes('scroll')) statKey = 'avg_scroll_depth';
+						else if (title.includes('bounce')) statKey = 'bounce_rate';
+
+						if (statKey && valueEl && stats[statKey] !== undefined) {
+							let displayValue = stats[statKey];
+							if (statKey === 'avg_session_time') {
+								const mins = Math.floor(displayValue / 60);
+								const secs = Math.floor(displayValue % 60);
+								displayValue = mins + ':' + String(secs).padStart(2, '0');
+							} else if (statKey === 'avg_scroll_depth' || statKey === 'bounce_rate') {
+								displayValue = displayValue.toFixed(1) + '%';
+							} else {
+								displayValue = Number(displayValue).toLocaleString();
+							}
+							valueEl.textContent = displayValue;
+						}
+
+						if (statKey && changeEl && changes[statKey] !== undefined) {
+							const change = changes[statKey];
+							const sign = change > 0 ? '+' : '';
+							const _i18n2 = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+							changeEl.textContent = sign + Math.round(change) + (_i18n2.vsLastPeriod || '% vs last period');
+						}
+					});
+
+					console.log('%c[Stats Cards] Updated with data', 'color: #10B981;');
+				}
+
 				// Load all widgets in parallel for maximum performance
+				// summary_stats is loaded FIRST for instant stats card display
+				// NOTE: Some widgets (device_types, operating_systems, etc.) use init functions that read from window.opti_behaviorData
+				// So we need to store the AJAX data there before calling the init function
 				const widgets = [
+					{ name: 'summary_stats', widgetId: null, callback: function(data) {
+						updateStatsCards(data);
+						// Store daily_history and initialize stat history charts
+						if (data.daily_history) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.daily_history = data.daily_history;
+							if (typeof window.initStatHistoryCharts === 'function') {
+								window.initStatHistoryCharts();
+							}
+						}
+					} },
 					{ name: 'sessions_chart', widgetId: 'sessions-chart-widget', callback: function(data) { if (data.sessions_chart && typeof updateSessionsChart === 'function') updateSessionsChart(data.sessions_chart); } },
 					{ name: 'browsers', widgetId: 'browsers-widget', callback: function(data) { if (typeof updateBrowsers === 'function') updateBrowsers(data.browsers || []); } },
-					{ name: 'device_types', widgetId: 'device-types-widget', callback: function(data) { if (data.device_types && typeof initDeviceTypesWidget === 'function') initDeviceTypesWidget(); } },
-					{ name: 'operating_systems', widgetId: 'operating-systems-widget', callback: function(data) { if (data.operating_systems && typeof initOperatingSystemsWidget === 'function') initOperatingSystemsWidget(); } },
-					{ name: 'user_intent', widgetId: 'user-intent-widget', callback: function(data) { if (data.user_intent && typeof initUserIntentWidget === 'function') initUserIntentWidget(); } },
+					{ name: 'device_types', widgetId: 'device-types-widget', callback: function(data) {
+						if (data.device_types) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
+							window.opti_behaviorData.dashboard.charts.device_types = data.device_types;
+							if (typeof initDeviceTypesWidget === 'function') initDeviceTypesWidget();
+						}
+					} },
+					{ name: 'operating_systems', widgetId: 'operating-systems-widget', callback: function(data) {
+						if (data.operating_systems) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
+							window.opti_behaviorData.dashboard.charts.operating_systems = data.operating_systems;
+							if (typeof initOperatingSystemsWidget === 'function') initOperatingSystemsWidget();
+						}
+					} },
+					{ name: 'user_intent', widgetId: 'user-intent-widget', callback: function(data) {
+						if (data.user_intent) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.user_intent = data.user_intent;
+							if (typeof initUserIntentWidget === 'function') initUserIntentWidget();
+						}
+					} },
 					{ name: 'countries', widgetId: 'countries-widget', callback: function(data) { if (typeof updateCountries === 'function') updateCountries(data.countries || []); } },
 					{ name: 'realtime', widgetId: 'realtime-widget', callback: function(data) { if (data.active_visitors && typeof updateRealtimeVisitors === 'function') updateRealtimeVisitors(data.active_visitors); } },
 					{ name: 'top_pages', widgetId: 'top-pages-widget', callback: function(data) { if (typeof updateTopPagesEnhanced === 'function') updateTopPagesEnhanced(data.top_pages || []); } },
 					{ name: 'referrers', widgetId: 'referrers-widget', callback: function(data) { if (typeof updateReferrers === 'function') updateReferrers(data.referrers || []); } },
-					{ name: 'screen_resolutions', widgetId: 'screen-resolution-widget', callback: function(data) { if (data.screen_resolutions && typeof initScreenResolutionChart === 'function') initScreenResolutionChart(); } },
-					{ name: 'traffic_classification', widgetId: 'traffic-classification-widget', callback: function(data) { if (data.traffic_classification && typeof initTrafficClassificationWidget === 'function') initTrafficClassificationWidget(); } },
-					{ name: 'bot_traffic', widgetId: 'bot-traffic-widget', callback: function(data) { if (data.bot_traffic && typeof initBotTrafficWidget === 'function') initBotTrafficWidget(); } }
+					{ name: 'screen_resolutions', widgetId: 'screen-resolution-widget', callback: function(data) {
+						if (data.screen_resolutions) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
+							window.opti_behaviorData.dashboard.charts.screen_resolutions = data.screen_resolutions;
+							if (typeof initScreenResolutionChart === 'function') initScreenResolutionChart();
+						}
+					} },
+					{ name: 'traffic_classification', widgetId: 'traffic-classification-widget', callback: function(data) {
+						if (data.traffic_classification) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.traffic_classification = data.traffic_classification;
+							if (typeof initTrafficClassificationWidget === 'function') initTrafficClassificationWidget();
+						}
+					} },
+					{ name: 'bot_traffic', widgetId: 'bot-traffic-widget', callback: function(data) {
+						if (data.bot_traffic) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.bot_traffic = data.bot_traffic;
+							if (typeof initBotTrafficWidget === 'function') initBotTrafficWidget();
+						}
+					} },
+					{ name: 'new_vs_returning', widgetId: 'new-vs-returning-widget', callback: function(data) {
+						if (data.new_vs_returning) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.new_vs_returning = data.new_vs_returning;
+							if (typeof initNewVsReturningWidget === 'function') initNewVsReturningWidget();
+						}
+					} },
+					{ name: 'visited_directories', widgetId: 'visited-directories-widget', callback: function(data) {
+						if (data.visited_directories) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.visited_directories = data.visited_directories;
+							if (typeof initVisitedDirectoriesWidget === 'function') initVisitedDirectoriesWidget();
+						}
+					} },
+					{ name: 'new_registered_users', widgetId: 'new-registered-users-widget', callback: function(data) {
+						if (data.new_registered_users) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.new_registered_users = data.new_registered_users;
+							if (typeof initNewRegisteredUsersWidget === 'function') initNewRegisteredUsersWidget();
+						}
+					} }
+					// Note: top_users is handled by its own dedicated IIFE at the bottom of this file
 				];
 
-				// Load all widgets in parallel
-				widgets.forEach(function(widget) {
-					loadWidget(widget.name, widget.callback, widget.widgetId);
+				// Set total widget count for benchmark tracking
+				performanceBenchmark.widgetsTotal = widgets.length;
+
+				// PERFORMANCE OPTIMIZATION: TRUE PARALLEL loading
+				// All widgets load simultaneously for fastest possible dashboard
+				// Each widget has its own timeout to prevent blocking
+
+				const ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || window.ajaxurl || '/wp-admin/admin-ajax.php';
+				const nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
+				const WIDGET_TIMEOUT = 30000; // 30 second timeout per widget
+
+				// Load a single widget with timeout
+				function loadWidgetWithTimeout(widget) {
+					const widgetStartTime = performance.now();
+					showWidgetLoading(widget.widgetId);
+
+					const controller = new AbortController();
+					const timeoutId = setTimeout(() => controller.abort(), WIDGET_TIMEOUT);
+
+					const formData = new FormData();
+					formData.append('action', 'optibehavior_dashboard_data');
+					formData.append('widget', widget.name);
+					formData.append('nonce', nonce);
+					formData.append('period', window.opti_behaviorData?.period || 'last30days');
+					if (window.opti_behaviorData?.startDate) formData.append('start_date', window.opti_behaviorData.startDate);
+					if (window.opti_behaviorData?.endDate) formData.append('end_date', window.opti_behaviorData.endDate);
+					formData.append('exclude_spam', window.opti_behaviorData?.excludeSpam || '0');
+
+					return fetch(ajaxUrl, {
+						method: 'POST',
+						body: formData,
+						credentials: 'same-origin',
+						signal: controller.signal
+					})
+					.then(response => response.json())
+					.then(result => {
+						clearTimeout(timeoutId);
+						hideWidgetLoading(widget.widgetId);
+						const widgetEndTime = performance.now();
+						logWidgetTiming(widget.name, widgetStartTime, widgetEndTime, result.success);
+
+						if (result.success && result.data) {
+							// Store data in global opti_behaviorData for widgets that read from it
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || { charts: {} };
+
+							// Store based on widget type
+							if (widget.name === 'realtime') {
+								window.opti_behaviorData.dashboard.realtime = result.data;
+							} else if (widget.name === 'user_intent') {
+								window.opti_behaviorData.dashboard.user_intent = result.data.user_intent;
+							} else if (widget.name === 'traffic_classification') {
+								window.opti_behaviorData.dashboard.traffic_classification = result.data.traffic_classification;
+							} else if (widget.name === 'bot_traffic') {
+								window.opti_behaviorData.dashboard.bot_traffic = result.data.bot_traffic;
+							} else {
+								// Chart data (device_types, operating_systems, browsers, countries, etc.)
+								Object.assign(window.opti_behaviorData.dashboard.charts, result.data);
+							}
+
+							widget.callback(result.data);
+						}
+						return { widget: widget.name, success: true };
+					})
+					.catch(error => {
+						clearTimeout(timeoutId);
+						hideWidgetLoading(widget.widgetId);
+						const widgetEndTime = performance.now();
+						const isTimeout = error.name === 'AbortError';
+						logWidgetTiming(widget.name, widgetStartTime, widgetEndTime, false);
+
+						if (isTimeout) {
+							console.warn(`[Widget TIMEOUT] ${widget.name} exceeded ${WIDGET_TIMEOUT/1000}s`);
+						} else {
+							console.error('Widget load error:', widget.name, error);
+						}
+						return { widget: widget.name, success: false, timeout: isTimeout };
+					});
+				}
+
+				// PARALLEL LOADING: All widgets load simultaneously for fastest total time
+				// Total time = slowest widget (not sum of all widgets)
+				console.log(`%c[Opti-Behavior] Loading ${widgets.length} widgets in PARALLEL`, 'color: #10B981; font-weight: bold;');
+
+				Promise.all(widgets.map(widget => loadWidgetWithTimeout(widget))).then(() => {
+					const totalTime = ((performance.now() - performanceBenchmark.dashboardStartTime) / 1000).toFixed(2);
+					console.log(`%c[Opti-Behavior] Dashboard loaded: ${widgets.length}/${widgets.length} widgets in ${totalTime}s`, 'color: #10B981; font-weight: bold;');
 				});
 			}
 
@@ -500,6 +885,7 @@
 				// Helper: toggle a modern empty-state for a chart canvas when there is no data
 				function ensureEmptyStateForCanvas(id, message){
 					try{
+						var i18n = window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n ? window.opti_behaviorDashboard.i18n : {};
 						var cv = document.getElementById(id); if(!cv) return;
 						var wrap = cv.parentElement || cv; if(!wrap) return;
 						var empty = wrap.querySelector('.optibehavior-empty-state');
@@ -508,7 +894,7 @@
 							empty.className = 'optibehavior-empty-state';
 							empty.innerHTML = '<svg viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'#9ca3af\' stroke-width=\'1.5\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><rect x=\'3\' y=\'3\' width=\'18\' height=\'14\' rx=\'2\'/><path d=\'M3 14l4-4 4 4 5-5 2 2\'/></svg>'+
 								'<div class=\'optibehavior-empty-title\'>'+ (message || (window.opti_behaviorData&&opti_behaviorData.strings&&opti_behaviorData.strings.noData) || 'No data yet') +'</div>'+
-								'<div class=\'optibehavior-empty-sub\'>'+ ('Try broadening the date range or check back later.') +'</div>';
+								'<div class=\'optibehavior-empty-sub\'>'+ (i18n.tryBroadeningDateRange || 'Try broadening the date range or check back later.') +'</div>';
 							wrap.appendChild(empty);
 						}
 						var inst = (typeof Chart!=='undefined') ? Chart.getChart(cv) : null;
@@ -641,7 +1027,8 @@ x = Math.min(x, maxX);
 		    // Countries
 		    var cEl = document.getElementById('countries-chart');
 		    if (cEl && charts.countries) {
-		      var cl = charts.countries.map(i=>i.country_name||i.country||'Unknown');
+		      var _unk = (window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.unknown:'Unknown';
+		      var cl = charts.countries.map(i=>i.country_name||i.country||_unk);
 		      var cd = charts.countries.map(i=>i.count||0);
 		      new Chart(cEl, {
 		        type: 'bar',
@@ -664,13 +1051,13 @@ x = Math.min(x, maxX);
 				// Referrers (new)
 				var rEl = document.getElementById('referrers-chart');
 				if (rEl && charts.referrers) {
-				  var rl = charts.referrers.map(function(i){return i.referrer||'Direct / None'});
+				  var rl = charts.referrers.map(function(i){return i.referrer||((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None')});
 				  var rd = charts.referrers.map(function(i){return i.count||0});
 
 				  // Store favicon URLs for later use
 				  window.referrersFaviconData = charts.referrers.map(function(i) {
 				    return {
-				      referrer: i.referrer || 'Direct / None',
+				      referrer: i.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'),
 				      domain: i.domain || '',
 				      favicon_url: i.favicon_url || ''
 				    };
@@ -776,6 +1163,7 @@ x = Math.min(x, maxX);
 			// Global helper: show a modern empty-state inside a widget canvas container based on type
 			window.optibehavior_showEmptyStateForCanvas = function(id, type, message){
 				try{
+					var i18n = window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n ? window.opti_behaviorDashboard.i18n : {};
 					var cv = document.getElementById(id); if(!cv) return;
 					var wrap = cv.parentElement || cv; if(!wrap) return;
 					var empty = wrap.querySelector('.optibehavior-empty-state');
@@ -792,7 +1180,7 @@ x = Math.min(x, maxX);
 					if(!empty){
 						empty = document.createElement('div');
 						empty.className = 'optibehavior-empty-state';
-						var title = (message || (window.opti_behaviorData&&opti_behaviorData.strings&&opti_behaviorData.strings.noData) || 'No data yet');
+						var title = (message || i18n.noDataYet || 'No data yet');
 						var iconName = lucideIcons[type] || lucideIcons['sessions'];
 						var iconElement = document.createElement('i');
 						iconElement.setAttribute('data-lucide', iconName);
@@ -807,7 +1195,7 @@ x = Math.min(x, maxX);
 						empty.appendChild(titleDiv);
 						var subDiv = document.createElement('div');
 						subDiv.className = 'optibehavior-empty-sub';
-						subDiv.textContent = 'Try broadening the date range or check back later.';
+						subDiv.textContent = i18n.tryBroadeningDateRange || 'Try broadening the date range or check back later.';
 						empty.appendChild(subDiv);
 						wrap.appendChild(empty);
 						// Initialize Lucide icons
@@ -968,12 +1356,12 @@ x = Math.min(x, maxX);
 		      var cEl = document.getElementById('countries-chart');
 
 		      if (cEl) {
-		        (function(){ try{ var inst = Chart.getChart(cEl); var cl = (charts.countries||[]).map(function(i){ return i.country_name||i.country||'Unknown'; }); var cd = (charts.countries||[]).map(function(i){ return i.count||0; }); if (!cl.length) return; if(inst){ inst.data.labels = cl; inst.data.datasets[0].data = cd; inst.data.datasets[0].backgroundColor = colors(cd.length); inst.update('none'); } else { new Chart(cEl, { type:'bar', data:{ labels: cl, datasets:[{ label:'Countries', data: cd, backgroundColor: colors(cd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{ ticks:{ autoSkip:false, color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
+		        (function(){ try{ var inst = Chart.getChart(cEl); var cl = (charts.countries||[]).map(function(i){ return i.country_name||i.country||((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.unknown:'Unknown'); }); var cd = (charts.countries||[]).map(function(i){ return i.count||0; }); if (!cl.length) return; if(inst){ inst.data.labels = cl; inst.data.datasets[0].data = cd; inst.data.datasets[0].backgroundColor = colors(cd.length); inst.update('none'); } else { new Chart(cEl, { type:'bar', data:{ labels: cl, datasets:[{ label:'Countries', data: cd, backgroundColor: colors(cd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{ ticks:{ autoSkip:false, color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
 		      }
 			      // Referrers
 			      var rEl = document.getElementById('referrers-chart');
 			      if (rEl) {
-			        (function(){ try{ var inst = Chart.getChart(rEl); var rItems = (charts.referrers||[]); var rl = rItems.map(function(i){ return i.referrer || 'Direct / None'; }); var rd = rItems.map(function(i){ return i.count || 0; }); if (!rl.length) return; if(inst){ inst.data.labels = rl; inst.data.datasets[0].data = rd; inst.data.datasets[0].backgroundColor = colors(rd.length); inst.update('none'); } else { new Chart(rEl, { type:'bar', data:{ labels: rl, datasets:[{ label:'Referrers', data: rd, backgroundColor: colors(rd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false }, display:false }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
+			        (function(){ try{ var inst = Chart.getChart(rEl); var rItems = (charts.referrers||[]); var rl = rItems.map(function(i){ return i.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'); }); var rd = rItems.map(function(i){ return i.count || 0; }); if (!rl.length) return; if(inst){ inst.data.labels = rl; inst.data.datasets[0].data = rd; inst.data.datasets[0].backgroundColor = colors(rd.length); inst.update('none'); } else { new Chart(rEl, { type:'bar', data:{ labels: rl, datasets:[{ label:'Referrers', data: rd, backgroundColor: colors(rd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false }, display:false }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
 			      // Show empty-states immediately while awaiting data (device-types-pie handled by master function)
 			      try{
 			        var typeMap = {'sessions-chart':'sessions','browsers-chart':'browsers','os-chart':'os','countries-chart':'countries','referrers-chart':'referrers','screen-resolution-chart':'resolution'};
@@ -981,6 +1369,11 @@ x = Math.min(x, maxX);
 			      }catch(e){}
 
 			      }
+
+		      // Initialize stat history mini-charts (bar charts in stat cards)
+		      if (typeof window.initStatHistoryCharts === 'function') {
+		        window.initStatHistoryCharts();
+		      }
 
 		    } catch(err) { /* swallow to retry */ }
 		  }
@@ -997,7 +1390,9 @@ x = Math.min(x, maxX);
 		      var per = document.getElementById('dashboard-period') ? (document.getElementById('dashboard-period').value||'last30days') : 'last30days';
 		      var s = document.getElementById('start-date') ? (document.getElementById('start-date').value||'') : '';
 		      var e = document.getElementById('end-date') ? (document.getElementById('end-date').value||'') : '';
-		      var body = 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(per) + '&nonce=' + encodeURIComponent((window.opti_behaviorData&&window.opti_behaviorData.nonce)||'');
+		      var urlParams = new URLSearchParams(window.location.search);
+		      var excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
+		      var body = 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(per) + '&nonce=' + encodeURIComponent((window.opti_behaviorData&&window.opti_behaviorData.nonce)||'') + '&exclude_spam=' + excludeSpam;
 		      if (per==='custom' && s && e){ body += '&start_date='+encodeURIComponent(s)+'&end_date='+encodeURIComponent(e); }
 		      fetch(ajaxUrl, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body })
 		        .then(function(r){ return r.json(); })
@@ -1036,6 +1431,11 @@ x = Math.min(x, maxX);
 			if(ps) ps.value = 'custom';
 			const params = new URLSearchParams(window.location.search);
 			params.set('period','custom'); params.set('start_date', s); params.set('end_date', e);
+			// Preserve exclude_spam state
+			const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
+			if (excludeSpamBtn && excludeSpamBtn.classList.contains('active')) {
+				params.set('exclude_spam', '1');
+			}
 			const newUrl = window.location.pathname + '?' + params.toString();
 			window.location.href = newUrl; // full page reload with selected range
 		});
@@ -1091,7 +1491,7 @@ x = Math.min(x, maxX);
 						labels: labels,
 						datasets: [
 							{
-								label: 'Visitors',
+								label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.visitorsLabel:'Visitors'),
 								data: visitors,
 								borderColor: '#6366F1',
 								backgroundColor: createGradient(ctx.getContext('2d'), 'rgba(99, 102, 241, 0.2)', 'rgba(99, 102, 241, 0.01)'),
@@ -1111,7 +1511,7 @@ x = Math.min(x, maxX);
 								}
 							},
 							{
-								label: 'Sessions',
+								label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.sessionsLabel:'Sessions'),
 								data: sessions,
 								borderColor: '#F59E0B',
 								backgroundColor: createGradient(ctx.getContext('2d'), 'rgba(245, 158, 11, 0.2)', 'rgba(245, 158, 11, 0.01)'),
@@ -1131,7 +1531,7 @@ x = Math.min(x, maxX);
 								}
 							},
 							{
-								label: 'Page Views',
+								label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.pageViewsLabel:'Page Views'),
 								data: pageviews,
 								borderColor: '#10B981',
 								backgroundColor: createGradient(ctx.getContext('2d'), 'rgba(16, 185, 129, 0.2)', 'rgba(16, 185, 129, 0.01)'),
@@ -1162,9 +1562,9 @@ x = Math.min(x, maxX);
 						layout: {
 							padding: {
 								top: 20,
-								right: 15,
+								right: 30,
 								bottom: 15,
-								left: 15
+								left: 30
 							}
 						},
 						plugins: {
@@ -1280,11 +1680,13 @@ x = Math.min(x, maxX);
 								}
 							},
 							x: {
+								offset: true,
 								grid: {
 									display: true,
 									color: 'rgba(229, 231, 235, 0.3)',
 									drawBorder: false,
-									lineWidth: 1
+									lineWidth: 1,
+									offset: true
 								},
 								border: {
 									display: false
@@ -1434,7 +1836,8 @@ x = Math.min(x, maxX);
 			  const cEl = document.getElementById('countries-chart');
 			  if (cEl && window.opti_behaviorData && window.opti_behaviorData.dashboard) {
 			    const items = (window.opti_behaviorData.dashboard.charts?.countries)||[];
-			    const labels = items.map(i=>i.country_name||i.country||'Unknown');
+			    const _unk2 = (window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.unknown:'Unknown';
+			    const labels = items.map(i=>i.country_name||i.country||_unk2);
 			    const data = items.map(i=>i.count||0);
 			    // Destroy existing chart if it exists
 			    const existingCountriesChart = Chart.getChart(cEl);
@@ -1461,12 +1864,12 @@ x = Math.min(x, maxX);
 			  const rEl = document.getElementById('referrers-chart');
 			  if (rEl && window.opti_behaviorData && window.opti_behaviorData.dashboard) {
 			    const items = (window.opti_behaviorData.dashboard.charts?.referrers)||[];
-			    const labels = items.map(i=>i.referrer||'Direct / None');
+			    const labels = items.map(i=>i.referrer||((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'));
 			    const data = items.map(i=>i.count||0);
 
 			    // Store favicon URLs for later use
 			    window.referrersFaviconData = items.map(i => ({
-			      referrer: i.referrer || 'Direct / None',
+			      referrer: i.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'),
 			      domain: i.domain || '',
 			      favicon_url: i.favicon_url || ''
 			    }));
@@ -1865,7 +2268,7 @@ x = Math.min(x, maxX);
 		      data: {
 		        labels: [i18n.newVisitors || 'New Visitors', i18n.returningVisitors || 'Returning Visitors'],
 		        datasets: [{
-		          label: 'Visitors',
+		          label: (i18n.visitorsLabel || 'Visitors'),
 		          data: [newCount, returningCount],
 		          backgroundColor: ['#10B981', '#6366F1'],
 		          borderWidth: 0
@@ -1896,6 +2299,9 @@ x = Math.min(x, maxX);
 		      window.hideWidgetLoading('new-vs-returning-widget');
 		    }
 		  }
+
+		  // Expose function globally for AJAX callback
+		  window.initNewVsReturningWidget = initNewVsReturningWidget;
 
 		  // Initialize new vs returning widget on page load
 		  initNewVsReturningWidget();
@@ -2042,6 +2448,9 @@ x = Math.min(x, maxX);
 			    });
 			  }
 
+			  // Expose function globally for AJAX callback
+			  window.initNewRegisteredUsersWidget = initNewRegisteredUsersWidget;
+
 			  // Initialize new registered users widget on page load
 			  initNewRegisteredUsersWidget();
 
@@ -2180,6 +2589,9 @@ x = Math.min(x, maxX);
 		    }
 		  }
 
+		  // Expose function globally for AJAX callback
+		  window.initVisitedDirectoriesWidget = initVisitedDirectoriesWidget;
+
 		  // Initialize visited directories widget on page load
 		  initVisitedDirectoriesWidget();
 
@@ -2195,10 +2607,59 @@ x = Math.min(x, maxX);
 			if (period !== 'custom') {
 				const params = new URLSearchParams(window.location.search);
 				params.set('period', period); params.delete('start_date'); params.delete('end_date');
+				// Preserve exclude_spam state
+				const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
+				if (excludeSpamBtn && excludeSpamBtn.classList.contains('active')) {
+					params.set('exclude_spam', '1');
+				} else {
+					params.delete('exclude_spam');
+				}
 				const newUrl = window.location.pathname + '?' + params.toString();
 				window.location.href = newUrl;
 			}
 		});
+
+		// Exclude Spam toggle button handler
+		(function() {
+			const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
+			if (!excludeSpamBtn) return;
+
+			// Initialize state from URL parameter
+			const params = new URLSearchParams(window.location.search);
+			if (params.get('exclude_spam') === '1') {
+				excludeSpamBtn.classList.add('active');
+				// Update icon to shield-check when active
+				const iconEl = excludeSpamBtn.querySelector('.filter-icon i');
+				if (iconEl) iconEl.setAttribute('data-lucide', 'shield-check');
+			}
+
+			// Toggle handler
+			excludeSpamBtn.addEventListener('click', function() {
+				const isActive = this.classList.toggle('active');
+				const params = new URLSearchParams(window.location.search);
+
+				if (isActive) {
+					params.set('exclude_spam', '1');
+					// Update icon
+					const iconEl = this.querySelector('.filter-icon i');
+					if (iconEl) iconEl.setAttribute('data-lucide', 'shield-check');
+				} else {
+					params.delete('exclude_spam');
+					// Update icon
+					const iconEl = this.querySelector('.filter-icon i');
+					if (iconEl) iconEl.setAttribute('data-lucide', 'shield-off');
+				}
+
+				// Reload page with new parameter
+				const newUrl = window.location.pathname + '?' + params.toString();
+				window.location.href = newUrl;
+			});
+
+			// Re-initialize Lucide icons after changing data-lucide attribute
+			if (typeof lucide !== 'undefined' && lucide.createIcons) {
+				lucide.createIcons();
+			}
+		})();
 
 		// Safe auto-refresh for real-time visitors every 30 seconds with guards
 		(function(){
@@ -2208,10 +2669,12 @@ x = Math.min(x, maxX);
 				if (optibehaviorRefreshing) return;
 				optibehaviorRefreshing = true;
 				const period = document.getElementById('dashboard-period')?.value || 'last30days';
+				const urlParams = new URLSearchParams(window.location.search);
+				const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
 				fetch(ajaxurl, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(opti_behaviorData?.nonce || '')
+					body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam
 				})
 				.then(r => r.json())
 				.then(data => {
@@ -2234,12 +2697,14 @@ x = Math.min(x, maxX);
 
 			const s = document.getElementById('start-date')?.value || '';
 			const e = document.getElementById('end-date')?.value || '';
+			const urlParams = new URLSearchParams(window.location.search);
+			const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
 			fetch(ajaxurl, {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/x-www-form-urlencoded',
 				},
-				body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&start_date=' + encodeURIComponent(s) + '&end_date=' + encodeURIComponent(e) + '&nonce=' + (opti_behaviorData?.nonce || '')
+				body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&start_date=' + encodeURIComponent(s) + '&end_date=' + encodeURIComponent(e) + '&nonce=' + (opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam
 			})
 			.then(response => response.json())
 			.then(data => {
@@ -2522,7 +2987,7 @@ x = Math.min(x, maxX);
 			window.sessionsChart.data.labels = labels;
 			window.sessionsChart.data.datasets = [
 				{
-					label: 'Visitors',
+					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.visitorsLabel:'Visitors'),
 					data: visitors,
 					borderColor: '#1f77b4',
 					backgroundColor: 'rgba(31,119,180,0.15)',
@@ -2536,7 +3001,7 @@ x = Math.min(x, maxX);
 					pointBorderWidth: 2
 				},
 				{
-					label: 'Sessions',
+					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.sessionsLabel:'Sessions'),
 					data: sessions,
 					borderColor: '#ff7f0e',
 					backgroundColor: 'rgba(255,127,14,0.15)',
@@ -2550,7 +3015,7 @@ x = Math.min(x, maxX);
 					pointBorderWidth: 2
 				},
 				{
-					label: 'Page Views',
+					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.pageViewsLabel:'Page Views'),
 					data: pageviews,
 					borderColor: '#2ca02c',
 					backgroundColor: 'rgba(44,160,44,0.15)',
@@ -2786,10 +3251,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				}
 
 				// Create rows for each traffic type
+				const i18nTC = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 				const trafficTypes = [
-					{ name: 'Human Traffic', count: humanCount, percentage: humanPct, prevCount: prevHumanCount, color: '#10B981' },
-					{ name: 'Automated', count: automatedCount, percentage: automatedPct, prevCount: prevAutomatedCount, color: '#F59E0B' },
-					{ name: 'Spam Traffic', count: spamCount, percentage: spamPct, prevCount: prevSpamCount, color: '#EF4444' }
+					{ name: i18nTC.humanTraffic || 'Human Traffic', count: humanCount, percentage: humanPct, prevCount: prevHumanCount, color: '#10B981' },
+					{ name: i18nTC.automated || 'Automated', count: automatedCount, percentage: automatedPct, prevCount: prevAutomatedCount, color: '#F59E0B' },
+					{ name: i18nTC.spamTraffic || 'Spam Traffic', count: spamCount, percentage: spamPct, prevCount: prevSpamCount, color: '#EF4444' }
 				];
 
 				trafficTypes.forEach(type => {
@@ -2852,10 +3318,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				if (existingChart) existingChart.destroy();
 
 				// Create new chart
+				const i18nChart = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 				new Chart(ctx, {
 					type: 'doughnut',
 					data: {
-						labels: ['Human Traffic', 'Automated', 'Spam Traffic'],
+						labels: [i18nChart.humanTraffic || 'Human Traffic', i18nChart.automated || 'Automated', i18nChart.spamTraffic || 'Spam Traffic'],
 						datasets: [{
 							data: [humanCount, automatedCount, spamCount],
 							backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
@@ -2966,6 +3433,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					}
 					// Show empty state outside the table
 					const widgetContent = tbody.closest('.widget-content');
+					const i18n = window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n ? window.opti_behaviorDashboard.i18n : {};
 					if (widgetContent) {
 						let emptyState = widgetContent.querySelector('.optibehavior-empty-state');
 						if (!emptyState) {
@@ -2973,8 +3441,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 							emptyState.className = 'optibehavior-empty-state is-visible';
 							emptyState.innerHTML = `
 								<i data-lucide="globe" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
-								<div class="optibehavior-empty-title">No country data available</div>
-								<div class="optibehavior-empty-sub">Try broadening the date range or check back later.</div>
+								<div class="optibehavior-empty-title">${i18n.noCountryData || 'No country data available'}</div>
+								<div class="optibehavior-empty-sub">${i18n.tryBroadeningDateRange || 'Try broadening the date range or check back later.'}</div>
 							`;
 							widgetContent.appendChild(emptyState);
 							// Initialize Lucide icons
@@ -3043,7 +3511,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 				// Build table rows with professional styling
 				items.forEach((item, index) => {
-					const countryName = item.country_name || item.country || 'Unknown';
+					const countryName = item.country_name || item.country || (i18n.unknown || 'Unknown');
 					const countryCode = item.country || '';
 					const count = item.count || 0;
 					const percentage = total > 0 ? Math.round((count / total) * 100) : 0;
@@ -3141,6 +3609,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					}
 					// Show empty state outside the table
 					const widgetContent = tbody.closest('.widget-content');
+					const i18n = window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n ? window.opti_behaviorDashboard.i18n : {};
 					if (widgetContent) {
 						let emptyState = widgetContent.querySelector('.optibehavior-empty-state');
 						if (!emptyState) {
@@ -3148,8 +3617,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 							emptyState.className = 'optibehavior-empty-state is-visible';
 							emptyState.innerHTML = `
 								<i data-lucide="link" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
-								<div class="optibehavior-empty-title">No referrer data available</div>
-								<div class="optibehavior-empty-sub">Try broadening the date range or check back later.</div>
+								<div class="optibehavior-empty-title">${i18n.noReferrerData || 'No referrer data available'}</div>
+								<div class="optibehavior-empty-sub">${i18n.tryBroadeningDateRange || 'Try broadening the date range or check back later.'}</div>
 							`;
 							widgetContent.appendChild(emptyState);
 							// Initialize Lucide icons
@@ -3373,7 +3842,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 				// Populate table rows
 				items.forEach((item, index) => {
-					const referrer = item.referrer || 'Direct / None';
+					const referrer = item.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None');
 					const count = item.count || 0;
 					const percentage = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
 					const referrerIconSVG = getReferrerIconSVG(referrer);
@@ -3477,7 +3946,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				})();
 
 			if (visitors.length === 0) {
-				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="users" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">No active visitors right now</div><div class="optibehavior-empty-sub">Traffic updates in real-time.</div></div>';
+				var i18nRT = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="users" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">' + (i18nRT.noActiveVisitors || 'No active visitors right now') + '</div><div class="optibehavior-empty-sub">' + (i18nRT.trafficUpdates || 'Traffic updates in real-time.') + '</div></div>';
 				// Initialize Lucide icons
 				if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
 					lucide.createIcons();
@@ -3687,6 +4157,9 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			var eEl = document.getElementById('end-date');
 			var per = periodEl ? (periodEl.value || 'last30days') : 'last30days';
 			fd.append('period', per);
+			// Add exclude_spam parameter
+			var urlParams = new URLSearchParams(window.location.search);
+			fd.append('exclude_spam', urlParams.get('exclude_spam') === '1' ? '1' : '0');
 			if ((per === 'custom') || (sEl && eEl && sEl.value && eEl.value)) {
 				fd.append('start_date', sEl && sEl.value ? sEl.value : '');
 				fd.append('end_date', eEl && eEl.value ? eEl.value : '');
@@ -3829,6 +4302,9 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			formData.append('action', 'optibehavior_visitor_heatmap');
 			formData.append('nonce', nonce);
 			formData.append('period', period);
+			// Add exclude_spam parameter
+			var urlParams = new URLSearchParams(window.location.search);
+			formData.append('exclude_spam', urlParams.get('exclude_spam') === '1' ? '1' : '0');
 			if (period === 'custom' && startEl && endEl && startEl.value && endEl.value) {
 				formData.append('start_date', startEl.value);
 				formData.append('end_date', endEl.value);
@@ -4054,9 +4530,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				if (tableContainer) {
 					tableContainer.style.display = 'none';
 				}
-				// Show empty state
+				// Show empty state - use localized string
 				if (window.optibehavior_showEmptyStateForCanvas) {
-					window.optibehavior_showEmptyStateForCanvas('screen-resolution-chart', 'resolution', 'No screen resolution data available');
+					var i18nRes = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+					var noDataMsg = i18nRes.noScreenResolutionData || 'No screen resolution data available';
+					window.optibehavior_showEmptyStateForCanvas('screen-resolution-chart', 'resolution', noDataMsg);
 				}
 				return;
 			}
@@ -4331,14 +4809,14 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	function initStatHistoryCharts() {
 		// Check if Chart.js is loaded
 		if (typeof Chart === 'undefined') {
-			console.warn('Chart.js not loaded, skipping stat history charts');
+			window.OptiBehaviorDebug.warning('Chart.js not loaded, skipping stat history charts', 'dashboard');
 			return;
 		}
 
 		// Get daily history data from window object
 		const data = window.opti_behaviorData;
 		if (!data || !data.dashboard || !data.dashboard.daily_history) {
-			console.warn('Daily history data not available');
+			window.OptiBehaviorDebug.warning('Daily history data not available', 'dashboard');
 			return;
 		}
 
@@ -4374,7 +4852,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					borderWidth: 0,
 					borderRadius: 2,
 					barPercentage: 0.8,
-					categoryPercentage: 0.9
+					categoryPercentage: 0.9,
+					maxBarThickness: 40
 				}]
 			},
 			options: {
@@ -4423,27 +4902,38 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		});
 
 		// Initialize each chart
+		const _li = (window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)||{};
 		const metrics = [
-			{ key: 'visitors', label: 'Visitors', canvasId: 'history-visitors' },
-			{ key: 'sessions', label: 'Sessions', canvasId: 'history-sessions' },
-			{ key: 'pageviews', label: 'Page Views', canvasId: 'history-pageviews' },
-			{ key: 'avg_session_time', label: 'Avg. Session Time', canvasId: 'history-avg-session-time' },
-			{ key: 'avg_scroll_depth', label: 'Avg. Scroll Depth', canvasId: 'history-avg-scroll-depth' },
-			{ key: 'bounce_rate', label: 'Bounce Rate', canvasId: 'history-bounce-rate' }
+			{ key: 'visitors', label: _li.visitorsLabel||'Visitors', canvasId: 'history-visitors' },
+			{ key: 'sessions', label: _li.sessionsLabel||'Sessions', canvasId: 'history-sessions' },
+			{ key: 'pageviews', label: _li.pageViewsLabel||'Page Views', canvasId: 'history-pageviews' },
+			{ key: 'avg_session_time', label: _li.avgSessionTimeLabel||'Avg. Session Time', canvasId: 'history-avg-session-time' },
+			{ key: 'avg_scroll_depth', label: _li.avgScrollDepthLabel||'Avg. Scroll Depth', canvasId: 'history-avg-scroll-depth' },
+			{ key: 'bounce_rate', label: _li.bounceRateLabel||'Bounce Rate', canvasId: 'history-bounce-rate' }
 		];
 
 		metrics.forEach(metric => {
 			const canvas = document.getElementById(metric.canvasId);
 			if (!canvas) {
-				console.warn(`Canvas not found: ${metric.canvasId}`);
+			window.OptiBehaviorDebug.warning(`Canvas not found: ${metric.canvasId}`, 'dashboard');
 				return;
 			}
 
-			const ctx = canvas.getContext('2d');
 			const chartData = dailyHistory[metric.key] || [];
 			const color = colors[metric.key];
 
-			// Create the chart
+			// Check if chart already exists - destroy it first or update it
+			const existingChart = Chart.getChart(canvas);
+			if (existingChart) {
+				// Update existing chart with new data
+				existingChart.data.labels = labels;
+				existingChart.data.datasets[0].data = chartData;
+				existingChart.update('none');
+				return;
+			}
+
+			// Create new chart
+			const ctx = canvas.getContext('2d');
 			new Chart(ctx, getChartConfig(metric.key, metric.label, chartData, color));
 		});
 	}

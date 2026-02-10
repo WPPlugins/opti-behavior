@@ -194,6 +194,843 @@
 				}
 			});
 		});
+
+		// =========================================================
+		// Spam Recalculation with Progress Bar
+		// =========================================================
+
+		// Store original spam settings values to detect changes
+		var originalSpamSettings = {
+			duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
+			minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
+			bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+			enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
+		};
+
+		// Handle traffic settings form submission
+		$('input[name="opti_behavior_traffic_settings_submit"]').closest('form').on('submit', function(e) {
+			// Get current values
+			var currentSettings = {
+				duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
+				minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
+				bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+				enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
+			};
+
+			// Check if spam settings changed
+			var spamSettingsChanged = (
+				currentSettings.duration !== originalSpamSettings.duration ||
+				currentSettings.minEvents !== originalSpamSettings.minEvents ||
+				currentSettings.bounce !== originalSpamSettings.bounce ||
+				currentSettings.enabled !== originalSpamSettings.enabled
+			);
+
+			// If spam detection is enabled and settings changed, show progress bar
+			if (currentSettings.enabled && spamSettingsChanged) {
+				e.preventDefault();
+
+				// Save settings first via regular form submission, then recalculate
+				var formData = $(this).serialize();
+
+				// Show progress bar
+				$('#spam-recalc-container').show();
+				$('#spam-recalc-success').hide();
+
+				// Disable submit button
+				$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', true).val('Saving...');
+
+				// First save the settings
+				$.ajax({
+					url: window.location.href,
+					type: 'POST',
+					data: formData,
+					success: function() {
+						// Settings saved, now start recalculation
+						startSpamRecalculation();
+					},
+					error: function() {
+						alert('Error saving settings. Please try again.');
+						$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+						$('#spam-recalc-container').hide();
+					}
+				});
+			}
+		});
+
+		/**
+		 * Start spam recalculation process
+		 */
+		function startSpamRecalculation() {
+			$('#spam-recalc-status').text('Initializing...');
+			$('#spam-recalc-progress-bar').css('width', '0%');
+			$('#spam-recalc-percent').text('0%');
+
+			// Start the recalculation
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_recalculate_spam',
+					nonce: opti_behaviorSettings.settingsNonce,
+					action_type: 'start',
+					offset: 0,
+					batch_size: 500
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'started') {
+							// Begin batch processing
+							processSpamBatch(0, response.data.total);
+						} else if (response.data.status === 'completed') {
+							// No sessions to process
+							spamRecalcComplete(response.data.message);
+						}
+					} else {
+						spamRecalcError(response.data ? response.data.message : 'Unknown error');
+					}
+				},
+				error: function(xhr, status, error) {
+					spamRecalcError('AJAX error: ' + error);
+				}
+			});
+		}
+
+		/**
+		 * Process a batch of sessions
+		 */
+		function processSpamBatch(offset, total) {
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_recalculate_spam',
+					nonce: opti_behaviorSettings.settingsNonce,
+					action_type: 'recalculate',
+					offset: offset,
+					batch_size: 500
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'processing') {
+							// Update progress bar
+							var progress = response.data.progress;
+							var processed = response.data.processed;
+							var totalSessions = response.data.total;
+
+							$('#spam-recalc-progress-bar').css('width', progress + '%');
+							$('#spam-recalc-percent').text(progress + '%');
+							$('#spam-recalc-status').text('Processing ' + processed.toLocaleString() + ' of ' + totalSessions.toLocaleString() + ' sessions...');
+
+							// Process next batch
+							processSpamBatch(response.data.next_offset, totalSessions);
+						} else if (response.data.status === 'completed') {
+							spamRecalcComplete(response.data.message);
+						}
+					} else {
+						spamRecalcError(response.data ? response.data.message : 'Unknown error');
+					}
+				},
+				error: function(xhr, status, error) {
+					spamRecalcError('AJAX error: ' + error);
+				}
+			});
+		}
+
+		/**
+		 * Handle successful completion
+		 */
+		function spamRecalcComplete(message) {
+			$('#spam-recalc-progress-bar').css('width', '100%');
+			$('#spam-recalc-percent').text('100%');
+			$('#spam-recalc-status').text('Complete!');
+
+			// Hide progress bar after a moment
+			setTimeout(function() {
+				$('#spam-recalc-container').hide();
+				$('#spam-recalc-success').show();
+				$('#spam-recalc-success-msg').text(message || opti_behaviorSettings.strings.completed);
+
+				// Update original settings to current values
+				originalSpamSettings = {
+					duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
+					minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
+					bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+					enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
+				};
+
+				// Re-enable submit button
+				$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+			}, 500);
+		}
+
+		/**
+		 * Handle error
+		 */
+		function spamRecalcError(message) {
+			$('#spam-recalc-container').hide();
+			alert(opti_behaviorSettings.strings.error + '\n\n' + message);
+			$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+		}
+
+		// =========================================================
+		// Delete All Data with Progress Modal
+		// =========================================================
+
+		var $deleteModal = $('#opti-behavior-delete-modal');
+		var $deleteBtn = $('#opti-behavior-delete-all-btn');
+		var $confirmBtn = $('#opti-behavior-confirm-delete-btn');
+		var $confirmStep = $('#opti-behavior-delete-confirm');
+		var $progressStep = $('#opti-behavior-delete-progress');
+		var $completeStep = $('#opti-behavior-delete-complete');
+
+		// Open modal when delete button is clicked
+		$deleteBtn.on('click', function() {
+			showDeleteModal();
+		});
+
+		// Close modal handlers
+		$deleteModal.on('click', '.opti-behavior-modal-close, .opti-behavior-modal-cancel, .opti-behavior-modal-overlay', function(e) {
+			if ($(e.target).is('.opti-behavior-modal-overlay') || $(e.target).is('.opti-behavior-modal-close') || $(e.target).is('.opti-behavior-modal-cancel')) {
+				hideDeleteModal();
+			}
+		});
+
+		// Done button after completion
+		$deleteModal.on('click', '.opti-behavior-modal-done', function() {
+			location.reload();
+		});
+
+		// Start deletion when confirm button is clicked
+		$confirmBtn.on('click', function() {
+			startDeletion();
+		});
+
+		/**
+		 * Show the delete modal
+		 */
+		function showDeleteModal() {
+			// Reset to confirm step
+			$confirmStep.show();
+			$progressStep.hide();
+			$completeStep.hide();
+			$deleteModal.fadeIn(200);
+			// Reinitialize Lucide icons in modal
+			if (typeof lucide !== 'undefined') {
+				lucide.createIcons();
+			}
+		}
+
+		/**
+		 * Hide the delete modal
+		 */
+		function hideDeleteModal() {
+			$deleteModal.fadeOut(200);
+		}
+
+		/**
+		 * Start the deletion process
+		 */
+		function startDeletion() {
+			// Show progress step
+			$confirmStep.hide();
+			$progressStep.show();
+			$completeStep.hide();
+
+			// Reset progress
+			$('#opti-behavior-delete-progress-bar').css('width', '0%');
+			$('#opti-behavior-delete-percent').text('0%');
+			$('#opti-behavior-delete-status').text('Initializing...');
+
+			// Start processing
+			processDeleteStep(0);
+		}
+
+		/**
+		 * Process deletion step by step
+		 */
+		function processDeleteStep(step) {
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_delete_all_data',
+					nonce: opti_behaviorSettings.deleteAllNonce,
+					step: step
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'processing') {
+							// Update progress
+							$('#opti-behavior-delete-progress-bar').css('width', response.data.progress + '%');
+							$('#opti-behavior-delete-percent').text(response.data.progress + '%');
+							$('#opti-behavior-delete-status').text(response.data.message);
+
+							// Process next step
+							processDeleteStep(response.data.step);
+						} else if (response.data.status === 'completed') {
+							// Show completion
+							deletionComplete(response.data.message);
+						}
+					} else {
+						deletionError(response.data ? response.data.message : 'Unknown error');
+					}
+				},
+				error: function(xhr, status, error) {
+					deletionError('AJAX error: ' + error);
+				}
+			});
+		}
+
+		/**
+		 * Handle successful completion
+		 */
+		function deletionComplete(message) {
+			$('#opti-behavior-delete-progress-bar').css('width', '100%');
+			$('#opti-behavior-delete-percent').text('100%');
+			$('#opti-behavior-delete-status').text('Complete!');
+
+			setTimeout(function() {
+				$progressStep.hide();
+				$completeStep.show();
+				$('#opti-behavior-delete-result').text(message || opti_behaviorSettings.strings.deleteComplete);
+				// Reinitialize Lucide icons
+				if (typeof lucide !== 'undefined') {
+					lucide.createIcons();
+				}
+			}, 500);
+		}
+
+		/**
+		 * Handle deletion error
+		 */
+		function deletionError(message) {
+			hideDeleteModal();
+			alert(opti_behaviorSettings.strings.deleteError + '\n\n' + message);
+		}
+
+		// =========================================================
+		// Delete Data by Date Range with Progress Modal
+		// =========================================================
+
+		var $rangeModal = $('#opti-behavior-delete-range-modal');
+		var $rangeBtn = $('#opti-behavior-delete-range-btn');
+		var $rangeConfirmBtn = $('#opti-behavior-confirm-range-delete-btn');
+		var $rangeConfirmStep = $('#opti-behavior-range-confirm');
+		var $rangeProgressStep = $('#opti-behavior-range-progress');
+		var $rangeCompleteStep = $('#opti-behavior-range-complete');
+		var $rangeStartInput = $('#opti-behavior-range-start');
+		var $rangeEndInput = $('#opti-behavior-range-end');
+
+		// Open modal when date range delete button is clicked
+		$rangeBtn.on('click', function() {
+			showRangeModal();
+		});
+
+		// Close modal handlers
+		$rangeModal.on('click', '.opti-behavior-modal-close, .opti-behavior-modal-cancel, .opti-behavior-modal-overlay', function(e) {
+			if ($(e.target).is('.opti-behavior-modal-overlay') || $(e.target).is('.opti-behavior-modal-close') || $(e.target).is('.opti-behavior-modal-cancel')) {
+				hideRangeModal();
+			}
+		});
+
+		// Done button after completion
+		$rangeModal.on('click', '.opti-behavior-modal-done', function() {
+			location.reload();
+		});
+
+		// Start deletion when confirm button is clicked
+		$rangeConfirmBtn.on('click', function() {
+			startRangeDeletion();
+		});
+
+		/**
+		 * Show the date range delete modal
+		 */
+		function showRangeModal() {
+			var startDate = $rangeStartInput.val();
+			var endDate = $rangeEndInput.val();
+
+			// Validate date range
+			if (!startDate || !endDate) {
+				alert(opti_behaviorSettings.strings.invalidDateRange);
+				return;
+			}
+
+			if (new Date(startDate) > new Date(endDate)) {
+				alert(opti_behaviorSettings.strings.invalidDateRange);
+				return;
+			}
+
+			// Format dates for display
+			var startFormatted = formatDate(startDate);
+			var endFormatted = formatDate(endDate);
+
+			$('#opti-behavior-range-display-start').text(startFormatted);
+			$('#opti-behavior-range-display-end').text(endFormatted);
+
+			// Reset to confirm step
+			$rangeConfirmStep.show();
+			$rangeProgressStep.hide();
+			$rangeCompleteStep.hide();
+			$rangeModal.fadeIn(200);
+
+			// Reinitialize Lucide icons in modal
+			if (typeof lucide !== 'undefined') {
+				lucide.createIcons();
+			}
+		}
+
+		/**
+		 * Hide the date range modal
+		 */
+		function hideRangeModal() {
+			$rangeModal.fadeOut(200);
+		}
+
+		/**
+		 * Format date for display
+		 */
+		function formatDate(dateStr) {
+			var date = new Date(dateStr);
+			var options = { year: 'numeric', month: 'short', day: 'numeric' };
+			return date.toLocaleDateString(undefined, options);
+		}
+
+		/**
+		 * Start the date range deletion process
+		 */
+		function startRangeDeletion() {
+			// Show progress step
+			$rangeConfirmStep.hide();
+			$rangeProgressStep.show();
+			$rangeCompleteStep.hide();
+
+			// Reset progress
+			$('#opti-behavior-range-progress-bar').css('width', '0%');
+			$('#opti-behavior-range-percent').text('0%');
+			$('#opti-behavior-range-status').text('Initializing...');
+
+			// Start processing
+			processRangeDeleteStep(0);
+		}
+
+		/**
+		 * Process date range deletion step by step
+		 */
+		function processRangeDeleteStep(step) {
+			var startDate = $rangeStartInput.val();
+			var endDate = $rangeEndInput.val();
+
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_delete_data_by_range',
+					nonce: opti_behaviorSettings.deleteRangeNonce,
+					step: step,
+					start_date: startDate,
+					end_date: endDate
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'processing') {
+							// Update progress
+							$('#opti-behavior-range-progress-bar').css('width', response.data.progress + '%');
+							$('#opti-behavior-range-percent').text(response.data.progress + '%');
+							$('#opti-behavior-range-status').text(response.data.message);
+
+							// Process next step
+							processRangeDeleteStep(response.data.step);
+						} else if (response.data.status === 'completed') {
+							// Show completion
+							rangeDeletionComplete(response.data.message);
+						}
+					} else {
+						rangeDeletionError(response.data ? response.data.message : 'Unknown error');
+					}
+				},
+				error: function(xhr, status, error) {
+					rangeDeletionError('AJAX error: ' + error);
+				}
+			});
+		}
+
+		/**
+		 * Handle successful date range deletion completion
+		 */
+		function rangeDeletionComplete(message) {
+			$('#opti-behavior-range-progress-bar').css('width', '100%');
+			$('#opti-behavior-range-percent').text('100%');
+			$('#opti-behavior-range-status').text('Complete!');
+
+			setTimeout(function() {
+				$rangeProgressStep.hide();
+				$rangeCompleteStep.show();
+				$('#opti-behavior-range-result').text(message);
+				// Reinitialize Lucide icons
+				if (typeof lucide !== 'undefined') {
+					lucide.createIcons();
+				}
+			}, 500);
+		}
+
+		/**
+		 * Handle date range deletion error
+		 */
+		function rangeDeletionError(message) {
+			hideRangeModal();
+			alert(opti_behaviorSettings.strings.deleteError + '\n\n' + message);
+		}
+
+		// =========================================================
+		// Smart Data Cleanup
+		// =========================================================
+
+		var $botCleanupBtn = $('#opti-behavior-bot-cleanup-btn');
+		var $botModal = $('#opti-behavior-bot-cleanup-modal');
+		var $smartPreviewBtn = $('#opti-behavior-smart-preview-btn');
+		var $smartDeleteBtn = $('#opti-behavior-smart-delete-btn');
+		var $smartModal = $('#opti-behavior-smart-cleanup-modal');
+		var $saveConditionsBtn = $('#opti-behavior-save-conditions-btn');
+		var $saveScheduleBtn = $('#opti-behavior-save-schedule-btn');
+
+		// Enable/disable condition inputs based on checkbox state
+		$('.condition-check').on('change', function() {
+			var $row = $(this).closest('.condition-row');
+			var isChecked = $(this).is(':checked');
+			$row.find('.condition-input').prop('disabled', !isChecked);
+		});
+
+		// Auto-cleanup toggle
+		$('#sc-auto-enabled').on('change', function() {
+			var enabled = $(this).is(':checked');
+			$('#sc-frequency-group').css({
+				'opacity': enabled ? 1 : 0.5,
+				'pointer-events': enabled ? 'auto' : 'none'
+			});
+		});
+
+		/**
+		 * Collect active conditions from the form
+		 */
+		function collectConditions() {
+			var conditions = {};
+
+			$('.condition-check:checked').each(function() {
+				var conditionKey = $(this).data('condition');
+				if (!conditionKey) return;
+
+				switch (conditionKey) {
+					case 'older_than_days':
+						conditions.older_than_days = parseInt($('#sc-older-than-days').val()) || 0;
+						break;
+					case 'inactive_visitor_days':
+						conditions.inactive_visitor_days = parseInt($('#sc-inactive-days').val()) || 0;
+						break;
+					case 'min_duration':
+						conditions.min_duration = parseInt($('#sc-min-duration').val()) || 0;
+						conditions.min_duration_age_days = parseInt($('#sc-min-duration-age').val()) || 0;
+						break;
+					case 'max_duration':
+						conditions.max_duration = parseInt($('#sc-max-duration').val()) || 0;
+						conditions.max_duration_age_days = parseInt($('#sc-max-duration-age').val()) || 0;
+						break;
+					case 'min_events':
+						conditions.min_events = parseInt($('#sc-min-events').val()) || 0;
+						conditions.min_events_age_days = parseInt($('#sc-min-events-age').val()) || 0;
+						break;
+					case 'max_events':
+						conditions.max_events = parseInt($('#sc-max-events').val()) || 0;
+						break;
+					case 'min_page_views':
+						conditions.min_page_views = parseInt($('#sc-min-pageviews').val()) || 0;
+						break;
+					case 'bounce_only':
+						conditions.bounce_only = true;
+						conditions.bounce_age_days = parseInt($('#sc-bounce-age').val()) || 0;
+						break;
+					case 'single_visit_only':
+						conditions.single_visit_only = true;
+						conditions.single_visit_age_days = parseInt($('#sc-single-visit-age').val()) || 0;
+						break;
+				}
+			});
+
+			// Add orphaned visitors option
+			conditions.delete_orphaned_visitors = $('#sc-delete-orphans').is(':checked');
+
+			return conditions;
+		}
+
+		/**
+		 * Check if any condition is selected
+		 */
+		function hasActiveConditions() {
+			return $('.condition-check:checked').length > 0;
+		}
+
+		// ---- Save Conditions ----
+		$saveConditionsBtn.on('click', function() {
+			var $btn = $(this);
+			$btn.prop('disabled', true).find('.btn-text').text(opti_behaviorSettings.strings.saving || 'Saving...');
+
+			var settings = {
+				enabled: $('#sc-auto-enabled').is(':checked'),
+				frequency: $('#sc-auto-frequency').val(),
+				conditions: collectConditions(),
+				delete_orphaned_visitors: $('#sc-delete-orphans').is(':checked')
+			};
+
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_save_auto_cleanup',
+					nonce: opti_behaviorSettings.smartCleanupNonce,
+					settings: settings
+				},
+				success: function(response) {
+					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.saveConditions || 'Save Conditions');
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+					if (response.success) {
+						var $notice = $('<div class="notice notice-success is-dismissible" style="position:fixed;top:40px;right:20px;z-index:99999;padding:10px 15px;border-left:4px solid #46b450;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,0.15);"><p>' + (response.data.message || 'Conditions saved successfully.') + '</p></div>');
+						$('body').append($notice);
+						setTimeout(function() { $notice.fadeOut(300, function() { $(this).remove(); }); }, 3000);
+					} else {
+						alert(response.data ? response.data.message : 'Error saving conditions');
+					}
+				},
+				error: function() {
+					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.saveConditions || 'Save Conditions');
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+					alert('AJAX error');
+				}
+			});
+		});
+
+		// ---- Preview ----
+		$smartPreviewBtn.on('click', function() {
+			if (!hasActiveConditions()) {
+				alert(opti_behaviorSettings.strings.noConditions || 'Please select at least one condition.');
+				return;
+			}
+
+			var $btn = $(this);
+			var $countSpan = $('#opti-behavior-preview-count');
+			$btn.prop('disabled', true).find('.btn-text').text(opti_behaviorSettings.strings.previewing || 'Checking...');
+
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_smart_cleanup_preview',
+					nonce: opti_behaviorSettings.smartCleanupNonce,
+					conditions: collectConditions()
+				},
+				success: function(response) {
+					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.preview || 'Preview');
+					if (response.success) {
+						$countSpan.text('(' + response.data.count + ' sessions)').show();
+						$smartDeleteBtn.prop('disabled', response.data.count === 0);
+					} else {
+						alert(response.data ? response.data.message : 'Error');
+					}
+				},
+				error: function() {
+					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.preview || 'Preview');
+					alert('AJAX error');
+				}
+			});
+		});
+
+		// ---- Smart Cleanup Delete ----
+		$smartDeleteBtn.on('click', function() {
+			$('#opti-behavior-smart-preview-summary').text(
+				$('#opti-behavior-preview-count').text()
+			);
+			$('#opti-behavior-smart-confirm').show();
+			$('#opti-behavior-smart-progress').hide();
+			$('#opti-behavior-smart-complete').hide();
+			$smartModal.fadeIn(200);
+			if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+		});
+
+		// Smart modal close
+		$smartModal.on('click', '.opti-behavior-modal-close, .opti-behavior-modal-cancel, .opti-behavior-modal-overlay', function(e) {
+			if ($(e.target).is('.opti-behavior-modal-overlay, .opti-behavior-modal-close, .opti-behavior-modal-cancel')) {
+				$smartModal.fadeOut(200);
+			}
+		});
+		$smartModal.on('click', '.opti-behavior-modal-done', function() { location.reload(); });
+
+		// Confirm smart cleanup
+		$('#opti-behavior-confirm-smart-cleanup-btn').on('click', function() {
+			$('#opti-behavior-smart-confirm').hide();
+			$('#opti-behavior-smart-progress').show();
+			$('#opti-behavior-smart-progress-bar').css('width', '0%');
+			$('#opti-behavior-smart-percent').text('0%');
+			$('#opti-behavior-smart-status').text('Initializing...');
+			processSmartCleanupStep(0);
+		});
+
+		function processSmartCleanupStep(step) {
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_smart_cleanup_execute',
+					nonce: opti_behaviorSettings.smartCleanupNonce,
+					conditions: collectConditions(),
+					step: step
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'processing') {
+							$('#opti-behavior-smart-progress-bar').css('width', response.data.progress + '%');
+							$('#opti-behavior-smart-percent').text(response.data.progress + '%');
+							$('#opti-behavior-smart-status').text(response.data.message);
+							processSmartCleanupStep(response.data.step);
+						} else if (response.data.status === 'completed') {
+							$('#opti-behavior-smart-progress-bar').css('width', '100%');
+							$('#opti-behavior-smart-percent').text('100%');
+							setTimeout(function() {
+								$('#opti-behavior-smart-progress').hide();
+								$('#opti-behavior-smart-complete').show();
+								$('#opti-behavior-smart-result').text(
+									(response.data.deleted || 0) + ' sessions deleted successfully.'
+								);
+								if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+							}, 500);
+						}
+					} else {
+						$smartModal.fadeOut(200);
+						alert(response.data ? response.data.message : 'Error');
+					}
+				},
+				error: function(xhr, status, error) {
+					$smartModal.fadeOut(200);
+					alert('AJAX error: ' + error);
+				}
+			});
+		}
+
+		// ---- Bot Cleanup ----
+		$botCleanupBtn.on('click', function() {
+			$('#opti-behavior-bot-confirm').show();
+			$('#opti-behavior-bot-progress').hide();
+			$('#opti-behavior-bot-complete').hide();
+			$botModal.fadeIn(200);
+			if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+		});
+
+		// Bot modal close
+		$botModal.on('click', '.opti-behavior-modal-close, .opti-behavior-modal-cancel, .opti-behavior-modal-overlay', function(e) {
+			if ($(e.target).is('.opti-behavior-modal-overlay, .opti-behavior-modal-close, .opti-behavior-modal-cancel')) {
+				$botModal.fadeOut(200);
+			}
+		});
+		$botModal.on('click', '.opti-behavior-modal-done', function() { location.reload(); });
+
+		// Confirm bot cleanup
+		$('#opti-behavior-confirm-bot-cleanup-btn').on('click', function() {
+			$('#opti-behavior-bot-confirm').hide();
+			$('#opti-behavior-bot-progress').show();
+			$('#opti-behavior-bot-progress-bar').css('width', '0%');
+			$('#opti-behavior-bot-percent').text('0%');
+			$('#opti-behavior-bot-status').text('Initializing...');
+			processBotCleanupStep(0);
+		});
+
+		function processBotCleanupStep(step) {
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_bot_cleanup',
+					nonce: opti_behaviorSettings.smartCleanupNonce,
+					step: step
+				},
+				success: function(response) {
+					if (response.success) {
+						if (response.data.status === 'processing') {
+							$('#opti-behavior-bot-progress-bar').css('width', response.data.progress + '%');
+							$('#opti-behavior-bot-percent').text(response.data.progress + '%');
+							$('#opti-behavior-bot-status').text(response.data.message);
+							processBotCleanupStep(response.data.step);
+						} else if (response.data.status === 'completed') {
+							$('#opti-behavior-bot-progress-bar').css('width', '100%');
+							$('#opti-behavior-bot-percent').text('100%');
+							setTimeout(function() {
+								$('#opti-behavior-bot-progress').hide();
+								$('#opti-behavior-bot-complete').show();
+								$('#opti-behavior-bot-result').text(
+									(response.data.deleted || 0) + ' bot sessions cleaned successfully.'
+								);
+								if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+							}, 500);
+						}
+					} else {
+						$botModal.fadeOut(200);
+						alert(response.data ? response.data.message : 'Error');
+					}
+				},
+				error: function(xhr, status, error) {
+					$botModal.fadeOut(200);
+					alert('AJAX error: ' + error);
+				}
+			});
+		}
+
+		// ---- Save Schedule ----
+		$saveScheduleBtn.on('click', function() {
+			var $btn = $(this);
+			$btn.prop('disabled', true).text(opti_behaviorSettings.strings.saving || 'Saving...');
+
+			var settings = {
+				enabled: $('#sc-auto-enabled').is(':checked'),
+				frequency: $('#sc-auto-frequency').val(),
+				conditions: collectConditions(),
+				delete_orphaned_visitors: $('#sc-delete-orphans').is(':checked')
+			};
+
+			$.ajax({
+				url: opti_behaviorSettings.ajaxUrl || ajaxurl,
+				type: 'POST',
+				data: {
+					action: 'optibehavior_save_auto_cleanup',
+					nonce: opti_behaviorSettings.smartCleanupNonce,
+					settings: settings
+				},
+				success: function(response) {
+					$btn.prop('disabled', false).html('<span class="btn-icon"><i data-lucide="save"></i></span> ' + (opti_behaviorSettings.strings.saveSchedule || 'Save Schedule'));
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+					if (response.success) {
+						// Show a brief success notification
+						var $notice = $('<div class="notice notice-success is-dismissible" style="position:fixed;top:40px;right:20px;z-index:99999;padding:10px 15px;"><p>' + response.data.message + '</p></div>');
+						$('body').append($notice);
+						setTimeout(function() { $notice.fadeOut(300, function() { $(this).remove(); }); }, 3000);
+					} else {
+						alert(response.data ? response.data.message : 'Error saving settings');
+					}
+				},
+				error: function() {
+					$btn.prop('disabled', false).html('<span class="btn-icon"><i data-lucide="save"></i></span> ' + (opti_behaviorSettings.strings.saveSchedule || 'Save Schedule'));
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+					alert('AJAX error');
+				}
+			});
+		});
+
+		// Danger Zone sub-tabs
+		$('.danger-zone-tab').on('click', function() {
+			var tab = $(this).data('danger-tab');
+			$('.danger-zone-tab').removeClass('active');
+			$(this).addClass('active');
+			$('.danger-tab-panel').removeClass('active');
+			$('.danger-tab-panel[data-danger-tab="' + tab + '"]').addClass('active');
+			if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+		});
+
 	});
 })();
 

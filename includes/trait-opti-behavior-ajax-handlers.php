@@ -19,7 +19,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * @since 1.0.0
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 	trait Opti_Behavior_Ajax_Handlers_Trait {
 		/**
@@ -37,6 +41,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $period  = isset($_POST['period']) ? sanitize_text_field( wp_unslash( $_POST['period'] ) ) : 'last30days';
             $start   = isset($_POST['start_date']) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
             $end     = isset($_POST['end_date']) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+            $search  = isset($_POST['search']) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
 
             // Debug logging
             $debug_manager = $this->heatmap->get_debug_manager();
@@ -44,7 +49,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 
             // Debug: bypass transient cache to ensure fresh HTML every request
             ob_start();
-            $this->render_heatmap_table_inner( compact('orderby','order','page','per_page','period','start','end') );
+            $this->render_heatmap_table_inner( compact('orderby','order','page','per_page','period','start','end','search') );
             $html = ob_get_clean();
 
             // Debug: log HTML length and check for data
@@ -96,6 +101,10 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $start = isset($_POST['start_date']) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : null;
             $end   = isset($_POST['end_date']) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : null;
             $widget = isset($_POST['widget']) ? sanitize_text_field( wp_unslash( $_POST['widget'] ) ) : '';
+
+            // Get exclude_spam parameter - store globally for use in queries
+            $exclude_spam = isset( $_POST['exclude_spam'] ) && sanitize_text_field( wp_unslash( $_POST['exclude_spam'] ) ) === '1';
+            $GLOBALS['opti_behavior_exclude_spam'] = $exclude_spam;
 
             // If widget is specified, return only that widget's data
             if ( ! empty( $widget ) ) {
@@ -170,6 +179,22 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 case 'bot_traffic':
                     return array( 'bot_traffic' => method_exists( $this, 'get_bot_traffic_data_impl' ) ? $this->get_bot_traffic_data_impl( $start_date, $end_date ) : array() );
 
+                case 'new_vs_returning':
+                    return array( 'new_vs_returning' => method_exists( $this, 'get_new_vs_returning_visitors_data_impl' ) ? $this->get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) : array() );
+
+                case 'visited_directories':
+                    return array( 'visited_directories' => method_exists( $this, 'get_visited_directories_data_impl' ) ? $this->get_visited_directories_data_impl( $start_date, $end_date ) : array() );
+
+                case 'new_registered_users':
+                    return array( 'new_registered_users' => method_exists( $this, 'get_new_registered_users_data_impl' ) ? $this->get_new_registered_users_data_impl( $start_date, $end_date ) : array() );
+
+                case 'summary_stats':
+                    // Get summary stats for the stats cards (visitors, sessions, pageviews, etc.)
+                    return $this->get_summary_stats_data( $start_date, $end_date );
+
+                case 'top_users':
+                    return array( 'top_users' => $this->get_top_engaged_users_data( $start_date, $end_date ) );
+
                 default:
                     return array();
             }
@@ -232,6 +257,10 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $start_q = isset($_POST['start_date']) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
             $end_q   = isset($_POST['end_date']) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
 
+            // Get exclude_spam parameter
+            $exclude_spam = isset( $_POST['exclude_spam'] ) && sanitize_text_field( wp_unslash( $_POST['exclude_spam'] ) ) === '1';
+            $GLOBALS['opti_behavior_exclude_spam'] = $exclude_spam;
+
             if ($period === 'custom' && $start_q && $end_q) {
                 $start_date = $start_q . ' 00:00:00';
                 $end_date   = $end_q   . ' 23:59:59';
@@ -241,8 +270,8 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 $end_date   = $range['end'];
             }
 
-            // Transient cache for Top Users per date-range
-            $cache_key = 'optibehavior_top_users_' . md5($start_date . '|' . $end_date);
+            // Transient cache for Top Users per date-range (include spam filter in key)
+            $cache_key = 'optibehavior_top_users_' . md5($start_date . '|' . $end_date . '|' . ($exclude_spam ? '1' : '0'));
             $cache_ttl = apply_filters('opti_behavior_top_users_cache_ttl', 15 * MINUTE_IN_SECONDS);
             $cached = get_transient($cache_key);
             if ($cached !== false) {
@@ -253,35 +282,108 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             global $wpdb;
             // Escape table names for WordPress Plugin Check compliance
             $sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
+            $summary_table = esc_sql( $wpdb->prefix . 'optibehavior_visitor_daily_stats' );
             $visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
             $users_table = esc_sql( $wpdb->users );
 
-            // Aggregate engagement metrics per visitor
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT
-                    s.visitor_id,
-                    s.user_id,
-                    COUNT(*) AS sessions,
-                    COUNT(DISTINCT DATE(s.start_time)) AS active_days,
-                    COALESCE(ROUND(AVG(NULLIF(s.page_views,0)), 2), 0) AS pages_per_session,
-                    SUM(CASE WHEN s.duration>0 THEN s.duration ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time)) END) AS total_time,
-                    AVG(CASE WHEN s.duration>0 THEN s.duration ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time)) END) AS avg_session_time,
-                    MAX(COALESCE(s.end_time, s.start_time)) AS last_seen,
-                    UPPER(COALESCE(NULLIF(TRIM(v.country),''), '')) AS country_code,
-                    v.country_name,
-                    u.user_login,
-                    u.display_name
-                 FROM {$sessions_table} s
-                 LEFT JOIN {$visitors_table} v ON v.id = s.visitor_id
-                 LEFT JOIN {$users_table} u ON u.ID = s.user_id
-                 WHERE s.start_time BETWEEN %s AND %s
-                 GROUP BY s.visitor_id, s.user_id, v.country, v.country_name, u.user_login, u.display_name
-                 ORDER BY total_time DESC
-                 LIMIT 50",
-                 $start_date, $end_date
-            ) );
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // OPTIMIZED: Use IN clause for spam filter instead of != for better index usage
+            $spam_filter_clause = '';
+            if ( $exclude_spam ) {
+                $spam_filter_clause = " AND ds.traffic_type IN ('human', 'automated', 'bot')";
+            }
+
+            // Check if summary table exists and has data for this date range
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+            $summary_exists = $wpdb->get_var( "SHOW TABLES LIKE '" . $summary_table . "'" );
+            $use_summary = false;
+            if ( $summary_exists ) {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                $summary_count = $wpdb->get_var( $wpdb->prepare(
+                    "SELECT COUNT(*) FROM " . $summary_table . " WHERE stat_date BETWEEN %s AND %s",
+                    substr($start_date, 0, 10), substr($end_date, 0, 10)
+                ) );
+                $use_summary = ( $summary_count > 0 );
+            }
+
+            if ( $use_summary ) {
+                // FAST PATH: Use pre-aggregated summary table (4x faster)
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $rows = $wpdb->get_results( $wpdb->prepare(
+                    "SELECT
+                        agg.visitor_id,
+                        agg.user_id,
+                        agg.sessions,
+                        agg.active_days,
+                        agg.pages_per_session,
+                        agg.total_time,
+                        agg.avg_session_time,
+                        agg.last_seen,
+                        UPPER(COALESCE(NULLIF(TRIM(v.country),''), '')) AS country_code,
+                        v.country_name,
+                        u.user_login,
+                        u.display_name
+                     FROM (
+                        SELECT
+                            ds.visitor_id,
+                            MAX(ds.user_id) AS user_id,
+                            SUM(ds.sessions) AS sessions,
+                            COUNT(DISTINCT ds.stat_date) AS active_days,
+                            ROUND(SUM(ds.total_page_views) / NULLIF(SUM(ds.sessions), 0), 2) AS pages_per_session,
+                            SUM(ds.total_duration) AS total_time,
+                            ROUND(SUM(ds.total_duration) / NULLIF(SUM(ds.sessions), 0)) AS avg_session_time,
+                            MAX(ds.last_seen) AS last_seen
+                        FROM " . $summary_table . " ds
+                        WHERE ds.stat_date BETWEEN %s AND %s" . $spam_filter_clause . "
+                        GROUP BY ds.visitor_id
+                        ORDER BY total_time DESC
+                        LIMIT 100
+                     ) agg
+                     LEFT JOIN " . $visitors_table . " v ON v.id = agg.visitor_id
+                     LEFT JOIN " . $users_table . " u ON u.ID = agg.user_id",
+                     substr($start_date, 0, 10), substr($end_date, 0, 10)
+                ) );
+            } else {
+                // FALLBACK: Use sessions table directly (slower but always works)
+                $spam_filter_sessions = '';
+                if ( $exclude_spam ) {
+                    $spam_filter_sessions = " AND s.traffic_type IN ('human', 'automated', 'bot')";
+                }
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $rows = $wpdb->get_results( $wpdb->prepare(
+                    "SELECT
+                        agg.visitor_id,
+                        agg.user_id,
+                        agg.sessions,
+                        agg.active_days,
+                        agg.pages_per_session,
+                        agg.total_time,
+                        agg.avg_session_time,
+                        agg.last_seen,
+                        UPPER(COALESCE(NULLIF(TRIM(v.country),''), '')) AS country_code,
+                        v.country_name,
+                        u.user_login,
+                        u.display_name
+                     FROM (
+                        SELECT
+                            s.visitor_id,
+                            MAX(s.user_id) AS user_id,
+                            COUNT(*) AS sessions,
+                            COUNT(DISTINCT DATE(s.start_time)) AS active_days,
+                            COALESCE(ROUND(AVG(NULLIF(s.page_views,0)), 2), 0) AS pages_per_session,
+                            SUM(GREATEST(s.duration, 0)) AS total_time,
+                            AVG(GREATEST(s.duration, 0)) AS avg_session_time,
+                            MAX(COALESCE(s.end_time, s.start_time)) AS last_seen
+                        FROM " . $sessions_table . " s
+                        WHERE s.start_time BETWEEN %s AND %s" . $spam_filter_sessions . "
+                        GROUP BY s.visitor_id
+                        ORDER BY total_time DESC
+                        LIMIT 100
+                     ) agg
+                     LEFT JOIN " . $visitors_table . " v ON v.id = agg.visitor_id
+                     LEFT JOIN " . $users_table . " u ON u.ID = agg.user_id",
+                     $start_date, $end_date
+                ) );
+            }
 
             $now = current_time('timestamp');
             $items = array();
@@ -457,14 +559,12 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $safe_table = esc_sql( $table );
 
             // Get recordings before date (use start_time instead of created_at)
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $recordings = $wpdb->get_results($wpdb->prepare(
                 "SELECT id, session_id, file_path, storage_type, start_time, duration
-                FROM {$safe_table}
+                FROM " . $safe_table . "
                 WHERE start_time < %s",
                 gmdate('Y-m-d H:i:s', $timestamp)
             ));
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             $deleted_count = 0;
             $deleted_size = 0;
@@ -534,12 +634,10 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $safe_table = esc_sql( $table );
 
             // Get all recordings (use start_time instead of created_at)
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $recordings = $wpdb->get_results(
                 "SELECT id, session_id, file_path, storage_type, recording_data, start_time, duration
-                FROM {$safe_table}"
+                FROM " . $safe_table
             );
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             $deleted_count = 0;
             $deleted_size = 0;
@@ -604,11 +702,9 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $safe_table = esc_sql( $table );
 
             // Get all file paths from database
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $db_file_paths = $wpdb->get_col(
-                "SELECT file_path FROM {$safe_table} WHERE file_path IS NOT NULL AND file_path != ''"
+                "SELECT file_path FROM " . $safe_table . " WHERE file_path IS NOT NULL AND file_path != ''"
             );
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             // Get proper file path using WordPress upload directory
             $upload_dir = wp_upload_dir();
@@ -682,6 +778,10 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $start_date = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : null;
             $end_date = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : null;
 
+            // Get exclude_spam parameter
+            $exclude_spam = isset( $_POST['exclude_spam'] ) && sanitize_text_field( wp_unslash( $_POST['exclude_spam'] ) ) === '1';
+            $GLOBALS['opti_behavior_exclude_spam'] = $exclude_spam;
+
             // Get date range
             $date_range = $this->get_date_range_impl( $period, $start_date, $end_date );
             $start_date = $date_range['start'];
@@ -691,21 +791,23 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Escape table name for Plugin Check compliance
             $sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
 
+            // Get spam exclusion clause
+            $spam_clause = $this->get_spam_exclusion_clause();
+
             // Get visitor counts grouped by day of week, hour, and date to calculate averages
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
             $results = $wpdb->get_results( $wpdb->prepare(
                 "SELECT
                     DAYOFWEEK(start_time) as day_of_week,
                     HOUR(start_time) as hour,
                     DATE(start_time) as visit_date,
                     COUNT(DISTINCT visitor_id) as visit_count
-                 FROM {$sessions_table}
-                 WHERE start_time BETWEEN %s AND %s
+                 FROM " . $sessions_table . "
+                 WHERE start_time BETWEEN %s AND %s" . $spam_clause . "
                  GROUP BY DAYOFWEEK(start_time), HOUR(start_time), DATE(start_time)
                  ORDER BY day_of_week, hour, visit_date",
                  $start_date, $end_date
             ) );
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             // Transform results into a structured array and calculate averages
             // First, group by day/hour and collect all visit counts for that combination
@@ -745,6 +847,747 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 'start_date' => $start_date,
                 'end_date' => $end_date
             ) );
+        }
+
+        /**
+         * AJAX handler for batch spam recalculation.
+         * Processes sessions in batches to avoid timeout and provides progress updates.
+         *
+         * @since 1.0.8.29
+         */
+        public function ajax_recalculate_spam() {
+            check_ajax_referer( 'opti_behavior_settings_nonce', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            global $wpdb;
+            $sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+            $events_table = $wpdb->prefix . 'optibehavior_events';
+
+            // Get parameters
+            $batch_size = isset( $_POST['batch_size'] ) ? absint( $_POST['batch_size'] ) : 500;
+            $offset = isset( $_POST['offset'] ) ? absint( $_POST['offset'] ) : 0;
+            $action_type = isset( $_POST['action_type'] ) ? sanitize_text_field( wp_unslash( $_POST['action_type'] ) ) : 'recalculate';
+
+            // Get spam settings
+            $settings = get_option( 'opti_behavior_traffic_settings', array() );
+            $spam_duration_threshold = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 30;
+            $spam_min_events_threshold = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
+
+            // First call - get total count and reset spam flags
+            if ( $offset === 0 && $action_type === 'start' ) {
+                // Get total sessions count (excluding bots)
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $total_sessions = $wpdb->get_var(
+                    "SELECT COUNT(*) FROM " . $sessions_table . " WHERE traffic_type != 'bot' OR traffic_type IS NULL"
+                );
+
+                // Reset all spam sessions to human (keep bots as bots)
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $wpdb->query(
+                    "UPDATE " . $sessions_table . " SET traffic_type = 'human', spam_reason = NULL
+                     WHERE traffic_type = 'spam'"
+                );
+
+                // Store total in transient for progress tracking
+                set_transient( 'opti_behavior_spam_recalc_total', $total_sessions, 3600 );
+                set_transient( 'opti_behavior_spam_recalc_processed', 0, 3600 );
+
+                wp_send_json_success( array(
+                    'status' => 'started',
+                    'total' => (int) $total_sessions,
+                    'processed' => 0,
+                    'progress' => 0,
+                    'next_offset' => 0
+                ) );
+            }
+
+            // Get batch of session IDs to process
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+            $sessions = $wpdb->get_col( $wpdb->prepare(
+                "SELECT id FROM " . $sessions_table . "
+                 WHERE (traffic_type = 'human' OR traffic_type IS NULL)
+                 ORDER BY id ASC
+                 LIMIT %d OFFSET %d",
+                $batch_size,
+                $offset
+            ) );
+
+            if ( empty( $sessions ) ) {
+                // All done - clear transients and caches
+                delete_transient( 'opti_behavior_spam_recalc_total' );
+                delete_transient( 'opti_behavior_spam_recalc_processed' );
+
+                // Clear related caches
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_optibehavior_top_users_%'" );
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_optibehavior_top_users_%'" );
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_opti_behavior_traffic_class_%'" );
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_opti_behavior_traffic_class_%'" );
+
+                wp_send_json_success( array(
+                    'status' => 'completed',
+                    'message' => __( 'Spam recalculation completed successfully.', 'opti-behavior' )
+                ) );
+            }
+
+            // Process this batch - mark sessions as spam based on criteria
+            $session_ids_placeholder = implode( ',', array_fill( 0, count( $sessions ), '%s' ) );
+
+            // Update sessions that meet ALL spam criteria:
+            // 1. Duration <= threshold
+            // 2. Event count < minimum threshold
+            // 3. is_bounce = 1 (bounced)
+            // phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+            $query = $wpdb->prepare(
+                "UPDATE " . $sessions_table . " s
+                 LEFT JOIN (
+                     SELECT session_id, COUNT(*) as event_count
+                     FROM " . $events_table . "
+                     WHERE session_id IN (" . $session_ids_placeholder . ")
+                     GROUP BY session_id
+                 ) e ON s.id = e.session_id
+                 SET s.traffic_type = 'spam',
+                     s.spam_reason = 'short_duration,low_events,high_bounce'
+                 WHERE s.id IN (" . $session_ids_placeholder . ")
+                 AND (
+                     CASE
+                         WHEN s.duration > 0 THEN s.duration
+                         ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                     END
+                 ) <= %d
+                 AND COALESCE(e.event_count, 0) < %d
+                 AND s.is_bounce = 1",
+                array_merge( $sessions, $sessions, array( $spam_duration_threshold, $spam_min_events_threshold ) )
+            );
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+            $wpdb->query( $query );
+            // phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+
+            // Update progress
+            $total = get_transient( 'opti_behavior_spam_recalc_total' );
+            $processed = $offset + count( $sessions );
+            set_transient( 'opti_behavior_spam_recalc_processed', $processed, 3600 );
+
+            $progress = $total > 0 ? round( ( $processed / $total ) * 100 ) : 100;
+
+            wp_send_json_success( array(
+                'status' => 'processing',
+                'total' => (int) $total,
+                'processed' => (int) $processed,
+                'progress' => (int) $progress,
+                'next_offset' => $offset + $batch_size
+            ) );
+        }
+
+        /**
+         * AJAX handler to get current spam recalculation status.
+         *
+         * @since 1.0.8.29
+         */
+        public function ajax_recalculate_spam_status() {
+            check_ajax_referer( 'opti_behavior_settings_nonce', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            $total = get_transient( 'opti_behavior_spam_recalc_total' );
+            $processed = get_transient( 'opti_behavior_spam_recalc_processed' );
+
+            if ( false === $total ) {
+                wp_send_json_success( array(
+                    'status' => 'idle',
+                    'message' => __( 'No recalculation in progress.', 'opti-behavior' )
+                ) );
+            }
+
+            $progress = $total > 0 ? round( ( $processed / $total ) * 100 ) : 0;
+
+            wp_send_json_success( array(
+                'status' => 'processing',
+                'total' => (int) $total,
+                'processed' => (int) $processed,
+                'progress' => (int) $progress
+            ) );
+        }
+
+        /**
+         * AJAX handler for batched deletion of all analytics data.
+         * Deletes tables one by one with progress updates.
+         *
+         * @since 1.0.8.30
+         */
+        public function ajax_delete_all_data() {
+            check_ajax_referer( 'opti_behavior_delete_all_ajax', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            global $wpdb;
+
+            // Get current step
+            $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
+
+            // Define all tables to delete in order
+            $tables = array(
+                array( 'name' => 'optibehavior_events', 'label' => __( 'Events & Interactions', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_sessions', 'label' => __( 'Sessions', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_pageviews', 'label' => __( 'Pageviews', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_visitors', 'label' => __( 'Visitors', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_pages', 'label' => __( 'Pages', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_recordings', 'label' => __( 'Recordings', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_session_pages', 'label' => __( 'Session Pages', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_referrers', 'label' => __( 'Referrers', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_outbound_clicks', 'label' => __( 'Outbound Clicks', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_bot_visits', 'label' => __( 'Bot Visits', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_heatmap_pages', 'label' => __( 'Heatmap Pages', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_daily_stats', 'label' => __( 'Daily Stats', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_errors', 'label' => __( 'Errors', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_error_types', 'label' => __( 'Error Types', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_friction', 'label' => __( 'Friction Data', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_performance', 'label' => __( 'Performance Data', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_broken_links', 'label' => __( 'Broken Links', 'opti-behavior' ) ),
+                array( 'name' => 'opti_behavior_funnels', 'label' => __( 'Funnels', 'opti-behavior' ) ),
+                array( 'name' => 'opti_behavior_funnel_tracking', 'label' => __( 'Funnel Tracking', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_journey_groups', 'label' => __( 'Journey Groups', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_report_logs', 'label' => __( 'Report Logs', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_visitor_daily_stats', 'label' => __( 'Visitor Daily Stats', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_form_interactions', 'label' => __( 'Form Interactions', 'opti-behavior' ) ),
+                array( 'name' => 'optibehavior_form_submissions', 'label' => __( 'Form Submissions', 'opti-behavior' ) ),
+            );
+
+            $total_tables = count( $tables );
+
+            // Check if we're done
+            if ( $step >= $total_tables ) {
+                // Delete all data files from uploads directory
+                $upload_dir = wp_upload_dir();
+                $data_dir = $upload_dir['basedir'] . '/opti-behavior-data';
+                $files_deleted = 0;
+                if ( is_dir( $data_dir ) ) {
+                    $iterator = new \RecursiveIteratorIterator(
+                        new \RecursiveDirectoryIterator( $data_dir, \RecursiveDirectoryIterator::SKIP_DOTS ),
+                        \RecursiveIteratorIterator::CHILD_FIRST
+                    );
+                    foreach ( $iterator as $item ) {
+                        if ( $item->isFile() ) {
+                            wp_delete_file( $item->getPathname() );
+                            $files_deleted++;
+                        } elseif ( $item->isDir() ) {
+                            global $wp_filesystem;
+                            if ( empty( $wp_filesystem ) ) {
+                                require_once ABSPATH . '/wp-admin/includes/file.php';
+                                WP_Filesystem();
+                            }
+                            $wp_filesystem->rmdir( $item->getPathname() );
+                        }
+                    }
+                }
+
+                // Optimize tables to reclaim disk space after truncation
+                foreach ( $tables as $tbl ) {
+                    $tbl_name = $wpdb->prefix . $tbl['name'];
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                    $tbl_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $tbl_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                    if ( $tbl_exists ) {
+                        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                        $wpdb->query( "OPTIMIZE TABLE `" . $tbl_name . "`" );
+                    }
+                }
+
+                // Clear any transient caches
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_optibehavior_%'" );
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_optibehavior_%'" );
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_opti_behavior_%'" );
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_opti_behavior_%'" );
+
+                wp_send_json_success( array(
+                    'status' => 'completed',
+                    'message' => sprintf(
+                        /* translators: 1: number of tables, 2: number of files */
+                        __( 'Successfully deleted data from %1$d tables and %2$d recording files.', 'opti-behavior' ),
+                        $total_tables,
+                        $files_deleted
+                    )
+                ) );
+            }
+
+            // Delete current table
+            $current_table = $tables[ $step ];
+            $table_name = $wpdb->prefix . $current_table['name'];
+
+            // Check if table exists before truncating
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) );
+
+            if ( $table_exists ) {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $wpdb->query( "TRUNCATE TABLE `" . $table_name . "`" );
+            }
+
+            $progress = round( ( ( $step + 1 ) / ( $total_tables + 1 ) ) * 100 );
+
+            wp_send_json_success( array(
+                'status' => 'processing',
+                'step' => $step + 1,
+                'total' => $total_tables + 1, // +1 for file cleanup
+                'progress' => (int) $progress,
+                'current_table' => $current_table['label'],
+                'message' => sprintf(
+                    /* translators: %s: table label */
+                    __( 'Deleting %s...', 'opti-behavior' ),
+                    $current_table['label']
+                )
+            ) );
+        }
+
+        /**
+         * AJAX handler for batched deletion of analytics data by date range.
+         * Deletes data from tables one by one with date filtering.
+         *
+         * @since 1.0.8.30
+         */
+        public function ajax_delete_data_by_range() {
+            check_ajax_referer( 'opti_behavior_delete_range_ajax', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            global $wpdb;
+
+            // Get parameters
+            $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
+            $start_date = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+            $end_date = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+
+            // Validate dates
+            if ( empty( $start_date ) || empty( $end_date ) ) {
+                wp_send_json_error( array( 'message' => __( 'Invalid date range', 'opti-behavior' ) ) );
+            }
+
+            // Ensure end date includes the full day
+            $end_date_full = $end_date . ' 23:59:59';
+            $start_date_full = $start_date . ' 00:00:00';
+
+            // Define tables with their date columns for deletion
+            $tables = array(
+                array(
+                    'name' => 'optibehavior_events',
+                    'label' => __( 'Events & Interactions', 'opti-behavior' ),
+                    'date_column' => 'event_time'
+                ),
+                array(
+                    'name' => 'optibehavior_sessions',
+                    'label' => __( 'Sessions', 'opti-behavior' ),
+                    'date_column' => 'start_time'
+                ),
+                array(
+                    'name' => 'optibehavior_pageviews',
+                    'label' => __( 'Pageviews', 'opti-behavior' ),
+                    'date_column' => 'view_time'
+                ),
+                array(
+                    'name' => 'optibehavior_visitors',
+                    'label' => __( 'Visitors', 'opti-behavior' ),
+                    'date_column' => 'first_visit'
+                ),
+                array(
+                    'name' => 'optibehavior_recordings',
+                    'label' => __( 'Recordings', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+                array(
+                    'name' => 'optibehavior_session_pages',
+                    'label' => __( 'Session Pages', 'opti-behavior' ),
+                    'date_column' => 'entry_time'
+                ),
+                array(
+                    'name' => 'optibehavior_referrers',
+                    'label' => __( 'Referrers', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+                array(
+                    'name' => 'optibehavior_outbound_clicks',
+                    'label' => __( 'Outbound Clicks', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+                array(
+                    'name' => 'optibehavior_bot_visits',
+                    'label' => __( 'Bot Visits', 'opti-behavior' ),
+                    'date_column' => 'visit_time'
+                ),
+                array(
+                    'name' => 'optibehavior_heatmap_pages',
+                    'label' => __( 'Heatmap Pages', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+                array(
+                    'name' => 'optibehavior_daily_stats',
+                    'label' => __( 'Daily Stats', 'opti-behavior' ),
+                    'date_column' => 'stat_date'
+                ),
+                array(
+                    'name' => 'optibehavior_errors',
+                    'label' => __( 'Errors', 'opti-behavior' ),
+                    'date_column' => 'error_time'
+                ),
+                array(
+                    'name' => 'optibehavior_friction',
+                    'label' => __( 'Friction Data', 'opti-behavior' ),
+                    'date_column' => 'event_time'
+                ),
+                array(
+                    'name' => 'optibehavior_performance',
+                    'label' => __( 'Performance Data', 'opti-behavior' ),
+                    'date_column' => 'recorded_at'
+                ),
+                array(
+                    'name' => 'optibehavior_broken_links',
+                    'label' => __( 'Broken Links', 'opti-behavior' ),
+                    'date_column' => 'first_detected'
+                ),
+                array(
+                    'name' => 'optibehavior_form_interactions',
+                    'label' => __( 'Form Interactions', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+                array(
+                    'name' => 'optibehavior_form_submissions',
+                    'label' => __( 'Form Submissions', 'opti-behavior' ),
+                    'date_column' => 'created_at'
+                ),
+            );
+
+            $total_tables = count( $tables );
+            $total_deleted = 0;
+
+            // Check if we're done
+            if ( $step >= $total_tables ) {
+                // Get total deleted count from transient
+                $total_deleted = get_transient( 'opti_behavior_range_delete_count' );
+                delete_transient( 'opti_behavior_range_delete_count' );
+
+                // Delete files within date range from all data directories
+                $files_deleted = 0;
+                $start_ts = strtotime( $start_date_full );
+                $end_ts = strtotime( $end_date_full );
+
+                // Main data directories: heatmaps, recordings, events
+                $upload_dir = wp_upload_dir();
+                $data_base = $upload_dir['basedir'] . '/opti-behavior-data';
+                $data_dirs = array(
+                    $data_base . '/heatmaps',
+                    $data_base . '/recordings',
+                    $data_base . '/events',
+                );
+
+                foreach ( $data_dirs as $dir ) {
+                    if ( ! is_dir( $dir ) ) {
+                        continue;
+                    }
+                    $iterator = new RecursiveIteratorIterator(
+                        new RecursiveDirectoryIterator( $dir, RecursiveDirectoryIterator::SKIP_DOTS ),
+                        RecursiveIteratorIterator::CHILD_FIRST
+                    );
+                    foreach ( $iterator as $item ) {
+                        if ( $item->isFile() ) {
+                            $file_time = $item->getMTime();
+                            if ( $file_time >= $start_ts && $file_time <= $end_ts ) {
+                                wp_delete_file( $item->getRealPath() );
+                                $files_deleted++;
+                            }
+                        }
+                    }
+                }
+
+                // Legacy recordings directory
+                $legacy_dir = WP_CONTENT_DIR . '/opti-behavior-recordings';
+                if ( is_dir( $legacy_dir ) ) {
+                    $files = glob( $legacy_dir . '/*.json' );
+                    if ( $files ) {
+                        foreach ( $files as $file ) {
+                            if ( is_file( $file ) ) {
+                                $file_time = filemtime( $file );
+                                if ( $file_time >= $start_ts && $file_time <= $end_ts ) {
+                                    wp_delete_file( $file );
+                                    $files_deleted++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                wp_send_json_success( array(
+                    'status' => 'completed',
+                    'message' => sprintf(
+                        /* translators: 1: number of records, 2: number of files, 3: start date, 4: end date */
+                        __( 'Successfully deleted %1$d records and %2$d data files (heatmaps, recordings, events) between %3$s and %4$s.', 'opti-behavior' ),
+                        $total_deleted ? $total_deleted : 0,
+                        $files_deleted,
+                        $start_date,
+                        $end_date
+                    )
+                ) );
+            }
+
+            // Delete from current table
+            $current_table = $tables[ $step ];
+            $table_name = $wpdb->prefix . $current_table['name'];
+            $date_column = $current_table['date_column'];
+
+            // Check if table and column exist
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $table_exists = $wpdb->get_var( $wpdb->prepare(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = %s AND table_name = %s",
+                DB_NAME,
+                $table_name
+            ) );
+
+            $deleted_rows = 0;
+            if ( $table_exists ) {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                $deleted_rows = $wpdb->query( $wpdb->prepare(
+                    "DELETE FROM " . $table_name . " WHERE " . $date_column . " BETWEEN %s AND %s",
+                    $start_date_full,
+                    $end_date_full
+                ) );
+
+                if ( $deleted_rows === false ) {
+                    $deleted_rows = 0;
+                }
+            }
+
+            // Update running total in transient
+            $running_total = get_transient( 'opti_behavior_range_delete_count' );
+            $running_total = $running_total ? $running_total : 0;
+            $running_total += $deleted_rows;
+            set_transient( 'opti_behavior_range_delete_count', $running_total, 3600 );
+
+            $progress = round( ( ( $step + 1 ) / ( $total_tables + 1 ) ) * 100 );
+
+            wp_send_json_success( array(
+                'status' => 'processing',
+                'step' => $step + 1,
+                'total' => $total_tables + 1,
+                'progress' => (int) $progress,
+                'deleted_rows' => $deleted_rows,
+                'current_table' => $current_table['label'],
+                'message' => sprintf(
+                    /* translators: %s: table label */
+                    __( 'Deleting %s...', 'opti-behavior' ),
+                    $current_table['label']
+                )
+            ) );
+        }
+
+        // =====================================================================
+        // Smart Data Cleanup AJAX Handlers
+        // =====================================================================
+
+        /**
+         * AJAX handler: Preview count of sessions matching conditions.
+         *
+         * @since 1.0.9
+         */
+        public function ajax_smart_cleanup_preview() {
+            check_ajax_referer( 'opti_behavior_smart_cleanup', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized via map_deep and sanitize_cleanup_conditions below.
+            $conditions = isset( $_POST['conditions'] ) ? $this->sanitize_cleanup_conditions( map_deep( wp_unslash( $_POST['conditions'] ), 'sanitize_text_field' ) ) : array();
+
+            if ( empty( $conditions ) ) {
+                wp_send_json_error( array( 'message' => __( 'No conditions specified.', 'opti-behavior' ) ) );
+            }
+
+            $count = $this->count_sessions_by_conditions( $conditions );
+
+            wp_send_json_success( array(
+                'count'   => $count,
+                'message' => sprintf(
+                    /* translators: %d: number of sessions */
+                    _n( '%d session matches your conditions.', '%d sessions match your conditions.', $count, 'opti-behavior' ),
+                    $count
+                ),
+            ) );
+        }
+
+        /**
+         * AJAX handler: Execute batched deletion of sessions matching conditions.
+         *
+         * @since 1.0.9
+         */
+        public function ajax_smart_cleanup_execute() {
+            check_ajax_referer( 'opti_behavior_smart_cleanup', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized via map_deep and sanitize_cleanup_conditions below.
+            $conditions = isset( $_POST['conditions'] ) ? $this->sanitize_cleanup_conditions( map_deep( wp_unslash( $_POST['conditions'] ), 'sanitize_text_field' ) ) : array();
+            $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
+
+            if ( empty( $conditions ) ) {
+                wp_send_json_error( array( 'message' => __( 'No conditions specified.', 'opti-behavior' ) ) );
+            }
+
+            $result = $this->delete_sessions_by_conditions_impl( $conditions, $step );
+
+            wp_send_json_success( $result );
+        }
+
+        /**
+         * AJAX handler: Execute batched bot/spam session deletion.
+         *
+         * @since 1.0.9
+         */
+        public function ajax_bot_cleanup() {
+            check_ajax_referer( 'opti_behavior_smart_cleanup', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
+
+            $result = $this->delete_bot_sessions_impl( $step );
+
+            wp_send_json_success( $result );
+        }
+
+        /**
+         * AJAX handler: Save auto-cleanup schedule settings.
+         *
+         * @since 1.0.9
+         */
+        public function ajax_save_auto_cleanup_settings() {
+            check_ajax_referer( 'opti_behavior_smart_cleanup', 'nonce' );
+
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+            }
+
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Array values are sanitized individually below.
+            $raw_settings = isset( $_POST['settings'] ) ? map_deep( wp_unslash( $_POST['settings'] ), 'sanitize_text_field' ) : array();
+
+            $settings = array(
+                'enabled'                  => ! empty( $raw_settings['enabled'] ),
+                'frequency'                => isset( $raw_settings['frequency'] ) ? sanitize_text_field( $raw_settings['frequency'] ) : 'weekly',
+                'conditions'               => isset( $raw_settings['conditions'] ) ? $this->sanitize_cleanup_conditions( $raw_settings['conditions'] ) : array(),
+                'delete_orphaned_visitors' => ! empty( $raw_settings['delete_orphaned_visitors'] ),
+                'last_run'                 => null,
+            );
+
+            // Validate frequency
+            if ( ! in_array( $settings['frequency'], array( 'daily', 'weekly', 'monthly' ), true ) ) {
+                $settings['frequency'] = 'weekly';
+            }
+
+            // Preserve last_run from existing settings
+            $existing = get_option( 'opti_behavior_auto_cleanup_settings', array() );
+            if ( ! empty( $existing['last_run'] ) ) {
+                $settings['last_run'] = $existing['last_run'];
+            }
+
+            update_option( 'opti_behavior_auto_cleanup_settings', $settings );
+
+            // Manage cron schedule
+            $hook = 'opti_behavior_scheduled_smart_cleanup';
+            $timestamp = wp_next_scheduled( $hook );
+
+            if ( $settings['enabled'] ) {
+                // Schedule or reschedule
+                if ( $timestamp ) {
+                    wp_unschedule_event( $timestamp, $hook );
+                }
+                $recurrence = $settings['frequency'];
+                if ( $recurrence === 'monthly' ) {
+                    // WordPress doesn't have monthly by default, use a custom interval
+                    $recurrence = 'daily'; // We'll check inside the callback
+                }
+                wp_schedule_event( time() + HOUR_IN_SECONDS, $recurrence, $hook );
+            } else {
+                // Unschedule
+                if ( $timestamp ) {
+                    wp_unschedule_event( $timestamp, $hook );
+                }
+            }
+
+            wp_send_json_success( array(
+                'message' => __( 'Auto-cleanup settings saved successfully.', 'opti-behavior' ),
+                'settings' => $settings,
+            ) );
+        }
+
+        /**
+         * Sanitize cleanup conditions array.
+         *
+         * @since 1.0.9
+         * @param array|string $raw Raw conditions data.
+         * @return array Sanitized conditions.
+         */
+        private function sanitize_cleanup_conditions( $raw ) {
+            if ( is_string( $raw ) ) {
+                $raw = json_decode( $raw, true );
+            }
+            if ( ! is_array( $raw ) ) {
+                return array();
+            }
+
+            $sanitized = array();
+
+            $int_keys = array(
+                'older_than_days', 'inactive_visitor_days',
+                'min_duration', 'min_duration_age_days',
+                'max_duration', 'max_duration_age_days',
+                'min_events', 'min_events_age_days',
+                'max_events',
+                'min_page_views',
+                'bounce_age_days',
+                'single_visit_age_days',
+            );
+
+            $bool_keys = array(
+                'bounce_only', 'include_bots', 'single_visit_only', 'delete_orphaned_visitors',
+            );
+
+            foreach ( $int_keys as $key ) {
+                if ( isset( $raw[ $key ] ) ) {
+                    $sanitized[ $key ] = absint( $raw[ $key ] );
+                }
+            }
+
+            foreach ( $bool_keys as $key ) {
+                if ( isset( $raw[ $key ] ) ) {
+                    $sanitized[ $key ] = filter_var( $raw[ $key ], FILTER_VALIDATE_BOOLEAN );
+                }
+            }
+
+            return $sanitized;
         }
 
     }

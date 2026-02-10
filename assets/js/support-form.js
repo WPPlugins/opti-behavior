@@ -64,7 +64,7 @@
 			.catch(function(error) {
 				// Show generic error message
 				showMessage(optiBehaviorSupport.i18n.error, 'error');
-				console.error('Support form error:', error);
+				window.OptiBehaviorDebug.error('Support form error:', 'support-form', error);
 			})
 			.finally(function() {
 				// Re-enable submit button

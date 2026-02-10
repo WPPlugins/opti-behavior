@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior
  * Plugin URI:  https://optiuser.com/
  * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
- * Version:     1.0.8
+ * Version:     1.0.9
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.8' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.8.99' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -138,9 +138,25 @@ if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
 		delete_option( 'opti_behavior_heatmap_debug_settings' );
 		delete_option( 'opti_behavior_heatmap_data_protection' );
 		delete_option( 'opti_behavior_heatmap_last_integrity_check' );
+		delete_option( 'opti_behavior_db_version' );
+		delete_option( 'opti_behavior_db_optimization_status' );
+		delete_option( 'opti_behavior_file_storage_settings' );
+		delete_option( 'opti_behavior_heatmap_migration_status' );
+		delete_option( 'opti_behavior_heatmap_migration_complete' );
+		delete_option( 'opti_behavior_master_secret' );
+		delete_option( 'opti_behavior_auto_cleanup_settings' );
+		delete_option( 'opti_behavior_cleanup_logs' );
+		delete_option( 'opti_behavior_admin_language' );
+		delete_option( 'opti_behavior_traffic_settings' );
+		delete_option( 'opti_behavior_intent_rules' );
+		delete_option( 'opti_behavior_form_analytics_settings' );
 
-		// Clear scheduled cron jobs.
+		// Clear all scheduled cron jobs.
 		wp_clear_scheduled_hook( 'opti_behavior_heatmap_cron_daily' );
+		wp_clear_scheduled_hook( 'opti_behavior_aggregate_daily_stats' );
+		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
+		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
+		wp_clear_scheduled_hook( 'opti_behavior_heatmap_migration_batch' );
 
 		// Drop all database tables.
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_events" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -149,14 +165,84 @@ if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_visitors" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_pageviews" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_recordings" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_session_pages" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_referrers" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_outbound_clicks" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_bot_visits" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_report_schedules" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_report_logs" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_heatmap_pages" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_daily_stats" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_errors" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_error_types" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_friction" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_performance" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_broken_links" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_journey_groups" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}opti_behavior_funnels" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}opti_behavior_funnel_tracking" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_interactions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_submissions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+		// Delete file storage directory (heatmaps, session recordings, events, etc.)
+		$upload_dir = wp_upload_dir();
+		$opti_behavior_data_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
+		if ( file_exists( $opti_behavior_data_dir ) ) {
+			opti_behavior_delete_directory( $opti_behavior_data_dir );
+		}
+
+		// Delete legacy recordings directory.
+		$legacy_dir = WP_CONTENT_DIR . '/opti-behavior-recordings';
+		if ( file_exists( $legacy_dir ) ) {
+			opti_behavior_delete_directory( $legacy_dir );
+		}
+
+		// Clean up transients.
+		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%_transient_opti_behavior_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%_transient_timeout_opti_behavior_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * Recursively delete a directory and all its contents.
+	 *
+	 * @param string $dir Directory path to delete.
+	 * @return bool True on success, false on failure.
+	 */
+	function opti_behavior_delete_directory( $dir ) {
+		if ( ! file_exists( $dir ) ) {
+			return true;
+		}
+
+		if ( ! is_dir( $dir ) ) {
+			wp_delete_file( $dir );
+			return ! file_exists( $dir );
+		}
+
+		foreach ( scandir( $dir ) as $item ) {
+			if ( $item === '.' || $item === '..' ) {
+				continue;
+			}
+
+			if ( ! opti_behavior_delete_directory( $dir . DIRECTORY_SEPARATOR . $item ) ) {
+				return false;
+			}
+		}
+
+		global $wp_filesystem;
+		if ( empty( $wp_filesystem ) ) {
+			require_once ABSPATH . '/wp-admin/includes/file.php';
+			WP_Filesystem();
+		}
+		return $wp_filesystem->rmdir( $dir );
 	}
 }
 
 // Initialize autoloader.
 require_once __DIR__ . '/includes/class-autoloader.php';
 Opti_Behavior_Heatmap_Autoloader::init( __DIR__ );
+
+// Load tooltip helper functions.
+require_once __DIR__ . '/includes/tooltip-helper.php';
 
 // Register plugin hooks.
 register_activation_hook( __FILE__, 'Opti_Behavior_Heatmap_Core::activation' );
@@ -192,11 +278,14 @@ add_filter(
 			'opti-behavior-heatmap-detail',
 			'opti-behavior-settings',
 			'opti-behavior-ai-insights',
+			'opti-behavior-funnels',
 		);
 
-		// Add recordings page if PRO version is active
+		// Add PRO pages if PRO version is active
 		if ( opti_behavior_pro_active() ) {
 			$opti_behavior_pages[] = 'opti-behavior-recordings';
+			$opti_behavior_pages[] = 'opti-behavior-errors';
+			$opti_behavior_pages[] = 'opti-behavior-user-journey';
 		}
 
 		// Check if we're doing an AJAX request for Opti-Behavior
@@ -218,7 +307,7 @@ add_filter(
 		$selected_language = get_option( 'opti_behavior_admin_language', 'en_US' );
 
 		// Whitelist of allowed languages
-		$allowed_languages = array( 'en_US', 'fr_FR' );
+		$allowed_languages = array( 'en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT' );
 
 		// Validate against whitelist
 		if ( ! in_array( $selected_language, $allowed_languages, true ) ) {
@@ -305,6 +394,55 @@ add_action(
 );
 
 /**
+ * Force reload translations BEFORE admin menus are registered.
+ * This must run on admin_menu with priority 1 (before menus at priority 10+).
+ *
+ * @since 2.3.6
+ */
+add_action(
+	'admin_menu',
+	function() {
+		// Get the saved language preference
+		$selected_language = get_option( 'opti_behavior_admin_language', 'en_US' );
+
+		// If English, no need to reload
+		if ( $selected_language === 'en_US' ) {
+			return;
+		}
+
+		// Whitelist of allowed languages
+		$allowed_languages = array( 'en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT' );
+		if ( ! in_array( $selected_language, $allowed_languages, true ) ) {
+			return;
+		}
+
+		// Force reload translations for both domains
+		global $l10n;
+
+		// Reload opti-behavior translations
+		$free_mofile = dirname( __FILE__ ) . '/languages/opti-behavior-' . $selected_language . '.mo';
+		if ( file_exists( $free_mofile ) ) {
+			$mo = new MO();
+			if ( $mo->import_from_file( $free_mofile ) ) {
+				$l10n['opti-behavior'] = $mo;
+			}
+		}
+
+		// Reload opti-behavior-pro translations if PRO is active
+		if ( opti_behavior_pro_active() ) {
+			$pro_mofile = dirname( __FILE__ ) . '/../opti-behavior-pro/languages/opti-behavior-pro-' . $selected_language . '.mo';
+			if ( file_exists( $pro_mofile ) ) {
+				$mo = new MO();
+				if ( $mo->import_from_file( $pro_mofile ) ) {
+					$l10n['opti-behavior-pro'] = $mo;
+				}
+			}
+		}
+	},
+	1 // Run BEFORE menus are registered (priority 10+)
+);
+
+/**
  * Initialize plugin core and performance optimizer.
  *
  * @since 1.0.0
@@ -317,8 +455,12 @@ add_action(
 		// Initialize performance optimizer
 		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-performance-optimizer.php';
 
-		// Initialize license manager
-		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-license-manager.php';
+		// License manager is now in Pro plugin (opti-behavior-pro)
+		// It will be loaded by the Pro plugin if active
+
+		// Manifest manager is now in Pro plugin (opti-behavior-pro)
+		// It will be loaded by the Pro plugin if active
+		// Free plugin has unlimited features - no need for limit checking
 
 		// Initialize file storage
 		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-file-storage.php';
@@ -329,87 +471,34 @@ add_action(
 );
 
 /**
- * Check if Pro version is active.
- *
- * @since 1.0.0
- * @return bool True if Pro version is active, false otherwise.
- */
-function opti_behavior_is_pro() {
-	return apply_filters( 'opti_behavior_is_pro', false );
-}
-
-/**
- * Check if Pro plugin is active.
+ * Check if Pro plugin files are present.
+ * This checks if the Pro plugin code exists, but features are gated by the signed manifest.
  *
  * @since 1.0.0
  * @return bool True if Pro plugin is active, false otherwise.
  */
-function opti_behavior_pro_active() {
-	return defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) || apply_filters( 'opti_behavior_pro_active', false );
+if ( ! function_exists( 'opti_behavior_pro_active' ) ) {
+	function opti_behavior_pro_active() {
+		return defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+	}
 }
 
 /**
- * Get session limit.
+ * Add custom cron intervals for scheduled reports.
  *
- * Returns the maximum number of sessions allowed.
- *
- * @since 1.0.0
- * @return int Maximum number of sessions allowed.
+ * @since 1.1.0
+ * @param array $schedules Existing schedules.
+ * @return array Modified schedules.
  */
-function opti_behavior_get_session_limit() {
-	$limit = opti_behavior_pro_active() ? PHP_INT_MAX : 1000;
-	return apply_filters( 'opti_behavior_session_limit', $limit );
-}
-
-/**
- * Get pages limit.
- *
- * Returns the maximum number of pages that can be tracked.
- *
- * @since 1.0.0
- * @return int Maximum number of pages allowed.
- */
-function opti_behavior_get_pages_limit() {
-	$limit = opti_behavior_pro_active() ? PHP_INT_MAX : 5;
-	return apply_filters( 'opti_behavior_pages_limit', $limit );
-}
-
-/**
- * Get data retention days.
- *
- * Returns the number of days to retain analytics data.
- *
- * @since 1.0.0
- * @return int Number of days to retain data.
- */
-function opti_behavior_get_retention_days() {
-	$days = opti_behavior_pro_active() ? 730 : 7;
-	return apply_filters( 'opti_behavior_retention_days', $days );
-}
-
-/**
- * Get recordings limit.
- *
- * Returns the maximum number of session recordings allowed.
- *
- * @since 1.0.0
- * @return int Maximum number of recordings allowed.
- */
-function opti_behavior_get_recordings_limit() {
-	$limit = opti_behavior_pro_active() ? PHP_INT_MAX : 10;
-	return apply_filters( 'opti_behavior_recordings_limit', $limit );
-}
-
-/**
- * Get allowed heatmap types.
- *
- * Returns the array of heatmap types available.
- * Free version: click only, Pro version: click, attention, breakaway, scroll.
- *
- * @since 1.0.0
- * @return array Array of allowed heatmap types.
- */
-function opti_behavior_get_heatmap_types() {
-	$types = opti_behavior_pro_active() ? array( 'click', 'attention', 'breakaway', 'scroll' ) : array( 'click' );
-	return apply_filters( 'opti_behavior_heatmap_types', $types );
-}
+add_filter(
+	'cron_schedules',
+	function( $schedules ) {
+		if ( ! isset( $schedules['every_fifteen_minutes'] ) ) {
+			$schedules['every_fifteen_minutes'] = array(
+				'interval' => 15 * MINUTE_IN_SECONDS,
+				'display'  => __( 'Every 15 Minutes', 'opti-behavior' ),
+			);
+		}
+		return $schedules;
+	}
+);

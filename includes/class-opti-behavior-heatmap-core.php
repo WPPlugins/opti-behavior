@@ -20,7 +20,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * @since 1.0.0
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 class Opti_Behavior_Heatmap_Core {
 
 	const SLUG = 'opti-behavior';
@@ -142,11 +146,25 @@ class Opti_Behavior_Heatmap_Core {
 	protected $post_metabox;
 
 	/**
+	 * Funnel page handler
+	 *
+	 * @var Opti_Behavior_Funnel_Page
+	 */
+	protected $funnel_page;
+
+	/**
 	 * File storage handler
 	 *
 	 * @var Opti_Behavior_Heatmap_File_Storage
 	 */
 	protected $file_storage;
+
+	/**
+	 * Heatmap storage handler (optimized file-based storage)
+	 *
+	 * @var Opti_Behavior_Heatmap_Storage
+	 */
+	protected $heatmap_storage;
 
 	/**
 	 * Data archiver
@@ -251,6 +269,13 @@ class Opti_Behavior_Heatmap_Core {
 			$this->debug_manager->log( 'File storage class not found', 'warning', 'core' );
 		}
 
+		// Optimized heatmap storage (file-based with metadata in filename)
+		if ( class_exists( 'Opti_Behavior_Heatmap_Storage' ) ) {
+			$this->debug_manager->log( 'Initializing optimized heatmap storage', 'info', 'core' );
+			$this->heatmap_storage = Opti_Behavior_Heatmap_Storage::get_instance();
+			$this->heatmap_storage->set_debug_manager( $this->debug_manager );
+		}
+
 		// Frontend components
 		$this->debug_manager->log( 'Initializing frontend component', 'debug', 'core' );
 		$this->frontend = new Opti_Behavior_Heatmap_Frontend( $this );
@@ -263,11 +288,63 @@ class Opti_Behavior_Heatmap_Core {
 		$this->debug_manager->log( 'Initializing bot tracker', 'debug', 'core' );
 		$this->bot_tracker = new Opti_Behavior_Heatmap_Bot_Tracker( $this );
 
+		// Funnel tracking (needs to be initialized on both frontend and backend)
+		$this->debug_manager->log( 'Initializing funnel tracking', 'debug', 'core' );
+		require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-funnel-page.php';
+		$this->funnel_page = new Opti_Behavior_Funnel_Page( $this );
+
 		// Admin components
 		if ( is_admin() ) {
 			$this->debug_manager->log( 'Admin context detected - initializing admin components', 'debug', 'core' );
 			$this->dashboard = new Opti_Behavior_Heatmap_Dashboard( $this );
 			$this->post_metabox = new Opti_Behavior_Heatmap_Post_Metabox( $this );
+
+			// Initialize heatmap utilities (from Pro, now in Free)
+			// Only load if Pro plugin is not active to avoid duplicate class declarations
+			$pro_active = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+			$this->debug_manager->log( 'Pro plugin active status: ' . ( $pro_active ? 'YES' : 'NO' ), 'debug', 'core' );
+
+			if ( ! $pro_active ) {
+				$this->debug_manager->log( 'Loading FREE version heatmap components (Pro is inactive)', 'info', 'core' );
+
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Parser' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php' ) ) {
+					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php';
+					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Parser class', 'debug', 'core' );
+				}
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
+					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php';
+					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Cache class', 'debug', 'core' );
+				}
+
+				// Initialize heatmap detail page (from Pro, now in Free)
+				// Already checked $pro_active above - this code only runs if Pro is NOT active
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Detail_Page' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php' ) ) {
+					require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php';
+					new Opti_Behavior_Heatmap_Detail_Page();
+					$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Detail_Page', 'info', 'core' );
+				}
+
+				// Initialize heatmap AJAX handlers (from Pro, now in Free)
+				$ajax_file_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-ajax.php';
+				$ajax_class_exists = class_exists( 'Opti_Behavior_Heatmap_Ajax' );
+				$ajax_file_exists = file_exists( $ajax_file_path );
+
+				$this->debug_manager->log( 'AJAX class check: class_exists=' . ( $ajax_class_exists ? 'YES' : 'NO' ) . ', file_exists=' . ( $ajax_file_exists ? 'YES' : 'NO' ) . ', path=' . $ajax_file_path, 'debug', 'core' );
+
+			// Already checked $pro_active above - this code only runs if Pro is NOT active
+				if ( file_exists( $ajax_file_path ) ) {
+					if ( ! class_exists( 'Opti_Behavior_Heatmap_Ajax' ) ) {
+						require_once $ajax_file_path;
+					}
+					// Always instantiate when Pro is inactive
+					new Opti_Behavior_Heatmap_Ajax();
+					$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Ajax - AJAX handlers registered for FREE version', 'info', 'core' );
+				} else {
+					$this->debug_manager->log( 'ERROR: Cannot load Opti_Behavior_Heatmap_Ajax - file does not exist', 'error', 'core' );
+				}
+			} else {
+				$this->debug_manager->log( 'Pro plugin is active - skipping FREE version heatmap components', 'info', 'core' );
+			}
 		}
 
 		$this->debug_manager->log( 'All components initialized successfully', 'info', 'core' );
@@ -279,6 +356,9 @@ class Opti_Behavior_Heatmap_Core {
 	private function init_hooks() {
 		add_action( 'admin_init', array( $this, 'admin_init' ) );
 		add_action( 'opti_behavior_heatmap_cron_daily', array( $this, 'opti_behavior_heatmap_cron_daily' ) );
+		add_action( 'opti_behavior_aggregate_daily_stats', array( $this, 'aggregate_daily_stats' ) );
+		add_action( 'opti_behavior_send_scheduled_reports', array( $this, 'process_scheduled_reports' ) );
+		add_action( 'opti_behavior_scheduled_smart_cleanup', array( $this, 'run_scheduled_smart_cleanup' ) );
 		add_filter( 'wp_is_mobile', array( $this, 'wp_is_mobile' ) );
 	}
 
@@ -331,8 +411,10 @@ class Opti_Behavior_Heatmap_Core {
 			$tables = array(
 				"{$wpdb->prefix}optibehavior_referrers",
 				"{$wpdb->prefix}optibehavior_outbound_clicks",
+				"{$wpdb->prefix}optibehavior_report_schedules",
 			);
 			foreach ( $tables as $t ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
 				if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $t ) ) ) {
 					$need_setup = true;
 					break;
@@ -388,6 +470,289 @@ class Opti_Behavior_Heatmap_Core {
 	public function opti_behavior_heatmap_cron_daily() {
 		$this->database->delete_old_data( $this->options['period'] );
 		$this->database->cleanup_pages();
+	}
+
+	/**
+	 * Aggregate daily statistics from raw data into pre-calculated daily_stats table.
+	 * Runs via cron at 3 AM daily (before cleanup at 4 AM).
+	 * - Finalizes yesterday's data
+	 * - Updates today's running totals
+	 * - Backfills any missing days (last 7 days)
+	 *
+	 * @since 1.0.4
+	 */
+	public function aggregate_daily_stats() {
+		global $wpdb;
+
+		$debug_manager = $this->get_debug_manager();
+		$debug_manager->log( 'Starting daily stats aggregation', 'info', 'aggregation' );
+
+		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+		$sessions_table    = $wpdb->prefix . 'optibehavior_sessions';
+		$visitors_table    = $wpdb->prefix . 'optibehavior_visitors';
+		$pageviews_table   = $wpdb->prefix . 'optibehavior_pageviews';
+
+		// Check if daily_stats table exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( ! $table_exists ) {
+			$debug_manager->log( 'Daily stats table does not exist, skipping aggregation', 'warning', 'aggregation' );
+			return;
+		}
+
+		// Get dates to process: today, yesterday, and backfill last 7 days
+		$today     = gmdate( 'Y-m-d' );
+		$yesterday = gmdate( 'Y-m-d', strtotime( '-1 day' ) );
+
+		// Build list of dates to process (last 7 days for backfill + today)
+		$dates_to_process = array();
+		for ( $i = 7; $i >= 0; $i-- ) {
+			$dates_to_process[] = gmdate( 'Y-m-d', strtotime( "-{$i} days" ) );
+		}
+
+		$processed_count = 0;
+
+		foreach ( $dates_to_process as $stat_date ) {
+			$is_today     = ( $stat_date === $today );
+			$is_yesterday = ( $stat_date === $yesterday );
+
+			// Check if this date already has finalized data (skip unless it's today/yesterday)
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$existing = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT id, is_finalized FROM {$daily_stats_table} WHERE stat_date = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$stat_date
+				)
+			);
+
+			// Skip finalized historical data (but always process today and yesterday)
+			if ( $existing && $existing->is_finalized && ! $is_today && ! $is_yesterday ) {
+				continue;
+			}
+
+			$date_start = $stat_date . ' 00:00:00';
+			$date_end   = $stat_date . ' 23:59:59';
+
+			// Aggregate sessions data for this date
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$session_stats = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT
+						COUNT(*) as sessions,
+						COUNT(DISTINCT visitor_id) as visitors,
+						SUM(page_views) as pageviews,
+						SUM(CASE WHEN is_bounce = 1 THEN 1 ELSE 0 END) as bounce_sessions,
+						SUM(duration) as total_duration,
+						SUM(CASE WHEN traffic_type = 'human' THEN 1 ELSE 0 END) as human_sessions,
+						SUM(CASE WHEN traffic_type = 'spam' THEN 1 ELSE 0 END) as spam_sessions,
+						SUM(CASE WHEN traffic_type = 'automated' OR traffic_type = 'bot' THEN 1 ELSE 0 END) as automated_sessions
+					FROM {$sessions_table} -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					WHERE start_time BETWEEN %s AND %s",
+					$date_start,
+					$date_end
+				)
+			);
+
+			// Get scroll depth data from pageviews
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$scroll_stats = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT
+						SUM(scroll_depth) as total_scroll_depth,
+						COUNT(CASE WHEN scroll_depth > 0 THEN 1 END) as scroll_depth_count
+					FROM {$pageviews_table} -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					WHERE view_time BETWEEN %s AND %s",
+					$date_start,
+					$date_end
+				)
+			);
+
+			// Count new vs returning visitors for this date
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$visitor_stats = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT
+						COUNT(DISTINCT CASE WHEN v.first_visit >= %s AND v.first_visit <= %s THEN s.visitor_id END) as new_visitors,
+						COUNT(DISTINCT CASE WHEN v.first_visit < %s THEN s.visitor_id END) as returning_visitors
+					FROM {$sessions_table} s -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					WHERE s.start_time BETWEEN %s AND %s",
+					$date_start,
+					$date_end,
+					$date_start,
+					$date_start,
+					$date_end
+				)
+			);
+
+			// Prepare data for insert/update
+			$stats_data = array(
+				'stat_date'          => $stat_date,
+				'sessions'           => (int) ( $session_stats->sessions ?? 0 ),
+				'visitors'           => (int) ( $session_stats->visitors ?? 0 ),
+				'pageviews'          => (int) ( $session_stats->pageviews ?? 0 ),
+				'bounce_sessions'    => (int) ( $session_stats->bounce_sessions ?? 0 ),
+				'total_duration'     => (int) ( $session_stats->total_duration ?? 0 ),
+				'total_scroll_depth' => (int) ( $scroll_stats->total_scroll_depth ?? 0 ),
+				'scroll_depth_count' => (int) ( $scroll_stats->scroll_depth_count ?? 0 ),
+				'human_sessions'     => (int) ( $session_stats->human_sessions ?? 0 ),
+				'spam_sessions'      => (int) ( $session_stats->spam_sessions ?? 0 ),
+				'automated_sessions' => (int) ( $session_stats->automated_sessions ?? 0 ),
+				'new_visitors'       => (int) ( $visitor_stats->new_visitors ?? 0 ),
+				'returning_visitors' => (int) ( $visitor_stats->returning_visitors ?? 0 ),
+				'last_aggregated'    => current_time( 'mysql' ),
+				'is_finalized'       => $is_today ? 0 : 1, // Today is never finalized, past days are.
+			);
+
+			if ( $existing ) {
+				// Update existing record
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+				$wpdb->update(
+					$daily_stats_table,
+					$stats_data,
+					array( 'id' => $existing->id ),
+					array( '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%s', '%d' ),
+					array( '%d' )
+				);
+			} else {
+				// Insert new record
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+				$wpdb->insert(
+					$daily_stats_table,
+					$stats_data,
+					array( '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%s', '%d' )
+				);
+			}
+
+			++$processed_count;
+		}
+
+		$debug_manager->log( "Daily stats aggregation complete. Processed {$processed_count} days.", 'info', 'aggregation' );
+	}
+
+	/**
+	 * Process scheduled reports via cron.
+	 *
+	 * Checks for due schedules and sends reports.
+	 * Runs every 15 minutes via WordPress cron.
+	 *
+	 * @since 1.1.0
+	 */
+	public function process_scheduled_reports() {
+		$debug_manager = $this->get_debug_manager();
+		$debug_manager->log( 'Starting scheduled reports processing', 'info', 'reports' );
+
+		// Load required classes
+		if ( ! class_exists( 'Opti_Behavior_Report_Scheduler' ) ) {
+			require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-report-scheduler.php';
+		}
+		if ( ! class_exists( 'Opti_Behavior_Report_Generator' ) ) {
+			require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-report-generator.php';
+		}
+		if ( ! class_exists( 'Opti_Behavior_Report_Mailer' ) ) {
+			require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-report-mailer.php';
+		}
+
+		$scheduler = new Opti_Behavior_Report_Scheduler( $this );
+		$generator = new Opti_Behavior_Report_Generator( $this );
+		$mailer    = new Opti_Behavior_Report_Mailer( $this );
+
+		// Get due schedules
+		$due_schedules = $scheduler->get_due_schedules();
+
+		if ( empty( $due_schedules ) ) {
+			$debug_manager->log( 'No due schedules found', 'debug', 'reports' );
+			return;
+		}
+
+		$debug_manager->log( sprintf( 'Found %d due schedule(s)', count( $due_schedules ) ), 'info', 'reports' );
+
+		foreach ( $due_schedules as $schedule ) {
+			$start_time = microtime( true );
+
+			try {
+				$debug_manager->log( sprintf( 'Processing schedule #%d: %s', $schedule['id'], $schedule['name'] ), 'info', 'reports' );
+
+				// Generate report data
+				$report = $generator->generate( $schedule );
+
+				if ( ! $report || empty( $report['sections'] ) ) {
+					$debug_manager->log( sprintf( 'Schedule #%d: Failed to generate report data', $schedule['id'] ), 'error', 'reports' );
+
+					$scheduler->log_send(
+						$schedule['id'],
+						'failed',
+						array(
+							'error'           => 'Failed to generate report data',
+							'execution_time'  => (int) ( ( microtime( true ) - $start_time ) * 1000 ),
+							'recipients_count'=> count( $schedule['recipients'] ),
+						)
+					);
+
+					continue;
+				}
+
+				// Send report
+				$result = $mailer->send( $schedule, $report );
+
+				// Calculate execution time
+				$execution_time = (int) ( ( microtime( true ) - $start_time ) * 1000 );
+
+				// Log result
+				$status = $result['success'] ? 'success' : ( $result['partial'] ? 'partial' : 'failed' );
+
+				$scheduler->log_send(
+					$schedule['id'],
+					$status,
+					array(
+						'recipients_count'   => count( $schedule['recipients'] ),
+						'recipients_success' => $result['sent_count'],
+						'period_start'       => $report['period_start'],
+						'period_end'         => $report['period_end'],
+						'error'              => $result['error'] ?? null,
+						'execution_time'     => $execution_time,
+					)
+				);
+
+				// Mark as sent and calculate next send time
+				$scheduler->mark_as_sent( $schedule['id'] );
+
+				$debug_manager->log(
+					sprintf(
+						'Schedule #%d: Completed. Status: %s, Sent: %d/%d, Time: %dms',
+						$schedule['id'],
+						$status,
+						$result['sent_count'],
+						count( $schedule['recipients'] ),
+						$execution_time
+					),
+					$status === 'success' ? 'info' : 'warning',
+					'reports'
+				);
+
+			} catch ( Exception $e ) {
+				$debug_manager->log(
+					sprintf( 'Schedule #%d: Exception - %s', $schedule['id'], $e->getMessage() ),
+					'error',
+					'reports'
+				);
+
+				$scheduler->log_send(
+					$schedule['id'],
+					'failed',
+					array(
+						'error'            => $e->getMessage(),
+						'execution_time'   => (int) ( ( microtime( true ) - $start_time ) * 1000 ),
+						'recipients_count' => count( $schedule['recipients'] ),
+					)
+				);
+			}
+		}
+
+		// Clean up old logs (keep last 90 days)
+		$scheduler->clear_old_logs( 90 );
+
+		$debug_manager->log( 'Scheduled reports processing complete', 'info', 'reports' );
 	}
 
 	/**
@@ -510,12 +875,30 @@ class Opti_Behavior_Heatmap_Core {
 	}
 
 	/**
+	 * Get heatmap storage handler (optimized file-based storage)
+	 *
+	 * @return Opti_Behavior_Heatmap_Storage
+	 */
+	public function get_heatmap_storage() {
+		return $this->heatmap_storage;
+	}
+
+	/**
 	 * Get data archiver
 	 *
 	 * @return Opti_Behavior_Heatmap_Data_Archiver
 	 */
 	public function get_data_archiver() {
 		return $this->data_archiver;
+	}
+
+	/**
+	 * Get funnel page handler
+	 *
+	 * @return Opti_Behavior_Funnel_Page
+	 */
+	public function get_funnel_page() {
+		return $this->funnel_page;
 	}
 
 	/**
@@ -567,5 +950,34 @@ class Opti_Behavior_Heatmap_Core {
 	 */
 	public static function deactivation() {
 		wp_clear_scheduled_hook( 'opti_behavior_heatmap_cron_daily' );
+		wp_clear_scheduled_hook( 'opti_behavior_aggregate_daily_stats' );
+		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
+		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
+	}
+
+	/**
+	 * Cron callback for scheduled smart cleanup.
+	 *
+	 * @since 1.0.9
+	 */
+	public function run_scheduled_smart_cleanup() {
+		$settings = get_option( 'opti_behavior_auto_cleanup_settings', array() );
+
+		if ( empty( $settings['enabled'] ) ) {
+			return;
+		}
+
+		// For monthly frequency, check if it's been 30+ days since last run
+		if ( isset( $settings['frequency'] ) && $settings['frequency'] === 'monthly' ) {
+			$last_run = isset( $settings['last_run'] ) ? intval( $settings['last_run'] ) : 0;
+			if ( $last_run > 0 && ( time() - $last_run ) < ( 30 * DAY_IN_SECONDS ) ) {
+				return; // Not yet time for monthly cleanup
+			}
+		}
+
+		// Delegate to the maintenance trait method via dashboard
+		if ( $this->dashboard ) {
+			$this->dashboard->run_scheduled_cleanup();
+		}
 	}
 }

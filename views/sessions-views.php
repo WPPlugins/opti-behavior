@@ -43,21 +43,21 @@ if ( ! function_exists( 'opti_behavior_views_render_sessions_header' ) ) {
 		?>
 		<div class="sessions-header">
 			<div class="title-block">
-				<h1 class="sessions-title">Session Recordings</h1>
-				<div class="subtitle">Replay and analyze user sessions</div>
+				<h1 class="sessions-title"><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></h1>
+				<div class="subtitle"><?php esc_html_e( 'Replay and analyze user sessions', 'opti-behavior' ); ?></div>
 			</div>
 			<div class="filter-block">
 				<select class="period-selector" id="sessions-period">
-					<option value="today" <?php selected( $period, 'today' ); ?>>Today</option>
-					<option value="yesterday" <?php selected( $period, 'yesterday' ); ?>>Yesterday</option>
-					<option value="last7days" <?php selected( $period, 'last7days' ); ?>>Last 7 Days</option>
-					<option value="last30days" <?php selected( $period, 'last30days' ); ?>>Last 30 Days</option>
-					<option value="thismonth" <?php selected( $period, 'thismonth' ); ?>>This Month</option>
-					<option value="custom" <?php selected( $period, 'custom' ); ?>>Custom Range</option>
+					<option value="today" <?php selected( $period, 'today' ); ?>><?php esc_html_e( 'Today', 'opti-behavior' ); ?></option>
+					<option value="yesterday" <?php selected( $period, 'yesterday' ); ?>><?php esc_html_e( 'Yesterday', 'opti-behavior' ); ?></option>
+					<option value="last7days" <?php selected( $period, 'last7days' ); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+					<option value="last30days" <?php selected( $period, 'last30days' ); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
+					<option value="thismonth" <?php selected( $period, 'thismonth' ); ?>><?php esc_html_e( 'This Month', 'opti-behavior' ); ?></option>
+					<option value="custom" <?php selected( $period, 'custom' ); ?>><?php esc_html_e( 'Custom Range', 'opti-behavior' ); ?></option>
 				</select>
 				<input type="date" id="sessions-start-date" value="<?php echo esc_attr( $start_val ); ?>" />
 				<input type="date" id="sessions-end-date" value="<?php echo esc_attr( $end_val ); ?>" />
-				<button class="button" id="sessions-apply">Apply</button>
+				<button class="button" id="sessions-apply"><?php esc_html_e( 'Apply', 'opti-behavior' ); ?></button>
 			</div>
 		</div>
 		<?php
@@ -124,7 +124,7 @@ if ( ! function_exists( 'opti_behavior_views_render_sessions_content' ) ) {
 							</td>
 							<td>
 								<?php if ( ! empty( $r['replay_url'] ) ) : ?>
-								<a class="button button-small" target="_blank" href="<?php echo esc_url( $r['replay_url'] ); ?>">Replay</a>
+								<a class="button button-small" target="_blank" href="<?php echo esc_url( $r['replay_url'] ); ?>"><?php esc_html_e( 'Replay', 'opti-behavior' ); ?></a>
 								<?php endif; ?>
 							</td>
 						</tr>

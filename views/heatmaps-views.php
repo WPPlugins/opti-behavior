@@ -40,15 +40,23 @@ if ( ! function_exists( 'opti_behavior_views_render_heatmaps_header' ) ) {
 	function opti_behavior_views_render_heatmaps_header( $self, $preset ) {
 		?>
 		<div class="heatmaps-header">
-			<h1 class="heatmaps-title"><?php esc_html_e( '🔥 Heatmaps', 'opti-behavior' ); ?></h1>
-			<div class="heatmaps-controls">
-				<select id="heatmaps-preset">
-					<option value="popular" <?php selected( $preset, 'popular' ); ?>>Popular</option>
-					<option value="recent" <?php selected( $preset, 'recent' ); ?>>Recent</option>
-					<option value="top-bounce" <?php selected( $preset, 'top-bounce' ); ?>>Top Bounce</option>
-					<option value="top-engagement" <?php selected( $preset, 'top-engagement' ); ?>>Top Engagement</option>
-				</select>
-				<button id="refresh-heatmaps" class="button"><?php esc_html_e( 'Refresh', 'opti-behavior' ); ?></button>
+			<div class="heatmaps-header-content">
+				<div class="heatmaps-title-section">
+					<div class="heatmaps-icon"><i data-lucide="flame"></i></div>
+					<div class="heatmaps-title-text">
+						<h1 class="heatmaps-title"><?php esc_html_e( 'Heatmaps', 'opti-behavior' ); ?></h1>
+						<div class="heatmaps-subtitle"><?php esc_html_e( 'View and analyze user interaction heatmaps', 'opti-behavior' ); ?></div>
+					</div>
+				</div>
+				<div class="heatmaps-controls">
+					<select id="heatmaps-preset">
+						<option value="popular" <?php selected( $preset, 'popular' ); ?>><?php esc_html_e( 'Popular', 'opti-behavior' ); ?></option>
+						<option value="recent" <?php selected( $preset, 'recent' ); ?>><?php esc_html_e( 'Recent', 'opti-behavior' ); ?></option>
+						<option value="top-bounce" <?php selected( $preset, 'top-bounce' ); ?>><?php esc_html_e( 'Top Bounce', 'opti-behavior' ); ?></option>
+						<option value="top-engagement" <?php selected( $preset, 'top-engagement' ); ?>><?php esc_html_e( 'Top Engagement', 'opti-behavior' ); ?></option>
+					</select>
+					<button id="refresh-heatmaps" class="button"><?php esc_html_e( 'Refresh', 'opti-behavior' ); ?></button>
+				</div>
 			</div>
 		</div>
 		<?php
@@ -71,16 +79,16 @@ if ( ! function_exists( 'opti_behavior_views_render_heatmaps_stats' ) ) {
 					<div class="stat-icon">🔥</div>
 					<div class="stat-content">
 						<div class="stat-number"><?php echo esc_html( $stats['total_heatmaps'] ); ?></div>
-						<div class="stat-label">Total Heatmaps</div>
-						<div class="stat-change positive">+<?php echo esc_html( $stats['heatmaps_growth'] ); ?>% this week</div>
+						<div class="stat-label"><?php esc_html_e( 'Total Heatmaps', 'opti-behavior' ); ?></div>
+						<div class="stat-change positive">+<?php echo esc_html( $stats['heatmaps_growth'] ); ?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 					</div>
 				</div>
 				<div class="stat-card">
 					<div class="stat-icon">👆</div>
 					<div class="stat-content">
 						<div class="stat-number"><?php echo esc_html( $stats['total_clicks'] ); ?></div>
-						<div class="stat-label">Total Clicks</div>
-						<div class="stat-change positive">+<?php echo esc_html( $stats['clicks_growth'] ); ?>% this week</div>
+						<div class="stat-label"><?php esc_html_e( 'Total Clicks', 'opti-behavior' ); ?></div>
+						<div class="stat-change positive">+<?php echo esc_html( $stats['clicks_growth'] ); ?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
 					</div>
 				</div>
 			</div>

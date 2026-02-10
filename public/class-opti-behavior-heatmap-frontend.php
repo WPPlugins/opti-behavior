@@ -46,6 +46,8 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function __construct( $core ) {
 		$this->core = $core;
+		$this->handle_guest_preview_mode();
+		$this->handle_mobile_preview_mode();
 		$this->init_hooks();
 		$this->handle_heatmap_viewing();
 	}
@@ -60,6 +62,101 @@ class Opti_Behavior_Heatmap_Frontend {
 		add_action( 'wp_enqueue_scripts', array( $this, 'wp_enqueue_scripts' ) );
 	}
 
+	/**
+	 * Handle guest preview mode for heatmap iframe.
+	 *
+	 * When viewing heatmap with "Guest Visitors" filter, the iframe should
+	 * display the page as a guest would see it (without admin bar and with
+	 * guest-level content visibility).
+	 *
+	 * @since 1.0.0
+	 */
+	public function handle_guest_preview_mode() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview mode parameter
+		if ( isset( $_GET['opti_preview_as_guest'] ) && $_GET['opti_preview_as_guest'] === '1' ) {
+			// Store the original user to restore on shutdown (safety measure)
+			$original_user_id = get_current_user_id();
+
+			// Switch to guest user (ID 0) IMMEDIATELY so that membership plugins,
+			// shortcodes, and content visibility plugins see the user as a guest.
+			// This must happen before 'init' hook for most plugins to recognize it.
+			wp_set_current_user( 0 );
+
+			// Restore user on shutdown (safety measure for any cleanup processes)
+			add_action(
+				'shutdown',
+				function () use ( $original_user_id ) {
+					if ( $original_user_id > 0 ) {
+						wp_set_current_user( $original_user_id );
+					}
+				},
+				0
+			);
+
+			// Primary method: filter to disable admin bar
+			add_filter( 'show_admin_bar', '__return_false', PHP_INT_MAX );
+
+			// Set user preference to hide admin bar (checked before init)
+			add_filter( 'get_user_option_show_admin_bar_front', '__return_false', PHP_INT_MAX );
+
+			// Prevent WordPress from even initializing the admin bar
+			// This runs very early, before init hook fires
+			remove_action( 'init', '_wp_admin_bar_init' );
+
+			// Also hook into init to remove it there as well (belt and suspenders)
+			add_action( 'init', function() {
+				remove_action( 'init', '_wp_admin_bar_init' );
+			}, 0 );
+
+			// Prevent admin bar CSS from being added to head
+			add_action( 'wp_head', function() {
+				remove_action( 'wp_head', '_admin_bar_bump_cb' );
+			}, 0 );
+
+			// Force hide via CSS as final fallback
+			add_action( 'wp_head', function() {
+				echo '<style type="text/css">html { margin-top: 0 !important; } body { margin-top: 0 !important; } #wpadminbar { display: none !important; visibility: hidden !important; }</style>' . "\n";
+			}, 1 );
+		}
+	}
+
+
+	/**
+	 * Handle mobile preview mode for heatmap iframe.
+	 *
+	 * When viewing mobile/tablet heatmap, the iframe should display the page
+	 * as it would appear on a mobile device with responsive layout.
+	 *
+	 * @since 1.0.0
+	 */
+	public function handle_mobile_preview_mode() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview mode parameter
+		if ( isset( $_GET['opti_preview_as_mobile'] ) && $_GET['opti_preview_as_mobile'] === '1' ) {
+			// Force WordPress to think this is a mobile device for responsive themes
+			add_filter( 'wp_is_mobile', '__return_true', PHP_INT_MAX );
+
+			// Add mobile viewport meta tag to head
+			add_action( 'wp_head', function() {
+				// Add viewport meta for mobile
+				echo '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">' . "\n";
+				// Add CSS to ensure mobile layout
+				echo '<style type="text/css">
+					/* Force mobile-friendly display */
+					html, body { 
+						max-width: 100vw !important; 
+						overflow-x: hidden !important;
+					}
+				</style>' . "\n";
+			}, 1 );
+
+			// Add body class for mobile
+			add_filter( 'body_class', function( $classes ) {
+				$classes[] = 'opti-behavior-mobile-preview';
+				$classes[] = 'mobile';
+				return $classes;
+			} );
+		}
+	}
 	/**
 	 * Handle heatmap viewing mode.
 	 *
@@ -164,6 +261,15 @@ class Opti_Behavior_Heatmap_Frontend {
 			true
 		);
 
+		// Register heatmap capture script (for downloading heatmap as image)
+		wp_register_script(
+			'opti-behavior-heatmap-capture',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/heatmap-capture.js',
+			array(),
+			$version,
+			true
+		);
+
 		// Register main heatmap style
 		wp_register_style(
 			'opti-behavior',
@@ -179,6 +285,13 @@ class Opti_Behavior_Heatmap_Frontend {
 	 * @since 1.0.0
 	 */
 	public function wp_enqueue_scripts() {
+		// Check if this is a heatmap capture request (for downloading heatmap as image)
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET parameter used for capture mode (read-only check)
+		if ( isset( $_GET['opti_capture_mode'] ) && '1' === $_GET['opti_capture_mode'] ) {
+			wp_enqueue_script( 'opti-behavior-heatmap-capture' );
+			return;
+		}
+
 		if ( ! $this->should_enqueue_scripts() ) {
 			return;
 		}
@@ -438,6 +551,8 @@ class Opti_Behavior_Heatmap_Frontend {
 			'screen_height'    => 0, // Will be set by JavaScript
 			'user_agent'       => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
 			'referrer'         => isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '',
+			'is_logged_in'     => is_user_logged_in() ? 1 : 0,
+			'user_id'          => get_current_user_id(),
 			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- UTM parameters for frontend tracking (no authentication required)
 			'utm_source'       => isset( $_GET['utm_source'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_source'] ) ) : '',
 			'utm_medium'       => isset( $_GET['utm_medium'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_medium'] ) ) : '',
@@ -460,6 +575,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'ajax_interval'   => intval( $options['ajax_interval'] ),
 			'ajax_bulk'       => intval( $options['ajax_bulk'] ),
 			'nonce'           => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+			'is_pro_active'   => function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ? 1 : 0,
 		);
 		wp_localize_script( 'opti-behavior-reporter', 'opti_behavior_heatmap', $opti_behavior_config );
 

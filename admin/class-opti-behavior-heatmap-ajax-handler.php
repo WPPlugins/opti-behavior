@@ -13,7 +13,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 
 /**
  * AJAX Handler Class
@@ -33,13 +37,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	 */
 	private $core;
 
-	/**
-	 * Events batch buffer.
-	 *
-	 * @since 1.0.0
-	 * @var array
-	 */
-	private $events_buffer = array();
 
 	/**
 	 * Constructor.
@@ -52,16 +49,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$this->init_hooks();
 	}
 
-	/**
-	 * Destructor.
-	 *
-	 * Flushes any remaining events in buffer when request ends.
-	 *
-	 * @since 1.0.0
-	 */
-	public function __destruct() {
-		$this->flush_events_buffer();
-	}
 
 	/**
 	 * Initialize AJAX hooks.
@@ -90,6 +77,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Country data cleanup handler
 		add_action( 'wp_ajax_opti_behavior_reset_country_data', array( $this, 'ajax_reset_country_data' ) );
+
+		// Database optimization handler
+		add_action( 'wp_ajax_opti_behavior_run_db_optimization', array( $this, 'ajax_run_db_optimization' ) );
 	}
 
 	/**
@@ -165,8 +155,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		$debug_manager->log( 'Successfully processed ' . $processed_count . ' heatmap events', 'info', 'ajax' );
 
-		$this->flush_events_buffer();
-
 		wp_send_json_success( array( 'status' => 'recorded' ) );
 	}
 
@@ -232,17 +220,15 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$this->ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width, $screen_height, $referrer, $utm_source, $utm_medium, $utm_campaign, $utm_term, $utm_content );
 		$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title );
 
-		$file_storage     = $this->core->get_file_storage();
-		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+		// Always use database for raw event storage (for analytics/session replay)
+		// DEBUG: Log database insert attempt
+		$debug_manager->log( "Attempting DATABASE insert - event=$event_numeric, device=$device, page_id=$page_id", 'debug', 'ajax' );
 
-		// DEBUG: Log storage mode
-		$storage_mode = $storage_settings['storage_mode'] ?? 'database';
-		$debug_manager->log( "Storage mode = $storage_mode, event=$event_numeric", 'debug', 'ajax' );
-
-		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
-			$debug_manager->log( "Using FILE storage - event added to buffer (event=$event_numeric, device=$device)", 'debug', 'ajax' );
-			$this->events_buffer[] = array(
+		$insert_result = $wpdb->insert(
+			$table_name,
+			array(
 				'page_id'    => $page_id,
+				'page_id2'   => $page_id,
 				'session_id' => $session_id,
 				'event'      => $event_numeric,
 				'x'          => $x,
@@ -250,85 +236,130 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				'width'      => $width,
 				'height'     => $height,
 				'insert_at'  => current_time( 'mysql' ),
-				'event_type' => $event_type,
-			);
+			),
+			array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%s' )
+		);
 
-			$batch_size = isset( $storage_settings['batch_size'] ) ? intval( $storage_settings['batch_size'] ) : 50;
-			$debug_manager->log( "Batch check: buffer_size=" . count($this->events_buffer) . ", batch_size=$batch_size", 'debug', 'ajax' );
-			if ( count( $this->events_buffer ) >= $batch_size ) {
-				$debug_manager->log( "Batch size reached - flushing buffer", 'debug', 'ajax' );
-				$this->flush_events_buffer();
-			}
+		// DEBUG: Log insert result
+		if ( $insert_result === false ) {
+			$debug_manager->log( "Database insert FAILED! Error: " . $wpdb->last_error . ", event=$event_numeric, device=$device", 'error', 'ajax' );
 		} else {
-			// DEBUG: Log database insert attempt
-			$debug_manager->log( "Attempting DATABASE insert - event=$event_numeric, device=$device, page_id=$page_id", 'debug', 'ajax' );
-
-			$insert_result = $wpdb->insert(
-				$table_name,
-				array(
-					'page_id'    => $page_id,
-					'page_id2'   => $page_id,
-					'session_id' => $session_id,
-					'event'      => $event_numeric,
-					'x'          => $x,
-					'y'          => $y,
-					'width'      => $width,
-					'height'     => $height,
-					'insert_at'  => current_time( 'mysql' ),
-				),
-				array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%s' )
-			);
-
-			// DEBUG: Log insert result
-			if ( $insert_result === false ) {
-				$debug_manager->log( "Database insert FAILED! Error: " . $wpdb->last_error . ", event=$event_numeric, device=$device", 'error', 'ajax' );
-			} else {
-				$inserted_id = $wpdb->insert_id;
-				$debug_manager->log( "Event inserted with ID=$inserted_id (event=$event_numeric, device=$device)", 'info', 'ajax' );
-			}
+			$inserted_id = $wpdb->insert_id;
+			$debug_manager->log( "Event inserted with ID=$inserted_id (event=$event_numeric, device=$device)", 'info', 'ajax' );
 		}
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$wpdb->query(
 			$wpdb->prepare(
 				"UPDATE {$wpdb->prefix}optibehavior_sessions SET events_count = events_count + 1 WHERE id = %s",
 				$session_id
 			)
 		);
+
+		// Save to optimized heatmap storage (for fast heatmap retrieval)
+		$this->save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id );
 	}
 
 	/**
-	 * Flush events buffer to file storage.
+	 * Save event to optimized heatmap storage.
+	 *
+	 * This saves event data to the file-based storage system for fast heatmap retrieval.
+	 * Data is organized by URL hash and stored with metadata in filenames.
+	 * Supports all event types: clicks, moves (attention), and scrolls (breakaway).
 	 *
 	 * @since 1.0.0
+	 * @param string $url        Page URL.
+	 * @param string $session_id Session ID.
+	 * @param string $visitor_id Visitor ID.
+	 * @param string $event_type Event type (click, breakaway, attention).
+	 * @param int    $x          X coordinate.
+	 * @param int    $y          Y coordinate.
+	 * @param int    $width      Viewport width.
+	 * @param int    $height     Viewport height.
+	 * @param bool   $is_mobile  Whether device is mobile.
+	 * @param int    $page_id    Page ID.
 	 */
-	private function flush_events_buffer() {
+	private function save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id ) {
+		$heatmap_storage = $this->core->get_heatmap_storage();
+		if ( ! $heatmap_storage ) {
+			return;
+		}
+
 		$debug_manager = $this->core->get_debug_manager();
-		$debug_manager->log( 'Flush called - Buffer size: ' . count($this->events_buffer), 'debug', 'ajax' );
 
-		if ( empty( $this->events_buffer ) ) {
-			$debug_manager->log( 'Flush skipped - Buffer is empty', 'debug', 'ajax' );
+		// Map event types to storage folder names
+		$type_map = array(
+			'click'      => 'clicks',
+			'attention'  => 'moves',
+			'breakaway'  => 'scrolls',
+		);
+
+		// Skip if event type is not supported
+		if ( ! isset( $type_map[ $event_type ] ) ) {
+			$debug_manager->log( sprintf( 'Unsupported event type: %s', $event_type ), 'warning', 'ajax' );
 			return;
 		}
 
-		$debug_manager->log( 'Flushing events buffer (' . count( $this->events_buffer ) . ' events)', 'debug', 'ajax' );
+		$storage_type = $type_map[ $event_type ];
 
-		$file_storage = $this->core->get_file_storage();
-		if ( ! $file_storage ) {
-			$debug_manager->log( 'File storage not available', 'error', 'ajax' );
-			return;
-		}
+		// Get URL hash
+		$url_hash = $heatmap_storage->get_url_hash( $url );
 
-		$result = $file_storage->save_events_batch( $this->events_buffer );
-		$debug_manager->log( 'Save events batch result: ' . json_encode($result), 'debug', 'ajax' );
+		// Prepare event data
+		$event_data = array(
+			'x'     => $x,
+			'y'     => $y,
+			'vw'    => $width,
+			'vh'    => $height,
+			't'     => time() * 1000, // Timestamp in milliseconds
+			'value' => 1,
+		);
 
-		if ( isset( $result['success'] ) && $result['success'] ) {
-			$debug_manager->log( 'Events saved to file: ' . $result['file_path'] . ' (' . $result['count'] . ' events)', 'info', 'ajax' );
-			// Clear buffer
-			$this->events_buffer = array();
-		} elseif ( isset( $result['error'] ) ) {
-			$debug_manager->log( 'Failed to save events to file: ' . $result['error'], 'error', 'ajax' );
-		}
+		// Get visitor info for metadata
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+		$visitor = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT country, browser, device_type FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+				$visitor_id
+			)
+		);
+
+		// Get session info to determine if visitor is logged in
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+		$session = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT user_id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+				$session_id
+			)
+		);
+		$session_user_id = $session && ! empty( $session->user_id ) ? (int) $session->user_id : 0;
+		$is_logged_in = $session_user_id > 0;
+
+		// Prepare metadata
+		$metadata = array(
+			'page_id'      => $page_id,
+			'url'          => $url,
+			'session_id'   => $session_id,
+			'visitor_id'   => $visitor_id,
+			'timestamp'    => time(),
+			'device_type'  => $is_mobile ? 'mobile' : 'desktop',
+			'browser'      => $visitor ? $visitor->browser : 'Other',
+			'country'      => $visitor ? $visitor->country : 'XX',
+			'is_logged_in' => $is_logged_in,
+			'user_id'      => $session_user_id,
+			'viewport'     => array(
+				'width'  => $width,
+				'height' => $height,
+			),
+		);
+
+		// Buffer the event (will be flushed on shutdown or when threshold is reached)
+		$heatmap_storage->buffer_event( $url_hash, $storage_type, $session_id, $event_data, $metadata );
+
+		$debug_manager->log( sprintf( 'Buffered %s event for heatmap storage (url_hash=%s, session=%s)', $event_type, $url_hash, substr( $session_id, 0, 16 ) ), 'debug', 'ajax' );
 	}
+
 
 	/**
 	 * Get or create session ID from cookie or generate new one.
@@ -402,6 +433,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$this->ensure_visitor_exists( $visitor_id, $screen_width, $screen_height );
 
 		// Check if session already exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$session = $wpdb->get_row( $wpdb->prepare(
 			"SELECT id, start_time, page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 			$session_id
@@ -420,6 +452,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			// If referrer fields are NULL in the existing session, update them with new values
 			// This handles the case where the session was created on a direct visit (no referrer)
 			// and then the user navigates to another page with a referrer
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 			$session_full = $wpdb->get_row( $wpdb->prepare(
 				"SELECT referrer, utm_source, utm_medium, utm_campaign, utm_term, utm_content FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 				$session_id
@@ -461,6 +494,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			);
 
 			// Calculate and update duration
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 			$wpdb->query( $wpdb->prepare(
 				"UPDATE {$wpdb->prefix}optibehavior_sessions SET duration = TIMESTAMPDIFF(SECOND, start_time, end_time) WHERE id = %s",
 				$session_id
@@ -550,6 +584,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		global $wpdb;
 
 		// Check if visitor already exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$exists = $wpdb->get_var( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
 			$visitor_id
@@ -562,6 +597,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 			// Only update screen resolution if provided and not already set
 			if ( $screen_width !== null && $screen_height !== null ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$current_screen = $wpdb->get_row( $wpdb->prepare(
 					"SELECT screen_width, screen_height FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
 					$visitor_id
@@ -573,6 +609,32 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 					$update_data['screen_height'] = $screen_height;
 					$update_format[] = '%d';
 					$update_format[] = '%d';
+				}
+			}
+
+			// Check if we need to update country data for existing visitors
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$current_geo = $wpdb->get_row( $wpdb->prepare(
+				"SELECT country, country_name FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+				$visitor_id
+			) );
+
+			// Update geolocation if country is missing or unknown
+			if ( ! $current_geo || $current_geo->country === null || $current_geo->country === 'UN' || $current_geo->country_name === 'Unknown' ) {
+				$ip = $this->get_client_ip();
+				$geo_data = $this->geolocate_ip( $ip );
+
+				if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
+					$update_data['country'] = $geo_data['country'];
+					$update_data['country_name'] = $geo_data['country_name'];
+					$update_data['region'] = ! empty( $geo_data['region'] ) ? $geo_data['region'] : null;
+					$update_data['city'] = ! empty( $geo_data['city'] ) ? $geo_data['city'] : null;
+					$update_data['timezone'] = ! empty( $geo_data['timezone'] ) ? $geo_data['timezone'] : null;
+					$update_format[] = '%s';
+					$update_format[] = '%s';
+					$update_format[] = '%s';
+					$update_format[] = '%s';
+					$update_format[] = '%s';
 				}
 			}
 
@@ -648,6 +710,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		global $wpdb;
 
 		// Check if pageview already exists for this session and page
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$exists = $wpdb->get_var( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}optibehavior_pageviews WHERE session_id = %s AND page_id = %d",
 			$session_id,
@@ -682,6 +745,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		// Increment session page_views count
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$wpdb->query( $wpdb->prepare(
 			"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
 			$session_id
@@ -1047,19 +1111,16 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Debug: Check sessions table for user_id values
 		$debug_manager = $this->core->get_debug_manager();
-		if ( $debug_manager->is_php_debug_enabled() ) {
+		if ( $debug_manager ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Debug query with hardcoded values.
 			$debug_sessions = $wpdb->get_results( "SELECT visitor_id, user_id, start_time FROM {$wpdb->prefix}optibehavior_sessions WHERE visitor_id LIKE 'visitor_1764698224486%' ORDER BY start_time DESC LIMIT 3" );
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log, WordPress.PHP.DevelopmentFunctions.error_log_print_r -- Debug logging controlled by settings
-			error_log( 'Sessions for hamdo visitor: ' . print_r( $debug_sessions, true ) );
+			$debug_manager->log( 'Sessions for hamdo visitor: ' . wp_json_encode( $debug_sessions ), 'debug', 'top-users' );
 
 			// Debug: Log the SQL query and first result
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-			error_log( 'Top Users SQL: ' . $sql );
+			$debug_manager->log( 'Top Users SQL: ' . $sql, 'debug', 'top-users' );
 			if ( ! empty( $results ) ) {
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-				error_log( 'First result username: ' . ( isset( $results[0]->username ) ? $results[0]->username : 'NULL' ) );
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-				error_log( 'First result visitor_id: ' . $results[0]->visitor_id );
+				$debug_manager->log( 'First result username: ' . ( isset( $results[0]->username ) ? $results[0]->username : 'NULL' ), 'debug', 'top-users' );
+				$debug_manager->log( 'First result visitor_id: ' . $results[0]->visitor_id, 'debug', 'top-users' );
 			}
 		}
 
@@ -1075,7 +1136,19 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			if ( $row->last_visit ) {
 				$last_visit_time = strtotime( $row->last_visit );
 				if ( $last_visit_time ) {
-					$last_seen_human = human_time_diff( $last_visit_time, current_time( 'timestamp' ) ) . ' ago';
+					$time_diff = current_time( 'timestamp' ) - $last_visit_time;
+					if ( $time_diff < 60 ) {
+						$last_seen_human = __( 'just now', 'opti-behavior' );
+					} elseif ( $time_diff < 3600 ) {
+						/* translators: %s: number of minutes */
+						$last_seen_human = sprintf( __( '%sm ago', 'opti-behavior' ), floor( $time_diff / 60 ) );
+					} elseif ( $time_diff < 86400 ) {
+						/* translators: %s: number of hours */
+						$last_seen_human = sprintf( __( '%sh ago', 'opti-behavior' ), floor( $time_diff / 3600 ) );
+					} else {
+						/* translators: %s: number of days */
+						$last_seen_human = sprintf( __( '%sd ago', 'opti-behavior' ), floor( $time_diff / 86400 ) );
+					}
 				}
 			}
 
@@ -1097,10 +1170,10 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				'display_name'      => $username,
 				'user_id'           => ! empty( $row->user_id ) ? intval( $row->user_id ) : null,
 				'profile_url'       => ! empty( $username ) ? admin_url( 'user-edit.php?user_id=' . $row->user_id ) : '',
-				'country'           => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
-				'country_name'      => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : 'Unknown' ) ),
+				'country'           => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : __( 'Unknown', 'opti-behavior' ) ) ),
+				'country_name'      => ( $row->country_name ?: ( ( $row->country && strtoupper($row->country) !== 'UN' ) ? $this->get_country_name( strtoupper($row->country) ) : __( 'Unknown', 'opti-behavior' ) ) ),
 				'country_code'      => ( $row->country ? strtoupper($row->country) : 'UN' ),
-				'device_type'       => ucfirst( $row->device_type ?: 'Unknown' ),
+				'device_type'       => ucfirst( $row->device_type ?: __( 'Unknown', 'opti-behavior' ) ),
 				'sessions'          => intval( $row->session_count ),        // Frontend expects 'sessions'
 				'session_count'     => intval( $row->session_count ),        // Keep for compatibility
 				'total_time'        => intval( $row->total_duration ),       // Frontend expects 'total_time'
@@ -1117,16 +1190,12 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			);
 		}
 
-		if ( $debug_manager->is_php_debug_enabled() ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-			error_log( 'Formatted results count: ' . count( $formatted_results ) );
+		if ( $debug_manager ) {
+			$debug_manager->log( 'Formatted results count: ' . count( $formatted_results ), 'debug', 'top-users' );
 			if ( ! empty( $formatted_results ) ) {
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-				error_log( 'First formatted result visitor_short: ' . $formatted_results[0]['visitor_short'] );
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-				error_log( 'First formatted result display_name: ' . ( $formatted_results[0]['display_name'] ?? 'NULL' ) );
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging controlled by settings
-				error_log( 'First formatted result user_id: ' . ( $formatted_results[0]['user_id'] ?? 'NULL' ) );
+				$debug_manager->log( 'First formatted result visitor_short: ' . $formatted_results[0]['visitor_short'], 'debug', 'top-users' );
+				$debug_manager->log( 'First formatted result display_name: ' . ( $formatted_results[0]['display_name'] ?? 'NULL' ), 'debug', 'top-users' );
+				$debug_manager->log( 'First formatted result user_id: ' . ( $formatted_results[0]['user_id'] ?? 'NULL' ), 'debug', 'top-users' );
 			}
 		}
 		wp_send_json_success( array( 'items' => $formatted_results ) );
@@ -1249,8 +1318,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Use free IP geolocation API (ip-api.com)
 		// Free for non-commercial use, no API key required
 		// Rate limit: 45 requests per minute
-		// IMPORTANT: Use HTTPS to avoid mixed content errors on HTTPS sites
-		$api_url = 'https://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
+		// IMPORTANT: Free tier only supports HTTP (not HTTPS)
+		// Server-side call so no mixed content issues
+		$api_url = 'http://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
 
 		$response = wp_remote_get( $api_url, array(
 			'timeout' => 3,
@@ -1278,6 +1348,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Decode JSON first, then sanitize individual values
 		$data = json_decode( $body, true );
 
+		// Log the API response for debugging (only if debug manager exists)
+		if ( $this->core ) {
+			$debug_manager = $this->core->get_debug_manager();
+			if ( $debug_manager ) {
+				$debug_manager->log( 'Geolocation API response for IP ' . $ip . ': ' . wp_json_encode( $data ), 'debug', 'geolocation' );
+			}
+		}
+
 		if ( isset( $data['status'] ) && $data['status'] === 'success' ) {
 			$result = array(
 				'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : null,
@@ -1292,7 +1370,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return $result;
 		}
 
-		// API returned error or invalid data, return null to avoid storing incorrect data
+		// API returned error or invalid data
+		if ( $this->core ) {
+			$debug_manager = $this->core->get_debug_manager();
+			if ( $debug_manager ) {
+				$debug_manager->log( 'Geolocation API failed for IP ' . $ip . ': ' . ( isset( $data['message'] ) ? $data['message'] : 'Unknown error' ), 'error', 'geolocation' );
+			}
+		}
+
 		$result = array(
 			'country'      => null,
 			'country_name' => null,
@@ -1318,7 +1403,26 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return true;
 		}
 
-		// Check for private IP ranges
+		// Check if it's an IPv6 address
+		if ( strpos( $ip, ':' ) !== false ) {
+			// IPv6 private ranges
+			$ipv6_private_prefixes = array(
+				'fc00:', // Unique local addresses
+				'fd00:', // Unique local addresses
+				'fe80:', // Link-local addresses
+			);
+
+			foreach ( $ipv6_private_prefixes as $prefix ) {
+				if ( stripos( $ip, $prefix ) === 0 ) {
+					return true;
+				}
+			}
+
+			// Public IPv6 addresses should use geolocation
+			return false;
+		}
+
+		// Check for private IPv4 ranges
 		$private_ranges = array(
 			'10.0.0.0/8',
 			'172.16.0.0/12',
@@ -1425,6 +1529,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Build complete SQL based on validated range to avoid NotPrepared warnings
 		switch ( $range ) {
 			case '30d':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1440,6 +1545,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				);
 				break;
 			case '90d':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1456,6 +1562,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				break;
 			case '7d':
 			default:
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1494,6 +1601,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Build complete SQL based on validated range to avoid NotPrepared warnings
 		switch ( $range ) {
 			case '30d':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1509,6 +1617,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				);
 				break;
 			case '90d':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1525,6 +1634,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				break;
 			case '7d':
 			default:
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$results = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT
@@ -1655,6 +1765,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		// Check if visitor exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$existing_visitor = $wpdb->get_row( $wpdb->prepare(
 			"SELECT * FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
 			$visitor_id
@@ -1704,6 +1815,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$session_title = isset( $data['title'] ) ? $data['title'] : '';
 
 		// Check if session already exists
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$existing_session = $wpdb->get_row( $wpdb->prepare(
 			"SELECT * FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 			$session_id
@@ -1790,6 +1902,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$this->ensure_pageview_exists( $session_id, $visitor_id_for_pageview, $page_id, $event['data']['url'], $event['data']['title'] ?? '' );
 
 				// Update session page_views count
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$wpdb->query( $wpdb->prepare(
 					"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
 					$session_id
@@ -1797,6 +1910,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 				// Update bounce status: if page_views > 1, it's not a bounce
 				// This ensures bounce is correctly set to 0 when user views multiple pages
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$updated_page_views = $wpdb->get_var( $wpdb->prepare(
 					"SELECT page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 					$session_id
@@ -1878,48 +1992,30 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 						'insert_at'       => current_time( 'mysql' ),
 					);
 
-					// Check storage mode - only save to database if database storage is enabled
-					$file_storage = $this->core->get_file_storage();
-					$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
+					// Save click data to database for session recording
+					$result = $wpdb->insert(
+						"{$wpdb->prefix}optibehavior_events",
+						$click_data,
+						array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%f', '%f', '%d', '%d', '%s', '%s', '%s', '%s' )
+					);
 
-					if ( $storage_settings['storage_mode'] === 'database' ) {
-						// Database storage mode - save to database
-						$result = $wpdb->insert(
-							"{$wpdb->prefix}optibehavior_events",
-							$click_data,
-							array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%f', '%f', '%d', '%d', '%s', '%s', '%s', '%s' )
-						);
-
-						if ( $result === false ) {
-							$debug_manager->log( 'Click event insert failed - Error: ' . $wpdb->last_error, 'error', 'ajax' );
-							$debug_manager->log( 'Failed query: ' . $wpdb->last_query, 'error', 'ajax' );
-						} else {
-							$debug_manager->log( 'Click event recorded successfully - ID: ' . $wpdb->insert_id . ' X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
-						}
-
-						$debug_manager->log( 'Click event recorded - X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
+					if ( $result === false ) {
+						$debug_manager->log( 'Click event insert failed - Error: ' . $wpdb->last_error, 'error', 'ajax' );
+						$debug_manager->log( 'Failed query: ' . $wpdb->last_query, 'error', 'ajax' );
 					} else {
-						// File storage mode - add to buffer for batch processing
-						$this->events_buffer[] = array(
-							'page_id'     => $page_id,
-							'session_id'  => $session_id,
-							'event'       => $event_type,
-							'x'           => $raw_x,
-							'y'           => $raw_y,
-							'width'       => $doc_w,
-							'height'      => $doc_h,
-							'insert_at'   => current_time( 'mysql' ),
-							'event_type'  => $is_mobile ? 'click_mobile' : 'click_pc',
+						$debug_manager->log( 'Click event recorded successfully - ID: ' . $wpdb->insert_id . ' X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
+
+						// Increment events_count in sessions table for proper tracking
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+						$wpdb->query(
+							$wpdb->prepare(
+								"UPDATE {$wpdb->prefix}optibehavior_sessions SET events_count = events_count + 1 WHERE id = %s",
+								$session_id
+							)
 						);
-
-						// Flush buffer if it reaches batch size
-						$batch_size = isset( $storage_settings['batch_size'] ) ? intval( $storage_settings['batch_size'] ) : 50;
-						if ( count( $this->events_buffer ) >= $batch_size ) {
-							$this->flush_events_buffer();
-						}
-
-						$debug_manager->log( 'Click event buffered for file storage - X:' . $raw_x . ' Y:' . $raw_y . ' Event:' . $event_type, 'debug', 'ajax' );
 					}
+
+					$debug_manager->log( 'Click event recorded - X:' . $click_data['x'] . ' Y:' . $click_data['y'] . ' Event:' . $event_type, 'debug', 'ajax' );
 				}
 			}
 
@@ -1979,12 +2075,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 				// Fallback: calculate duration from database timestamps if JS data is missing or unrealistic
 				if ( $duration <= 0 || $duration > 7200 ) { // If no duration or > 2 hours (unrealistic)
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 					$session_start = $wpdb->get_var( $wpdb->prepare(
 						"SELECT start_time FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 						$session_id
 					) );
 
 					if ( $session_start ) {
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics queries.
 						$duration = intval( $wpdb->get_var( $wpdb->prepare(
 							"SELECT TIMESTAMPDIFF(SECOND, %s, NOW())",
 							$session_start
@@ -2000,6 +2098,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$is_bounce = 0;
 
 				// Get the page_views count from the session record
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$pageview_count = $wpdb->get_var( $wpdb->prepare(
 					"SELECT page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 					$session_id
@@ -2008,6 +2107,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				// It's a bounce if only one page was viewed AND no prior engagement was detected
 				// Don't override is_bounce = 0 that was set by scroll/click handlers
 				// First, check current bounce status to preserve engagement flags
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 				$current_bounce = $wpdb->get_var( $wpdb->prepare(
 					"SELECT is_bounce FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 					$session_id
@@ -2045,6 +2145,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 							// Race-condition guard: give a brief window for an outbound_click to arrive first
 							$has_recent_outbound = 0;
 							for ( $attempt = 0; $attempt < 20; $attempt++ ) { // up to ~2s total
+								// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 								$has_recent_outbound = intval( $wpdb->get_var( $wpdb->prepare(
 									"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_outbound_clicks WHERE session_id = %s AND page_id = %d AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)",
 									$session_id,
@@ -2057,6 +2158,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 							}
 							if ( $has_recent_outbound === 0 ) {
 								// De-duplicate: avoid inserting multiple 'Left page' rows for same session+page within 2 minutes
+								// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 								$has_recent_left = intval( $wpdb->get_var( $wpdb->prepare(
 									"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_outbound_clicks WHERE session_id = %s AND page_id = %d AND target_url = 'Left page' AND created_at >= DATE_SUB(NOW(), INTERVAL 2 MINUTE)",
 									$session_id,
@@ -2436,6 +2538,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$debug_manager->log( "Heartbeat update - Session: $session_id, Duration: {$duration}s, Scroll: {$scroll_depth}%", 'info', 'ajax' );
 
 		// Ensure session exists before updating
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$session_exists = $wpdb->get_var( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 			$session_id
@@ -2460,6 +2563,73 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			$debug_manager->log( 'Bounce status updated to 0 due to scroll engagement (' . intval( $scroll_depth ) . '%) in heartbeat for session: ' . $session_id, 'debug', 'ajax' );
 		}
 
+		// Spam traffic classification based on user-defined settings
+		$traffic_settings = get_option( 'opti_behavior_traffic_settings', array(
+			'spam_detection_enabled'    => true,
+			'spam_duration_threshold'   => 3,
+			'spam_min_events_threshold' => 2,
+			'spam_bounce_threshold'     => 100,
+		) );
+
+		$spam_enabled = isset( $traffic_settings['spam_detection_enabled'] ) && $traffic_settings['spam_detection_enabled'];
+		$spam_duration_threshold = isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 3;
+		$spam_min_events_threshold = isset( $traffic_settings['spam_min_events_threshold'] ) ? intval( $traffic_settings['spam_min_events_threshold'] ) : 2;
+		$spam_bounce_threshold = isset( $traffic_settings['spam_bounce_threshold'] ) ? intval( $traffic_settings['spam_bounce_threshold'] ) : 100;
+
+		if ( $spam_enabled ) {
+			// Get current session data to check bounce status and event count
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$session_data = $wpdb->get_row( $wpdb->prepare(
+				"SELECT s.is_bounce, s.traffic_type, COUNT(e.id) as event_count
+				 FROM {$wpdb->prefix}optibehavior_sessions s
+				 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
+				 WHERE s.id = %s
+				 GROUP BY s.id",
+				$session_id
+			) );
+
+			// Check if session meets spam criteria
+			// Criteria: short duration AND low events AND high bounce rate
+			$is_short_duration = $duration <= $spam_duration_threshold;
+			$is_low_events = $session_data && intval( $session_data->event_count ) < $spam_min_events_threshold;
+			// is_bounce is boolean: 1 means bounced (100% bounce rate), 0 means did not bounce
+			// spam_bounce_threshold is a percentage (e.g., 100 means 100% = bounced)
+			$is_high_bounce = $session_data && intval( $session_data->is_bounce ) === 1 && $spam_bounce_threshold >= 100;
+
+			if ( $is_short_duration && $is_low_events && $is_high_bounce ) {
+				// Classify as spam
+				$update_data['traffic_type'] = 'spam';
+				$format_array[] = '%s';
+
+				// Determine spam reason
+				$spam_reason = array();
+				if ( $is_short_duration ) {
+					$spam_reason[] = 'short_duration';
+				}
+				if ( $is_low_events ) {
+					$spam_reason[] = 'low_events';
+				}
+				if ( $is_high_bounce ) {
+					$spam_reason[] = 'high_bounce';
+				}
+				$update_data['spam_reason'] = implode( ',', $spam_reason );
+				$format_array[] = '%s';
+
+				$event_count = $session_data ? intval( $session_data->event_count ) : 0;
+				$debug_manager->log( "Session classified as spam - Duration: {$duration}s (<= {$spam_duration_threshold}s), Events: {$event_count} (< {$spam_min_events_threshold}), Bounce: " . ( $is_high_bounce ? 'high' : 'normal' ) . ", Session: {$session_id}", 'info', 'ajax' );
+			} elseif ( $session_data && $session_data->traffic_type === 'spam' ) {
+				// Session was previously classified as spam but no longer meets criteria
+				// Reclassify as human traffic
+				$update_data['traffic_type'] = 'human';
+				$format_array[] = '%s';
+				$update_data['spam_reason'] = null;
+				$format_array[] = '%s';
+
+				$event_count = $session_data ? intval( $session_data->event_count ) : 0;
+				$debug_manager->log( "Session reclassified from spam to human - Duration: {$duration}s, Events: {$event_count}, Scroll: {$scroll_depth}%, Session: {$session_id}", 'info', 'ajax' );
+			}
+		}
+
 		$result = $wpdb->update(
 			"{$wpdb->prefix}optibehavior_sessions",
 			$update_data,
@@ -2477,6 +2647,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Ensure pageview exists before updating scroll depth
 		$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title );
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$scroll_result = $wpdb->query( $wpdb->prepare(
 			"UPDATE {$wpdb->prefix}optibehavior_pageviews
 			 SET scroll_depth = GREATEST(scroll_depth, %d)
@@ -2531,6 +2702,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		}
 
 		// Clear the geo-location cache
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
 		$wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE %s OR option_name LIKE %s",
@@ -2540,6 +2712,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		// Clear the top users cache
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
 		$wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE %s OR option_name LIKE %s",
@@ -2557,6 +2730,108 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$affected_rows
 			),
 			'affected_rows' => $affected_rows,
+		) );
+	}
+
+	/**
+	 * AJAX handler for database optimization.
+	 *
+	 * Clears redundant metadata columns from recordings and session_pages tables.
+	 * This data is now stored in the visitors and sessions tables (normalized).
+	 *
+	 * @since 1.0.8
+	 */
+	public function ajax_run_db_optimization() {
+		// Security checks
+		if ( ! check_ajax_referer( 'opti_behavior_db_optimization', 'nonce', false ) ) {
+			wp_send_json_error( array(
+				'message' => __( 'Security check failed. Please refresh the page and try again.', 'opti-behavior' ),
+			) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array(
+				'message' => __( 'You do not have permission to perform this action.', 'opti-behavior' ),
+			) );
+		}
+
+		global $wpdb;
+
+		$recordings_table = $wpdb->prefix . 'optibehavior_recordings';
+		$session_pages_table = $wpdb->prefix . 'optibehavior_session_pages';
+
+		$total_cleaned = 0;
+
+		// Clear redundant columns from recordings table
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct query required for bulk update optimization
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$recordings_result = $wpdb->query(
+			"UPDATE {$recordings_table} SET
+				device_type = NULL,
+				browser = NULL,
+				os = NULL,
+				country = NULL,
+				country_name = NULL,
+				screen_width = NULL,
+				screen_height = NULL,
+				referrer = NULL
+			WHERE device_type IS NOT NULL
+				OR browser IS NOT NULL
+				OR os IS NOT NULL
+				OR country IS NOT NULL"
+		);
+
+		if ( $recordings_result !== false ) {
+			$total_cleaned += $recordings_result;
+		}
+
+		// Clear redundant columns from session_pages table
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct query required for bulk update optimization
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$session_pages_result = $wpdb->query(
+			"UPDATE {$session_pages_table} SET
+				device_type = NULL,
+				browser = NULL,
+				os = NULL,
+				country = NULL,
+				country_name = NULL,
+				screen_width = NULL,
+				screen_height = NULL,
+				referrer = NULL,
+				visitor_type = NULL,
+				utm_campaign = NULL,
+				utm_source = NULL,
+				utm_medium = NULL,
+				traffic_channel = NULL
+			WHERE device_type IS NOT NULL
+				OR browser IS NOT NULL
+				OR os IS NOT NULL
+				OR country IS NOT NULL"
+		);
+
+		if ( $session_pages_result !== false ) {
+			$total_cleaned += $session_pages_result;
+		}
+
+		// Save optimization status
+		update_option( 'opti_behavior_db_optimization_status', array(
+			'last_run'        => current_time( 'timestamp' ),
+			'records_cleaned' => $total_cleaned,
+		) );
+
+		if ( $recordings_result === false && $session_pages_result === false ) {
+			wp_send_json_error( array(
+				'message' => __( 'Failed to optimize database. Please try again.', 'opti-behavior' ),
+			) );
+		}
+
+		wp_send_json_success( array(
+			'message' => sprintf(
+				/* translators: %d: number of records cleaned */
+				__( 'Successfully optimized %d records. Redundant metadata has been cleared.', 'opti-behavior' ),
+				$total_cleaned
+			),
+			'records_cleaned' => $total_cleaned,
 		) );
 	}
 

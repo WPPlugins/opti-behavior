@@ -50,6 +50,10 @@ class Opti_Behavior_Heatmap_Autoloader {
 		'Opti_Behavior_Heatmap_Admin_Settings'  => 'admin/class-opti-behavior-heatmap-admin-settings.php',
 		'Opti_Behavior_Heatmap_Post_Metabox'    => 'admin/class-opti-behavior-heatmap-post-metabox.php',
 		'Opti_Behavior_Heatmap_Frontend'        => 'public/class-opti-behavior-heatmap-frontend.php',
+		// Report scheduling classes
+		'Opti_Behavior_Report_Scheduler'        => 'includes/class-opti-behavior-report-scheduler.php',
+		'Opti_Behavior_Report_Generator'        => 'includes/class-opti-behavior-report-generator.php',
+		'Opti_Behavior_Report_Mailer'           => 'includes/class-opti-behavior-report-mailer.php',
 	);
 
 	/**
@@ -73,7 +77,8 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 * @param string $class_name Class name to load.
 	 */
 	public static function autoload( $class_name ) {
-		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0 ) {
+		// Handle both Opti_Behavior_Heatmap_* and Opti_Behavior_Report_* classes
+		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0 && strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0 ) {
 			return;
 		}
 

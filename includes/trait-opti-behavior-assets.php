@@ -32,7 +32,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-admin-menu',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-menu.css',
             array(),
-            '2.0.5' // Version bump to force cache refresh for emoji icons
+            '2.1.3' // Version bump - PRO badge in menu
         );
 
         // Only load plugin-specific assets on plugin pages
@@ -90,6 +90,30 @@ trait Opti_Behavior_Assets_Trait {
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-utilities.css',
             array(),
             OPTI_BEHAVIOR_HEATMAP_VERSION
+        );
+
+        // Enqueue tooltip styles (user-friendly help tooltips across all pages)
+        wp_enqueue_style(
+            'opti-behavior-tooltips',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/tooltips.css',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION
+        );
+
+        // Override CSS tooltip labels with translated text
+        $simple_label = esc_html__( 'In simple terms:', 'opti-behavior' ) . ' ';
+        $example_label = esc_html__( 'Example:', 'opti-behavior' ) . ' ';
+        $tooltip_i18n_css = '.ob-tooltip-simple::before { content: "' . $simple_label . '"; }';
+        $tooltip_i18n_css .= ' .ob-tooltip-example::before { content: "' . $example_label . '"; }';
+        wp_add_inline_style( 'opti-behavior-tooltips', $tooltip_i18n_css );
+
+        // Enqueue tooltip smart positioning script
+        wp_enqueue_script(
+            'opti-behavior-tooltips',
+            OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/tooltips.js',
+            array(),
+            OPTI_BEHAVIOR_HEATMAP_VERSION,
+            true
         );
 
         // Enqueue admin utility scripts (confirmation dialogs, etc.)
@@ -191,6 +215,36 @@ trait Opti_Behavior_Assets_Trait {
             );
         }
 
+        // Add user journey upgrade styles for free User Journeys page
+        if ( strpos( $hook_suffix, 'opti-behavior-user-journey' ) !== false && ! opti_behavior_pro_active() ) {
+            wp_enqueue_style(
+                'opti-behavior-user-journey-upgrade',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/recordings-upgrade.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
+        // Add errors upgrade styles for free Errors Tracking page (uses recordings-upgrade.css for consistent header styling)
+        if ( strpos( $hook_suffix, 'opti-behavior-errors' ) !== false && ! opti_behavior_pro_active() ) {
+            wp_enqueue_style(
+                'opti-behavior-errors-upgrade',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/recordings-upgrade.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
+        // Add form analytics upgrade styles for free Form Analytics page
+        if ( strpos( $hook_suffix, 'opti-behavior-form-analytics' ) !== false && ! opti_behavior_pro_active() ) {
+            wp_enqueue_style(
+                'opti-behavior-form-analytics-upgrade',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/recordings-upgrade.css',
+                array( 'opti-behavior-dashboard' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+        }
+
         // Add settings page styles for settings page
         if ( strpos( $hook_suffix, 'opti-behavior-settings' ) !== false ) {
             // Enqueue settings modal styles
@@ -217,11 +271,31 @@ trait Opti_Behavior_Assets_Trait {
             );
             // Pass nonces to settings script
             wp_localize_script(
-                'opti-behavior-settings',
+                'opti-behavior-settings-js',
                 'opti_behaviorSettings',
                 array(
-                    'viewLogNonce'  => wp_create_nonce( 'opti_behavior_view_log' ),
-                    'cleanupNonce'  => wp_create_nonce( 'opti_behavior_cleanup' ),
+                    'ajaxUrl'            => admin_url( 'admin-ajax.php' ),
+                    'viewLogNonce'       => wp_create_nonce( 'opti_behavior_view_log' ),
+                    'cleanupNonce'       => wp_create_nonce( 'opti_behavior_cleanup' ),
+                    'settingsNonce'      => wp_create_nonce( 'opti_behavior_settings_nonce' ),
+                    'deleteAllNonce'     => wp_create_nonce( 'opti_behavior_delete_all_ajax' ),
+                    'deleteRangeNonce'   => wp_create_nonce( 'opti_behavior_delete_range_ajax' ),
+                    'smartCleanupNonce'  => wp_create_nonce( 'opti_behavior_smart_cleanup' ),
+                    'strings'            => array(
+                        'recalculating'     => __( 'Recalculating spam flags...', 'opti-behavior' ),
+                        /* translators: %1$d: current session number, %2$d: total sessions */
+                        'processing'        => __( 'Processing %1$d of %2$d sessions...', 'opti-behavior' ),
+                        'completed'         => __( 'Spam recalculation completed successfully!', 'opti-behavior' ),
+                        'error'             => __( 'Error during recalculation. Please try again.', 'opti-behavior' ),
+                        'deleteError'       => __( 'Error during deletion. Please try again.', 'opti-behavior' ),
+                        'deleteComplete'    => __( 'All analytics data has been deleted!', 'opti-behavior' ),
+                        'invalidDateRange'  => __( 'Please select a valid date range.', 'opti-behavior' ),
+                        'noConditions'      => __( 'Please select at least one condition.', 'opti-behavior' ),
+                        'previewing'        => __( 'Checking...', 'opti-behavior' ),
+                        'preview'           => __( 'Preview', 'opti-behavior' ),
+                        'saving'            => __( 'Saving...', 'opti-behavior' ),
+                        'saveSchedule'      => __( 'Save Schedule', 'opti-behavior' ),
+                    ),
                 )
             );
         }
@@ -278,10 +352,44 @@ trait Opti_Behavior_Assets_Trait {
                         'high'                    => __( 'High', 'opti-behavior' ),
                         'low'                     => __( 'Low', 'opti-behavior' ),
                         'pc'                      => __( 'PC', 'opti-behavior' ),
+                        'desktop'                 => __( 'Desktop', 'opti-behavior' ),
                         'mobile'                  => __( 'Mobile', 'opti-behavior' ),
+                        'tablet'                  => __( 'Tablet', 'opti-behavior' ),
                         'vsLastPeriod'            => __( '% vs last period', 'opti-behavior' ),
                         'mapUnavailable'          => __( 'Map unavailable', 'opti-behavior' ),
                         'mapUnavailableOffline'   => __( 'Map unavailable (offline)', 'opti-behavior' ),
+                        'noScreenResolutionData'  => __( 'No screen resolution data available', 'opti-behavior' ),
+                        'tryBroadeningDateRange'  => __( 'Try broadening the date range or check back later.', 'opti-behavior' ),
+                        'noCountryData'           => __( 'No country data available', 'opti-behavior' ),
+                        'noReferrerData'          => __( 'No referrer data available', 'opti-behavior' ),
+                        'humanTraffic'            => __( 'Human Traffic', 'opti-behavior' ),
+                        'automated'               => __( 'Automated', 'opti-behavior' ),
+                        'spamTraffic'             => __( 'Spam Traffic', 'opti-behavior' ),
+                        'noActiveVisitors'        => __( 'No active visitors right now', 'opti-behavior' ),
+                        'trafficUpdates'          => __( 'Traffic updates in real-time.', 'opti-behavior' ),
+                        'excludeSpam'             => __( 'Exclude Spam', 'opti-behavior' ),
+                        'includeSpam'             => __( 'Include Spam', 'opti-behavior' ),
+                        'interactions'            => __( 'Heatmap sessions', 'opti-behavior' ),
+                        'clicks'                  => __( 'Clicks', 'opti-behavior' ),
+                        'directNone'              => __( 'Direct / None', 'opti-behavior' ),
+                        'unknown'                 => __( 'Unknown', 'opti-behavior' ),
+                        'justNow'                 => __( 'just now', 'opti-behavior' ),
+                        /* translators: %s: number of minutes */
+                        'minutesAgo'              => __( '%sm ago', 'opti-behavior' ),
+                        /* translators: %s: number of hours */
+                        'hoursAgo'                => __( '%sh ago', 'opti-behavior' ),
+                        /* translators: %s: number of days */
+                        'daysAgo'                 => __( '%sd ago', 'opti-behavior' ),
+                        /* translators: %s: number of months */
+                        'monthsAgo'               => __( '%smo ago', 'opti-behavior' ),
+                        /* translators: %s: time duration */
+                        'ago'                     => __( '%s ago', 'opti-behavior' ),
+                        'visitorsLabel'           => __( 'Visitors', 'opti-behavior' ),
+                        'sessionsLabel'           => __( 'Sessions', 'opti-behavior' ),
+                        'pageViewsLabel'          => __( 'Page Views', 'opti-behavior' ),
+                        'avgSessionTimeLabel'     => __( 'Avg. Session Time', 'opti-behavior' ),
+                        'avgScrollDepthLabel'     => __( 'Avg. Scroll Depth', 'opti-behavior' ),
+                        'bounceRateLabel'         => __( 'Bounce Rate', 'opti-behavior' ),
                     ),
                 )
             );

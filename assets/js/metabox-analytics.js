@@ -98,6 +98,13 @@
 			qs('#optibehavior-avg').textContent = fmtDur(resp.data.avg_time);
 			qs('#optibehavior-scroll').textContent = (resp.data.avg_scroll_depth || 0) + '%';
 			qs('#optibehavior-bounce').textContent = (resp.data.bounce_rate || 0) + '%';
+			// Desktop and Mobile Events
+			if (qs('#optibehavior-pc-events')) {
+				qs('#optibehavior-pc-events').textContent = fmt(resp.data.pc_clicks || 0);
+			}
+			if (qs('#optibehavior-mobile-events')) {
+				qs('#optibehavior-mobile-events').textContent = fmt(resp.data.mobile_clicks || 0);
+			}
 			// Visitor type: New vs Returning with Lucide icons and tooltips
 			var visitorTypeEl = qs('#optibehavior-visitor-type');
 			var newPct = (100 - (resp.data.returning_pct || 0));
@@ -126,7 +133,10 @@
 					clearInterval(waitForChart);
 					if (typeof Chart !== 'undefined') {
 						buildChart(defaultRange);
-						// Highlight the active range button
+						// Ensure only the default range button is active (remove from all first)
+						document.querySelectorAll('.optibehavior-time-filter').forEach(function(b) {
+							b.classList.remove('active');
+						});
 						qs('[data-range="' + defaultRange + '"]').classList.add('active');
 					}
 				}
@@ -407,22 +417,25 @@
 						}
 					} else {
 						// Empty data array means no visitors yet - show friendly message
-						empty.innerHTML = 'No visitors have accessed this page yet. Once visitors arrive, their referrer sources will appear here.';
-						empty.style.display = 'block';
+						empty.innerHTML = '<i data-lucide="link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">No referrer data available</div><div class="optibehavior-empty-sub">Data will appear once visitors access this page.</div>';
+						empty.className = 'optibehavior-empty-state is-visible';
 						list.style.display = 'none';
+						if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 					}
 				} else {
 					// Error response - show generic error message
-					empty.innerHTML = 'Unable to load referrer data. Please try refreshing the page.';
-					empty.style.display = 'block';
+					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load referrer data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+					empty.className = 'optibehavior-empty-state is-visible';
 					list.style.display = 'none';
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 				}
 			})
 			.catch(function() {
 				document.getElementById('optibehavior-referrers-loading').style.display = 'none';
 				var empty = document.getElementById('optibehavior-referrers-empty');
-				empty.innerHTML = 'Unable to load referrer data. Please try refreshing the page.';
-				empty.style.display = 'block';
+				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load referrer data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+				empty.className = 'optibehavior-empty-state is-visible';
+				if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 			});
 		}
 
@@ -474,22 +487,25 @@
 						}
 					} else {
 						// Empty data array means no outbound clicks yet - show friendly message
-						empty.innerHTML = 'No outbound clicks recorded yet. Once visitors click links on this page, they will appear here.';
-						empty.style.display = 'block';
+						empty.innerHTML = '<i data-lucide="external-link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">No outbound clicks recorded</div><div class="optibehavior-empty-sub">Data will appear once visitors click links on this page.</div>';
+						empty.className = 'optibehavior-empty-state is-visible';
 						list.style.display = 'none';
+						if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 					}
 				} else {
 					// Error response - show generic error message
-					empty.innerHTML = 'Unable to load outbound click data. Please try refreshing the page.';
-					empty.style.display = 'block';
+					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load outbound click data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+					empty.className = 'optibehavior-empty-state is-visible';
 					list.style.display = 'none';
+					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 				}
 			})
 			.catch(function() {
 				document.getElementById('optibehavior-outbound-loading').style.display = 'none';
 				var empty = document.getElementById('optibehavior-outbound-empty');
-				empty.innerHTML = 'Unable to load outbound click data. Please try refreshing the page.';
-				empty.style.display = 'block';
+				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load outbound click data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+				empty.className = 'optibehavior-empty-state is-visible';
+				if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 			});
 		}
 

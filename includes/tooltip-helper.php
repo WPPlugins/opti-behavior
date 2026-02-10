@@ -1,0 +1,1216 @@
+<?php
+/**
+ * Tooltip Helper Functions
+ *
+ * Provides helper functions to generate user-friendly tooltips
+ * that explain features in simple terms for users of all ages.
+ *
+ * @package OptiBehavior
+ * @version 1.0.0
+ */
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Generate a tooltip HTML element
+ *
+ * @param string $title       The tooltip title
+ * @param string $content     The main tooltip content
+ * @param string $simple      Optional simple explanation for younger users
+ * @param string $example     Optional example
+ * @param array  $options     Additional options (position, size, theme, icon)
+ * @return string             HTML for the tooltip
+ */
+function opti_behavior_tooltip( $title, $content, $simple = '', $example = '', $options = array() ) {
+	$defaults = array(
+		'position' => 'top',      // top, bottom, left, right
+		'size'     => 'default',  // sm, default, lg
+		'theme'    => 'default',  // default, info, success, warning, danger
+		'icon'     => '?',        // Default question mark, can be 'info', 'help', etc.
+		'pro'      => false,      // Show PRO badge
+		'align'    => 'center',   // center, left, right (for edge alignment)
+	);
+
+	$options = wp_parse_args( $options, $defaults );
+
+	// Build CSS classes
+	$classes = array( 'ob-tooltip' );
+
+	if ( $options['position'] !== 'top' ) {
+		$classes[] = 'ob-tooltip-' . esc_attr( $options['position'] );
+	}
+
+	if ( $options['size'] !== 'default' ) {
+		$classes[] = 'ob-tooltip-' . esc_attr( $options['size'] );
+	}
+
+	if ( $options['theme'] !== 'default' ) {
+		$classes[] = 'ob-tooltip-' . esc_attr( $options['theme'] );
+	}
+
+	// Add edge alignment class (for tooltips near viewport edges)
+	if ( $options['align'] !== 'center' ) {
+		$classes[] = 'ob-tooltip-align-' . esc_attr( $options['align'] );
+	}
+
+	$class_string = implode( ' ', $classes );
+
+	// Build tooltip content
+	ob_start();
+	?><span class="<?php echo esc_attr( $class_string ); ?>" tabindex="0" role="button" aria-label="<?php echo esc_attr( $title ); ?>"><span class="ob-tooltip-icon" aria-hidden="true"><?php if ( $options['icon'] === 'info' ) : ?><i data-lucide="info"></i><?php elseif ( $options['icon'] === 'help' ) : ?><i data-lucide="help-circle"></i><?php else : ?>?<?php endif; ?></span><span class="ob-tooltip-content" role="tooltip"><span class="ob-tooltip-title"><?php echo esc_html( $title ); ?><?php if ( $options['pro'] ) : ?><span class="ob-tooltip-pro">PRO</span><?php endif; ?></span><span class="ob-tooltip-text"><?php echo wp_kses_post( $content ); ?></span><?php if ( ! empty( $simple ) ) : ?><span class="ob-tooltip-simple"><?php echo esc_html( $simple ); ?></span><?php endif; ?><?php if ( ! empty( $example ) ) : ?><span class="ob-tooltip-example"><?php echo esc_html( $example ); ?></span><?php endif; ?></span></span><?php
+	return ob_get_clean();
+}
+
+/**
+ * Echo a tooltip HTML element
+ *
+ * @param string $title       The tooltip title
+ * @param string $content     The main tooltip content
+ * @param string $simple      Optional simple explanation for younger users
+ * @param string $example     Optional example
+ * @param array  $options     Additional options
+ */
+function opti_behavior_tooltip_e( $title, $content, $simple = '', $example = '', $options = array() ) {
+	echo opti_behavior_tooltip( $title, $content, $simple, $example, $options ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Output is escaped in opti_behavior_tooltip function
+}
+
+/**
+ * Get all dashboard widget tooltips
+ *
+ * Returns an array of tooltips for dashboard widgets with simple explanations
+ *
+ * @return array
+ */
+function opti_behavior_get_dashboard_tooltips() {
+	return array(
+		// Dashboard Overview
+		'dashboard_overview' => array(
+			'title'   => __( 'What is the Analytics Dashboard?', 'opti-behavior' ),
+			'content' => __( 'The Analytics Dashboard gives you a complete overview of your website visitor behavior. Track visits, page views, session durations, scroll depth, and more — all in real time.', 'opti-behavior' ),
+			'simple'  => __( 'Your central hub for understanding how visitors interact with your website.', 'opti-behavior' ),
+		),
+		// Stats Cards
+		'visitors' => array(
+			'title'   => __( 'What are Visitors?', 'opti-behavior' ),
+			'content' => __( 'This shows how many different people visited your website. Each person is counted only once, even if they visit multiple pages.', 'opti-behavior' ),
+			'simple'  => __( 'The number of different people who came to your website.', 'opti-behavior' ),
+			'example' => __( 'If 50 people visited your site today, this shows "50".', 'opti-behavior' ),
+		),
+		'sessions' => array(
+			'title'   => __( 'What are Sessions?', 'opti-behavior' ),
+			'content' => __( 'A session is one visit to your website. If someone leaves and comes back later, that counts as two sessions. Sessions help you understand how often people return.', 'opti-behavior' ),
+			'simple'  => __( 'How many times people visited your website (including return visits).', 'opti-behavior' ),
+			'example' => __( 'If you visit a site in the morning and again at night, that\'s 2 sessions.', 'opti-behavior' ),
+		),
+		'pageviews' => array(
+			'title'   => __( 'What are Page Views?', 'opti-behavior' ),
+			'content' => __( 'This counts every time someone looks at a page on your website. If one person looks at 5 different pages, that\'s 5 page views.', 'opti-behavior' ),
+			'simple'  => __( 'Total number of pages people looked at.', 'opti-behavior' ),
+			'example' => __( 'Reading your homepage, then the about page = 2 page views.', 'opti-behavior' ),
+		),
+		'avg_session_time' => array(
+			'title'   => __( 'What is Average Session Time?', 'opti-behavior' ),
+			'content' => __( 'This shows how long visitors typically spend on your website during one visit. Longer times usually mean your content is interesting!', 'opti-behavior' ),
+			'simple'  => __( 'How long people usually stay on your website.', 'opti-behavior' ),
+			'example' => __( '3m 45s means most people stay about 3 minutes and 45 seconds.', 'opti-behavior' ),
+		),
+		'avg_scroll_depth' => array(
+			'title'   => __( 'What is Scroll Depth?', 'opti-behavior' ),
+			'content' => __( 'This shows how far down the page visitors scroll on average. 100% means they scrolled to the very bottom. Lower numbers might mean your content needs to be more engaging.', 'opti-behavior' ),
+			'simple'  => __( 'How far people scroll down your pages (0% = top, 100% = bottom).', 'opti-behavior' ),
+			'example' => __( '75% means most visitors read about three-quarters of your pages.', 'opti-behavior' ),
+		),
+		'bounce_rate' => array(
+			'title'   => __( 'What is Bounce Rate?', 'opti-behavior' ),
+			'content' => __( 'Bounce rate shows the percentage of visitors who leave after viewing just one page. A lower bounce rate is usually better - it means people are exploring more of your site!', 'opti-behavior' ),
+			'simple'  => __( 'How many people leave after seeing only one page. Lower is better!', 'opti-behavior' ),
+			'example' => __( '40% bounce rate means 4 out of 10 visitors only view one page.', 'opti-behavior' ),
+		),
+
+		// Dashboard Widgets
+		'realtime_visitors' => array(
+			'title'   => __( 'Real-time Visitors', 'opti-behavior' ),
+			'content' => __( 'See who is on your website right now! This list updates automatically to show visitors currently browsing your pages.', 'opti-behavior' ),
+			'simple'  => __( 'People who are looking at your website at this very moment.', 'opti-behavior' ),
+			'example' => __( 'Shows their country, which page they\'re viewing, and when they arrived.', 'opti-behavior' ),
+		),
+		'realtime_map' => array(
+			'title'   => __( 'Visitor Map', 'opti-behavior' ),
+			'content' => __( 'A live map showing where your current visitors are located around the world. Each dot represents someone on your website right now.', 'opti-behavior' ),
+			'simple'  => __( 'A world map showing where your visitors are from.', 'opti-behavior' ),
+		),
+		'traffic_overview' => array(
+			'title'   => __( 'Traffic Overview', 'opti-behavior' ),
+			'content' => __( 'This chart shows your website traffic over time. You can see patterns like which days are busiest or if your traffic is growing.', 'opti-behavior' ),
+			'simple'  => __( 'A graph showing how many people visited each day.', 'opti-behavior' ),
+			'example' => __( 'Peaks in the graph show your busiest days.', 'opti-behavior' ),
+		),
+		'top_engaged_users' => array(
+			'title'   => __( 'Top Engaged Users', 'opti-behavior' ),
+			'content' => __( 'Your most active visitors! These are people who spend the most time on your site, visit frequently, and view many pages. They\'re your biggest fans!', 'opti-behavior' ),
+			'simple'  => __( 'The people who use your website the most.', 'opti-behavior' ),
+			'example' => __( 'Someone visiting daily for 10 minutes would be highly engaged.', 'opti-behavior' ),
+		),
+		'top_pages' => array(
+			'title'   => __( 'Top Pages', 'opti-behavior' ),
+			'content' => __( 'Your most popular pages! See which content gets the most views and clicks. Use this to understand what your visitors like most.', 'opti-behavior' ),
+			'simple'  => __( 'The pages on your website that people visit the most.', 'opti-behavior' ),
+		),
+		'visitor_heatmap' => array(
+			'title'   => __( 'Visitor Activity Heatmap', 'opti-behavior' ),
+			'content' => __( 'This calendar-style heatmap shows when your visitors are most active. Darker colors mean more activity. Great for knowing when to post new content!', 'opti-behavior' ),
+			'simple'  => __( 'Shows which days and hours are busiest on your website.', 'opti-behavior' ),
+			'example' => __( 'Dark squares = lots of visitors, light squares = fewer visitors.', 'opti-behavior' ),
+		),
+		'new_vs_returning' => array(
+			'title'   => __( 'New vs Returning Visitors', 'opti-behavior' ),
+			'content' => __( 'See the balance between first-time visitors and people who have been here before. A healthy mix of both is usually good!', 'opti-behavior' ),
+			'simple'  => __( 'How many people are visiting for the first time vs coming back.', 'opti-behavior' ),
+			'example' => __( '60% new means most visitors are discovering your site for the first time.', 'opti-behavior' ),
+		),
+		'visited_directories' => array(
+			'title'   => __( 'Visited Directories', 'opti-behavior' ),
+			'content' => __( 'Shows which sections of your website are most popular. Directories are like folders that group similar pages together.', 'opti-behavior' ),
+			'simple'  => __( 'Which parts of your website people visit most.', 'opti-behavior' ),
+			'example' => __( '/blog/ being popular means people love your blog posts!', 'opti-behavior' ),
+		),
+		'visitor_auth' => array(
+			'title'   => __( 'Visitor Authentication', 'opti-behavior' ),
+			'content' => __( 'Shows how many visitors are logged in vs just browsing. Useful if your site has user accounts or membership features.', 'opti-behavior' ),
+			'simple'  => __( 'How many visitors have logged into your website.', 'opti-behavior' ),
+		),
+		'traffic_classification' => array(
+			'title'   => __( 'Traffic Classification', 'opti-behavior' ),
+			'content' => __( 'Categorizes where your traffic comes from: direct visits (typed your URL), search engines, social media, or other websites linking to you.', 'opti-behavior' ),
+			'simple'  => __( 'How people found your website.', 'opti-behavior' ),
+			'example' => __( '"Organic" means they found you through Google or another search engine.', 'opti-behavior' ),
+		),
+		'bot_traffic' => array(
+			'title'   => __( 'Bot Traffic', 'opti-behavior' ),
+			'content' => __( 'Not all visitors are humans! Bots are automated programs like Google\'s crawler that scan websites. This shows how many bot visits you\'re getting.', 'opti-behavior' ),
+			'simple'  => __( 'Computer programs (not real people) that visit your website.', 'opti-behavior' ),
+			'example' => __( 'Googlebot visits to add your pages to Google search results.', 'opti-behavior' ),
+		),
+		'user_intent' => array(
+			'title'   => __( 'User Intent', 'opti-behavior' ),
+			'content' => __( 'Classifies visitors by how interested they seem: Low intent (quick glancers), Medium intent (somewhat interested), High intent (very engaged). Based on time spent, pages viewed, and interactions.', 'opti-behavior' ),
+			'simple'  => __( 'How interested visitors are in your content.', 'opti-behavior' ),
+			'example' => __( 'High intent visitors are more likely to buy or subscribe!', 'opti-behavior' ),
+		),
+		'referrers' => array(
+			'title'   => __( 'Referrers', 'opti-behavior' ),
+			'content' => __( 'Shows which websites send visitors to you. Great for understanding where your traffic comes from and which partnerships work best.', 'opti-behavior' ),
+			'simple'  => __( 'Other websites that link people to your site.', 'opti-behavior' ),
+			'example' => __( 'If Facebook is listed, people clicked a link on Facebook to reach you.', 'opti-behavior' ),
+		),
+		'countries' => array(
+			'title'   => __( 'Countries', 'opti-behavior' ),
+			'content' => __( 'See where in the world your visitors come from. Useful for understanding your audience and considering translations or regional content.', 'opti-behavior' ),
+			'simple'  => __( 'Which countries your visitors live in.', 'opti-behavior' ),
+		),
+		'browsers' => array(
+			'title'   => __( 'Browsers', 'opti-behavior' ),
+			'content' => __( 'Shows which web browsers your visitors use (Chrome, Safari, Firefox, etc.). Helps ensure your website works well on the most popular browsers.', 'opti-behavior' ),
+			'simple'  => __( 'What programs people use to visit your website.', 'opti-behavior' ),
+			'example' => __( 'If 60% use Chrome, make sure your site looks great in Chrome!', 'opti-behavior' ),
+		),
+		'device_types' => array(
+			'title'   => __( 'Device Types', 'opti-behavior' ),
+			'content' => __( 'Shows whether visitors use phones, tablets, or computers. If most use phones, make sure your site is mobile-friendly!', 'opti-behavior' ),
+			'simple'  => __( 'Whether people visit from phones, tablets, or computers.', 'opti-behavior' ),
+		),
+		'operating_systems' => array(
+			'title'   => __( 'Operating Systems', 'opti-behavior' ),
+			'content' => __( 'Shows what operating systems visitors use: Windows, Mac, iOS, Android, etc. Useful for knowing which devices to test your site on.', 'opti-behavior' ),
+			'simple'  => __( 'The type of computer or phone system your visitors have.', 'opti-behavior' ),
+		),
+		'screen_resolution' => array(
+			'title'   => __( 'Screen Resolution', 'opti-behavior' ),
+			'content' => __( 'Shows the screen sizes of your visitors\' devices. Helps you design your website to look good on the most common screen sizes.', 'opti-behavior' ),
+			'simple'  => __( 'How big or small your visitors\' screens are.', 'opti-behavior' ),
+			'example' => __( '1920x1080 is a common computer screen size.', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
+ * Get all settings tooltips
+ *
+ * Returns an array of tooltips for settings with simple explanations
+ *
+ * @return array
+ */
+function opti_behavior_get_settings_tooltips() {
+	return array(
+		// Heatmap Settings
+		'tracking_accuracy' => array(
+			'title'   => __( 'Tracking Accuracy', 'opti-behavior' ),
+			'content' => __( 'Choose how precisely clicks are recorded. High accuracy captures clicks only from common screen sizes. Standard captures from a wider range but may be less precise.', 'opti-behavior' ),
+			'simple'  => __( 'How exact the click tracking is. High = more precise, Standard = works on more screens.', 'opti-behavior' ),
+		),
+		'non_singular' => array(
+			'title'   => __( 'Non-Singular Pages', 'opti-behavior' ),
+			'content' => __( 'Choose whether to track category pages, archives, and listing pages in addition to individual posts and pages.', 'opti-behavior' ),
+			'simple'  => __( 'Should we track pages that list multiple posts, like category pages?', 'opti-behavior' ),
+		),
+		'ajax_delay' => array(
+			'title'   => __( 'Ajax Delay Time', 'opti-behavior' ),
+			'content' => __( 'How long to wait before sending tracking data to the server. Higher values reduce server load but may miss data if visitors leave quickly.', 'opti-behavior' ),
+			'simple'  => __( 'Wait time before saving click data. Higher = less server work, but might miss quick visitors.', 'opti-behavior' ),
+			'example' => __( '3000ms = 3 seconds wait time.', 'opti-behavior' ),
+		),
+		'drawing_points' => array(
+			'title'   => __( 'Drawing Points Limit', 'opti-behavior' ),
+			'content' => __( 'Maximum number of data points to show on heatmaps. More points give more detail but may slow down loading. Fewer points load faster.', 'opti-behavior' ),
+			'simple'  => __( 'How many clicks to show on heatmaps. More = detailed but slower.', 'opti-behavior' ),
+		),
+		'count_bar' => array(
+			'title'   => __( 'Count Bar Display', 'opti-behavior' ),
+			'content' => __( 'Show a bar with click counts at the edge of heatmaps. This helps you see the total number of interactions at each scroll depth.', 'opti-behavior' ),
+			'simple'  => __( 'Show numbers along the side of heatmaps telling you how many clicks happened there.', 'opti-behavior' ),
+		),
+		'url_hash' => array(
+			'title'   => __( 'URL Hash Handling', 'opti-behavior' ),
+			'content' => __( 'URLs can have #sections (like #about or #contact). Integrated combines all hash variations together. Individual keeps them separate for more detailed analysis.', 'opti-behavior' ),
+			'simple'  => __( 'How to handle page links with # symbols. Integrated = combine them, Individual = keep separate.', 'opti-behavior' ),
+		),
+
+		// Dashboard Settings
+		'date_format' => array(
+			'title'   => __( 'Date Format', 'opti-behavior' ),
+			'content' => __( 'Choose how dates are displayed throughout the dashboard. Select the format that\'s most familiar to you.', 'opti-behavior' ),
+			'simple'  => __( 'How dates appear (month/day/year or day/month/year, etc.).', 'opti-behavior' ),
+		),
+		'spam_detection' => array(
+			'title'   => __( 'Spam Detection', 'opti-behavior' ),
+			'content' => __( 'Automatically identify and filter out fake or bot traffic. This helps ensure your analytics only show real human visitors.', 'opti-behavior' ),
+			'simple'  => __( 'Automatically hide fake visitors and bots from your stats.', 'opti-behavior' ),
+		),
+		'data_retention' => array(
+			'title'   => __( 'Data Retention', 'opti-behavior' ),
+			'content' => __( 'How long to keep analytics data. Longer retention means more historical data but uses more storage space.', 'opti-behavior' ),
+			'simple'  => __( 'How long we save your visitor data before deleting it.', 'opti-behavior' ),
+			'example' => __( '30 days keeps the last month of data.', 'opti-behavior' ),
+		),
+
+		// Intent Rules
+		'low_intent' => array(
+			'title'   => __( 'Low Intent Visitors', 'opti-behavior' ),
+			'content' => __( 'Visitors who quickly glance at your site without much interaction. Short visit time, few clicks, minimal scrolling.', 'opti-behavior' ),
+			'simple'  => __( 'People who look at your site briefly and leave quickly.', 'opti-behavior' ),
+		),
+		'medium_intent' => array(
+			'title'   => __( 'Medium Intent Visitors', 'opti-behavior' ),
+			'content' => __( 'Visitors showing moderate interest. They spend some time reading, click a few things, and scroll through content.', 'opti-behavior' ),
+			'simple'  => __( 'People who are somewhat interested and look around a bit.', 'opti-behavior' ),
+		),
+		'high_intent' => array(
+			'title'   => __( 'High Intent Visitors', 'opti-behavior' ),
+			'content' => __( 'Your most engaged visitors! They spend significant time, interact with multiple elements, and scroll through most of your content.', 'opti-behavior' ),
+			'simple'  => __( 'People who are very interested and explore your site thoroughly.', 'opti-behavior' ),
+		),
+
+		// Storage & Maintenance
+		'storage_stats' => array(
+			'title'   => __( 'Storage Statistics', 'opti-behavior' ),
+			'content' => __( 'See how much disk space your analytics data is using in the database. Large websites may need more storage.', 'opti-behavior' ),
+			'simple'  => __( 'How much computer space your visitor data takes up.', 'opti-behavior' ),
+		),
+		'file_storage' => array(
+			'title'   => __( 'File Storage', 'opti-behavior' ),
+			'content' => __( 'Shows where heatmap screenshots and recordings are stored, and how much space they\'re using.', 'opti-behavior' ),
+			'simple'  => __( 'Where pictures and recordings of your heatmaps are saved.', 'opti-behavior' ),
+		),
+
+		// Traffic Classification Settings
+		'bot_detection' => array(
+			'title'   => __( 'Bot Detection', 'opti-behavior' ),
+			'content' => __( 'Automatically identify search engine crawlers, social media bots, and SEO tools visiting your site. These are separated from human traffic in your analytics.', 'opti-behavior' ),
+			'simple'  => __( 'Find and separate robot visitors from real people.', 'opti-behavior' ),
+		),
+		'custom_bot_patterns' => array(
+			'title'   => __( 'Custom Bot Patterns', 'opti-behavior' ),
+			'content' => __( 'Add your own patterns to identify bots that aren\'t automatically detected. Enter the user agent string that identifies the bot (one per line).', 'opti-behavior' ),
+			'simple'  => __( 'Add names of bots we should watch for.', 'opti-behavior' ),
+			'example' => __( 'MyCustomBot or CompanyScanner', 'opti-behavior' ),
+		),
+		'automated_traffic' => array(
+			'title'   => __( 'Automated Traffic Detection', 'opti-behavior' ),
+			'content' => __( 'Detect visits from automated tools like Selenium, Puppeteer, or curl scripts. These are often used for testing or scraping and aren\'t real user visits.', 'opti-behavior' ),
+			'simple'  => __( 'Find traffic from computer programs pretending to be browsers.', 'opti-behavior' ),
+		),
+		'spam_detection_setting' => array(
+			'title'   => __( 'Spam Traffic Detection', 'opti-behavior' ),
+			'content' => __( 'Identify low-quality visits that show spam-like behavior: very short visits, no interactions, immediate bounces. This helps keep your analytics accurate.', 'opti-behavior' ),
+			'simple'  => __( 'Find and flag suspicious or fake visits.', 'opti-behavior' ),
+		),
+		'spam_duration' => array(
+			'title'   => __( 'Spam Duration Threshold', 'opti-behavior' ),
+			'content' => __( 'Sessions shorter than this time may be flagged as spam. Real visitors typically stay at least a few seconds to read content.', 'opti-behavior' ),
+			'simple'  => __( 'Minimum time a real visitor would spend on your site.', 'opti-behavior' ),
+			'example' => __( '3 seconds means visits under 3 seconds might be spam.', 'opti-behavior' ),
+		),
+		'spam_min_events' => array(
+			'title'   => __( 'Spam Minimum Events', 'opti-behavior' ),
+			'content' => __( 'Minimum number of interactions (clicks, scrolls) required. Real visitors usually interact with the page in some way before leaving.', 'opti-behavior' ),
+			'simple'  => __( 'How many clicks or scrolls a real visitor would make.', 'opti-behavior' ),
+		),
+		'spam_bounce' => array(
+			'title'   => __( 'Spam Bounce Threshold', 'opti-behavior' ),
+			'content' => __( 'Bounce rate percentage used for spam detection. A 100% bounce means the visitor left immediately without any engagement.', 'opti-behavior' ),
+			'simple'  => __( 'How quickly someone leaves before being counted as spam.', 'opti-behavior' ),
+		),
+
+		// User Intent Rules
+		'time_spent' => array(
+			'title'   => __( 'Time Spent Threshold', 'opti-behavior' ),
+			'content' => __( 'Minimum seconds a visitor spends on your site. Longer times indicate more interest and engagement with your content.', 'opti-behavior' ),
+			'simple'  => __( 'How long someone stays before showing this level of interest.', 'opti-behavior' ),
+		),
+		'clicks_threshold' => array(
+			'title'   => __( 'Clicks Threshold', 'opti-behavior' ),
+			'content' => __( 'Minimum number of clicks during the session. More clicks usually mean the visitor is actively exploring your site.', 'opti-behavior' ),
+			'simple'  => __( 'How many times someone clicks to show this level of interest.', 'opti-behavior' ),
+		),
+		'scroll_depth_threshold' => array(
+			'title'   => __( 'Scroll Depth Threshold', 'opti-behavior' ),
+			'content' => __( 'Minimum percentage of page scrolled. Higher scroll depths mean visitors are reading more of your content.', 'opti-behavior' ),
+			'simple'  => __( 'How far down the page someone scrolls to show interest.', 'opti-behavior' ),
+		),
+
+		// Language Settings
+		'admin_language' => array(
+			'title'   => __( 'Admin Language', 'opti-behavior' ),
+			'content' => __( 'Choose the language for the Opti-Behavior plugin interface. This only affects this plugin\'s text, not your WordPress admin or other plugins.', 'opti-behavior' ),
+			'simple'  => __( 'What language to show plugin menus and messages in.', 'opti-behavior' ),
+		),
+
+		// Debug & Logging Settings
+		'php_debug' => array(
+			'title'   => __( 'PHP Debug Logging', 'opti-behavior' ),
+			'content' => __( 'Record PHP errors and messages to help diagnose server-side issues. Enable only when troubleshooting as it can affect performance.', 'opti-behavior' ),
+			'simple'  => __( 'Save technical error messages to help fix problems.', 'opti-behavior' ),
+		),
+		'log_level' => array(
+			'title'   => __( 'Log Level', 'opti-behavior' ),
+			'content' => __( 'Choose how much detail to record. Error = critical issues only. Debug = everything including minor messages. Higher levels create larger log files.', 'opti-behavior' ),
+			'simple'  => __( 'How much detail to save in the log file.', 'opti-behavior' ),
+		),
+		'log_to_file' => array(
+			'title'   => __( 'Log to File', 'opti-behavior' ),
+			'content' => __( 'Save log messages to a file on your server. You can download and review these logs to diagnose issues.', 'opti-behavior' ),
+			'simple'  => __( 'Save messages to a file you can read later.', 'opti-behavior' ),
+		),
+		'log_to_console' => array(
+			'title'   => __( 'Log to Console', 'opti-behavior' ),
+			'content' => __( 'Output debug messages to your browser\'s developer console. Useful for real-time debugging during AJAX requests.', 'opti-behavior' ),
+			'simple'  => __( 'Show messages in your browser\'s developer tools.', 'opti-behavior' ),
+		),
+		'js_debug' => array(
+			'title'   => __( 'JavaScript Debug Logging', 'opti-behavior' ),
+			'content' => __( 'Output JavaScript debug messages to your browser console. Helps diagnose issues with tracking, heatmaps, or recordings.', 'opti-behavior' ),
+			'simple'  => __( 'Show JavaScript messages in browser developer tools.', 'opti-behavior' ),
+		),
+
+		// Storage Stats
+		'database_size' => array(
+			'title'   => __( 'Database Size', 'opti-behavior' ),
+			'content' => __( 'Total space used by all Opti-Behavior database tables. Includes click events, sessions, visitors, heatmaps, and recordings data.', 'opti-behavior' ),
+			'simple'  => __( 'How much space your analytics data takes in the database.', 'opti-behavior' ),
+		),
+		'total_tables' => array(
+			'title'   => __( 'Total Tables', 'opti-behavior' ),
+			'content' => __( 'Number of database tables created by Opti-Behavior. Each table stores a different type of analytics data.', 'opti-behavior' ),
+			'simple'  => __( 'How many data containers the plugin uses.', 'opti-behavior' ),
+		),
+		'total_records' => array(
+			'title'   => __( 'Total Records', 'opti-behavior' ),
+			'content' => __( 'Total number of data entries across all tables. More records mean more detailed analytics but also use more storage.', 'opti-behavior' ),
+			'simple'  => __( 'How many pieces of data have been saved.', 'opti-behavior' ),
+		),
+
+		// Scheduled Reports
+		'scheduled_reports' => array(
+			'title'   => __( 'Scheduled Reports', 'opti-behavior' ),
+			'content' => __( 'Set up automatic email reports with your analytics data. Get daily, weekly, or monthly summaries delivered to your inbox.', 'opti-behavior' ),
+			'simple'  => __( 'Receive regular email updates about your website traffic.', 'opti-behavior' ),
+		),
+
+		// Session Recordings Settings (PRO)
+		'recording_enabled' => array(
+			'title'   => __( 'Enable Session Recording', 'opti-behavior' ),
+			'content' => __( 'When enabled, the plugin records visitor sessions (mouse movements, clicks, scrolls) so you can replay them later. Helps understand how users interact with your site.', 'opti-behavior' ),
+			'simple'  => __( 'Record what visitors do on your site so you can watch it later.', 'opti-behavior' ),
+		),
+		'max_duration' => array(
+			'title'   => __( 'Max Recording Duration', 'opti-behavior' ),
+			'content' => __( 'Maximum length of a single session recording in seconds. Longer recordings use more storage space. Most useful interactions happen in the first few minutes.', 'opti-behavior' ),
+			'simple'  => __( 'How long each recording can be before it stops.', 'opti-behavior' ),
+			'example' => __( '600 seconds = 10 minutes maximum per recording.', 'opti-behavior' ),
+		),
+		'sample_rate' => array(
+			'title'   => __( 'Mouse Movement Sample Rate', 'opti-behavior' ),
+			'content' => __( 'How often (in milliseconds) to capture mouse position. Lower values give smoother playback but create larger files. Higher values save space but may look choppy.', 'opti-behavior' ),
+			'simple'  => __( 'How smooth the mouse recording looks. Lower = smoother but more data.', 'opti-behavior' ),
+		),
+		'mask_inputs' => array(
+			'title'   => __( 'Mask All Input Fields', 'opti-behavior' ),
+			'content' => __( 'Replace all text typed in form fields with asterisks (***) in recordings. Protects passwords, emails, and personal information from being captured.', 'opti-behavior' ),
+			'simple'  => __( 'Hide what people type in forms for privacy protection.', 'opti-behavior' ),
+		),
+		'record_canvas' => array(
+			'title'   => __( 'Record Canvas Elements', 'opti-behavior' ),
+			'content' => __( 'Capture content from HTML5 canvas and WebGL elements (charts, graphs, animations). Disable if your site has sensitive canvas content or to reduce recording size.', 'opti-behavior' ),
+			'simple'  => __( 'Include charts and animations in recordings.', 'opti-behavior' ),
+		),
+		'storage_mode' => array(
+			'title'   => __( 'Storage Type', 'opti-behavior' ),
+			'content' => __( 'Choose where to save recording data. File storage is faster and recommended for high-traffic sites. Database storage is the legacy method and works on any hosting.', 'opti-behavior' ),
+			'simple'  => __( 'Where to save recordings: in files (faster) or database (legacy).', 'opti-behavior' ),
+		),
+		'compression' => array(
+			'title'   => __( 'Compression', 'opti-behavior' ),
+			'content' => __( 'Compress recording files with gzip to save 80-90% disk space. Recommended to enable unless your server has limited CPU.', 'opti-behavior' ),
+			'simple'  => __( 'Squeeze files smaller to save space on your server.', 'opti-behavior' ),
+		),
+		'retention_days' => array(
+			'title'   => __( 'Retention Period', 'opti-behavior' ),
+			'content' => __( 'Number of days to keep recording data before automatic deletion. Older recordings are removed to free up space. Set higher for long-term analysis.', 'opti-behavior' ),
+			'simple'  => __( 'How many days to keep recordings before deleting them.', 'opti-behavior' ),
+		),
+		'auto_cleanup' => array(
+			'title'   => __( 'Auto Cleanup', 'opti-behavior' ),
+			'content' => __( 'Automatically delete old recording files every day based on the retention period setting. Keeps your storage usage under control without manual intervention.', 'opti-behavior' ),
+			'simple'  => __( 'Automatically delete old recordings every day.', 'opti-behavior' ),
+		),
+		'max_storage_mb' => array(
+			'title'   => __( 'Maximum Storage Size', 'opti-behavior' ),
+			'content' => __( 'Set a maximum disk space limit for recordings. When exceeded, the oldest files are automatically deleted. Prevents your storage from growing indefinitely.', 'opti-behavior' ),
+			'simple'  => __( 'Maximum space recordings can use before old ones are deleted.', 'opti-behavior' ),
+		),
+
+		// Danger Zone
+		'delete_date_range' => array(
+			'title'   => __( 'Delete by Date Range', 'opti-behavior' ),
+			'content' => __( 'Remove analytics data collected within a specific time period while keeping everything else. Useful for cleaning up test data or old records without losing recent analytics.', 'opti-behavior' ),
+			'simple'  => __( 'Erase data from a specific time period only.', 'opti-behavior' ),
+			'theme'   => 'warning',
+		),
+
+		// Debug & Danger
+		'debug_mode' => array(
+			'title'   => __( 'Debug Mode', 'opti-behavior' ),
+			'content' => __( 'Enable detailed logging for troubleshooting. Only turn this on when diagnosing problems, as it can slow down your site.', 'opti-behavior' ),
+			'simple'  => __( 'Extra detailed information for fixing problems. Keep off normally.', 'opti-behavior' ),
+			'theme'   => 'warning',
+		),
+		'delete_all_data' => array(
+			'title'   => __( 'Delete All Data', 'opti-behavior' ),
+			'content' => __( 'Permanently removes ALL analytics data including sessions, heatmaps, and visitor information. This cannot be undone!', 'opti-behavior' ),
+			'simple'  => __( 'Erases everything forever. Be very careful!', 'opti-behavior' ),
+			'theme'   => 'danger',
+		),
+
+		// Smart Data Cleanup
+		'smart_cleanup' => array(
+			'title'   => __( 'Smart Data Cleanup', 'opti-behavior' ),
+			'content' => __( 'Intelligently identify and remove low-quality, spam, or outdated session data using configurable conditions. Helps keep your database lean and your analytics meaningful without losing valuable visitor insights.', 'opti-behavior' ),
+			'simple'  => __( 'Automatically find and remove junk data to keep things fast.', 'opti-behavior' ),
+			'theme'   => 'danger',
+		),
+		'bot_spam_cleanup' => array(
+			'title'   => __( 'Bot & Spam Cleanup', 'opti-behavior' ),
+			'content' => __( 'Detects sessions from known bots, crawlers, and spam sources based on user-agent analysis. Removing these keeps your analytics accurate and frees up database space used by non-human traffic.', 'opti-behavior' ),
+			'simple'  => __( 'Remove fake visits from robots and spam bots.', 'opti-behavior' ),
+			'theme'   => 'danger',
+		),
+		'conditional_cleanup' => array(
+			'title'   => __( 'Conditional Cleanup', 'opti-behavior' ),
+			'content' => __( 'Define custom rules to target specific session types for removal. Conditions use OR logic — any matching condition triggers deletion. Use Preview to see how many sessions match before deleting. The age filters ensure recent data is preserved.', 'opti-behavior' ),
+			'simple'  => __( 'Set rules to find and remove unwanted session data.', 'opti-behavior' ),
+			'theme'   => 'warning',
+		),
+		'scheduled_auto_cleanup' => array(
+			'title'   => __( 'Scheduled Auto-Cleanup', 'opti-behavior' ),
+			'content' => __( 'Runs the conditional cleanup rules automatically on a set schedule (daily, weekly, or monthly). Once enabled, it keeps your database optimized without manual intervention. Check the Cleanup History to monitor what was removed.', 'opti-behavior' ),
+			'simple'  => __( 'Automatically clean junk data on a regular schedule.', 'opti-behavior' ),
+			'theme'   => 'warning',
+		),
+		'cleanup_history' => array(
+			'title'   => __( 'Cleanup History', 'opti-behavior' ),
+			'content' => __( 'Shows a log of recent cleanup operations with the date, type (manual, scheduled, or bot), and number of sessions removed. Helps you verify that automated cleanups are working correctly.', 'opti-behavior' ),
+			'simple'  => __( 'A log of past cleanups so you can see what was removed.', 'opti-behavior' ),
+		),
+		'conditions_time_based' => array(
+			'title'   => __( 'Time-Based Conditions', 'opti-behavior' ),
+			'content' => __( 'Target sessions based on their age or visitor inactivity. "Sessions older than X days" removes old data beyond a threshold. "Inactive visitors" removes sessions from visitors who haven\'t returned within the specified period.', 'opti-behavior' ),
+			'simple'  => __( 'Remove old sessions or data from visitors who never came back.', 'opti-behavior' ),
+		),
+		'conditions_quality_based' => array(
+			'title'   => __( 'Quality-Based Conditions', 'opti-behavior' ),
+			'content' => __( 'Target sessions based on engagement quality. Filter by duration (too short = bots, too long = idle tabs), event count (too few = no interaction, too many = automated), page views, or bounce rate. Age filters protect recent data from deletion.', 'opti-behavior' ),
+			'simple'  => __( 'Remove sessions with poor engagement like very short visits or no clicks.', 'opti-behavior' ),
+		),
+		'conditions_visitor_behavior' => array(
+			'title'   => __( 'Visitor Behavior Conditions', 'opti-behavior' ),
+			'content' => __( 'Target visitors based on their browsing patterns. "Single-visit visitors" removes sessions from one-time visitors who haven\'t returned after the specified number of days, helping clean up drive-by traffic.', 'opti-behavior' ),
+			'simple'  => __( 'Remove data from visitors who only came once and never returned.', 'opti-behavior' ),
+		),
+		'delete_on_uninstall' => array(
+			'title'   => __( 'Delete on Uninstall', 'opti-behavior' ),
+			'content' => __( 'Choose whether to keep or delete all plugin data when you uninstall the plugin. Keeping data lets you restore it if you reinstall later.', 'opti-behavior' ),
+			'simple'  => __( 'Should we delete everything when you remove the plugin?', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
+ * Get all heatmaps page tooltips
+ *
+ * @return array
+ */
+function opti_behavior_get_heatmaps_tooltips() {
+	return array(
+		'heatmap_overview' => array(
+			'title'   => __( 'What is a Heatmap?', 'opti-behavior' ),
+			'content' => __( 'A heatmap shows where visitors click on your pages using colors. Red/orange = lots of clicks (hot), Blue/green = fewer clicks (cold). It\'s like a thermal image of visitor activity!', 'opti-behavior' ),
+			'simple'  => __( 'A colorful picture showing where people click. Red = popular, Blue = not popular.', 'opti-behavior' ),
+		),
+
+		// Heatmaps Stats Cards
+		'total_heatmaps' => array(
+			'title'   => __( 'Total Heatmaps', 'opti-behavior' ),
+			'content' => __( 'The number of pages currently being tracked with heatmaps. Each page with click data has its own heatmap visualization.', 'opti-behavior' ),
+			'simple'  => __( 'How many pages have heatmap tracking enabled.', 'opti-behavior' ),
+		),
+		'total_clicks' => array(
+			'title'   => __( 'Total Clicks', 'opti-behavior' ),
+			'content' => __( 'The combined number of clicks recorded across all your heatmaps. More clicks mean more data for understanding visitor behavior.', 'opti-behavior' ),
+			'simple'  => __( 'All the clicks recorded on all your tracked pages combined.', 'opti-behavior' ),
+		),
+		'mobile_traffic' => array(
+			'title'   => __( 'Mobile Traffic', 'opti-behavior' ),
+			'content' => __( 'The percentage of heatmap interactions coming from mobile devices (phones and tablets). Mobile users tap differently than desktop users!', 'opti-behavior' ),
+			'simple'  => __( 'How many clicks come from phones and tablets vs computers.', 'opti-behavior' ),
+		),
+		'avg_time_on_page' => array(
+			'title'   => __( 'Avg. Time on Page', 'opti-behavior' ),
+			'content' => __( 'The average time visitors spend on pages with heatmaps. Longer times usually mean more engagement and more meaningful click data.', 'opti-behavior' ),
+			'simple'  => __( 'How long people typically stay on your tracked pages.', 'opti-behavior' ),
+		),
+		'hottest_page' => array(
+			'title'   => __( 'Hottest Page', 'opti-behavior' ),
+			'content' => __( 'The page with the most click interactions. This is your most actively engaged content - great for learning what works!', 'opti-behavior' ),
+			'simple'  => __( 'The page where people click the most.', 'opti-behavior' ),
+		),
+		'click_through_rate' => array(
+			'title'   => __( 'Click-through Rate', 'opti-behavior' ),
+			'content' => __( 'The percentage of visitors who click on something after viewing a page. Higher rates mean your pages encourage action and engagement.', 'opti-behavior' ),
+			'simple'  => __( 'How often people click on things after arriving on a page.', 'opti-behavior' ),
+		),
+		'available_heatmaps' => array(
+			'title'   => __( 'Available Heatmaps', 'opti-behavior' ),
+			'content' => __( 'Browse all pages that have heatmap data. Click on any page to view its detailed click heatmap and analyze visitor behavior.', 'opti-behavior' ),
+			'simple'  => __( 'A list of all pages with click tracking. Click one to see its heatmap!', 'opti-behavior' ),
+		),
+		'interactions' => array(
+			'title'   => __( 'Interactions', 'opti-behavior' ),
+			'content' => __( 'The total number of clicks recorded on this page. This includes all clicks on links, buttons, images, and any other elements visitors interacted with.', 'opti-behavior' ),
+			'simple'  => __( 'How many times people clicked on things on this page.', 'opti-behavior' ),
+		),
+		'sessions' => array(
+			'title'   => __( 'Sessions', 'opti-behavior' ),
+			'content' => __( 'The number of unique visitor sessions that contributed to this heatmap. More sessions mean more reliable heatmap data.', 'opti-behavior' ),
+			'simple'  => __( 'How many different visits are included in this heatmap.', 'opti-behavior' ),
+		),
+		'click_heatmap' => array(
+			'title'   => __( 'Click Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows exactly where visitors click on your page. Useful for seeing if people find your buttons and links, or if they\'re clicking on things that aren\'t clickable.', 'opti-behavior' ),
+			'simple'  => __( 'Shows every spot where people click on your page.', 'opti-behavior' ),
+		),
+		'attention_heatmap' => array(
+			'title'   => __( 'Attention Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows which parts of your page visitors look at the most based on where they hover their mouse and how long they stay in each area.', 'opti-behavior' ),
+			'simple'  => __( 'Shows which parts of your page people look at most.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'scroll_heatmap' => array(
+			'title'   => __( 'Scroll Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows how far down visitors scroll on your page. The top is always visible, but fewer people reach the bottom. Put important content where most people will see it!', 'opti-behavior' ),
+			'simple'  => __( 'Shows how far down people scroll. Darker = more people see that part.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'breakaway_heatmap' => array(
+			'title'   => __( 'Breakaway Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows where visitors tend to leave your page. Identify the "danger zones" where you\'re losing people and improve those sections.', 'opti-behavior' ),
+			'simple'  => __( 'Shows where people stop reading and leave your page.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'pc_view' => array(
+			'title'   => __( 'Desktop View', 'opti-behavior' ),
+			'content' => __( 'Shows the heatmap as it appears on desktop computers (large screens). Click data from computer users is shown here.', 'opti-behavior' ),
+			'simple'  => __( 'How the heatmap looks on big computer screens.', 'opti-behavior' ),
+		),
+		'mobile_view' => array(
+			'title'   => __( 'Mobile View', 'opti-behavior' ),
+			'content' => __( 'Shows the heatmap as it appears on mobile phones. Since phone users tap instead of click, their behavior may be different.', 'opti-behavior' ),
+			'simple'  => __( 'How the heatmap looks on phones.', 'opti-behavior' ),
+		),
+		'date_range' => array(
+			'title'   => __( 'Date Range', 'opti-behavior' ),
+			'content' => __( 'Choose which time period to show heatmap data for. You can view today\'s clicks, last week, last month, or a custom range.', 'opti-behavior' ),
+			'simple'  => __( 'Pick which days of click data to show.', 'opti-behavior' ),
+		),
+		'heatmap_sessions' => array(
+			'title'   => __( 'Heatmap Sessions', 'opti-behavior' ),
+			'content' => __( 'The number of visitor sessions included in this heatmap. More sessions = more accurate data. Pages with few sessions may not show reliable patterns.', 'opti-behavior' ),
+			'simple'  => __( 'How many visits this heatmap is based on. More = better!', 'opti-behavior' ),
+		),
+
+		// Heatmap Detail Page - Filters
+		'filter_date_range' => array(
+			'title'   => __( 'Date Range Filter', 'opti-behavior' ),
+			'content' => __( 'Choose which time period to analyze. Filter clicks from today only, last week, last month, or view all recorded data.', 'opti-behavior' ),
+			'simple'  => __( 'Pick which days\' clicks to show on the heatmap.', 'opti-behavior' ),
+		),
+		'filter_country' => array(
+			'title'   => __( 'Country Filter', 'opti-behavior' ),
+			'content' => __( 'Show clicks only from visitors in specific countries. Useful for seeing how different regions interact with your page.', 'opti-behavior' ),
+			'simple'  => __( 'Show only clicks from people in certain countries.', 'opti-behavior' ),
+		),
+		'filter_browser' => array(
+			'title'   => __( 'Browser Filter', 'opti-behavior' ),
+			'content' => __( 'Show clicks only from specific browsers like Chrome, Firefox, or Safari. Helps identify browser-specific behavior patterns.', 'opti-behavior' ),
+			'simple'  => __( 'Show clicks from people using certain web browsers.', 'opti-behavior' ),
+		),
+		'filter_visitor_type' => array(
+			'title'   => __( 'Visitor Type Filter', 'opti-behavior' ),
+			'content' => __( 'Filter between logged-in users and guest visitors. Logged-in users often behave differently because they\'re more familiar with your site.', 'opti-behavior' ),
+			'simple'  => __( 'Show clicks from logged-in users only, guests only, or everyone.', 'opti-behavior' ),
+		),
+
+		// Heatmap Detail Page - Device Types
+		'device_desktop' => array(
+			'title'   => __( 'Desktop View', 'opti-behavior' ),
+			'content' => __( 'View heatmap data from desktop computer users. Desktop users have larger screens and use a mouse, so their clicking patterns differ from mobile.', 'opti-behavior' ),
+			'simple'  => __( 'Clicks from people using computers with big screens.', 'opti-behavior' ),
+		),
+		'device_mobile' => array(
+			'title'   => __( 'Mobile View', 'opti-behavior' ),
+			'content' => __( 'View heatmap data from mobile phone users. Mobile users tap with fingers on smaller screens, creating different interaction patterns.', 'opti-behavior' ),
+			'simple'  => __( 'Taps from people using phones.', 'opti-behavior' ),
+		),
+		'device_tablet' => array(
+			'title'   => __( 'Tablet View', 'opti-behavior' ),
+			'content' => __( 'View heatmap data from tablet users. Tablets have medium-sized screens and users tap like on mobile but with more screen space.', 'opti-behavior' ),
+			'simple'  => __( 'Taps from people using tablets (like iPads).', 'opti-behavior' ),
+		),
+
+		// Heatmap Detail Page - Heatmap Types
+		'type_click' => array(
+			'title'   => __( 'Click Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows where visitors click on your page. Hot spots (red/orange) indicate popular areas, cool spots (blue/green) show less clicked areas.', 'opti-behavior' ),
+			'simple'  => __( 'A color map showing where people click the most.', 'opti-behavior' ),
+		),
+		'type_move' => array(
+			'title'   => __( 'Move Heatmap', 'opti-behavior' ),
+			'content' => __( 'Tracks mouse movement patterns. Mouse movement often follows eye movement, helping you understand what visitors look at.', 'opti-behavior' ),
+			'simple'  => __( 'Shows where people move their mouse.', 'opti-behavior' ),
+		),
+		'type_attention' => array(
+			'title'   => __( 'Attention Heatmap', 'opti-behavior' ),
+			'content' => __( 'Combines scroll depth and time spent to show which parts of your page get the most attention from visitors.', 'opti-behavior' ),
+			'simple'  => __( 'Shows which parts people look at most.', 'opti-behavior' ),
+		),
+		'type_scroll' => array(
+			'title'   => __( 'Scroll Heatmap', 'opti-behavior' ),
+			'content' => __( 'Shows how far down the page visitors scroll. Use this to ensure important content is placed where most visitors will see it.', 'opti-behavior' ),
+			'simple'  => __( 'Shows how far down people scroll.', 'opti-behavior' ),
+		),
+
+		// Heatmap Detail Page - Stats
+		'stat_views' => array(
+			'title'   => __( 'Page Views', 'opti-behavior' ),
+			'content' => __( 'Total number of times this page was viewed during the selected period. Each time someone opens the page counts as one view.', 'opti-behavior' ),
+			'simple'  => __( 'How many times people looked at this page.', 'opti-behavior' ),
+		),
+		'stat_clicks' => array(
+			'title'   => __( 'Total Clicks', 'opti-behavior' ),
+			'content' => __( 'Total number of clicks recorded on this page. This includes clicks on links, buttons, images, and anywhere else on the page.', 'opti-behavior' ),
+			'simple'  => __( 'How many times people clicked on things.', 'opti-behavior' ),
+		),
+		'stat_avg_time' => array(
+			'title'   => __( 'Average Time', 'opti-behavior' ),
+			'content' => __( 'How long visitors typically spend on this page. Longer times often indicate engaging content that keeps people reading.', 'opti-behavior' ),
+			'simple'  => __( 'How long people usually stay on this page.', 'opti-behavior' ),
+		),
+
+		// Heatmap Detail Page - Actions
+		'download_heatmap' => array(
+			'title'   => __( 'Download Heatmap', 'opti-behavior' ),
+			'content' => __( 'Save the current heatmap view as an image file. Great for sharing with your team, including in reports, or keeping records.', 'opti-behavior' ),
+			'simple'  => __( 'Save a picture of the heatmap to your computer.', 'opti-behavior' ),
+		),
+		'refresh_heatmap' => array(
+			'title'   => __( 'Refresh Heatmap', 'opti-behavior' ),
+			'content' => __( 'Reload the heatmap data to show the latest clicks. Use this to see new activity that happened after you opened the page.', 'opti-behavior' ),
+			'simple'  => __( 'Update the heatmap with the newest clicks.', 'opti-behavior' ),
+		),
+		'ai_insights' => array(
+			'title'   => __( 'AI Insights', 'opti-behavior' ),
+			'content' => __( 'Smart analysis of your heatmap data. AI identifies the most clicked elements and suggests ways to improve your page based on visitor behavior.', 'opti-behavior' ),
+			'simple'  => __( 'Computer analysis that tells you what\'s working on your page.', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
+ * Get all sessions page tooltips
+ *
+ * @return array
+ */
+function opti_behavior_get_sessions_tooltips() {
+	return array(
+		'sessions_list' => array(
+			'title'   => __( 'Session List', 'opti-behavior' ),
+			'content' => __( 'Browse through individual visitor sessions. Each row is one visit to your website showing what pages they viewed, how long they stayed, and their interactions.', 'opti-behavior' ),
+			'simple'  => __( 'A list of every visit to your website.', 'opti-behavior' ),
+		),
+		'session_duration' => array(
+			'title'   => __( 'Session Duration', 'opti-behavior' ),
+			'content' => __( 'How long this visitor stayed on your website during this visit. Longer sessions often mean they found your content valuable.', 'opti-behavior' ),
+			'simple'  => __( 'How long the person spent on your website this visit.', 'opti-behavior' ),
+		),
+		'pages_visited' => array(
+			'title'   => __( 'Pages Visited', 'opti-behavior' ),
+			'content' => __( 'The number of different pages this visitor looked at during their session. More pages usually means higher engagement.', 'opti-behavior' ),
+			'simple'  => __( 'How many different pages they looked at.', 'opti-behavior' ),
+		),
+		'entry_page' => array(
+			'title'   => __( 'Entry Page', 'opti-behavior' ),
+			'content' => __( 'The first page this visitor saw when they arrived at your website. This is often where they clicked a link from Google or social media.', 'opti-behavior' ),
+			'simple'  => __( 'The first page they saw when arriving at your site.', 'opti-behavior' ),
+		),
+		'exit_page' => array(
+			'title'   => __( 'Exit Page', 'opti-behavior' ),
+			'content' => __( 'The last page this visitor viewed before leaving your website. If many people exit from the same page, it might need improvement.', 'opti-behavior' ),
+			'simple'  => __( 'The last page they looked at before leaving.', 'opti-behavior' ),
+		),
+		'visitor_location' => array(
+			'title'   => __( 'Visitor Location', 'opti-behavior' ),
+			'content' => __( 'The country where this visitor is located, determined by their internet connection. This is approximate and respects privacy.', 'opti-behavior' ),
+			'simple'  => __( 'What country this visitor is from.', 'opti-behavior' ),
+		),
+		'session_recording' => array(
+			'title'   => __( 'Session Recording', 'opti-behavior' ),
+			'content' => __( 'Watch a replay of exactly what this visitor saw and did on your website. Like a video of their visit showing mouse movements, clicks, and scrolling.', 'opti-behavior' ),
+			'simple'  => __( 'A video replay of this person\'s visit to your website.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+	);
+}
+
+/**
+ * Get all funnels page tooltips
+ *
+ * @return array
+ */
+function opti_behavior_get_funnels_tooltips() {
+	return array(
+		'what_is_funnel' => array(
+			'title'   => __( 'What is a Funnel?', 'opti-behavior' ),
+			'content' => __( 'A funnel tracks how visitors move through a series of pages, like: Homepage > Product Page > Cart > Checkout. It shows where people drop off so you can improve those steps.', 'opti-behavior' ),
+			'simple'  => __( 'Tracks the path visitors take through your site, like following footprints.', 'opti-behavior' ),
+			'example' => __( '100 people start > 60 add to cart > 30 checkout = your funnel shows where you\'re losing customers.', 'opti-behavior' ),
+		),
+		'conversion_rate' => array(
+			'title'   => __( 'Conversion Rate', 'opti-behavior' ),
+			'content' => __( 'The percentage of visitors who complete the entire funnel. Higher is better! This is your success rate.', 'opti-behavior' ),
+			'simple'  => __( 'What percentage of people complete all the steps.', 'opti-behavior' ),
+			'example' => __( '10% conversion rate means 10 out of 100 visitors completed your goal.', 'opti-behavior' ),
+		),
+		'drop_off' => array(
+			'title'   => __( 'Drop-off Point', 'opti-behavior' ),
+			'content' => __( 'Where visitors leave the funnel without completing it. High drop-offs at a step mean that step needs improvement - maybe it\'s confusing or takes too long.', 'opti-behavior' ),
+			'simple'  => __( 'Where people give up and leave without finishing.', 'opti-behavior' ),
+		),
+		'funnel_step' => array(
+			'title'   => __( 'Funnel Step', 'opti-behavior' ),
+			'content' => __( 'Each page or action in your funnel is a step. Steps should follow the natural path you want visitors to take.', 'opti-behavior' ),
+			'simple'  => __( 'One page or action in the path you\'re tracking.', 'opti-behavior' ),
+		),
+		'funnel_name' => array(
+			'title'   => __( 'Funnel Name', 'opti-behavior' ),
+			'content' => __( 'Give your funnel a descriptive name that identifies what user journey it tracks. This name appears in your funnel list and analytics reports.', 'opti-behavior' ),
+			'simple'  => __( 'A label to identify this funnel in your dashboard.', 'opti-behavior' ),
+			'example' => __( 'Examples: "Purchase Journey", "Newsletter Signup", "Free Trial Conversion"', 'opti-behavior' ),
+		),
+		'funnel_steps' => array(
+			'title'   => __( 'Funnel Steps', 'opti-behavior' ),
+			'content' => __( 'Define the sequence of pages visitors should follow. Each step represents a page in your conversion path. Steps are tracked in order - visitors must complete step 1 before step 2 counts.', 'opti-behavior' ),
+			'simple'  => __( 'The pages visitors go through, in order.', 'opti-behavior' ),
+			'example' => __( 'Step 1: Homepage → Step 2: Product Page → Step 3: Cart → Step 4: Checkout', 'opti-behavior' ),
+		),
+		'add_step' => array(
+			'title'   => __( 'Add Step', 'opti-behavior' ),
+			'content' => __( 'Add another page to your funnel sequence. You can add up to 10 steps. Each step needs a name and URL pattern to match.', 'opti-behavior' ),
+			'simple'  => __( 'Click to add another page to track in your funnel.', 'opti-behavior' ),
+			'example' => __( 'Add a checkout step after cart, or a thank-you page after purchase.', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
+ * Get all post metabox tooltips
+ *
+ * Returns an array of tooltips for post/page editor analytics metabox
+ *
+ * @return array
+ */
+function opti_behavior_get_metabox_tooltips() {
+	return array(
+		// Main Columns
+		'entry_sources' => array(
+			'title'   => __( 'Entry Sources', 'opti-behavior' ),
+			'content' => __( 'Shows which websites or search engines sent visitors to this page. Understanding where your traffic comes from helps you know which marketing efforts work best.', 'opti-behavior' ),
+			'simple'  => __( 'How people found this page - through Google, social media, or other websites.', 'opti-behavior' ),
+		),
+		'visitor_behavior' => array(
+			'title'   => __( 'Visitor Behavior', 'opti-behavior' ),
+			'content' => __( 'Key statistics about how visitors interact with this specific page. See time spent, clicks, scrolling, and whether visitors leave quickly or explore more.', 'opti-behavior' ),
+			'simple'  => __( 'What people do when they visit this page.', 'opti-behavior' ),
+		),
+		'exit_behavior' => array(
+			'title'   => __( 'Exit Behavior', 'opti-behavior' ),
+			'content' => __( 'Shows where visitors go after viewing this page. Did they click to another website? Move to another page on your site? Or just close the tab?', 'opti-behavior' ),
+			'simple'  => __( 'Where people go after reading this page.', 'opti-behavior' ),
+		),
+
+		// Visitor Behavior Stats
+		'avg_time_on_page' => array(
+			'title'   => __( 'Avg Time on Page', 'opti-behavior' ),
+			'content' => __( 'The average amount of time visitors spend reading this page. Longer times usually mean your content is engaging and useful.', 'opti-behavior' ),
+			'simple'  => __( 'How long people usually spend reading this page.', 'opti-behavior' ),
+			'example' => __( '2m 30s means most readers stay about two and a half minutes.', 'opti-behavior' ),
+		),
+		'total_interactions' => array(
+			'title'   => __( 'Total Interactions', 'opti-behavior' ),
+			'content' => __( 'All clicks recorded on this page combined (from both desktop and mobile users). More interactions mean people are actively engaging with your content.', 'opti-behavior' ),
+			'simple'  => __( 'How many times people clicked on things on this page.', 'opti-behavior' ),
+		),
+		'desktop_events' => array(
+			'title'   => __( 'Desktop Events', 'opti-behavior' ),
+			'content' => __( 'Click events recorded from visitors using desktop computers or laptops. Desktop users often click differently than mobile users.', 'opti-behavior' ),
+			'simple'  => __( 'Clicks from people using computers.', 'opti-behavior' ),
+		),
+		'mobile_events' => array(
+			'title'   => __( 'Mobile Events', 'opti-behavior' ),
+			'content' => __( 'Tap events recorded from visitors using phones or tablets. Mobile users navigate differently, so it\'s useful to track them separately.', 'opti-behavior' ),
+			'simple'  => __( 'Taps from people using phones or tablets.', 'opti-behavior' ),
+		),
+		'avg_scroll_depth' => array(
+			'title'   => __( 'Avg. Scroll Depth', 'opti-behavior' ),
+			'content' => __( 'How far down the page visitors scroll on average. 100% means they reached the bottom. If this number is low, try making your content more engaging above the fold.', 'opti-behavior' ),
+			'simple'  => __( 'How far people scroll down this page. Higher = they read more!', 'opti-behavior' ),
+		),
+		'bounce_rate_page' => array(
+			'title'   => __( 'Bounce Rate', 'opti-behavior' ),
+			'content' => __( 'Percentage of visitors who leave your site after viewing only this page. A high bounce rate on landing pages might mean visitors didn\'t find what they expected.', 'opti-behavior' ),
+			'simple'  => __( 'How many people leave after seeing just this page. Lower is usually better!', 'opti-behavior' ),
+		),
+		'visitor_type' => array(
+			'title'   => __( 'Visitor Type', 'opti-behavior' ),
+			'content' => __( 'Shows the ratio of new visitors (first time here) versus returning visitors (been here before). A healthy mix of both is ideal.', 'opti-behavior' ),
+			'simple'  => __( 'New people vs. people who\'ve visited before.', 'opti-behavior' ),
+		),
+		'last_updated' => array(
+			'title'   => __( 'Last Updated', 'opti-behavior' ),
+			'content' => __( 'Shows when the most recent visitor interaction was recorded for this page. Recent activity means your page is still getting traffic.', 'opti-behavior' ),
+			'simple'  => __( 'When someone last visited or clicked on this page.', 'opti-behavior' ),
+		),
+
+		// Additional Analytics Sections
+		'countries_page' => array(
+			'title'   => __( 'Countries', 'opti-behavior' ),
+			'content' => __( 'Shows which countries your visitors come from for this specific page. Useful if you have content targeting specific regions.', 'opti-behavior' ),
+			'simple'  => __( 'Where in the world your readers are from.', 'opti-behavior' ),
+		),
+		'browsers_page' => array(
+			'title'   => __( 'Browsers', 'opti-behavior' ),
+			'content' => __( 'Which web browsers visitors use when viewing this page. Make sure your page looks good on the most popular browsers!', 'opti-behavior' ),
+			'simple'  => __( 'What programs people use to view this page.', 'opti-behavior' ),
+		),
+		'devices_page' => array(
+			'title'   => __( 'Device Types', 'opti-behavior' ),
+			'content' => __( 'Whether visitors view this page on phones, tablets, or computers. If mostly mobile, make sure the page is mobile-friendly!', 'opti-behavior' ),
+			'simple'  => __( 'Phones, tablets, or computers - what people use to read this page.', 'opti-behavior' ),
+		),
+
+		// Controls & Actions
+		'view_heatmap' => array(
+			'title'   => __( 'View Heatmap', 'opti-behavior' ),
+			'content' => __( 'Open the heatmap viewer for this page. See exactly where visitors click the most with a colorful visualization.', 'opti-behavior' ),
+			'simple'  => __( 'See a colorful map of where people click on this page.', 'opti-behavior' ),
+		),
+		'view_recordings' => array(
+			'title'   => __( 'View Recordings', 'opti-behavior' ),
+			'content' => __( 'Watch video-like replays of real visitors using this page. See their mouse movements, clicks, and scrolling behavior.', 'opti-behavior' ),
+			'simple'  => __( 'Watch videos of how people actually use this page.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'time_filter' => array(
+			'title'   => __( 'Time Filter', 'opti-behavior' ),
+			'content' => __( 'Change the date range for analytics data. View the last 24 hours, week, month, or all time to spot trends and compare periods.', 'opti-behavior' ),
+			'simple'  => __( 'Choose which time period to show data for.', 'opti-behavior' ),
+		),
+		'analytics_chart' => array(
+			'title'   => __( 'Analytics Chart', 'opti-behavior' ),
+			'content' => __( 'Visual graph showing visitor and interaction trends over time. Spot patterns like traffic spikes or declining engagement at a glance.', 'opti-behavior' ),
+			'simple'  => __( 'A graph showing how many people visited over time.', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
+ * Get tooltips for Pro features
+ *
+ * @return array
+ */
+function opti_behavior_get_pro_tooltips() {
+	return array(
+		// Session Recordings
+		'recordings_overview' => array(
+			'title'   => __( 'Session Recordings', 'opti-behavior' ),
+			'content' => __( 'Watch video-like replays of real visitor sessions. See exactly what they saw, where they clicked, and how they scrolled. Perfect for understanding user behavior!', 'opti-behavior' ),
+			'simple'  => __( 'Video replays showing how people used your website.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'recording_filters' => array(
+			'title'   => __( 'Recording Filters', 'opti-behavior' ),
+			'content' => __( 'Filter recordings by duration, page URL, device type, and more. Find specific sessions to analyze without watching everything.', 'opti-behavior' ),
+			'simple'  => __( 'Search for specific recordings you want to watch.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'playback_speed' => array(
+			'title'   => __( 'Playback Speed', 'opti-behavior' ),
+			'content' => __( 'Speed up or slow down recording playback. Watch at 2x to save time, or slow down to catch details.', 'opti-behavior' ),
+			'simple'  => __( 'Make recordings play faster or slower.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'skip_inactivity' => array(
+			'title'   => __( 'Skip Inactivity', 'opti-behavior' ),
+			'content' => __( 'Automatically skip parts where the visitor wasn\'t doing anything. Saves time when watching long recordings.', 'opti-behavior' ),
+			'simple'  => __( 'Skip boring parts where nothing happened.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+
+		// Error Tracking
+		'error_tracking' => array(
+			'title'   => __( 'Error Tracking', 'opti-behavior' ),
+			'content' => __( 'Automatically detects JavaScript errors visitors encounter on your website. Fix bugs you didn\'t know existed!', 'opti-behavior' ),
+			'simple'  => __( 'Finds problems and bugs on your website automatically.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'error_details' => array(
+			'title'   => __( 'Error Details', 'opti-behavior' ),
+			'content' => __( 'See exactly which error occurred, on which page, and in which browser. Includes the code file and line number for developers.', 'opti-behavior' ),
+			'simple'  => __( 'Detailed information about each problem found.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'error_frequency' => array(
+			'title'   => __( 'Error Frequency', 'opti-behavior' ),
+			'content' => __( 'How often this error occurs. Frequent errors should be fixed first as they affect more visitors.', 'opti-behavior' ),
+			'simple'  => __( 'How many times this problem happened.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+
+		// Advanced Features
+		'friction_detection' => array(
+			'title'   => __( 'Friction Detection', 'opti-behavior' ),
+			'content' => __( 'Automatically identifies "rage clicks" (frustrated clicking), dead clicks, and other signs that visitors are struggling with your interface.', 'opti-behavior' ),
+			'simple'  => __( 'Finds places where people get frustrated on your site.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'performance_metrics' => array(
+			'title'   => __( 'Performance Metrics', 'opti-behavior' ),
+			'content' => __( 'Track how fast your pages load for real visitors. Slow pages lose visitors - see which pages need speed improvements.', 'opti-behavior' ),
+			'simple'  => __( 'Shows how fast your website loads for visitors.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'broken_links' => array(
+			'title'   => __( 'Broken Link Detection', 'opti-behavior' ),
+			'content' => __( 'Finds links on your site that lead to error pages (404s). Fix these to improve user experience and SEO.', 'opti-behavior' ),
+			'simple'  => __( 'Finds links that don\'t work anymore.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+
+		// Errors Page Stats
+		'total_errors' => array(
+			'title'   => __( 'Total Errors', 'opti-behavior' ),
+			'content' => __( 'The total number of JavaScript errors detected on your site during the selected period. These errors can break functionality and frustrate visitors.', 'opti-behavior' ),
+			'simple'  => __( 'How many bugs or problems happened on your site.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'friction_events' => array(
+			'title'   => __( 'Friction Events', 'opti-behavior' ),
+			'content' => __( 'User interactions that indicate frustration: rage clicks (rapid clicking), dead clicks (clicking non-interactive elements), and thrashed cursors. High numbers suggest usability issues.', 'opti-behavior' ),
+			'simple'  => __( 'Times when visitors got frustrated with your site.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'avg_performance' => array(
+			'title'   => __( 'Average Performance', 'opti-behavior' ),
+			'content' => __( 'A score from 0-100% measuring how fast your pages load for real visitors. Higher is better. Scores below 50% indicate significant performance issues.', 'opti-behavior' ),
+			'simple'  => __( 'How fast your website is overall. Higher = faster!', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'errors_24h' => array(
+			'title'   => __( 'Errors (24h)', 'opti-behavior' ),
+			'content' => __( 'JavaScript errors detected in the last 24 hours. A sudden increase might indicate a new bug from recent code changes.', 'opti-behavior' ),
+			'simple'  => __( 'Bugs found in the last day.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'affected_sessions' => array(
+			'title'   => __( 'Affected Sessions', 'opti-behavior' ),
+			'content' => __( 'The number of visitor sessions that encountered at least one error. High numbers mean many visitors are experiencing problems.', 'opti-behavior' ),
+			'simple'  => __( 'How many visitors ran into problems.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'critical_errors' => array(
+			'title'   => __( 'Critical Errors', 'opti-behavior' ),
+			'content' => __( 'Severe errors that likely break important functionality. These should be fixed immediately as they directly impact user experience.', 'opti-behavior' ),
+			'simple'  => __( 'Serious bugs that need fixing right away.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'rage_clicks' => array(
+			'title'   => __( 'Rage Clicks', 'opti-behavior' ),
+			'content' => __( 'When visitors click rapidly and repeatedly on the same area, indicating frustration. Often happens when something doesn\'t respond as expected.', 'opti-behavior' ),
+			'simple'  => __( 'Angry clicking when something doesn\'t work.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'slow_pages' => array(
+			'title'   => __( 'Slow Pages', 'opti-behavior' ),
+			'content' => __( 'Pages that take longer than 3 seconds to load. Slow pages frustrate visitors and hurt SEO rankings.', 'opti-behavior' ),
+			'simple'  => __( 'Pages that take too long to load.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'avg_load_time' => array(
+			'title'   => __( 'Average Load Time', 'opti-behavior' ),
+			'content' => __( 'The average time it takes for your pages to fully load for visitors. Aim for under 3 seconds. Longer times lead to higher bounce rates.', 'opti-behavior' ),
+			'simple'  => __( 'How long visitors wait for pages to load.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+
+		// Form Analytics
+		'form_analytics_overview' => array(
+			'title'   => __( 'Form Analytics', 'opti-behavior' ),
+			'content' => __( 'Track how visitors interact with your forms: views, submissions, abandonments, and field-level drop-offs. Identify which forms convert best and where users give up.', 'opti-behavior' ),
+			'simple'  => __( 'See how people use your forms and where they stop filling them out.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_views' => array(
+			'title'   => __( 'Form Views', 'opti-behavior' ),
+			'content' => __( 'The number of times a form was displayed to visitors. A form is counted as viewed when it appears in the browser viewport. Compare views to submissions to gauge interest.', 'opti-behavior' ),
+			'simple'  => __( 'How many times visitors saw your forms.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_submissions' => array(
+			'title'   => __( 'Submissions', 'opti-behavior' ),
+			'content' => __( 'Successfully completed form submissions. This counts each time a visitor fills out and submits a form. Higher submission counts relative to views indicate a well-designed form.', 'opti-behavior' ),
+			'simple'  => __( 'How many visitors completed and sent your form.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_conversion_rate' => array(
+			'title'   => __( 'Conversion Rate', 'opti-behavior' ),
+			'content' => __( 'The percentage of form views that resulted in a submission. Calculated as (Submissions / Views) x 100. Industry average is 3-5% for landing pages. Above 10% is excellent.', 'opti-behavior' ),
+			'simple'  => __( 'What percentage of people who see your form actually fill it out.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_avg_completion_time' => array(
+			'title'   => __( 'Average Completion Time', 'opti-behavior' ),
+			'content' => __( 'The average time visitors spend filling out a form from first interaction to submission. Very long times may suggest confusing fields. Very short times might indicate auto-fill usage.', 'opti-behavior' ),
+			'simple'  => __( 'How long it takes on average for someone to fill out your form.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_abandonments' => array(
+			'title'   => __( 'Abandonments', 'opti-behavior' ),
+			'content' => __( 'The number of times visitors started interacting with a form but left without submitting. High abandonment indicates friction — check the Field Analysis tab to see where users drop off.', 'opti-behavior' ),
+			'simple'  => __( 'Visitors who started filling out the form but gave up.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_activity_chart' => array(
+			'title'   => __( 'Form Activity Over Time', 'opti-behavior' ),
+			'content' => __( 'Visualizes daily form submissions and abandonments over the selected period. Use this to spot trends, seasonal patterns, or the impact of changes you made to your forms.', 'opti-behavior' ),
+			'simple'  => __( 'A chart showing form activity day by day.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_top_conversion' => array(
+			'title'   => __( 'Top Forms by Conversion', 'opti-behavior' ),
+			'content' => __( 'Ranks your forms by conversion rate. See which forms perform best and study their design to improve lower-performing ones.', 'opti-behavior' ),
+			'simple'  => __( 'Which of your forms are the most successful.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_recent_activity' => array(
+			'title'   => __( 'Recent Form Activity', 'opti-behavior' ),
+			'content' => __( 'A table showing all tracked forms with their key metrics. Click the Sessions badge to view individual visitor sessions and watch session recordings for that form.', 'opti-behavior' ),
+			'simple'  => __( 'A list of all your forms and how they are performing.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_field_analysis' => array(
+			'title'   => __( 'Field Analysis', 'opti-behavior' ),
+			'content' => __( 'Analyzes each field in your form individually. See which fields cause the most drop-offs, take the longest to fill, or have the highest error rates. Use this to simplify your forms.', 'opti-behavior' ),
+			'simple'  => __( 'Shows which form fields cause problems for visitors.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_field_funnel' => array(
+			'title'   => __( 'Field Drop-off Funnel', 'opti-behavior' ),
+			'content' => __( 'Visualizes how visitors progress through your form fields. Each step shows how many visitors reached that field and the drop-off rate. Fields with high drop-off need attention.', 'opti-behavior' ),
+			'simple'  => __( 'Shows where visitors stop filling out your form.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_field_metrics' => array(
+			'title'   => __( 'Field-Level Metrics', 'opti-behavior' ),
+			'content' => __( 'Detailed metrics for each form field: time spent, interaction count, error rate, refill rate, and blank rate. Identify problematic fields that need redesigning or clearer labels.', 'opti-behavior' ),
+			'simple'  => __( 'Detailed stats for every field in your form.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_sessions' => array(
+			'title'   => __( 'Sessions', 'opti-behavior' ),
+			'content' => __( 'View individual visitor sessions that interacted with this form. See their submission status, device, country, and watch their session recording to understand their experience.', 'opti-behavior' ),
+			'simple'  => __( 'Individual visits where someone used this form.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_filter_device' => array(
+			'title'   => __( 'Device Filter', 'opti-behavior' ),
+			'content' => __( 'Filter form analytics by device type (Desktop, Mobile, Tablet). Compare how forms perform across different devices to identify mobile-specific issues.', 'opti-behavior' ),
+			'simple'  => __( 'Show data only for specific devices.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_filter_browser' => array(
+			'title'   => __( 'Browser Filter', 'opti-behavior' ),
+			'content' => __( 'Filter by browser (Chrome, Firefox, Safari, etc.). Useful for identifying browser-specific form rendering or validation issues.', 'opti-behavior' ),
+			'simple'  => __( 'Show data only for specific browsers.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_filter_country' => array(
+			'title'   => __( 'Country Filter', 'opti-behavior' ),
+			'content' => __( 'Filter form analytics by visitor country. Helps you understand geographic patterns and whether localization affects form completion.', 'opti-behavior' ),
+			'simple'  => __( 'Show data only for visitors from specific countries.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_filter_visitor' => array(
+			'title'   => __( 'Visitor Type Filter', 'opti-behavior' ),
+			'content' => __( 'Filter by new or returning visitors. Returning visitors often have higher conversion rates since they already know your site.', 'opti-behavior' ),
+			'simple'  => __( 'Show data for new visitors or returning visitors.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+		'form_filter_referrer' => array(
+			'title'   => __( 'Referrer Filter', 'opti-behavior' ),
+			'content' => __( 'Filter by traffic source (Google, social media, direct, etc.). See which traffic sources bring the most form conversions.', 'opti-behavior' ),
+			'simple'  => __( 'Show data based on where visitors came from.', 'opti-behavior' ),
+			'pro'     => true,
+		),
+	);
+}

@@ -157,6 +157,14 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			array(),
 			OPTI_BEHAVIOR_HEATMAP_VERSION
 		);
+
+		// Enqueue tooltips CSS for metabox
+		wp_enqueue_style(
+			'opti-behavior-tooltips',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/tooltips.css',
+			array(),
+			OPTI_BEHAVIOR_HEATMAP_VERSION
+		);
 	}
 
 	/**
@@ -178,6 +186,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	 */
 	public function render_editor_analytics_box( $post ) {
 		$nonce = wp_create_nonce( 'optibehavior_post_analytics_' . $post->ID );
+		$metabox_tooltips = opti_behavior_get_metabox_tooltips();
 		?>
 		<!-- Note: Metabox styles are loaded from external file: assets/css/metabox.css -->
 		<!-- 3-Column Analytics Layout -->
@@ -187,14 +196,18 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-entry-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="link" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Entry Sources', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Entry Sources', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['entry_sources']['title'], $metabox_tooltips['entry_sources']['content'], $metabox_tooltips['entry_sources']['simple'] ); ?></h3>
 						<div class="optibehavior-column-subtitle"><?php echo esc_html__( 'How visitors arrive', 'opti-behavior' ); ?></div>
 					</div>
 					<div class="optibehavior-column-content">
 						<div id="optibehavior-referrers-content">
 							<div id="optibehavior-referrers-loading" class="optibehavior-loading"><?php echo esc_html__( 'Loading referrer data...', 'opti-behavior' ); ?></div>
 							<div id="optibehavior-referrers-list" class="optibehavior-scroll-area"></div>
-							<div id="optibehavior-referrers-empty" class="optibehavior-empty"><?php echo esc_html__( 'No referrer data available for this page.', 'opti-behavior' ); ?></div>
+							<div id="optibehavior-referrers-empty" class="optibehavior-empty-state">
+								<i data-lucide="link" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No referrer data available', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors access this page.', 'opti-behavior' ); ?></div>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -203,7 +216,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-behavior-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="bar-chart-3" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Visitor Behavior', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Visitor Behavior', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['visitor_behavior']['title'], $metabox_tooltips['visitor_behavior']['content'], $metabox_tooltips['visitor_behavior']['simple'] ); ?></h3>
 						<div class="optibehavior-column-subtitle"><?php echo esc_html__( 'On-page analytics', 'opti-behavior' ); ?></div>
 					</div>
 					<div class="optibehavior-column-content">
@@ -212,6 +225,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 								<div class="optibehavior-behavior-label">
 									<i data-lucide="clock" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Avg Time on Page', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['avg_time_on_page']['title'], $metabox_tooltips['avg_time_on_page']['content'], $metabox_tooltips['avg_time_on_page']['simple'], $metabox_tooltips['avg_time_on_page']['example'], array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value">
 									<span class="optibehavior-stat-badge" id="optibehavior-avg">—</span>
@@ -221,6 +235,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 								<div class="optibehavior-behavior-label">
 									<i data-lucide="mouse-pointer-click" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Total Interactions', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['total_interactions']['title'], $metabox_tooltips['total_interactions']['content'], $metabox_tooltips['total_interactions']['simple'], '', array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value">
 									<span class="optibehavior-stat-badge" id="optibehavior-int">—</span>
@@ -228,8 +243,29 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 							</div>
 							<div class="optibehavior-behavior-stat">
 								<div class="optibehavior-behavior-label">
+									<i data-lucide="monitor" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Desktop Events', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['desktop_events']['title'], $metabox_tooltips['desktop_events']['content'], $metabox_tooltips['desktop_events']['simple'], '', array( 'position' => 'right' ) ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-pc-events">—</span>
+								</div>
+							</div>
+							<div class="optibehavior-behavior-stat">
+								<div class="optibehavior-behavior-label">
+									<i data-lucide="smartphone" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
+									<?php echo esc_html__( 'Mobile Events', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['mobile_events']['title'], $metabox_tooltips['mobile_events']['content'], $metabox_tooltips['mobile_events']['simple'], '', array( 'position' => 'right' ) ); ?>
+								</div>
+								<div class="optibehavior-behavior-value">
+									<span class="optibehavior-stat-badge" id="optibehavior-mobile-events">—</span>
+								</div>
+							</div>
+							<div class="optibehavior-behavior-stat">
+								<div class="optibehavior-behavior-label">
 									<i data-lucide="arrow-down" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Avg. Scroll Depth', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['avg_scroll_depth']['title'], $metabox_tooltips['avg_scroll_depth']['content'], $metabox_tooltips['avg_scroll_depth']['simple'], '', array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value">
 									<span class="optibehavior-stat-badge" id="optibehavior-scroll">—</span>
@@ -239,6 +275,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 								<div class="optibehavior-behavior-label">
 									<i data-lucide="log-out" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Bounce Rate', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['bounce_rate_page']['title'], $metabox_tooltips['bounce_rate_page']['content'], $metabox_tooltips['bounce_rate_page']['simple'], '', array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value">
 									<span class="optibehavior-stat-badge" id="optibehavior-bounce">—</span>
@@ -248,6 +285,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 								<div class="optibehavior-behavior-label">
 									<i data-lucide="users" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Visitor Type', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['visitor_type']['title'], $metabox_tooltips['visitor_type']['content'], $metabox_tooltips['visitor_type']['simple'], '', array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value" id="optibehavior-visitor-type">—</div>
 							</div>
@@ -255,6 +293,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 								<div class="optibehavior-behavior-label">
 									<i data-lucide="refresh-cw" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i>
 									<?php echo esc_html__( 'Last Updated', 'opti-behavior' ); ?>
+									<?php opti_behavior_tooltip_e( $metabox_tooltips['last_updated']['title'], $metabox_tooltips['last_updated']['content'], $metabox_tooltips['last_updated']['simple'], '', array( 'position' => 'right' ) ); ?>
 								</div>
 								<div class="optibehavior-behavior-value" id="optibehavior-upd">—</div>
 							</div>
@@ -266,14 +305,18 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-exit-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="external-link" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Exit Behavior', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Exit Behavior', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['exit_behavior']['title'], $metabox_tooltips['exit_behavior']['content'], $metabox_tooltips['exit_behavior']['simple'] ); ?></h3>
 						<div class="optibehavior-column-subtitle"><?php echo esc_html__( 'Where visitors go', 'opti-behavior' ); ?></div>
 					</div>
 					<div class="optibehavior-column-content">
 						<div id="optibehavior-outbound-content">
 							<div id="optibehavior-outbound-loading" class="optibehavior-loading"><?php echo esc_html__( 'Loading outbound click data...', 'opti-behavior' ); ?></div>
 							<div id="optibehavior-outbound-list" class="optibehavior-scroll-area"></div>
-							<div id="optibehavior-outbound-empty" class="optibehavior-empty"><?php echo esc_html__( 'No outbound clicks recorded for this page.', 'opti-behavior' ); ?></div>
+							<div id="optibehavior-outbound-empty" class="optibehavior-empty-state">
+								<i data-lucide="external-link" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+								<div class="optibehavior-empty-title"><?php echo esc_html__( 'No outbound clicks recorded', 'opti-behavior' ); ?></div>
+								<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors click links on this page.', 'opti-behavior' ); ?></div>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -285,7 +328,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-countries-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="globe" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Countries', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Countries', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['countries_page']['title'], $metabox_tooltips['countries_page']['content'], $metabox_tooltips['countries_page']['simple'] ); ?></h3>
 					</div>
 					<div class="optibehavior-column-content">
 						<div id="optibehavior-countries-content">
@@ -303,7 +346,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-browsers-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="compass" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Browsers', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Browsers', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['browsers_page']['title'], $metabox_tooltips['browsers_page']['content'], $metabox_tooltips['browsers_page']['simple'] ); ?></h3>
 					</div>
 					<div class="optibehavior-column-content">
 						<div id="optibehavior-browsers-content">
@@ -321,7 +364,7 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				<div class="optibehavior-analytics-column optibehavior-devices-column">
 					<div class="optibehavior-column-header">
 						<div class="optibehavior-column-icon"><i data-lucide="monitor-smartphone" style="width:18px;height:18px;"></i></div>
-						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Device Types', 'opti-behavior' ); ?></h3>
+						<h3 class="optibehavior-column-title"><?php echo esc_html__( 'Device Types', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $metabox_tooltips['devices_page']['title'], $metabox_tooltips['devices_page']['content'], $metabox_tooltips['devices_page']['simple'] ); ?></h3>
 					</div>
 					<div class="optibehavior-column-content">
 						<div id="optibehavior-devices-content">
@@ -339,10 +382,52 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 			<!-- Controls Row -->
 			<div class="optibehavior-controls-row">
 				<div class="optibehavior-heatmap-controls">
-					<div class="optibehavior-heatmap-links">
-						<a id="optibehavior-view-pc" class="optibehavior-heatmap-link" target="_blank"><i data-lucide="monitor" style="width:16px;height:16px;vertical-align:middle;"></i> <span><?php echo esc_html__( 'PC', 'opti-behavior' ); ?></span></a>
-						<a id="optibehavior-view-mob" class="optibehavior-heatmap-link" target="_blank"><i data-lucide="smartphone" style="width:16px;height:16px;vertical-align:middle;"></i> <span><?php echo esc_html__( 'Mobile', 'opti-behavior' ); ?></span></a>
-					</div>
+					<?php
+					// Get the heatmap page_id from the URL (not the WordPress post ID)
+					$permalink = get_permalink( $post->ID );
+					$heatmap_page_id = null;
+
+					if ( $permalink ) {
+						global $wpdb;
+						// Try exact match first
+						$heatmap_page_id = $wpdb->get_var( $wpdb->prepare(
+							"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+							$permalink
+						) );
+
+						// If exact match not found, try with trailing slash variations
+						if ( ! $heatmap_page_id ) {
+							$url_alt = rtrim( $permalink, '/' ) . '/';
+							if ( $url_alt === $permalink ) {
+								$url_alt = rtrim( $permalink, '/' );
+							}
+							$heatmap_page_id = $wpdb->get_var( $wpdb->prepare(
+								"SELECT id FROM {$wpdb->prefix}optibehavior_pages WHERE url=%s LIMIT 1",
+								$url_alt
+							) );
+						}
+					}
+
+					// Only show View Heatmap button if we have a valid heatmap page ID
+					if ( $heatmap_page_id ) :
+						$heatmap_url = add_query_arg(
+							array(
+								'page'    => 'opti-behavior-heatmap-detail',
+								'page_id' => $heatmap_page_id,
+								'type'    => 'click',
+								'device'  => 'desktop',
+							),
+							admin_url( 'admin.php' )
+						);
+					?>
+						<div class="optibehavior-heatmap-links">
+							<a href="<?php echo esc_url( $heatmap_url ); ?>" class="optibehavior-heatmap-link" target="_blank">
+								<i data-lucide="flame" style="width:16px;height:16px;vertical-align:middle;"></i>
+								<span><?php echo esc_html__( 'View Heatmap', 'opti-behavior' ); ?></span>
+							</a>
+							<?php opti_behavior_tooltip_e( $metabox_tooltips['view_heatmap']['title'], $metabox_tooltips['view_heatmap']['content'], $metabox_tooltips['view_heatmap']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+						</div>
+					<?php endif; ?>
 					<div class="optibehavior-time-filters">
 						<a data-range="24h" class="optibehavior-time-filter active"><?php echo esc_html__( 'Last 24 Hours', 'opti-behavior' ); ?></a>
 						<a data-range="7d" class="optibehavior-time-filter"><?php echo esc_html__( 'Last 7 Days', 'opti-behavior' ); ?></a>
@@ -350,13 +435,49 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 						<a data-range="90d" class="optibehavior-time-filter"><?php echo esc_html__( 'Last 3 Months', 'opti-behavior' ); ?></a>
 						<a data-range="all" class="optibehavior-time-filter"><?php echo esc_html__( 'All Time', 'opti-behavior' ); ?></a>
 					</div>
+					<?php if ( $heatmap_page_id ) : ?>
+						<div class="optibehavior-action-buttons">
+							<?php if ( opti_behavior_pro_active() ) : ?>
+								<?php
+								$recordings_url = add_query_arg(
+									array(
+										'page'    => 'opti-behavior-recordings',
+										'page_id' => $heatmap_page_id,
+									),
+									admin_url( 'admin.php' )
+								);
+								?>
+								<a href="<?php echo esc_url( $recordings_url ); ?>" class="optibehavior-heatmap-link" target="_blank">
+									<i data-lucide="video" style="width:16px;height:16px;vertical-align:middle;"></i>
+									<span><?php echo esc_html__( 'View Recordings', 'opti-behavior' ); ?></span>
+								</a>
+								<?php opti_behavior_tooltip_e( $metabox_tooltips['view_recordings']['title'], $metabox_tooltips['view_recordings']['content'], $metabox_tooltips['view_recordings']['simple'], '', array( 'position' => 'bottom', 'pro' => true ) ); ?>
+							<?php else : ?>
+								<a href="#" class="optibehavior-heatmap-link optibehavior-pro-only" title="<?php echo esc_attr__( 'Upgrade to Pro to view session recordings', 'opti-behavior' ); ?>">
+									<i data-lucide="video" style="width:16px;height:16px;vertical-align:middle;"></i>
+									<span><?php echo esc_html__( 'Session Recordings', 'opti-behavior' ); ?></span>
+									<span class="optibehavior-pro-badge">PRO</span>
+								</a>
+								<?php opti_behavior_tooltip_e( $metabox_tooltips['view_recordings']['title'], $metabox_tooltips['view_recordings']['content'], $metabox_tooltips['view_recordings']['simple'], '', array( 'position' => 'bottom', 'pro' => true ) ); ?>
+							<?php endif; ?>
+						</div>
+					<?php endif; ?>
+					<!-- Hidden elements for JavaScript compatibility -->
+					<div style="display: none;">
+						<a id="optibehavior-view-pc" href="#" target="_blank"><span></span></a>
+						<a id="optibehavior-view-mob" href="#" target="_blank"><span></span></a>
+					</div>
 				</div>
 				<div id="optibehavior-chart-loading" class="optibehavior-loading-state" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; gap: 12px;">
 					<span class="spinner is-active"></span>
 					<span style="color: #64748b; font-size: 14px;"><?php echo esc_html__( 'Loading analytics data...', 'opti-behavior' ); ?></span>
 				</div>
 				<canvas id="optibehavior-chart" height="280" style="display: none;"></canvas>
-				<div id="optibehavior-empty" class="optibehavior-empty" style="display: none;"><?php echo esc_html__( 'No heatmap data yet for this page.', 'opti-behavior' ); ?></div>
+				<div id="optibehavior-empty" class="optibehavior-empty-state" style="display: none;">
+					<i data-lucide="bar-chart-3" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+					<div class="optibehavior-empty-title"><?php echo esc_html__( 'No heatmap data yet', 'opti-behavior' ); ?></div>
+					<div class="optibehavior-empty-sub"><?php echo esc_html__( 'Data will appear once visitors access this page.', 'opti-behavior' ); ?></div>
+				</div>
 			</div>
 		</div>
 		<?php
@@ -804,11 +925,13 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 		$range = isset( $_POST['range'] ) ? sanitize_text_field( wp_unslash( $_POST['range'] ) ) : '7d';
 		$start = null;
 		$group_format = '%Y-%m-%d';
+		$fallback_start = null;
 
 		switch ( $range ) {
 			case '24h':
 				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 24 * 3600 );
 				$group_format = '%Y-%m-%d %H:00:00';
+				$fallback_start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 7 * 86400 ); // Fallback to 7 days if no data in 24h
 				break;
 			case '7d':
 				$start = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 7 * 86400 );
@@ -972,11 +1095,15 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				$all_events_desktop = $file_storage->read_events( $page_id2, 16, 0, gmdate( 'Y-m-d', strtotime( $start ) ), gmdate( 'Y-m-d' ) );
 				$all_events_mobile  = $file_storage->read_events( $page_id2, 17, 0, gmdate( 'Y-m-d', strtotime( $start ) ), gmdate( 'Y-m-d' ) );
 
-				// Group events by time buckets
-				$events_by_bucket = array();
-				$start_timestamp  = strtotime( $start );
+				// If file storage returns no events, fallback to database
+				if ( empty( $all_events_desktop ) && empty( $all_events_mobile ) ) {
+					$is_file_storage = false; // Force database query
+				} else {
+					// Group events by time buckets
+					$events_by_bucket = array();
+					$start_timestamp  = strtotime( $start );
 
-				// Process desktop events
+					// Process desktop events
 				foreach ( $all_events_desktop as $event ) {
 					// Events may have 'timestamp', 'time', 't', or 'insert_at' field
 					$event_time = null;
@@ -1035,7 +1162,10 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 				usort( $events_data, function ( $a, $b ) {
 					return strcmp( $a['bucket'], $b['bucket'] );
 				} );
-			} else {
+				}
+			}
+
+			if ( ! $is_file_storage ) {
 				// Get events from database
 				if ( $group_format === '%Y-%m-%d %H:00:00' ) {
 					$events_data = $wpdb->get_results(
@@ -1105,6 +1235,129 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 
 		// Sort by bucket and prepare output
 		ksort( $merged );
+
+		// If no data found and we have a fallback start time (24h range), retry with fallback
+		if ( empty( $merged ) && isset( $fallback_start ) && $fallback_start ) {
+			$start = $fallback_start;
+
+			// Re-query visitors data with fallback time
+			if ( $group_format === '%Y-%m-%d %H:00:00' ) {
+				$pv_visitors_data = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT DATE_FORMAT(pv.view_time, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+							COUNT(DISTINCT pv.session_id) AS total_sessions,
+							COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN pv.session_id END) AS desktop_sessions,
+							COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN pv.session_id END) AS mobile_sessions
+						 FROM {$wpdb->prefix}optibehavior_pageviews pv
+						 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON pv.visitor_id = v.id
+						 WHERE (pv.url=%s OR pv.url LIKE %s) AND pv.view_time >= %s
+						 GROUP BY bucket
+						 ORDER BY bucket ASC",
+						$url, $url . '%', $start
+					),
+					ARRAY_A
+				);
+
+				$ev_visitors_data = array();
+				if ( $page_id2 > 0 ) {
+					$ev_visitors_data = $wpdb->get_results(
+						$wpdb->prepare(
+							"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+								COUNT(DISTINCT e.session_id) AS total_sessions,
+								COUNT(DISTINCT CASE WHEN v.device_type = 'Desktop' THEN e.session_id END) AS desktop_sessions,
+								COUNT(DISTINCT CASE WHEN v.device_type = 'Mobile' THEN e.session_id END) AS mobile_sessions
+							 FROM {$wpdb->prefix}optibehavior_events e
+							 LEFT JOIN {$wpdb->prefix}optibehavior_sessions s ON e.session_id = s.id
+							 LEFT JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
+							 WHERE e.page_id2=%d AND e.insert_at >= %s
+							 GROUP BY bucket
+							 ORDER BY bucket ASC",
+							$page_id2, $start
+						),
+						ARRAY_A
+					);
+				}
+
+				// Merge visitor data
+				$visitors_data_merged = array();
+				foreach ( $pv_visitors_data as $row ) {
+					$bucket = $row['bucket'];
+					$visitors_data_merged[ $bucket ] = $row;
+				}
+				foreach ( $ev_visitors_data as $row ) {
+					$bucket = $row['bucket'];
+					if ( ! isset( $visitors_data_merged[ $bucket ] ) ) {
+						$visitors_data_merged[ $bucket ] = $row;
+					} else {
+						$visitors_data_merged[ $bucket ]['total_sessions'] = max(
+							intval( $visitors_data_merged[ $bucket ]['total_sessions'] ),
+							intval( $row['total_sessions'] )
+						);
+						$visitors_data_merged[ $bucket ]['desktop_sessions'] = max(
+							intval( $visitors_data_merged[ $bucket ]['desktop_sessions'] ),
+							intval( $row['desktop_sessions'] )
+						);
+						$visitors_data_merged[ $bucket ]['mobile_sessions'] = max(
+							intval( $visitors_data_merged[ $bucket ]['mobile_sessions'] ),
+							intval( $row['mobile_sessions'] )
+						);
+					}
+				}
+				$visitors_data = array_values( $visitors_data_merged );
+
+				// Re-query events data with fallback time
+				if ( $page_id2 > 0 ) {
+					$events_data = $wpdb->get_results(
+						$wpdb->prepare(
+							"SELECT DATE_FORMAT(e.insert_at, '%%Y-%%m-%%d %%H:00:00') AS bucket,
+								SUM(CASE WHEN e.event=16 THEN 1 ELSE 0 END) AS desktop_events,
+								SUM(CASE WHEN e.event=17 THEN 1 ELSE 0 END) AS mobile_events
+							 FROM {$wpdb->prefix}optibehavior_events e
+							 WHERE e.page_id2=%d AND e.insert_at >= %s
+							 GROUP BY bucket
+							 ORDER BY bucket ASC",
+							$page_id2, $start
+						),
+						ARRAY_A
+					);
+				}
+
+				// Re-merge data
+				$merged = array();
+				foreach ( $visitors_data as $row ) {
+					$bucket = $row['bucket'];
+					if ( ! isset( $merged[ $bucket ] ) ) {
+						$merged[ $bucket ] = array(
+							'total_visitors' => 0,
+							'desktop_visitors' => 0,
+							'mobile_visitors' => 0,
+							'desktop_events' => 0,
+							'mobile_events' => 0,
+						);
+					}
+					$merged[ $bucket ]['total_visitors'] = intval( $row['total_sessions'] );
+					$merged[ $bucket ]['desktop_visitors'] = intval( $row['desktop_sessions'] );
+					$merged[ $bucket ]['mobile_visitors'] = intval( $row['mobile_sessions'] );
+				}
+
+				foreach ( $events_data as $row ) {
+					$bucket = $row['bucket'];
+					if ( ! isset( $merged[ $bucket ] ) ) {
+						$merged[ $bucket ] = array(
+							'total_visitors' => 0,
+							'desktop_visitors' => 0,
+							'mobile_visitors' => 0,
+							'desktop_events' => 0,
+							'mobile_events' => 0,
+						);
+					}
+					$merged[ $bucket ]['desktop_events'] = intval( $row['desktop_events'] );
+					$merged[ $bucket ]['mobile_events'] = intval( $row['mobile_events'] );
+				}
+
+				ksort( $merged );
+			}
+		}
 
 		$labels = array();
 		$total_visitors = array();

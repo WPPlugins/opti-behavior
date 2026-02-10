@@ -16,48 +16,48 @@
     }
     
     function init() {
-        console.log('[Heatmap] init() called');
+        window.OptiBehaviorDebug.debug('init() called', 'heatmap-simple');
 
         // Check if we have the required configuration
         if (typeof window.opti_behavior_heatmap === 'undefined') {
-            console.error('[Heatmap] Configuration not found');
+            window.OptiBehaviorDebug.error('Configuration not found', 'heatmap-simple');
             return;
         }
 
-        console.log('[Heatmap] Config found:', window.opti_behavior_heatmap);
+        window.OptiBehaviorDebug.debug('Config found:', 'heatmap-simple', window.opti_behavior_heatmap);
 
         const config = window.opti_behavior_heatmap;
 
         // Only initialize in reporter mode
         if (config._mode !== 'reporter') {
-            console.log('[Heatmap] Not in reporter mode, mode is:', config._mode);
+            window.OptiBehaviorDebug.debug('Not in reporter mode, mode is:', 'heatmap-simple', config._mode);
             return;
         }
 
-        console.log('[Heatmap] Reporter mode confirmed');
+        window.OptiBehaviorDebug.debug('Reporter mode confirmed', 'heatmap-simple');
 
         // Check if click tracking is enabled
         const reports = Array.isArray(config.reports) ? config.reports : config.reports.split(',');
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         const clickEvent = isMobile ? 'click_mobile' : 'click_pc';
 
-        console.log('[Heatmap] Reports:', reports);
-        console.log('[Heatmap] isMobile:', isMobile);
-        console.log('[Heatmap] Looking for event:', clickEvent);
-        console.log('[Heatmap] Event included?', reports.includes(clickEvent));
+        window.OptiBehaviorDebug.debug('Reports:', 'heatmap-simple', reports);
+        window.OptiBehaviorDebug.debug('isMobile:', 'heatmap-simple', isMobile);
+        window.OptiBehaviorDebug.debug('Looking for event:', 'heatmap-simple', clickEvent);
+        window.OptiBehaviorDebug.debug('Event included?', 'heatmap-simple', reports.includes(clickEvent));
 
         if (!reports.includes(clickEvent)) {
-            console.log('[Heatmap] Click tracking not enabled for this device type');
+            window.OptiBehaviorDebug.debug('Click tracking not enabled for this device type', 'heatmap-simple');
             return;
         }
 
-        console.log('[Heatmap] Initializing tracker...');
+        window.OptiBehaviorDebug.debug('Initializing tracker...', 'heatmap-simple');
 
         // Initialize click tracking
         const tracker = new HeatmapTracker(config);
         tracker.start();
 
-        console.log('[Heatmap] Tracker initialized', config);
+        window.OptiBehaviorDebug.debug('Tracker initialized', 'heatmap-simple', config);
     }
     
     /**
@@ -95,7 +95,7 @@
     };
 
     HeatmapTracker.prototype.start = function() {
-        console.log('[Heatmap] start() called');
+        window.OptiBehaviorDebug.debug('start() called', 'heatmap-simple');
 
         // Send initial page view event immediately to create session
         this.sendPageView();
@@ -121,14 +121,17 @@
         // Send data before page unload
         window.addEventListener('beforeunload', this.sendSessionEnd.bind(this));
 
-        console.log('[Heatmap] Tracking started (clicks, scroll, duration)');
+        window.OptiBehaviorDebug.debug('Tracking started (clicks, scroll, duration)', 'heatmap-simple');
     };
     
     HeatmapTracker.prototype.handleClick = function(event) {
-        console.log('[Heatmap] Click detected!', event);
+        window.OptiBehaviorDebug.debug('Click detected!', 'heatmap-simple', event);
 
-        // Update activity timestamp
+        // Update activity timestamp (both in memory and localStorage for persistence)
         this.lastActivityTime = Date.now();
+        try {
+            localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+        } catch (e) {}
 
         // Get click coordinates
         const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
@@ -160,8 +163,8 @@
         // Add to queue
         this.eventQueue.push(eventData);
 
-        console.log('[Heatmap] Click recorded:', eventData);
-        console.log('[Heatmap] Queue length:', this.eventQueue.length);
+        window.OptiBehaviorDebug.debug('Click recorded:', 'heatmap-simple', eventData);
+        window.OptiBehaviorDebug.debug('Queue length:', 'heatmap-simple', this.eventQueue.length);
 
         // Check if we should send immediately
         const timeSinceLastSend = Date.now() - this.lastSendTime;
@@ -219,14 +222,14 @@
             y: Math.floor(y)
         };
 
-        console.log('[Heatmap] Outbound click detected:', outboundData);
+        window.OptiBehaviorDebug.debug('Outbound click detected:', 'heatmap-simple', outboundData);
 
         // Send outbound click data immediately
         this.sendOutboundClick(outboundData);
     };
 
     HeatmapTracker.prototype.sendOutboundClick = function(data) {
-        console.log('[Heatmap] Sending outbound click:', data);
+        window.OptiBehaviorDebug.debug('Sending outbound click:', 'heatmap-simple', data);
 
         // Get session and visitor IDs from cookies
         const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id') || '';
@@ -253,16 +256,16 @@
         formData.append('nonce', this.config.nonce);
         formData.append('data', JSON.stringify(payload));
 
-        console.log('[Heatmap] Outbound click payload:', payload);
+        window.OptiBehaviorDebug.debug('Outbound click payload:', 'heatmap-simple', payload);
 
         // Use sendBeacon for outbound clicks (more reliable when navigating away)
         // Fallback to fetch if sendBeacon is not supported
         if (navigator.sendBeacon) {
             try {
                 const sent = navigator.sendBeacon(this.config.ajax_url, formData);
-                console.log('[Heatmap] Outbound click sent via sendBeacon:', sent);
+                window.OptiBehaviorDebug.debug('Outbound click sent via sendBeacon:', 'heatmap-simple', sent);
             } catch(e) {
-                console.error('[Heatmap] sendBeacon error, falling back to fetch:', e);
+                window.OptiBehaviorDebug.error('sendBeacon error, falling back to fetch:', 'heatmap-simple', e);
                 // Fallback to fetch
                 fetch(this.config.ajax_url, {
                     method: 'POST',
@@ -271,7 +274,7 @@
                     cache: 'no-cache',
                     keepalive: true
                 }).catch(function(error) {
-                    console.error('[Heatmap] Outbound click fetch error:', error);
+                    window.OptiBehaviorDebug.error('Outbound click fetch error:', 'heatmap-simple', error);
                 });
             }
         } else {
@@ -283,19 +286,22 @@
                 cache: 'no-cache',
                 keepalive: true
             }).then(function(response) {
-                console.log('[Heatmap] Outbound click sent via fetch, status:', response.status);
+                window.OptiBehaviorDebug.debug('Outbound click sent via fetch, status:', 'heatmap-simple', response.status);
                 return response.json();
             }).then(function(responseData) {
-                console.log('[Heatmap] Outbound click response:', responseData);
+                window.OptiBehaviorDebug.debug('Outbound click response:', 'heatmap-simple', responseData);
             }).catch(function(error) {
-                console.error('[Heatmap] Outbound click error:', error);
+                window.OptiBehaviorDebug.error('Outbound click error:', 'heatmap-simple', error);
             });
         }
     };
 
     HeatmapTracker.prototype.handleScroll = function() {
-        // Update activity timestamp on scroll
+        // Update activity timestamp on scroll (both in memory and localStorage for persistence)
         this.lastActivityTime = Date.now();
+        try {
+            localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+        } catch (e) {}
         this.updateScrollDepth();
     };
 
@@ -313,7 +319,7 @@
 
         if (currentScrollDepth > this.maxScrollDepth) {
             this.maxScrollDepth = currentScrollDepth;
-            console.log('[Heatmap] Max scroll depth updated:', this.maxScrollDepth + '%');
+            window.OptiBehaviorDebug.debug('Max scroll depth updated:', 'heatmap-simple', this.maxScrollDepth + '%');
         }
     };
 
@@ -350,7 +356,7 @@
 
         // Stop heartbeat if user has been inactive for 30 minutes
         if (timeSinceLastActivity > this.inactivityTimeout) {
-            console.log('[Heatmap] Session inactive for 30+ minutes, stopping heartbeat');
+            window.OptiBehaviorDebug.debug('Session inactive for 30+ minutes, stopping heartbeat', 'heatmap-simple');
             clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = null;
             return;
@@ -358,7 +364,7 @@
 
         // Stop heartbeat if session exceeds 1 hour (prevents inflated durations)
         if (totalSessionTime > this.maxSessionDuration) {
-            console.log('[Heatmap] Session exceeded 1 hour max, stopping heartbeat');
+            window.OptiBehaviorDebug.debug('Session exceeded 1 hour max, stopping heartbeat', 'heatmap-simple');
             clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = null;
             return;
@@ -368,7 +374,7 @@
 
         // Use stored IDs instead of reading cookies
         if (!this.sessionId || !this.visitorId) {
-            console.log('[Heatmap] Heartbeat skipped - no session/visitor ID');
+            window.OptiBehaviorDebug.debug('Heartbeat skipped - no session/visitor ID', 'heatmap-simple');
             return;
         }
 
@@ -385,7 +391,7 @@
         formData.append('duration', sessionDuration);
         formData.append('scroll_depth', this.maxScrollDepth);
 
-        console.log('[Heatmap] Sending heartbeat - Duration:', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
+        window.OptiBehaviorDebug.debug('Sending heartbeat - Duration:', 'heatmap-simple', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
 
         fetch(this.config.ajax_url, {
             method: 'POST',
@@ -396,9 +402,9 @@
         }).then(function(response) {
             return response.json();
         }).then(function(data) {
-            console.log('[Heatmap] Heartbeat response:', data);
+            window.OptiBehaviorDebug.debug('Heartbeat response:', 'heatmap-simple', data);
         }).catch(function(error) {
-            console.error('[Heatmap] Heartbeat error:', error);
+            window.OptiBehaviorDebug.error('Heartbeat error:', 'heatmap-simple', error);
         });
     };
 
@@ -423,7 +429,7 @@
         formData.append('duration', sessionDuration);
         formData.append('scroll_depth', this.maxScrollDepth);
 
-        console.log('[Heatmap] Session end - Duration:', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
+        window.OptiBehaviorDebug.debug('Session end - Duration:', 'heatmap-simple', sessionDuration + 's', 'Scroll:', this.maxScrollDepth + '%');
 
         // Use sendBeacon for reliable delivery on page unload
         if (navigator.sendBeacon) {
@@ -432,18 +438,18 @@
     };
     
     HeatmapTracker.prototype.sendData = function(isUnload) {
-        console.log('[Heatmap] sendData() called, isUnload:', isUnload);
-        console.log('[Heatmap] Queue length:', this.eventQueue.length);
+        window.OptiBehaviorDebug.debug('sendData() called, isUnload:', 'heatmap-simple', isUnload);
+        window.OptiBehaviorDebug.debug('Queue length:', 'heatmap-simple', this.eventQueue.length);
 
         if (this.eventQueue.length === 0) {
-            console.log('[Heatmap] No events to send');
+            window.OptiBehaviorDebug.debug('No events to send', 'heatmap-simple');
             return;
         }
 
         // Get events to send
         const eventsToSend = this.eventQueue.splice(0);
 
-        console.log('[Heatmap] Sending events:', eventsToSend);
+        window.OptiBehaviorDebug.debug('Sending events:', 'heatmap-simple', eventsToSend);
 
         // Update last send time
         this.lastSendTime = Date.now();
@@ -452,8 +458,8 @@
         const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
         const visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
 
-        console.log('[Heatmap] Session ID:', sessionId);
-        console.log('[Heatmap] Visitor ID:', visitorId);
+        window.OptiBehaviorDebug.debug('Session ID:', 'heatmap-simple', sessionId);
+        window.OptiBehaviorDebug.debug('Visitor ID:', 'heatmap-simple', visitorId);
 
         // Prepare form data
         const formData = new FormData();
@@ -470,7 +476,7 @@
             formData.append('visitor_id', visitorId);
         }
 
-        console.log('[Heatmap] AJAX config:', {
+        window.OptiBehaviorDebug.debug('AJAX config:', 'heatmap-simple', {
             action: this.config.action,
             nonce: this.config.nonce,
             ajax_url: this.config.ajax_url,
@@ -491,9 +497,9 @@
 
         // Debug logging
         // if (this.config.debug) {
-        //     console.log('[Heatmap] Referrer:', referrer);
-        //     console.log('[Heatmap] document.referrer:', document.referrer);
-        //     console.log('[Heatmap] trackingConfig.referrer:', trackingConfig.referrer);
+        //     window.OptiBehaviorDebug.debug('Referrer:', 'heatmap-simple', referrer);
+        //     window.OptiBehaviorDebug.debug('document.referrer:', 'heatmap-simple', document.referrer);
+        //     window.OptiBehaviorDebug.debug('trackingConfig.referrer:', 'heatmap-simple', trackingConfig.referrer);
         // }
 
         if (referrer) {
@@ -529,18 +535,18 @@
         });
 
         // if (this.config.debug) {
-        //     console.log('[Heatmap] Sending ' + eventsToSend.length + ' events to server');
-        //     console.log('[Heatmap] Referrer:', referrer);
+        //     window.OptiBehaviorDebug.debug('Sending ', 'heatmap-simple'+ eventsToSend.length + ' events to server');
+        //     window.OptiBehaviorDebug.debug('Referrer:', 'heatmap-simple', referrer);
         // }
 
         // Send data
         if (isUnload && navigator.sendBeacon) {
             // Use sendBeacon for unload events
-            console.log('[Heatmap] Using sendBeacon');
+            window.OptiBehaviorDebug.debug('Using sendBeacon', 'heatmap-simple');
             navigator.sendBeacon(this.config.ajax_url, formData);
         } else {
             // Use fetch for normal sends
-            console.log('[Heatmap] Using fetch to send data');
+            window.OptiBehaviorDebug.debug('Using fetch to send data', 'heatmap-simple');
             fetch(this.config.ajax_url, {
                 method: 'POST',
                 body: formData,
@@ -548,12 +554,12 @@
                 cache: 'no-cache',
                 keepalive: isUnload
             }).then(function(response) {
-                console.log('[Heatmap] Server response status:', response.status);
+                window.OptiBehaviorDebug.debug('Server response status:', 'heatmap-simple', response.status);
                 return response.json();
             }.bind(this)).then(function(data) {
-                console.log('[Heatmap] Server response data:', data);
+                window.OptiBehaviorDebug.debug('Server response data:', 'heatmap-simple', data);
             }.bind(this)).catch(function(error) {
-                console.error('[Heatmap] Send error:', error);
+                window.OptiBehaviorDebug.error('Send error:', 'heatmap-simple', error);
             });
         }
     };
@@ -564,40 +570,59 @@
      */
     /**
      * Detect browser from user agent
+     * Order matters! Check specific browsers before generic ones
+     * Chromium-based browsers must be checked before Chrome since they include "Chrome" in UA
      */
     HeatmapTracker.prototype.detectBrowser = function(userAgent) {
-        if (!userAgent) return 'unknown';
+        if (!userAgent) return 'Other';
 
         if (userAgent.indexOf('Edg') > -1) return 'Edge';
-        if (userAgent.indexOf('Chrome') > -1 && userAgent.indexOf('Edg') === -1) return 'Chrome';
-        if (userAgent.indexOf('Safari') > -1 && userAgent.indexOf('Chrome') === -1) return 'Safari';
+        if (userAgent.indexOf('OPR') > -1 || userAgent.indexOf('Opera') > -1) return 'Opera';
+        if (userAgent.indexOf('Brave') > -1) return 'Brave';
+        if (userAgent.indexOf('Vivaldi') > -1) return 'Vivaldi';
+        if (userAgent.indexOf('YaBrowser') > -1) return 'Yandex';
+        if (userAgent.indexOf('SamsungBrowser') > -1) return 'Samsung Internet';
+        if (userAgent.indexOf('UCBrowser') > -1) return 'UC Browser';
+        if (userAgent.indexOf('Chrome') > -1) return 'Chrome';
         if (userAgent.indexOf('Firefox') > -1) return 'Firefox';
         if (userAgent.indexOf('MSIE') > -1 || userAgent.indexOf('Trident') > -1) return 'Internet Explorer';
-        if (userAgent.indexOf('Opera') > -1 || userAgent.indexOf('OPR') > -1) return 'Opera';
+        if (userAgent.indexOf('Safari') > -1) return 'Safari';
 
-        return 'unknown';
+        return 'Other';
     };
 
     /**
      * Detect operating system from user agent
+     * Order matters - check specific patterns before generic ones
      */
     HeatmapTracker.prototype.detectOS = function(userAgent) {
-        if (!userAgent) return 'unknown';
+        if (!userAgent) return 'Other';
 
-        if (userAgent.indexOf('Win') > -1) return 'Windows';
-        if (userAgent.indexOf('Mac') > -1 && userAgent.indexOf('iPhone') === -1 && userAgent.indexOf('iPad') === -1) return 'macOS';
-        if (userAgent.indexOf('Linux') > -1 && userAgent.indexOf('Android') === -1) return 'Linux';
+        // Check iOS first (iPhone/iPad contain "Mac" in some cases)
+        if (userAgent.indexOf('iPhone') > -1 || userAgent.indexOf('iPad') > -1 || userAgent.indexOf('iPod') > -1) return 'iOS';
+        // Android before Linux (Android contains "Linux")
         if (userAgent.indexOf('Android') > -1) return 'Android';
-        if (userAgent.indexOf('iPhone') > -1 || userAgent.indexOf('iPad') > -1) return 'iOS';
+        // Windows
+        if (userAgent.indexOf('Windows NT') > -1 || userAgent.indexOf('Windows Phone') > -1) return 'Windows';
+        // macOS (after iOS check)
+        if (userAgent.indexOf('Mac OS X') > -1 || userAgent.indexOf('Macintosh') > -1) return 'macOS';
+        // Chrome OS
+        if (userAgent.indexOf('CrOS') > -1) return 'Chrome OS';
+        // HarmonyOS (Huawei)
+        if (userAgent.indexOf('HarmonyOS') > -1) return 'HarmonyOS';
+        // Linux (generic, after Android)
+        if (userAgent.indexOf('Linux') > -1) return 'Linux';
+        // Detect bots
+        if (/bot|crawl|spider|slurp|googlebot|bingbot|yandex|baidu/i.test(userAgent)) return 'Bot';
 
-        return 'unknown';
+        return 'Other';
     };
 
     /**
      * Detect device type from user agent and screen width
      */
     HeatmapTracker.prototype.detectDeviceType = function(userAgent, screenWidth) {
-        if (!userAgent) return 'unknown';
+        if (!userAgent) return 'desktop';
 
         // Check for mobile indicators in user agent
         const mobileKeywords = ['Mobile', 'Android', 'iPhone', 'iPad', 'iPod', 'BlackBerry', 'IEMobile', 'Opera Mini'];
@@ -620,10 +645,55 @@
     };
 
     HeatmapTracker.prototype.sendPageView = function() {
-        console.log('[Heatmap] sendPageView() called - creating session');
+        window.OptiBehaviorDebug.debug('sendPageView() called - creating session', 'heatmap-simple');
+
+        const now = Date.now();
+        const SESSION_TIMEOUT = 1800000; // 30 minutes in milliseconds
 
         // Get session ID from cookie (short-lived, per session)
         let sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
+
+        // CRITICAL FIX: Check session activity timeout from localStorage
+        // Cookie max-age alone doesn't track inactivity - need to validate against last activity
+        let lastActivityTime = null;
+        try {
+            lastActivityTime = parseInt(localStorage.getItem('optibehavior_last_activity') || '0');
+        } catch (e) {
+            lastActivityTime = 0;
+        }
+
+        // Also check Pro's session data for activity (unified activity tracking)
+        let proLastActivity = 0;
+        try {
+            const proSessionData = localStorage.getItem('opti_behavior_pro_session_data');
+            if (proSessionData) {
+                const parsed = JSON.parse(proSessionData);
+                proLastActivity = parsed.lastActivity || 0;
+                // If Pro has a session, use the same session ID for consistency
+                if (parsed.sessionId && !sessionId) {
+                    sessionId = parsed.sessionId;
+                    window.OptiBehaviorDebug.debug('Using Pro session ID:', 'heatmap-simple', sessionId);
+                }
+            }
+        } catch (e) {}
+
+        // Use the most recent activity time from either source
+        lastActivityTime = Math.max(lastActivityTime, proLastActivity);
+
+        // If session exists but last activity was more than 30 min ago, expire the session
+        if (sessionId && lastActivityTime > 0) {
+            const timeSinceLastActivity = now - lastActivityTime;
+            if (timeSinceLastActivity >= SESSION_TIMEOUT) {
+                window.OptiBehaviorDebug.debug('Session timed out after 30 min inactivity, creating new session', 'heatmap-simple');
+                sessionId = null; // Force new session creation
+                // Clear old session data
+                try {
+                    localStorage.removeItem('optibehavior_session_start');
+                    // Also clear Pro session data for consistency
+                    localStorage.removeItem('opti_behavior_pro_session_data');
+                } catch (e) {}
+            }
+        }
 
         // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
         // Fallback to cookie for backwards compatibility
@@ -641,7 +711,17 @@
         if (!sessionId) {
             sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
             document.cookie = 'optibehavior_sid=' + sessionId + '; path=/; max-age=1800; SameSite=Lax'; // 30 min
+            // Store session start time for accurate duration calculation
+            try {
+                localStorage.setItem('optibehavior_session_start', now.toString());
+            } catch (e) {}
         }
+
+        // Update last activity timestamp (used by both Free and Pro trackers)
+        try {
+            localStorage.setItem('optibehavior_last_activity', now.toString());
+        } catch (e) {}
+
         if (!visitorId) {
             visitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substring(7);
             // Store visitor ID in localStorage (immune to bounce tracker protection)
@@ -657,8 +737,8 @@
         this.sessionId = sessionId;
         this.visitorId = visitorId;
 
-        console.log('[Heatmap] Page view - Session ID:', sessionId);
-        console.log('[Heatmap] Page view - Visitor ID:', visitorId);
+        window.OptiBehaviorDebug.debug('Page view - Session ID:', 'heatmap-simple', sessionId);
+        window.OptiBehaviorDebug.debug('Page view - Visitor ID:', 'heatmap-simple', visitorId);
 
         // Detect device information
         const userAgent = navigator.userAgent;
@@ -667,7 +747,7 @@
         const os = this.detectOS(userAgent);
         const deviceType = this.detectDeviceType(userAgent, screenWidth);
 
-        console.log('[Heatmap] Device info - Browser:', browser, 'OS:', os, 'Type:', deviceType);
+        window.OptiBehaviorDebug.debug('Device info - Browser:', 'heatmap-simple', browser, 'OS:', os, 'Type:', deviceType);
 
         // Build the data object matching server's expected format
         const data = {
@@ -700,7 +780,7 @@
         formData.append('nonce', this.config.nonce);
         formData.append('data', JSON.stringify(data));
 
-        console.log('[Heatmap] Sending initial session start:', data);
+        window.OptiBehaviorDebug.debug('Sending initial session start:', 'heatmap-simple', data);
 
         // Send page view data immediately
         fetch(this.config.ajax_url, {
@@ -709,12 +789,12 @@
             mode: 'same-origin',
             cache: 'no-cache'
         }).then(function(response) {
-            console.log('[Heatmap] Session start response status:', response.status);
+            window.OptiBehaviorDebug.debug('Session start response status:', 'heatmap-simple', response.status);
             return response.json();
         }).then(function(responseData) {
-            console.log('[Heatmap] Session start response data:', responseData);
+            window.OptiBehaviorDebug.debug('Session start response data:', 'heatmap-simple', responseData);
         }).catch(function(error) {
-            console.error('[Heatmap] Session start error:', error);
+            window.OptiBehaviorDebug.error('Session start error:', 'heatmap-simple', error);
         });
     };
 

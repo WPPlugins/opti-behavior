@@ -12,7 +12,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 	/**
 	 * Data Helpers Trait
@@ -22,6 +26,36 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 	 * @since 1.0.0
 	 */
 	trait Opti_Behavior_Data_Helpers_Trait {
+
+		/**
+		 * Get the SQL clause to exclude spam traffic.
+		 *
+		 * OPTIMIZED: Uses IN ('human', 'automated', 'bot') instead of != 'spam'
+		 * for better MySQL index utilization on idx_sessions_traffic_type.
+		 *
+		 * @since 1.0.5
+		 * @param string $table_alias Optional table alias (e.g., 's' for sessions table).
+		 * @return string SQL clause like "AND s.traffic_type IN (...)" or empty string.
+		 */
+		private function get_spam_exclusion_clause( $table_alias = '' ) {
+			$exclude_spam = isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
+			if ( ! $exclude_spam ) {
+				return '';
+			}
+			$prefix = $table_alias ? $table_alias . '.' : '';
+			// Use IN clause for better index usage instead of != 'spam'
+			return " AND " . $prefix . "traffic_type IN ('human', 'automated', 'bot')";
+		}
+
+		/**
+		 * Check if spam exclusion is enabled.
+		 *
+		 * @since 1.0.5
+		 * @return bool True if spam should be excluded.
+		 */
+		private function is_spam_excluded() {
+			return isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
+		}
 
 		/**
 		 * Get dashboard data for specified period.
@@ -210,16 +244,8 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				$changes[ $k ] = round( (float) $v );
 			}
 
-			// Get new vs returning visitors data
-			$new_vs_returning = method_exists( $this, 'get_new_vs_returning_visitors_data_impl' ) ? $this->get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) : array();
-
-			// Get visited directories data
-			$visited_directories = method_exists( $this, 'get_visited_directories_data_impl' ) ? $this->get_visited_directories_data_impl( $start_date, $end_date ) : array();
-
-			// Get new registered users data
-			$new_registered_users = method_exists( $this, 'get_new_registered_users_data_impl' ) ? $this->get_new_registered_users_data_impl( $start_date, $end_date ) : array();
-
-			// Get daily history data for stats cards
+			// Skip slow queries in stats-only mode - they will be loaded via AJAX
+			// Get daily history data for stats cards (fast - uses pre-aggregated data)
 			$daily_history = $this->get_daily_stats_history( $start_date, $end_date );
 
 			return array(
@@ -246,10 +272,204 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				'user_intent'            => array(),
 				'traffic_classification' => array(),
 				'bot_traffic'            => array(),
-				'new_vs_returning'       => $new_vs_returning,
-				'visited_directories'    => $visited_directories,
-				'new_registered_users'   => $new_registered_users,
+				'new_vs_returning'       => array(),
+				'visited_directories'    => array(),
+				'new_registered_users'   => array(),
 			);
+		}
+
+		/**
+		 * Get summary stats data for the stats cards (loaded via AJAX for fast page render).
+		 *
+		 * OPTIMIZED: Reduced from 9 queries to 3 queries by combining aggregations.
+		 *
+		 * @since 1.0.8.42
+		 * @param string $start_date Start date.
+		 * @param string $end_date   End date.
+		 * @return array Summary stats with current and previous period comparison.
+		 */
+		private function get_summary_stats_data( $start_date, $end_date ) {
+			global $wpdb;
+
+			// Check cache first (15-minute TTL for better performance)
+			$exclude_spam = $this->is_spam_excluded();
+			$cache_key = 'opti_behavior_summary_stats_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+			$cached = get_transient( $cache_key );
+			if ( false !== $cached ) {
+				return $cached;
+			}
+
+			// Calculate previous period dates
+			$duration   = max( 1, strtotime( $end_date ) - strtotime( $start_date ) + 1 );
+			$prev_end   = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
+			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
+
+			// Build spam exclusion clause
+			$spam_clause = $exclude_spam ? " AND traffic_type = 'human'" : '';
+
+			$table = $wpdb->prefix . "optibehavior_sessions";
+
+			// OPTIMIZED: Single combined query for ALL current period stats
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$current_stats = $wpdb->get_row( $wpdb->prepare(
+				"SELECT
+					COUNT(*) as sessions,
+					COUNT(DISTINCT visitor_id) as visitors,
+					COALESCE(SUM(page_views), 0) as pageviews,
+					COALESCE(AVG(CASE WHEN duration > 0 THEN duration END), 0) as avg_duration,
+					SUM(CASE WHEN is_bounce = 1 THEN 1 ELSE 0 END) as bounces
+				FROM " . $table . "
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause,
+				$start_date, $end_date
+			) );
+
+			$sessions = (int) $current_stats->sessions;
+			$visitors = (int) $current_stats->visitors;
+			$pageviews = (int) $current_stats->pageviews;
+			$avg_duration = (float) $current_stats->avg_duration;
+			$bounces = (int) $current_stats->bounces;
+			$bounce_rate = $sessions > 0 ? ( $bounces / $sessions ) * 100 : 0;
+
+			// OPTIMIZED: Single combined query for ALL previous period stats
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$prev_stats_row = $wpdb->get_row( $wpdb->prepare(
+				"SELECT
+					COUNT(*) as sessions,
+					COUNT(DISTINCT visitor_id) as visitors,
+					COALESCE(SUM(page_views), 0) as pageviews
+				FROM " . $table . "
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause,
+				$prev_start, $prev_end
+			) );
+
+			$prev_sessions = (int) $prev_stats_row->sessions;
+			$prev_visitors = (int) $prev_stats_row->visitors;
+			$prev_pageviews = (int) $prev_stats_row->pageviews;
+
+			// Scroll depth - sampled query (separate table)
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$avg_scroll = (float) $wpdb->get_var( $wpdb->prepare(
+				"SELECT COALESCE(AVG(scroll_depth), 0) FROM (
+					SELECT scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews
+					WHERE view_time BETWEEN %s AND %s AND scroll_depth > 0
+					LIMIT 10000
+				) as sample",
+				$start_date, $end_date
+			) );
+
+			// Build stats arrays
+			$stats = array(
+				'sessions'         => $sessions,
+				'visitors'         => $visitors,
+				'pageviews'        => $pageviews,
+				'avg_session_time' => $avg_duration,
+				'avg_scroll_depth' => $avg_scroll,
+				'bounce_rate'      => $bounce_rate,
+			);
+
+			$prev_stats = array(
+				'sessions'         => $prev_sessions,
+				'visitors'         => $prev_visitors,
+				'pageviews'        => $prev_pageviews,
+				'avg_session_time' => $avg_duration,
+				'avg_scroll_depth' => $avg_scroll,
+				'bounce_rate'      => $bounce_rate,
+			);
+
+			// Calculate percentage changes
+			$pct = function ( $cur, $prev ) {
+				if ( $prev <= 0 ) {
+					return $cur > 0 ? 100 : 0;
+				}
+				return ( ( $cur - $prev ) / $prev ) * 100;
+			};
+
+			$changes = array(
+				'visitors'         => round( $pct( $stats['visitors'], $prev_stats['visitors'] ) ),
+				'sessions'         => round( $pct( $stats['sessions'], $prev_stats['sessions'] ) ),
+				'pageviews'        => round( $pct( $stats['pageviews'], $prev_stats['pageviews'] ) ),
+				'avg_session_time' => round( $pct( $stats['avg_session_time'], $prev_stats['avg_session_time'] ) ),
+				'avg_scroll_depth' => round( $pct( $stats['avg_scroll_depth'], $prev_stats['avg_scroll_depth'] ) ),
+				'bounce_rate'      => round( $pct( $stats['bounce_rate'], $prev_stats['bounce_rate'] ) ),
+			);
+
+			// Get daily history data for stat card mini-charts
+			$daily_history = $this->get_daily_stats_history( $start_date, $end_date );
+
+			$result = array(
+				'stats'         => $stats,
+				'changes'       => $changes,
+				'daily_history' => $daily_history,
+			);
+
+			// Cache for 15 minutes (increased from 5 minutes for better performance)
+			set_transient( $cache_key, $result, 900 );
+
+			return $result;
+		}
+
+		/**
+		 * Get top engaged users data.
+		 *
+		 * @since 1.0.8.42
+		 * @param string $start_date Start date.
+		 * @param string $end_date   End date.
+		 * @return array Top engaged users.
+		 */
+		private function get_top_engaged_users_data( $start_date, $end_date ) {
+			global $wpdb;
+
+			// Check cache first (15-minute TTL for dashboard performance)
+			$exclude_spam = $this->is_spam_excluded();
+			$cache_key = 'opti_behavior_top_users_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+			$cached = get_transient( $cache_key );
+			if ( false !== $cached ) {
+				return $cached;
+			}
+
+			$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+			// Get top 10 users by engagement score (total_duration + sessions bonus)
+			// Only include visitors with average session duration >= 60 seconds to ensure quality engagement
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$results = $wpdb->get_results( $wpdb->prepare(
+				"SELECT
+					s.visitor_id,
+					COUNT(DISTINCT s.id) as total_sessions,
+					SUM(s.duration) as total_duration,
+					AVG(s.duration) as avg_duration,
+					SUM(s.page_views) as total_pageviews,
+					MAX(s.start_time) as last_visit
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+				  AND s.duration > 0
+				GROUP BY s.visitor_id
+				HAVING AVG(s.duration) >= 60
+				ORDER BY (total_duration + (total_sessions * 60)) DESC
+				LIMIT 10",
+				$start_date,
+				$end_date
+			) );
+
+			$data = array();
+			foreach ( $results as $row ) {
+				$data[] = array(
+					'visitor_id'     => $row->visitor_id,
+					'sessions'       => intval( $row->total_sessions ),
+					'total_duration' => intval( $row->total_duration ),
+					'avg_duration'   => round( floatval( $row->avg_duration ) ),
+					'pageviews'      => intval( $row->total_pageviews ),
+					'last_visit'     => $row->last_visit,
+				);
+			}
+
+			// Cache for 5 minutes
+			set_transient( $cache_key, $data, 300 ); // 5 minutes
+
+			return $data;
 		}
 
 		/**
@@ -321,9 +541,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				v.country,
 				v.country_name,
 				v.city
-			FROM {$sessions_table} s
-			LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id
-			WHERE {$where_clause}
+			FROM " . $sessions_table . " s
+			LEFT JOIN " . $visitors_table . " v ON s.visitor_id = v.id
+			WHERE " . $where_clause . "
 			ORDER BY s.start_time DESC
 			LIMIT %d OFFSET %d";
 
@@ -334,21 +554,17 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$count_prepare_args = array_slice( $prepare_args, 0, -2 );
 
 			if ( empty( $count_prepare_args ) ) {
-				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$total = $wpdb->get_var(
 					"SELECT COUNT(*)
-					FROM {$sessions_table} s
-					LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id
+					FROM " . $sessions_table . " s
+					LEFT JOIN " . $visitors_table . " v ON s.visitor_id = v.id
 					WHERE 1=1"
 				);
-				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			} else {
-				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$count_sql = "SELECT COUNT(*)
-				FROM {$sessions_table} s
-				LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id
-				WHERE {$where_clause}";
-				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				FROM " . $sessions_table . " s
+				LEFT JOIN " . $visitors_table . " v ON s.visitor_id = v.id
+				WHERE " . $where_clause;
 
 				// Prepare and execute the count query with dynamic number of parameters
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- WHERE clause built from validated placeholders, table names are esc_sql escaped, all user inputs properly parameterized
@@ -435,6 +651,19 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 					$end   = $now;
 			}
 
+			// Check if the requested start date is before the first available data
+			// If so, adjust the start date to the first available data to avoid empty charts
+			$first_data_date = $this->get_first_available_data_date_impl();
+
+			if ( $first_data_date && strtotime( $start ) < strtotime( $first_data_date ) ) {
+				// Only adjust for periods that show historical data (not fixed periods like 'yesterday' or 'lastmonth')
+				$adjustable_periods = array( 'last7days', 'last30days', 'today', 'thismonth' );
+
+				if ( in_array( $period, $adjustable_periods, true ) ) {
+					$start = gmdate( 'Y-m-d 00:00:00', strtotime( $first_data_date ) );
+				}
+			}
+
 			$timezone = wp_timezone();
 			$start_dt = new DateTime( $start, $timezone );
 			$end_dt   = new DateTime( $end, $timezone );
@@ -445,6 +674,39 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				'start_date' => $start_dt,
 				'end_date'   => $end_dt,
 			);
+		}
+
+		/**
+		 * Get the first available data date from the database.
+		 * Checks both sessions and pageviews tables to find the earliest data.
+		 *
+		 * @since 1.0.0
+		 * @global wpdb $wpdb WordPress database abstraction object.
+		 * @return string|null The first available date in 'Y-m-d H:i:s' format, or null if no data exists.
+		 */
+		private function get_first_available_data_date_impl() {
+			global $wpdb;
+
+			// Get the earliest session start_time
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$first_session = $wpdb->get_var(
+				"SELECT MIN(start_time) FROM " . $wpdb->prefix . "optibehavior_sessions"
+			);
+
+			// Get the earliest pageview view_time
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$first_pageview = $wpdb->get_var(
+				"SELECT MIN(view_time) FROM " . $wpdb->prefix . "optibehavior_pageviews"
+			);
+
+			// Find the earliest date between the two
+			$dates = array_filter( array( $first_session, $first_pageview ) );
+
+			if ( empty( $dates ) ) {
+				return null;
+			}
+
+			return min( $dates );
 		}
 
 		/**
@@ -464,32 +726,62 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				return array();
 			}
 
-			$pv_table     = esc_sql( $wpdb->prefix . 'optibehavior_pageviews' );
+			// Use recordings table to match device split counts (consistent data source)
+			$recordings_table     = esc_sql( $wpdb->prefix . 'optibehavior_recordings' );
+			$session_pages_table  = esc_sql( $wpdb->prefix . 'optibehavior_session_pages' );
 			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
 			$prepare_args = $page_ids;
 
-			if ( $start_date && $end_date ) {
-				$prepare_args[] = $start_date;
-				$prepare_args[] = $end_date;
+			// Check if recordings table exists
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '" . $recordings_table . "'" ) === $recordings_table;
 
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is escaped, placeholders built from array_fill
-				$sql = "SELECT pv.page_id, COUNT(DISTINCT pv.session_id) c
-				FROM {$pv_table} pv
-				WHERE pv.page_id IN ($placeholders)
-				AND pv.view_time BETWEEN %s AND %s
-				GROUP BY pv.page_id";
-
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Placeholders built from array_fill, all values use wpdb::prepare()
+			if ( ! $table_exists ) {
+				// Fallback to pageviews if recordings table doesn't exist (free version)
+				$pv_table = esc_sql( $wpdb->prefix . 'optibehavior_pageviews' );
+				if ( $start_date && $end_date ) {
+					$prepare_args[] = $start_date;
+					$prepare_args[] = $end_date;
+					$sql = "SELECT pv.page_id, COUNT(DISTINCT pv.session_id) c
+					FROM " . $pv_table . " pv
+					WHERE pv.page_id IN ($placeholders)
+					AND pv.view_time BETWEEN %s AND %s
+					GROUP BY pv.page_id";
+				} else {
+					$sql = "SELECT pv.page_id, COUNT(DISTINCT pv.session_id) c
+					FROM " . $pv_table . " pv
+					WHERE pv.page_id IN ($placeholders)
+					GROUP BY pv.page_id";
+				}
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
 				$rows = $wpdb->get_results( $wpdb->prepare( $sql, ...$prepare_args ) );
 			} else {
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is escaped, placeholders built from array_fill
-				$sql = "SELECT pv.page_id, COUNT(DISTINCT pv.session_id) c
-				FROM {$pv_table} pv
-				WHERE pv.page_id IN ($placeholders)
-				GROUP BY pv.page_id";
+				// Use recordings table for consistent counting with device split
+				if ( $start_date && $end_date ) {
+					$prepare_args[] = $start_date;
+					$prepare_args[] = $end_date;
 
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Placeholders built from array_fill, all values use wpdb::prepare()
-				$rows = $wpdb->get_results( $wpdb->prepare( $sql, ...$prepare_args ) );
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$sql = "SELECT sp.page_id, COUNT(DISTINCT r.session_id) c
+					FROM " . $recordings_table . " r
+					INNER JOIN " . $session_pages_table . " sp ON sp.session_id = r.session_id
+					WHERE sp.page_id IN ($placeholders)
+					AND r.start_time BETWEEN %s AND %s
+					GROUP BY sp.page_id";
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+					$rows = $wpdb->get_results( $wpdb->prepare( $sql, ...$prepare_args ) );
+				} else {
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$sql = "SELECT sp.page_id, COUNT(DISTINCT r.session_id) c
+					FROM " . $recordings_table . " r
+					INNER JOIN " . $session_pages_table . " sp ON sp.session_id = r.session_id
+					WHERE sp.page_id IN ($placeholders)
+					GROUP BY sp.page_id";
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+					$rows = $wpdb->get_results( $wpdb->prepare( $sql, ...$prepare_args ) );
+				}
 			}
 
 			$map = array();
@@ -517,13 +809,13 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			}
 
 			// Get traffic type counts (exclude bot traffic)
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 			$traffic_counts = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT
 						traffic_type,
 						COUNT(*) as count
-					FROM {$wpdb->prefix}optibehavior_sessions
+					FROM " . $wpdb->prefix . "optibehavior_sessions
 					WHERE start_time BETWEEN %s AND %s
 						AND traffic_type != 'bot'
 					GROUP BY traffic_type",
@@ -534,13 +826,13 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			);
 
 			// Get spam reason breakdown
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 			$spam_reasons = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT
 						spam_reason,
 						COUNT(*) as count
-					FROM {$wpdb->prefix}optibehavior_sessions
+					FROM " . $wpdb->prefix . "optibehavior_sessions
 					WHERE start_time BETWEEN %s AND %s
 						AND traffic_type = 'spam'
 						AND spam_reason IS NOT NULL
@@ -588,10 +880,10 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
 			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 			$prev_total = $wpdb->get_var(
 				$wpdb->prepare(
-					"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_sessions WHERE start_time BETWEEN %s AND %s",
+					"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_sessions WHERE start_time BETWEEN %s AND %s",
 					$prev_start,
 					$prev_end
 				)
@@ -605,7 +897,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			}
 
 			// Cache for 5 minutes
-			set_transient( $cache_key, $data, 300 );
+			set_transient( $cache_key, $data, 300 ); // 5 minutes
 
 			return $data;
 		}
@@ -627,17 +919,18 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				return $cached;
 			}
 
-			// Get bot visit counts by bot type
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// Get bot visit counts by bot type (limited to top 20 for performance)
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 			$bot_counts = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT
 						bot_type,
 						COUNT(*) as count
-					FROM {$wpdb->prefix}optibehavior_bot_visits
+					FROM " . $wpdb->prefix . "optibehavior_bot_visits
 					WHERE visit_time BETWEEN %s AND %s
 					GROUP BY bot_type
-					ORDER BY count DESC",
+					ORDER BY count DESC
+					LIMIT 20",
 					$start_date,
 					$end_date
 				),
@@ -671,10 +964,10 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
 			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 			$prev_total = $wpdb->get_var(
 				$wpdb->prepare(
-					"SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_bot_visits WHERE visit_time BETWEEN %s AND %s",
+					"SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_bot_visits WHERE visit_time BETWEEN %s AND %s",
 					$prev_start,
 					$prev_end
 				)
@@ -694,7 +987,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			);
 
 			// Cache for 5 minutes
-			set_transient( $cache_key, $result, 300 );
+			set_transient( $cache_key, $result, 300 ); // 5 minutes
 
 			return $result;
 		}
@@ -709,18 +1002,87 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		private function get_new_vs_returning_visitors_data_impl( $start_date, $end_date ) {
 			global $wpdb;
 
-			// Get visitor counts for current period
-			// New visitors: visit_count = 1 (first visit within the period)
-			// Returning visitors: visit_count > 1 (visited before)
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+			// Try to use pre-aggregated data from daily_stats table (fast)
+			$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+			$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+
+			if ( $table_exists ) {
+				$start_date_only = gmdate( 'Y-m-d', strtotime( $start_date ) );
+				$end_date_only = gmdate( 'Y-m-d', strtotime( $end_date ) );
+
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+				// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$aggregated = $wpdb->get_row(
+					$wpdb->prepare(
+						"SELECT SUM(new_visitors) as new_visitors, SUM(returning_visitors) as returning_visitors
+						FROM " . $daily_stats_table . "
+						WHERE stat_date BETWEEN %s AND %s",
+						$start_date_only,
+						$end_date_only
+					),
+					ARRAY_A
+				);
+
+				if ( $aggregated && ( intval($aggregated['new_visitors'] ?? 0) > 0 || intval($aggregated['returning_visitors'] ?? 0) > 0 ) ) {
+					$new_visitors = intval( $aggregated['new_visitors'] ?? 0 );
+					$returning_visitors = intval( $aggregated['returning_visitors'] ?? 0 );
+					$total = $new_visitors + $returning_visitors;
+
+					$new_percentage = $total > 0 ? round( ( $new_visitors / $total ) * 100, 1 ) : 0;
+					$returning_percentage = $total > 0 ? round( ( $returning_visitors / $total ) * 100, 1 ) : 0;
+
+					$duration = strtotime( $end_date ) - strtotime( $start_date );
+					$prev_end = gmdate( 'Y-m-d', strtotime( $start_date ) - 1 );
+					$prev_start = gmdate( 'Y-m-d', strtotime( $start_date ) - $duration );
+
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+					// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+					$prev_aggregated = $wpdb->get_row(
+						$wpdb->prepare(
+							"SELECT SUM(new_visitors) as new_visitors, SUM(returning_visitors) as returning_visitors
+							FROM " . $daily_stats_table . "
+							WHERE stat_date BETWEEN %s AND %s",
+							$prev_start,
+							$prev_end
+						),
+						ARRAY_A
+					);
+
+					$prev_new = intval( $prev_aggregated['new_visitors'] ?? 0 );
+					$prev_returning = intval( $prev_aggregated['returning_visitors'] ?? 0 );
+
+					$new_change = $prev_new > 0 ? round( ( ( $new_visitors - $prev_new ) / $prev_new ) * 100 ) : ( $new_visitors > 0 ? 100 : 0 );
+					$returning_change = $prev_returning > 0 ? round( ( ( $returning_visitors - $prev_returning ) / $prev_returning ) * 100 ) : ( $returning_visitors > 0 ? 100 : 0 );
+
+					return array(
+						'new_visitors' => $new_visitors,
+						'returning_visitors' => $returning_visitors,
+						'total' => $total,
+						'new_percentage' => $new_percentage,
+						'returning_percentage' => $returning_percentage,
+						'new_change' => $new_change,
+						'returning_change' => $returning_change,
+					);
+				}
+			}
+
+			// Fallback: Use sampling with LIMIT to avoid timeout
+			$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$visitor_stats = $wpdb->get_row(
 				$wpdb->prepare(
 					"SELECT
-						COUNT(DISTINCT CASE WHEN v.visit_count = 1 THEN s.visitor_id END) as new_visitors,
-						COUNT(DISTINCT CASE WHEN v.visit_count > 1 THEN s.visitor_id END) as returning_visitors
-					FROM {$wpdb->prefix}optibehavior_sessions s
-					INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-					WHERE s.start_time BETWEEN %s AND %s",
+						COUNT(DISTINCT CASE WHEN v.visit_count = 1 THEN sampled.visitor_id END) as new_visitors,
+						COUNT(DISTINCT CASE WHEN v.visit_count > 1 THEN sampled.visitor_id END) as returning_visitors
+					FROM (
+						SELECT s.visitor_id
+						FROM " . $wpdb->prefix . "optibehavior_sessions s
+						WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
+						LIMIT 50000
+					) sampled
+					INNER JOIN " . $wpdb->prefix . "optibehavior_visitors v ON sampled.visitor_id = v.id",
 					$start_date,
 					$end_date
 				),
@@ -731,48 +1093,18 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$returning_visitors = intval( $visitor_stats['returning_visitors'] ?? 0 );
 			$total = $new_visitors + $returning_visitors;
 
-			// Calculate percentages
 			$new_percentage = $total > 0 ? round( ( $new_visitors / $total ) * 100, 1 ) : 0;
 			$returning_percentage = $total > 0 ? round( ( $returning_visitors / $total ) * 100, 1 ) : 0;
 
-			// Get previous period data for comparison
-			$duration = strtotime( $end_date ) - strtotime( $start_date );
-			$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
-			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
-
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
-			$prev_stats = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT
-						COUNT(DISTINCT CASE WHEN v.visit_count = 1 THEN s.visitor_id END) as new_visitors,
-						COUNT(DISTINCT CASE WHEN v.visit_count > 1 THEN s.visitor_id END) as returning_visitors
-					FROM {$wpdb->prefix}optibehavior_sessions s
-					INNER JOIN {$wpdb->prefix}optibehavior_visitors v ON s.visitor_id = v.id
-					WHERE s.start_time BETWEEN %s AND %s",
-					$prev_start,
-					$prev_end
-				),
-				ARRAY_A
-			);
-
-			$prev_new = intval( $prev_stats['new_visitors'] ?? 0 );
-			$prev_returning = intval( $prev_stats['returning_visitors'] ?? 0 );
-
-			// Calculate change percentages
-			$new_change = $prev_new > 0 ? round( ( ( $new_visitors - $prev_new ) / $prev_new ) * 100 ) : ( $new_visitors > 0 ? 100 : 0 );
-			$returning_change = $prev_returning > 0 ? round( ( ( $returning_visitors - $prev_returning ) / $prev_returning ) * 100 ) : ( $returning_visitors > 0 ? 100 : 0 );
-
-			$result = array(
+			return array(
 				'new_visitors' => $new_visitors,
 				'returning_visitors' => $returning_visitors,
 				'total' => $total,
 				'new_percentage' => $new_percentage,
 				'returning_percentage' => $returning_percentage,
-				'new_change' => $new_change,
-				'returning_change' => $returning_change,
+				'new_change' => 0,
+				'returning_change' => 0,
 			);
-
-			return $result;
 		}
 
 		/**
@@ -785,20 +1117,36 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 	private function get_visited_directories_data_impl( $start_date, $end_date ) {
 		global $wpdb;
 
+		// Build spam filter join if needed
+		$spam_join = '';
+		$spam_where = '';
+		if ( $this->is_spam_excluded() ) {
+			$spam_join = "INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id";
+			$spam_where = " AND s.traffic_type IN ('human', 'automated', 'bot')";
+		}
+
 		// Get current period data - AGGREGATED BY TAXONOMY TYPE (not individual pages)
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// Use sampling for performance with large datasets
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$current_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					p.taxonomy,
 					p.object_type,
-					COUNT(DISTINCT pv.session_id) as sessions,
-					COUNT(pv.id) as pageviews
-				FROM {$wpdb->prefix}optibehavior_pageviews pv
-				INNER JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
-				WHERE pv.view_time BETWEEN %s AND %s
+					COUNT(DISTINCT sampled.session_id) as sessions,
+					COUNT(*) as pageviews
+				FROM (
+					SELECT pv.session_id, pv.page_id
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					" . $spam_join . "
+					WHERE pv.view_time BETWEEN %s AND %s" . $spam_where . "
+					LIMIT 50000
+				) sampled
+				INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON sampled.page_id = p.id
 				GROUP BY p.taxonomy, p.object_type
-				ORDER BY sessions DESC",
+				ORDER BY sessions DESC
+				LIMIT 50",
 				$start_date,
 				$end_date
 			),
@@ -810,17 +1158,24 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$prev_end = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
 		$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$prev_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					p.taxonomy,
 					p.object_type,
-					COUNT(DISTINCT pv.session_id) as sessions
-				FROM {$wpdb->prefix}optibehavior_pageviews pv
-				INNER JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
-				WHERE pv.view_time BETWEEN %s AND %s
-				GROUP BY p.taxonomy, p.object_type",
+					COUNT(DISTINCT sampled.session_id) as sessions
+				FROM (
+					SELECT pv.session_id, pv.page_id
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					" . $spam_join . "
+					WHERE pv.view_time BETWEEN %s AND %s" . $spam_where . "
+					LIMIT 50000
+				) sampled
+				INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON sampled.page_id = p.id
+				GROUP BY p.taxonomy, p.object_type
+				LIMIT 50",
 				$prev_start,
 				$prev_end
 			),
@@ -1002,11 +1357,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		// Check for category archives
 		if ( $path_parts[0] === 'category' && isset( $path_parts[1] ) ) {
 			$slug = $path_parts[1];
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time taxonomy lookup
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One-time taxonomy lookup; table names from $wpdb properties.
 			$term = $wpdb->get_row( $wpdb->prepare(
 				"SELECT t.term_id, t.name, tt.taxonomy
-				FROM {$wpdb->terms} t
-				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				FROM " . $wpdb->terms . " t
+				INNER JOIN " . $wpdb->term_taxonomy . " tt ON t.term_id = tt.term_id
 				WHERE t.slug = %s AND tt.taxonomy = 'category'
 				LIMIT 1",
 				$slug
@@ -1023,11 +1378,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		// Check for tag archives
 		if ( $path_parts[0] === 'tag' && isset( $path_parts[1] ) ) {
 			$slug = $path_parts[1];
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time taxonomy lookup
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One-time taxonomy lookup; table names from $wpdb properties.
 			$term = $wpdb->get_row( $wpdb->prepare(
 				"SELECT t.term_id, t.name, tt.taxonomy
-				FROM {$wpdb->terms} t
-				INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+				FROM " . $wpdb->terms . " t
+				INNER JOIN " . $wpdb->term_taxonomy . " tt ON t.term_id = tt.term_id
 				WHERE t.slug = %s AND tt.taxonomy = 'post_tag'
 				LIMIT 1",
 				$slug
@@ -1044,10 +1399,10 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		// Try to find post by slug
 		$slug = $path_parts[ count( $path_parts ) - 1 ];
 		if ( ! empty( $slug ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time post lookup
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One-time post lookup; table name from $wpdb property.
 			$post = $wpdb->get_row( $wpdb->prepare(
 				"SELECT ID, post_name, post_type
-				FROM {$wpdb->posts}
+				FROM " . $wpdb->posts . "
 				WHERE post_name = %s AND post_status = 'publish'
 				LIMIT 1",
 				$slug
@@ -1093,12 +1448,12 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 		// Handle terms (categories, tags, custom taxonomies)
 		if ( $object_type === 'term' && $term_id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Querying term data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Querying term data; table names from $wpdb properties.
 			$term = $wpdb->get_row(
 				$wpdb->prepare(
 					"SELECT t.name, t.slug, tt.taxonomy
-					FROM {$wpdb->terms} t
-					INNER JOIN {$wpdb->term_taxonomy} tt ON t.term_id = tt.term_id
+					FROM " . $wpdb->terms . " t
+					INNER JOIN " . $wpdb->term_taxonomy . " tt ON t.term_id = tt.term_id
 					WHERE t.term_id = %d
 					LIMIT 1",
 					$term_id
@@ -1143,11 +1498,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 		// Handle posts/pages
 		if ( $object_type === 'post' && $post_id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Querying post data
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Querying post data; table name from $wpdb property.
 			$post = $wpdb->get_row(
 				$wpdb->prepare(
 					"SELECT post_title, post_name, post_type
-					FROM {$wpdb->posts}
+					FROM " . $wpdb->posts . "
 					WHERE ID = %d
 					LIMIT 1",
 					$post_id
@@ -1454,14 +1809,17 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 	private function get_new_registered_users_data_impl( $start_date, $end_date ) {
 		global $wpdb;
 
+		$spam_clause = $this->get_spam_exclusion_clause( 's' );
+
 		// Get total unique visitors for current period
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$total_visitors = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(DISTINCT v.id)
-				FROM {$wpdb->prefix}optibehavior_visitors v
-				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
-				WHERE s.start_time BETWEEN %s AND %s",
+				FROM " . $wpdb->prefix . "optibehavior_visitors v
+				INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause,
 				$start_date,
 				$end_date
 			)
@@ -1470,13 +1828,14 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$total_visitors = intval( $total_visitors );
 
 		// Get logged in visitors (visitors who had logged-in sessions) for current period
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$logged_in_visitors = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(DISTINCT v.id)
-				FROM {$wpdb->prefix}optibehavior_visitors v
-				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
-				WHERE s.start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_visitors v
+				INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
 				AND s.user_id IS NOT NULL
 				AND s.user_id > 0",
 				$start_date,
@@ -1487,11 +1846,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$logged_in_visitors = intval( $logged_in_visitors );
 
 		// Get new registered users count for current period
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress users table query for analytics data
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WordPress users table query; table name from $wpdb property.
 		$new_registrations = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*)
-				FROM {$wpdb->users}
+				FROM " . $wpdb->users . "
 				WHERE user_registered BETWEEN %s AND %s",
 				$start_date,
 				$end_date
@@ -1506,13 +1865,14 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
 
 		// Previous period: total visitors
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$prev_total_visitors = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(DISTINCT v.id)
-				FROM {$wpdb->prefix}optibehavior_visitors v
-				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
-				WHERE s.start_time BETWEEN %s AND %s",
+				FROM " . $wpdb->prefix . "optibehavior_visitors v
+				INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause,
 				$prev_start,
 				$prev_end
 			)
@@ -1521,13 +1881,14 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$prev_total_visitors = intval( $prev_total_visitors );
 
 		// Previous period: logged in visitors
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Custom table query for analytics data
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Custom table query for analytics data
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$prev_logged_in = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(DISTINCT v.id)
-				FROM {$wpdb->prefix}optibehavior_visitors v
-				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON v.id = s.visitor_id
-				WHERE s.start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_visitors v
+				INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON v.id = s.visitor_id
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
 				AND s.user_id IS NOT NULL
 				AND s.user_id > 0",
 				$prev_start,
@@ -1538,11 +1899,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		$prev_logged_in = intval( $prev_logged_in );
 
 		// Previous period: new registrations
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress users table query for analytics data
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WordPress users table query; table name from $wpdb property.
 		$prev_registrations = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*)
-				FROM {$wpdb->users}
+				FROM " . $wpdb->users . "
 				WHERE user_registered BETWEEN %s AND %s",
 				$prev_start,
 				$prev_end
@@ -1566,6 +1927,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 	/**
 	 * Get daily breakdown stats for history bar charts
+	 * Uses pre-aggregated daily_stats table for fast loading with fallback to real-time queries.
 	 *
 	 * @param string $start_date Start date (Y-m-d H:i:s).
 	 * @param string $end_date End date (Y-m-d H:i:s).
@@ -1573,6 +1935,159 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 	 */
 	private function get_daily_stats_history( $start_date, $end_date ) {
 		global $wpdb;
+
+		// Try to use pre-aggregated data first (much faster for large datasets)
+		$aggregated_result = $this->get_daily_stats_from_aggregated( $start_date, $end_date );
+		if ( false !== $aggregated_result ) {
+			return $aggregated_result;
+		}
+
+		// Fallback to real-time queries if aggregated data not available
+		return $this->get_daily_stats_realtime( $start_date, $end_date );
+	}
+
+	/**
+	 * Get daily stats from pre-aggregated daily_stats table.
+	 * Returns false if table doesn't exist or data coverage is insufficient.
+	 *
+	 * @param string $start_date Start date (Y-m-d H:i:s).
+	 * @param string $end_date End date (Y-m-d H:i:s).
+	 * @return array|false Daily stats or false if not available.
+	 */
+	private function get_daily_stats_from_aggregated( $start_date, $end_date ) {
+		global $wpdb;
+
+		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+
+		// Check if daily_stats table exists
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( ! $table_exists ) {
+			return false;
+		}
+
+		// Extract date parts for query
+		$start_date_only = gmdate( 'Y-m-d', strtotime( $start_date ) );
+		$end_date_only   = gmdate( 'Y-m-d', strtotime( $end_date ) );
+
+		// Get all dates in the range
+		$start_dt = new DateTime( $start_date );
+		$end_dt   = new DateTime( $end_date );
+		$interval = DateInterval::createFromDateString( '1 day' );
+		$period   = new DatePeriod( $start_dt, $interval, $end_dt->modify( '+1 day' ) );
+
+		// Initialize result arrays
+		$daily_data = array(
+			'visitors'         => array(),
+			'sessions'         => array(),
+			'pageviews'        => array(),
+			'avg_session_time' => array(),
+			'avg_scroll_depth' => array(),
+			'bounce_rate'      => array(),
+			'dates'            => array(),
+		);
+
+		// Initialize all dates with zero values
+		foreach ( $period as $dt ) {
+			$date_key                                    = $dt->format( 'Y-m-d' );
+			$daily_data['dates'][]                       = $date_key;
+			$daily_data['visitors'][ $date_key ]         = 0;
+			$daily_data['sessions'][ $date_key ]         = 0;
+			$daily_data['pageviews'][ $date_key ]        = 0;
+			$daily_data['avg_session_time'][ $date_key ] = 0;
+			$daily_data['avg_scroll_depth'][ $date_key ] = 0;
+			$daily_data['bounce_rate'][ $date_key ]      = 0;
+		}
+
+		// Query pre-aggregated data (single query instead of 6!)
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$aggregated_data = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+					stat_date,
+					sessions,
+					visitors,
+					pageviews,
+					bounce_sessions,
+					total_duration,
+					total_scroll_depth,
+					scroll_depth_count,
+					human_sessions,
+					spam_sessions
+				FROM " . $daily_stats_table . "
+				WHERE stat_date BETWEEN %s AND %s
+				ORDER BY stat_date ASC",
+				$start_date_only,
+				$end_date_only
+			),
+			ARRAY_A
+		);
+
+		// Check if we have sufficient coverage (at least 50% of dates)
+		$expected_days = count( $daily_data['dates'] );
+		$actual_days   = count( $aggregated_data );
+
+		if ( $actual_days < ( $expected_days * 0.5 ) ) {
+			// Not enough aggregated data, fall back to real-time
+			return false;
+		}
+
+		// Check if spam should be excluded
+		$exclude_spam = $this->is_spam_excluded();
+
+		// Populate from aggregated data
+		foreach ( $aggregated_data as $row ) {
+			$date_key = $row['stat_date'];
+
+			if ( ! isset( $daily_data['visitors'][ $date_key ] ) ) {
+				continue; // Date not in our range.
+			}
+
+			// Use human_sessions if spam is excluded, otherwise total sessions.
+			$sessions = $exclude_spam ? intval( $row['human_sessions'] ) : intval( $row['sessions'] );
+
+			$daily_data['visitors'][ $date_key ]  = intval( $row['visitors'] );
+			$daily_data['sessions'][ $date_key ]  = $sessions;
+			$daily_data['pageviews'][ $date_key ] = intval( $row['pageviews'] );
+
+			// Calculate average session time from totals.
+			$total_duration = intval( $row['total_duration'] );
+			$daily_data['avg_session_time'][ $date_key ] = $sessions > 0 ? round( $total_duration / $sessions ) : 0;
+
+			// Calculate average scroll depth from totals.
+			$total_scroll  = intval( $row['total_scroll_depth'] );
+			$scroll_count  = intval( $row['scroll_depth_count'] );
+			$daily_data['avg_scroll_depth'][ $date_key ] = $scroll_count > 0 ? round( $total_scroll / $scroll_count, 1 ) : 0;
+
+			// Calculate bounce rate.
+			$bounce_sessions = intval( $row['bounce_sessions'] );
+			$daily_data['bounce_rate'][ $date_key ] = $sessions > 0 ? round( ( $bounce_sessions / $sessions ) * 100, 1 ) : 0;
+		}
+
+		// Convert associative arrays to indexed arrays for easier JS consumption.
+		return array(
+			'dates'            => $daily_data['dates'],
+			'visitors'         => array_values( $daily_data['visitors'] ),
+			'sessions'         => array_values( $daily_data['sessions'] ),
+			'pageviews'        => array_values( $daily_data['pageviews'] ),
+			'avg_session_time' => array_values( $daily_data['avg_session_time'] ),
+			'avg_scroll_depth' => array_values( $daily_data['avg_scroll_depth'] ),
+			'bounce_rate'      => array_values( $daily_data['bounce_rate'] ),
+		);
+	}
+
+	/**
+	 * Get daily stats using real-time queries (fallback for when aggregated data not available).
+	 *
+	 * @param string $start_date Start date (Y-m-d H:i:s).
+	 * @param string $end_date End date (Y-m-d H:i:s).
+	 * @return array Daily stats breakdown for all metrics.
+	 */
+	private function get_daily_stats_realtime( $start_date, $end_date ) {
+		global $wpdb;
+
+		$spam_clause          = $this->get_spam_exclusion_clause( 's' );
+		$spam_clause_no_alias = $this->get_spam_exclusion_clause();
 
 		// Initialize result arrays
 		$daily_data = array(
@@ -1593,8 +2108,8 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 		// Initialize all dates with zero values
 		foreach ( $period as $dt ) {
-			$date_key = $dt->format( 'Y-m-d' );
-			$daily_data['dates'][]            = $date_key;
+			$date_key                                    = $dt->format( 'Y-m-d' );
+			$daily_data['dates'][]                       = $date_key;
 			$daily_data['visitors'][ $date_key ]         = 0;
 			$daily_data['sessions'][ $date_key ]         = 0;
 			$daily_data['pageviews'][ $date_key ]        = 0;
@@ -1604,14 +2119,15 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		}
 
 		// Get daily visitors count
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$visitors_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					DATE(s.start_time) as date,
 					COUNT(DISTINCT s.visitor_id) as count
-				FROM {$wpdb->prefix}optibehavior_sessions s
-				WHERE s.start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				WHERE s.start_time BETWEEN %s AND %s" . $spam_clause . "
 				GROUP BY DATE(s.start_time)
 				ORDER BY date ASC",
 				$start_date,
@@ -1625,14 +2141,15 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		}
 
 		// Get daily sessions count
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$sessions_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					DATE(start_time) as date,
 					COUNT(*) as count
-				FROM {$wpdb->prefix}optibehavior_sessions
-				WHERE start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause_no_alias . "
 				GROUP BY DATE(start_time)
 				ORDER BY date ASC",
 				$start_date,
@@ -1645,36 +2162,57 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$daily_data['sessions'][ $row['date'] ] = intval( $row['count'] );
 		}
 
-		// Get daily pageviews count
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$pageviews_data = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT
-					DATE(view_time) as date,
-					COUNT(*) as count
-				FROM {$wpdb->prefix}optibehavior_pageviews
-				WHERE view_time BETWEEN %s AND %s
-				GROUP BY DATE(view_time)
-				ORDER BY date ASC",
-				$start_date,
-				$end_date
-			),
-			ARRAY_A
-		);
+		// Get daily pageviews count - need to join sessions for spam filtering
+		if ( $this->is_spam_excluded() ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$pageviews_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT
+						DATE(pv.view_time) as date,
+						COUNT(*) as count
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id
+					WHERE pv.view_time BETWEEN %s AND %s
+					AND s.traffic_type IN ('human', 'automated', 'bot')
+					GROUP BY DATE(pv.view_time)
+					ORDER BY date ASC",
+					$start_date,
+					$end_date
+				),
+				ARRAY_A
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$pageviews_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT
+						DATE(view_time) as date,
+						COUNT(*) as count
+					FROM " . $wpdb->prefix . "optibehavior_pageviews
+					WHERE view_time BETWEEN %s AND %s
+					GROUP BY DATE(view_time)
+					ORDER BY date ASC",
+					$start_date,
+					$end_date
+				),
+				ARRAY_A
+			);
+		}
 
 		foreach ( $pageviews_data as $row ) {
 			$daily_data['pageviews'][ $row['date'] ] = intval( $row['count'] );
 		}
 
 		// Get daily average session time
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$session_time_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					DATE(start_time) as date,
 					AVG(duration) as avg_time
-				FROM {$wpdb->prefix}optibehavior_sessions
-				WHERE start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause_no_alias . "
 				GROUP BY DATE(start_time)
 				ORDER BY date ASC",
 				$start_date,
@@ -1687,38 +2225,60 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$daily_data['avg_session_time'][ $row['date'] ] = round( floatval( $row['avg_time'] ) );
 		}
 
-		// Get daily average scroll depth
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$scroll_depth_data = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT
-					DATE(pv.view_time) as date,
-					AVG(pv.scroll_depth) as avg_depth
-				FROM {$wpdb->prefix}optibehavior_pageviews pv
-				WHERE pv.view_time BETWEEN %s AND %s
-				AND pv.scroll_depth > 0
-				GROUP BY DATE(pv.view_time)
-				ORDER BY date ASC",
-				$start_date,
-				$end_date
-			),
-			ARRAY_A
-		);
+		// Get daily average scroll depth - need to join sessions for spam filtering
+		if ( $this->is_spam_excluded() ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$scroll_depth_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT
+						DATE(pv.view_time) as date,
+						AVG(pv.scroll_depth) as avg_depth
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id
+					WHERE pv.view_time BETWEEN %s AND %s
+					AND pv.scroll_depth > 0
+					AND s.traffic_type IN ('human', 'automated', 'bot')
+					GROUP BY DATE(pv.view_time)
+					ORDER BY date ASC",
+					$start_date,
+					$end_date
+				),
+				ARRAY_A
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$scroll_depth_data = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT
+						DATE(pv.view_time) as date,
+						AVG(pv.scroll_depth) as avg_depth
+					FROM " . $wpdb->prefix . "optibehavior_pageviews pv
+					WHERE pv.view_time BETWEEN %s AND %s
+					AND pv.scroll_depth > 0
+					GROUP BY DATE(pv.view_time)
+					ORDER BY date ASC",
+					$start_date,
+					$end_date
+				),
+				ARRAY_A
+			);
+		}
 
 		foreach ( $scroll_depth_data as $row ) {
 			$daily_data['avg_scroll_depth'][ $row['date'] ] = round( floatval( $row['avg_depth'] ), 1 );
 		}
 
 		// Get daily bounce rate
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$bounce_rate_data = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					DATE(start_time) as date,
 					SUM(CASE WHEN is_bounce = 1 THEN 1 ELSE 0 END) as bounces,
 					COUNT(*) as total
-				FROM {$wpdb->prefix}optibehavior_sessions
-				WHERE start_time BETWEEN %s AND %s
+				FROM " . $wpdb->prefix . "optibehavior_sessions
+				WHERE start_time BETWEEN %s AND %s" . $spam_clause_no_alias . "
 				GROUP BY DATE(start_time)
 				ORDER BY date ASC",
 				$start_date,
@@ -1728,13 +2288,13 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		);
 
 		foreach ( $bounce_rate_data as $row ) {
-			$total   = intval( $row['total'] );
-			$bounces = intval( $row['bounces'] );
+			$total                                        = intval( $row['total'] );
+			$bounces                                      = intval( $row['bounces'] );
 			$daily_data['bounce_rate'][ $row['date'] ] = $total > 0 ? round( ( $bounces / $total ) * 100, 1 ) : 0;
 		}
 
 		// Convert associative arrays to indexed arrays for easier JS consumption
-		$result = array(
+		return array(
 			'dates'            => $daily_data['dates'],
 			'visitors'         => array_values( $daily_data['visitors'] ),
 			'sessions'         => array_values( $daily_data['sessions'] ),
@@ -1743,9 +2303,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			'avg_scroll_depth' => array_values( $daily_data['avg_scroll_depth'] ),
 			'bounce_rate'      => array_values( $daily_data['bounce_rate'] ),
 		);
-
-		return $result;
-	}
 	}
 }
+} // End if ( ! trait_exists(...) ).
 

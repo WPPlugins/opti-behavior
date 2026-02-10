@@ -21,7 +21,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * @since 1.0.0
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct database queries required for analytics plugin functionality. Custom tables used for high-volume event tracking. Caching not appropriate for real-time analytics data.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 	trait Opti_Behavior_Settings_Views_Trait {
 		/**
@@ -121,10 +125,13 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         private function render_settings_header_impl() {
             ?>
             <div class="settings-header">
-                <div class="settings-title-section">
-                    <h1 class="settings-title"><i data-lucide="settings"></i> <?php esc_html_e( 'Settings', 'opti-behavior' ); ?></h1>
-                    <div class="settings-subtitle">
-                        <span class="subtitle-text"><?php esc_html_e( 'Configure opti-behavior: Heatmap, tracking, Data and display options', 'opti-behavior' ); ?></span>
+                <div class="settings-header-content">
+                    <div class="settings-title-section">
+                        <div class="settings-icon"><i data-lucide="settings"></i></div>
+                        <div class="settings-title-text">
+                            <h1 class="settings-title"><?php esc_html_e( 'Settings', 'opti-behavior' ); ?></h1>
+                            <div class="settings-subtitle"><?php esc_html_e( 'Configure opti-behavior: Heatmap, tracking, Data and display options', 'opti-behavior' ); ?></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -170,10 +177,15 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-label"><?php esc_html_e( 'License & Quota', 'opti-behavior' ); ?></span>
                         </a>
                         <?php endif; ?>
-                        <a href="?page=opti-behavior-settings&settings_tab=data-protection"
-                           class="settings-tab-link <?php echo $active_tab === 'data-protection' ? 'active' : ''; ?>">
-                            <span class="tab-icon"><i data-lucide="shield"></i></span>
-                            <span class="tab-label"><?php esc_html_e( 'Data Protection', 'opti-behavior' ); ?></span>
+                        <a href="?page=opti-behavior-settings&settings_tab=storage-stats"
+                           class="settings-tab-link <?php echo $active_tab === 'storage-stats' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="hard-drive"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Storage Stats', 'opti-behavior' ); ?></span>
+                        </a>
+                        <a href="?page=opti-behavior-settings&settings_tab=scheduled-reports"
+                           class="settings-tab-link <?php echo $active_tab === 'scheduled-reports' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="calendar-clock"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Scheduled Reports', 'opti-behavior' ); ?></span>
                         </a>
                         <a href="?page=opti-behavior-settings&settings_tab=language"
                            class="settings-tab-link <?php echo $active_tab === 'language' ? 'active' : ''; ?>">
@@ -221,7 +233,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 }
                                 break;
                             case 'license':
-                                if ( opti_behavior_pro_active() ) {
+                                if ( opti_behavior_pro_active() && has_action( 'opti_behavior_render_license_quota_tab' ) ) {
                                     /**
                                      * Allow Pro plugin to render the License & Quota settings tab.
                                      *
@@ -229,11 +241,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                      */
                                     do_action( 'opti_behavior_render_license_quota_tab' );
                                 } else {
-                                    $this->render_dashboard_settings_tab();
+                                    $this->render_license_fallback_tab();
                                 }
                                 break;
-                            case 'data-protection':
-                                $this->render_data_protection_tab();
+                            case 'storage-stats':
+                                $this->render_storage_stats_tab();
                                 break;
                             case 'language':
                                 $this->render_language_tab();
@@ -246,6 +258,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 break;
                             case 'uninstall':
                                 $this->render_uninstall_tab();
+                                break;
+                            case 'scheduled-reports':
+                                $this->render_scheduled_reports_tab();
                                 break;
                             default:
                                 $this->render_dashboard_settings_tab();
@@ -261,6 +276,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render Data Collection Tab
          */
         private function render_data_collection_tab($settings) {
+            $tooltips = opti_behavior_get_settings_tooltips();
             ?>
             <form method="post" action="" class="opti-behavior-settings-form">
                 <?php wp_nonce_field('opti_behavior_settings_save', 'opti_behavior_settings_nonce'); ?>
@@ -277,7 +293,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="settings-grid">
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Tracking Accuracy', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Tracking Accuracy', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['tracking_accuracy']['title'], $tooltips['tracking_accuracy']['content'], $tooltips['tracking_accuracy']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Controls which screen sizes are tracked for heatmap data', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -298,7 +314,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Non-Singular Pages', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Non-Singular Pages', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['non_singular']['title'], $tooltips['non_singular']['content'], $tooltips['non_singular']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Track category pages, archives, and other non-singular pages', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -322,7 +338,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Ajax Delay Time', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Ajax Delay Time', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['ajax_delay']['title'], $tooltips['ajax_delay']['content'], $tooltips['ajax_delay']['simple'], $tooltips['ajax_delay']['example'], array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Delay before sending tracking data to server', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -335,7 +351,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Drawing Points Limit', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Drawing Points Limit', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['drawing_points']['title'], $tooltips['drawing_points']['content'], $tooltips['drawing_points']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Maximum number of data points to display on heatmaps', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -366,7 +382,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Count Bar Display', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Count Bar Display', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['count_bar']['title'], $tooltips['count_bar']['content'], $tooltips['count_bar']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Show interaction count information on heatmaps', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -381,7 +397,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'URL Hash Handling', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'URL Hash Handling', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['url_hash']['title'], $tooltips['url_hash']['content'], $tooltips['url_hash']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'How to handle URLs with hash fragments (#section)', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -407,7 +423,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <!-- Save Button -->
                     <div class="settings-actions">
                         <button type="submit" name="opti_behavior_settings_submit" class="btn-save">
-                            <span class="btn-icon">💾</span>
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
                             <?php esc_html_e( 'Save Settings', 'opti-behavior' ); ?>
                         </button>
                         <div class="save-status" id="save-status"></div>
@@ -510,7 +526,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <!-- Save Button -->
                     <div class="settings-actions">
                         <button type="submit" name="opti_behavior_settings_submit" class="btn-save">
-                            <span class="btn-icon">💾</span>
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
                             <?php esc_html_e( 'Save Settings', 'opti-behavior' ); ?>
                         </button>
                         <div class="save-status" id="save-status"></div>
@@ -521,10 +537,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         }
 
         /**
-         * Render Data Protection Tab
+         * Render Storage Stats Tab
          */
-        private function render_data_protection_tab() {
-            $this->render_data_protection_status_impl();
+        private function render_storage_stats_tab() {
+            $this->render_storage_stats_impl();
         }
 
         /**
@@ -537,15 +553,73 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         /**
          * Render Danger Zone Tab
          */
+        /**
+         * Render License & Quota fallback tab
+         * Shown when PRO plugin files are present but Pro core is not fully initialized
+         * (e.g. feature manifest validation failed)
+         */
+        private function render_license_fallback_tab() {
+            ?>
+            <div class="opti-behavior-settings-form">
+                <div class="settings-section">
+                    <div class="section-header">
+                        <h3 class="section-title">
+                            <span class="section-icon"><i data-lucide="key"></i></span>
+                            <?php esc_html_e( 'License & Quota', 'opti-behavior' ); ?>
+                        </h3>
+                        <p class="section-description"><?php esc_html_e( 'Your current license and registration status', 'opti-behavior' ); ?></p>
+                    </div>
+                    <div class="recordings-upgrade-content" style="margin-top: 20px;">
+                        <div class="upgrade-card">
+                            <div class="upgrade-icon">
+                                <i data-lucide="alert-circle" style="width: 48px; height: 48px; color: #d97706;"></i>
+                            </div>
+                            <h2 class="upgrade-title"><?php esc_html_e( 'Pro Features Not Initialized', 'opti-behavior' ); ?></h2>
+                            <p class="upgrade-description">
+                                <?php esc_html_e( 'The Pro plugin is installed but could not fully initialize. This usually means the feature manifest has not been validated yet.', 'opti-behavior' ); ?>
+                                <br />
+                                <?php esc_html_e( 'Please ensure your site is registered and can reach the API server. Try refreshing the page or re-activating the Pro plugin.', 'opti-behavior' ); ?>
+                            </p>
+                            <div class="upgrade-cta">
+                                <a href="<?php echo esc_url( admin_url( 'plugins.php' ) ); ?>" class="button button-primary button-hero">
+                                    <i data-lucide="refresh-cw"></i>
+                                    <?php esc_html_e( 'Go to Plugins', 'opti-behavior' ); ?>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
         private function render_danger_zone_tab() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             ?>
 
             <div class="opti-behavior-settings-form opti-behavior-settings-form-danger">
+                <div class="danger-zone-tabs">
+                    <button type="button" class="danger-zone-tab active" data-danger-tab="full-reset">
+                        <i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Full Reset', 'opti-behavior' ); ?>
+                    </button>
+                    <button type="button" class="danger-zone-tab" data-danger-tab="date-range">
+                        <i data-lucide="calendar-x"></i> <?php esc_html_e( 'Date Range', 'opti-behavior' ); ?>
+                    </button>
+                    <button type="button" class="danger-zone-tab" data-danger-tab="smart-cleanup">
+                        <i data-lucide="shield-alert"></i> <?php esc_html_e( 'Smart Cleanup', 'opti-behavior' ); ?>
+                    </button>
+                    <button type="button" class="danger-zone-tab" data-danger-tab="auto-schedule">
+                        <i data-lucide="clock"></i> <?php esc_html_e( 'Auto Schedule', 'opti-behavior' ); ?>
+                    </button>
+                </div>
+
+                <div class="danger-tab-panel active" data-danger-tab="full-reset">
                 <div class="settings-section settings-section-danger">
                     <div class="section-header">
                         <h3 class="section-title section-title-danger">
                             <span class="section-icon"><i data-lucide="alert-triangle"></i></span>
                             <?php esc_html_e( 'Danger Zone - Data Reset', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['delete_all_data']['title'], $tooltips['delete_all_data']['content'], $tooltips['delete_all_data']['simple'], '', array( 'position' => 'bottom', 'theme' => 'danger' ) ); ?>
                         </h3>
                         <p class="section-description">
                             <?php esc_html_e( 'Permanently delete analytics data from your database. These actions cannot be undone.', 'opti-behavior' ); ?>
@@ -555,48 +629,556 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="danger-warning-box">
                         <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'This will permanently delete ALL analytics data from your database. This cannot be undone.', 'opti-behavior' ); ?></p>
                         <ul class="danger-warning-list">
-                            <li><?php esc_html_e( 'All user interaction records (events)', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All sessions and pageview logs', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All visitor/device/geography analytics', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All stored page mappings', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Click Events:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Clicks, scrolls, mouse movements, form interactions', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Sessions:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'User sessions, pageviews, bounce rates, time on site', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Visitors:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Unique visitors, devices, browsers, locations', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Heatmaps:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Click heatmaps, scroll maps, attention maps', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Recordings:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Session recordings and replay data', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Traffic Sources:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Referrers, UTM parameters, outbound clicks', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Error Tracking:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'JavaScript errors, broken links, performance metrics', 'opti-behavior' ); ?></li>
                         </ul>
                     </div>
 
                     <div class="danger-action-group">
-                        <form method="post" class="optibehavior-delete-form" data-confirm="<?php echo esc_attr__('This will permanently delete ALL analytics data. Are you absolutely sure?', 'opti-behavior'); ?>" data-success="<?php echo esc_attr__('All analytics data has been permanently deleted.', 'opti-behavior'); ?>">
-                            <?php wp_nonce_field('opti_behavior_delete_all', 'opti_behavior_delete_all_nonce'); ?>
-                            <button type="submit" name="opti_behavior_delete_all_data" class="btn-danger">
-                                <span class="btn-icon"><i data-lucide="trash-2"></i></span>
-                                <?php esc_html_e( 'Delete All Analytics Data', 'opti-behavior' ); ?>
-                            </button>
-                        </form>
+                        <button type="button" id="opti-behavior-delete-all-btn" class="btn-danger">
+                            <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                            <?php esc_html_e( 'Delete All Analytics Data', 'opti-behavior' ); ?>
+                        </button>
                     </div>
 
-                    <div class="danger-date-range">
-                        <h4 class="danger-subtitle"><?php esc_html_e( 'Delete Data by Date Range', 'opti-behavior' ); ?></h4>
-                        <form method="post" class="danger-range-form optibehavior-delete-form" data-confirm="<?php echo esc_attr__('Delete logs within the selected date range?', 'opti-behavior'); ?>" data-success="<?php echo esc_attr__('Analytics data in the selected date range has been deleted.', 'opti-behavior'); ?>">
-                            <?php
-                            wp_nonce_field('opti_behavior_delete_range', 'opti_behavior_delete_range_nonce');
-                            $today = gmdate('Y-m-d');
-                            $thirty_days_ago = gmdate('Y-m-d', strtotime('-30 days'));
-                            ?>
-                            <div class="danger-range-inputs">
-                                <div class="danger-range-field">
-                                    <label class="danger-range-label"><?php esc_html_e( 'Start Date:', 'opti-behavior' ); ?></label>
-                                    <input type="date" name="start_date" value="<?php echo esc_attr($thirty_days_ago); ?>" required class="danger-date-input">
+                    <!-- Delete All Confirmation Modal -->
+                    <div id="opti-behavior-delete-modal" class="opti-behavior-modal" style="display: none;">
+                        <div class="opti-behavior-modal-overlay"></div>
+                        <div class="opti-behavior-modal-content">
+                            <div class="opti-behavior-modal-header">
+                                <h3 class="opti-behavior-modal-title">
+                                    <i data-lucide="alert-triangle"></i>
+                                    <?php esc_html_e( 'Confirm Data Deletion', 'opti-behavior' ); ?>
+                                </h3>
+                                <button type="button" class="opti-behavior-modal-close">&times;</button>
+                            </div>
+                            <div class="opti-behavior-modal-body">
+                                <div id="opti-behavior-delete-confirm" class="opti-behavior-delete-step">
+                                    <p class="opti-behavior-modal-warning">
+                                        <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
+                                        <?php esc_html_e( 'This will permanently delete ALL analytics data from your database. This action cannot be undone.', 'opti-behavior' ); ?>
+                                    </p>
+                                    <p><?php esc_html_e( 'The following data will be deleted:', 'opti-behavior' ); ?></p>
+                                    <ul class="opti-behavior-delete-list">
+                                        <li><strong><?php esc_html_e( 'Click Events', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'clicks, scrolls, mouse movements', 'opti-behavior' ); ?></li>
+                                        <li><strong><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'user sessions, pageviews, bounce rates', 'opti-behavior' ); ?></li>
+                                        <li><strong><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'unique visitors, devices, locations', 'opti-behavior' ); ?></li>
+                                        <li><strong><?php esc_html_e( 'Heatmaps & Recordings', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'heatmap data, session replays', 'opti-behavior' ); ?></li>
+                                        <li><strong><?php esc_html_e( 'Traffic Sources', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'referrers, UTM data, outbound clicks', 'opti-behavior' ); ?></li>
+                                        <li><strong><?php esc_html_e( 'Error Data', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'JS errors, broken links, performance', 'opti-behavior' ); ?></li>
+                                    </ul>
+                                    <div class="opti-behavior-modal-actions">
+                                        <button type="button" class="btn-secondary opti-behavior-modal-cancel">
+                                            <?php esc_html_e( 'Cancel', 'opti-behavior' ); ?>
+                                        </button>
+                                        <button type="button" id="opti-behavior-confirm-delete-btn" class="btn-danger">
+                                            <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                                            <?php esc_html_e( 'Yes, Delete All Data', 'opti-behavior' ); ?>
+                                        </button>
+                                    </div>
                                 </div>
-                                <div class="danger-range-field">
-                                    <label class="danger-range-label"><?php esc_html_e( 'End Date:', 'opti-behavior' ); ?></label>
-                                    <input type="date" name="end_date" value="<?php echo esc_attr($today); ?>" required class="danger-date-input">
+                                <div id="opti-behavior-delete-progress" class="opti-behavior-delete-step" style="display: none;">
+                                    <p class="opti-behavior-progress-title"><?php esc_html_e( 'Deleting data...', 'opti-behavior' ); ?></p>
+                                    <div class="opti-behavior-progress-container">
+                                        <div class="opti-behavior-progress-bar">
+                                            <div id="opti-behavior-delete-progress-bar" class="opti-behavior-progress-fill"></div>
+                                        </div>
+                                        <span id="opti-behavior-delete-percent" class="opti-behavior-progress-percent">0%</span>
+                                    </div>
+                                    <p id="opti-behavior-delete-status" class="opti-behavior-progress-status"><?php esc_html_e( 'Initializing...', 'opti-behavior' ); ?></p>
+                                </div>
+                                <div id="opti-behavior-delete-complete" class="opti-behavior-delete-step" style="display: none;">
+                                    <div class="opti-behavior-success-icon">
+                                        <i data-lucide="check-circle"></i>
+                                    </div>
+                                    <p class="opti-behavior-success-title"><?php esc_html_e( 'Deletion Complete!', 'opti-behavior' ); ?></p>
+                                    <p id="opti-behavior-delete-result" class="opti-behavior-success-message"></p>
+                                    <div class="opti-behavior-modal-actions">
+                                        <button type="button" class="btn-primary opti-behavior-modal-done">
+                                            <?php esc_html_e( 'Done', 'opti-behavior' ); ?>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-                            <button type="submit" name="opti_behavior_delete_range" class="btn-danger-secondary">
-                                <span class="btn-icon"><i data-lucide="trash-2"></i></span>
-                                <?php esc_html_e( 'Delete Logs in Date Range', 'opti-behavior' ); ?>
-                            </button>
-                        </form>
+                        </div>
+                    </div>
+
+                </div>
+                </div><!-- /.danger-tab-panel full-reset -->
+
+                <div class="danger-tab-panel" data-danger-tab="date-range">
+                <!-- Block 2: Delete Data by Date Range -->
+                <div class="settings-section settings-section-danger">
+                    <div class="section-header">
+                        <h3 class="section-title section-title-danger">
+                            <span class="section-icon"><i data-lucide="calendar-x"></i></span>
+                            <?php esc_html_e( 'Delete Data by Date Range', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['delete_date_range']['title'], $tooltips['delete_date_range']['content'], $tooltips['delete_date_range']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                        </h3>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Delete analytics data collected within a specific date range. Data outside this range will be preserved.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+
+                    <div class="danger-warning-box">
+                        <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'This will permanently delete analytics data within the selected date range. Data outside this range will not be affected.', 'opti-behavior' ); ?></p>
+                        <ul class="danger-warning-list">
+                            <li><strong><?php esc_html_e( 'Click Events:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Clicks, scrolls, mouse movements, form interactions', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Sessions:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'User sessions, pageviews, bounce rates, time on site', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Visitors:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Visitor data with no sessions outside the range', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Heatmaps:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Click heatmaps, scroll maps, attention maps data for this period', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Recordings:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Session recording files and replay data captured during this period', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Traffic Sources:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Referrers, UTM parameters, outbound clicks', 'opti-behavior' ); ?></li>
+                            <li><strong><?php esc_html_e( 'Error Logs:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'JavaScript errors, broken links, performance metrics', 'opti-behavior' ); ?></li>
+                        </ul>
+                    </div>
+
+                    <?php
+                    $today = gmdate('Y-m-d');
+                    $thirty_days_ago = gmdate('Y-m-d', strtotime('-30 days'));
+                    ?>
+                    <div class="danger-range-inputs">
+                        <div class="danger-range-field">
+                            <label class="danger-range-label"><?php esc_html_e( 'Start Date:', 'opti-behavior' ); ?></label>
+                            <input type="date" id="opti-behavior-range-start" value="<?php echo esc_attr($thirty_days_ago); ?>" class="danger-date-input">
+                        </div>
+                        <div class="danger-range-field">
+                            <label class="danger-range-label"><?php esc_html_e( 'End Date:', 'opti-behavior' ); ?></label>
+                            <input type="date" id="opti-behavior-range-end" value="<?php echo esc_attr($today); ?>" class="danger-date-input">
+                        </div>
+                    </div>
+
+                    <button type="button" id="opti-behavior-delete-range-btn" class="btn-danger">
+                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                        <?php esc_html_e( 'Delete Logs in Date Range', 'opti-behavior' ); ?>
+                    </button>
+
+                    <!-- Delete by Date Range Modal -->
+                    <div id="opti-behavior-delete-range-modal" class="opti-behavior-modal" style="display: none;">
+                        <div class="opti-behavior-modal-overlay"></div>
+                        <div class="opti-behavior-modal-content">
+                            <div class="opti-behavior-modal-header opti-behavior-modal-header-warning">
+                                <h3 class="opti-behavior-modal-title">
+                                    <i data-lucide="calendar-x"></i>
+                                    <?php esc_html_e( 'Delete Data by Date Range', 'opti-behavior' ); ?>
+                                </h3>
+                                <button type="button" class="opti-behavior-modal-close">&times;</button>
+                            </div>
+                            <div class="opti-behavior-modal-body">
+                                <div id="opti-behavior-range-confirm" class="opti-behavior-delete-step">
+                                    <div class="opti-behavior-date-range-summary">
+                                        <p><?php esc_html_e( 'You are about to delete all analytics data between:', 'opti-behavior' ); ?></p>
+                                        <div class="opti-behavior-date-range-display">
+                                            <span id="opti-behavior-range-display-start" class="date-badge"></span>
+                                            <span class="date-separator"><?php esc_html_e( 'to', 'opti-behavior' ); ?></span>
+                                            <span id="opti-behavior-range-display-end" class="date-badge"></span>
+                                        </div>
+                                    </div>
+                                    <p class="opti-behavior-modal-warning">
+                                        <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
+                                        <?php esc_html_e( 'This will permanently delete analytics data within the selected date range. This action cannot be undone.', 'opti-behavior' ); ?>
+                                    </p>
+                                    <p><?php esc_html_e( 'The following data will be deleted for the selected period:', 'opti-behavior' ); ?></p>
+                                    <ul class="opti-behavior-delete-list opti-behavior-delete-list-compact">
+                                        <li><?php esc_html_e( 'Click events, scrolls, mouse movements', 'opti-behavior' ); ?></li>
+                                        <li><?php esc_html_e( 'Sessions and pageviews', 'opti-behavior' ); ?></li>
+                                        <li><?php esc_html_e( 'Recordings within the date range', 'opti-behavior' ); ?></li>
+                                        <li><?php esc_html_e( 'Error logs and performance data', 'opti-behavior' ); ?></li>
+                                    </ul>
+                                    <div class="opti-behavior-modal-actions">
+                                        <button type="button" class="btn-secondary opti-behavior-modal-cancel">
+                                            <?php esc_html_e( 'Cancel', 'opti-behavior' ); ?>
+                                        </button>
+                                        <button type="button" id="opti-behavior-confirm-range-delete-btn" class="btn-danger">
+                                            <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                                            <?php esc_html_e( 'Yes, Delete Data', 'opti-behavior' ); ?>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="opti-behavior-range-progress" class="opti-behavior-delete-step" style="display: none;">
+                                    <p class="opti-behavior-progress-title"><?php esc_html_e( 'Deleting data...', 'opti-behavior' ); ?></p>
+                                    <div class="opti-behavior-progress-container">
+                                        <div class="opti-behavior-progress-bar">
+                                            <div id="opti-behavior-range-progress-bar" class="opti-behavior-progress-fill"></div>
+                                        </div>
+                                        <span id="opti-behavior-range-percent" class="opti-behavior-progress-percent">0%</span>
+                                    </div>
+                                    <p id="opti-behavior-range-status" class="opti-behavior-progress-status"><?php esc_html_e( 'Initializing...', 'opti-behavior' ); ?></p>
+                                </div>
+                                <div id="opti-behavior-range-complete" class="opti-behavior-delete-step" style="display: none;">
+                                    <div class="opti-behavior-success-icon">
+                                        <i data-lucide="check-circle"></i>
+                                    </div>
+                                    <p class="opti-behavior-success-title"><?php esc_html_e( 'Deletion Complete!', 'opti-behavior' ); ?></p>
+                                    <p id="opti-behavior-range-result" class="opti-behavior-success-message"></p>
+                                    <div class="opti-behavior-modal-actions">
+                                        <button type="button" class="btn-primary opti-behavior-modal-done">
+                                            <?php esc_html_e( 'Done', 'opti-behavior' ); ?>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
+
+                </div><!-- /.danger-tab-panel date-range -->
+
+                <?php $this->render_smart_cleanup_section(); ?>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render the Smart Data Cleanup section inside Danger Zone tab.
+         *
+         * @since 1.0.9
+         */
+        private function render_smart_cleanup_section() {
+            $bot_count = $this->count_bot_sessions();
+            $auto_settings = get_option( 'opti_behavior_auto_cleanup_settings', array() );
+            $saved_conditions = isset( $auto_settings['conditions'] ) ? $auto_settings['conditions'] : array();
+            $cleanup_logs = $this->get_cleanup_logs( 5 );
+            $tooltips = opti_behavior_get_settings_tooltips();
+            ?>
+
+            <div class="danger-tab-panel" data-danger-tab="smart-cleanup">
+            <!-- Block 3: Smart Data Cleanup -->
+            <div class="settings-section settings-section-danger settings-section-smart-cleanup">
+                <div class="section-header">
+                    <h3 class="section-title section-title-danger">
+                        <span class="section-icon"><i data-lucide="shield-alert"></i></span>
+                        <?php esc_html_e( 'Smart Data Cleanup', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['smart_cleanup']['title'], $tooltips['smart_cleanup']['content'], $tooltips['smart_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                    </h3>
+                    <p class="section-description">
+                        <?php esc_html_e( 'Identify and remove spam, bot, or low-quality visitor data to reduce database size and prevent server slowdown.', 'opti-behavior' ); ?>
+                    </p>
+                </div>
+
+                <!-- Bot & Spam Cleanup -->
+                <div class="smart-cleanup-subsection">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="bot"></i>
+                        <?php esc_html_e( 'Bot & Spam Cleanup', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['bot_spam_cleanup']['title'], $tooltips['bot_spam_cleanup']['content'], $tooltips['bot_spam_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Remove all sessions detected as bots or spam. This deletes their events, recordings, and all related data.', 'opti-behavior' ); ?>
+                    </p>
+                    <div class="smart-cleanup-bot-count">
+                        <span class="bot-count-label"><?php esc_html_e( 'Currently detected:', 'opti-behavior' ); ?></span>
+                        <span class="bot-count-value" id="opti-behavior-bot-count"><?php echo esc_html( $bot_count ); ?></span>
+                        <span class="bot-count-suffix"><?php esc_html_e( 'bot/spam sessions', 'opti-behavior' ); ?></span>
+                    </div>
+                    <button type="button" id="opti-behavior-bot-cleanup-btn" class="btn-danger" <?php echo $bot_count === 0 ? 'disabled' : ''; ?>>
+                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                        <?php esc_html_e( 'Clean Bot Sessions', 'opti-behavior' ); ?>
+                    </button>
+                </div>
+
+                <!-- Conditional Cleanup -->
+                <div class="smart-cleanup-subsection">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="filter"></i>
+                        <?php esc_html_e( 'Conditional Cleanup', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['conditional_cleanup']['title'], $tooltips['conditional_cleanup']['content'], $tooltips['conditional_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Delete sessions matching these conditions. Multiple active conditions use OR logic (any match will be deleted).', 'opti-behavior' ); ?>
+                    </p>
+
+                    <div class="smart-cleanup-conditions">
+                        <!-- Time-based -->
+                        <div class="conditions-group">
+                            <h5 class="conditions-group-title"><?php esc_html_e( 'Time-Based', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $tooltips['conditions_time_based']['title'], $tooltips['conditions_time_based']['content'], $tooltips['conditions_time_based']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?></h5>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="older_than_days" <?php checked( ! empty( $saved_conditions['older_than_days'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Sessions older than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-older-than-days" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['older_than_days'] ) ? $saved_conditions['older_than_days'] : 90 ); ?>" <?php echo empty( $saved_conditions['older_than_days'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="inactive_visitor_days" <?php checked( ! empty( $saved_conditions['inactive_visitor_days'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Inactive visitors (no return in', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-inactive-days" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['inactive_visitor_days'] ) ? $saved_conditions['inactive_visitor_days'] : 30 ); ?>" <?php echo empty( $saved_conditions['inactive_visitor_days'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days)', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+
+                        <!-- Quality-based -->
+                        <div class="conditions-group">
+                            <h5 class="conditions-group-title"><?php esc_html_e( 'Quality-Based', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $tooltips['conditions_quality_based']['title'], $tooltips['conditions_quality_based']['content'], $tooltips['conditions_quality_based']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?></h5>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="min_duration" <?php checked( ! empty( $saved_conditions['min_duration'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Session duration less than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['min_duration'] ) ? $saved_conditions['min_duration'] : 2 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'sec, older than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['min_duration_age_days'] ) ? $saved_conditions['min_duration_age_days'] : 3 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="max_duration" <?php checked( ! empty( $saved_conditions['max_duration'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Session duration more than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-max-duration" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['max_duration'] ) ? $saved_conditions['max_duration'] : 3600 ); ?>" <?php echo empty( $saved_conditions['max_duration'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'sec, older than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-max-duration-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['max_duration_age_days'] ) ? $saved_conditions['max_duration_age_days'] : 7 ); ?>" <?php echo empty( $saved_conditions['max_duration'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="min_events" <?php checked( ! empty( $saved_conditions['min_events'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Event count less than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-events" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['min_events'] ) ? $saved_conditions['min_events'] : 2 ); ?>" <?php echo empty( $saved_conditions['min_events'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( ', older than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-events-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['min_events_age_days'] ) ? $saved_conditions['min_events_age_days'] : 3 ); ?>" <?php echo empty( $saved_conditions['min_events'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="max_events" <?php checked( ! empty( $saved_conditions['max_events'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Event count more than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-max-events" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['max_events'] ) ? $saved_conditions['max_events'] : 1000 ); ?>" <?php echo empty( $saved_conditions['max_events'] ) ? 'disabled' : ''; ?>>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="min_page_views" <?php checked( ! empty( $saved_conditions['min_page_views'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Page views less than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-pageviews" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['min_page_views'] ) ? $saved_conditions['min_page_views'] : 2 ); ?>" <?php echo empty( $saved_conditions['min_page_views'] ) ? 'disabled' : ''; ?>>
+                            </label>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="bounce_only" <?php checked( ! empty( $saved_conditions['bounce_only'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Single page bounced visits, older than', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-bounce-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['bounce_age_days'] ) ? $saved_conditions['bounce_age_days'] : 7 ); ?>" <?php echo empty( $saved_conditions['bounce_only'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+
+                        <!-- Visitor Behavior -->
+                        <div class="conditions-group">
+                            <h5 class="conditions-group-title"><?php esc_html_e( 'Visitor Behavior', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $tooltips['conditions_visitor_behavior']['title'], $tooltips['conditions_visitor_behavior']['content'], $tooltips['conditions_visitor_behavior']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?></h5>
+
+                            <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="single_visit_only" <?php checked( ! empty( $saved_conditions['single_visit_only'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Single-visit visitors inactive for', 'opti-behavior' ); ?></span>
+                                <input type="number" class="condition-input condition-input-small" id="sc-single-visit-age" min="1" value="<?php echo esc_attr( isset( $saved_conditions['single_visit_age_days'] ) ? $saved_conditions['single_visit_age_days'] : 30 ); ?>" <?php echo empty( $saved_conditions['single_visit_only'] ) ? 'disabled' : ''; ?>>
+                                <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+
+                        <!-- Options -->
+                        <div class="conditions-group conditions-group-options">
+                            <label class="condition-row">
+                                <input type="checkbox" id="sc-delete-orphans" <?php checked( ! isset( $auto_settings['delete_orphaned_visitors'] ) || ! empty( $auto_settings['delete_orphaned_visitors'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Auto-delete orphaned visitors (no remaining sessions)', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-save-conditions-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
+                            <span class="btn-text"><?php esc_html_e( 'Save Conditions', 'opti-behavior' ); ?></span>
+                        </button>
+                        <button type="button" id="opti-behavior-smart-preview-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="eye"></i></span>
+                            <span class="btn-text"><?php esc_html_e( 'Preview', 'opti-behavior' ); ?></span>
+                            <span class="preview-count" id="opti-behavior-preview-count" style="display:none;"></span>
+                        </button>
+                        <button type="button" id="opti-behavior-smart-delete-btn" class="btn-danger" disabled>
+                            <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                            <?php esc_html_e( 'Delete Matching Sessions', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+            </div><!-- /.danger-tab-panel smart-cleanup -->
+
+            <div class="danger-tab-panel" data-danger-tab="auto-schedule">
+            <div class="settings-section settings-section-danger settings-section-smart-cleanup">
+                <!-- Scheduled Auto-Cleanup -->
+                <div class="smart-cleanup-subsection">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="clock"></i>
+                        <?php esc_html_e( 'Scheduled Auto-Cleanup', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['scheduled_auto_cleanup']['title'], $tooltips['scheduled_auto_cleanup']['content'], $tooltips['scheduled_auto_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Automatically run the above conditions on a schedule to keep your database clean.', 'opti-behavior' ); ?>
+                    </p>
+
+                    <div class="auto-cleanup-settings">
+                        <label class="condition-row auto-cleanup-toggle">
+                            <input type="checkbox" id="sc-auto-enabled" <?php checked( ! empty( $auto_settings['enabled'] ) ); ?>>
+                            <span class="condition-label"><strong><?php esc_html_e( 'Enable automatic cleanup', 'opti-behavior' ); ?></strong></span>
+                        </label>
+
+                        <div class="auto-cleanup-frequency" id="sc-frequency-group" style="<?php echo empty( $auto_settings['enabled'] ) ? 'opacity:0.5;pointer-events:none;' : ''; ?>">
+                            <label class="condition-label"><?php esc_html_e( 'Frequency:', 'opti-behavior' ); ?></label>
+                            <select id="sc-auto-frequency" class="condition-select">
+                                <option value="daily" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : '', 'daily' ); ?>><?php esc_html_e( 'Daily', 'opti-behavior' ); ?></option>
+                                <option value="weekly" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : 'weekly', 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'opti-behavior' ); ?></option>
+                                <option value="monthly" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : '', 'monthly' ); ?>><?php esc_html_e( 'Monthly', 'opti-behavior' ); ?></option>
+                            </select>
+                        </div>
+
+                        <?php if ( ! empty( $auto_settings['last_run'] ) ) : ?>
+                            <p class="auto-cleanup-last-run">
+                                <i data-lucide="check-circle"></i>
+                                <?php
+                                printf(
+                                    /* translators: %s: date/time of last run */
+                                    esc_html__( 'Last run: %s', 'opti-behavior' ),
+                                    esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $auto_settings['last_run'] ) )
+                                );
+                                ?>
+                            </p>
+                        <?php endif; ?>
+
+                        <button type="button" id="opti-behavior-save-schedule-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
+                            <?php esc_html_e( 'Save Schedule', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cleanup History -->
+                <?php if ( ! empty( $cleanup_logs ) ) : ?>
+                <div class="smart-cleanup-subsection">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="history"></i>
+                        <?php esc_html_e( 'Cleanup History', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['cleanup_history']['title'], $tooltips['cleanup_history']['content'], $tooltips['cleanup_history']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                    </h4>
+                    <ul class="cleanup-history-list">
+                        <?php foreach ( $cleanup_logs as $log ) : ?>
+                            <li class="cleanup-history-item">
+                                <span class="cleanup-history-date"><?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $log['timestamp'] ) ) ); ?></span>
+                                <span class="cleanup-history-type cleanup-history-type-<?php echo esc_attr( $log['type'] ); ?>"><?php echo esc_html( ucfirst( $log['type'] ) ); ?></span>
+                                <span class="cleanup-history-stats">
+                                    <?php
+                                    printf(
+                                        /* translators: %d: number of sessions deleted */
+                                        esc_html__( '%d sessions deleted', 'opti-behavior' ),
+                                        intval( $log['sessions_deleted'] )
+                                    );
+                                    ?>
+                                </span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endif; ?>
+
+            </div>
+            </div><!-- /.danger-tab-panel auto-schedule -->
+
+                <!-- Bot Cleanup Modal -->
+                <div id="opti-behavior-bot-cleanup-modal" class="opti-behavior-modal" style="display: none;">
+                    <div class="opti-behavior-modal-overlay"></div>
+                    <div class="opti-behavior-modal-content">
+                        <div class="opti-behavior-modal-header">
+                            <h3 class="opti-behavior-modal-title">
+                                <i data-lucide="bot"></i>
+                                <?php esc_html_e( 'Clean Bot Sessions', 'opti-behavior' ); ?>
+                            </h3>
+                            <button type="button" class="opti-behavior-modal-close">&times;</button>
+                        </div>
+                        <div class="opti-behavior-modal-body">
+                            <div id="opti-behavior-bot-confirm" class="opti-behavior-delete-step">
+                                <p class="opti-behavior-modal-warning">
+                                    <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
+                                    <?php esc_html_e( 'This will permanently delete all bot/spam sessions and their related data (events, recordings, pageviews, etc.). This action cannot be undone.', 'opti-behavior' ); ?>
+                                </p>
+                                <div class="opti-behavior-modal-actions">
+                                    <button type="button" class="btn-secondary opti-behavior-modal-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+                                    <button type="button" id="opti-behavior-confirm-bot-cleanup-btn" class="btn-danger">
+                                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                                        <?php esc_html_e( 'Yes, Clean Bot Sessions', 'opti-behavior' ); ?>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="opti-behavior-bot-progress" class="opti-behavior-delete-step" style="display: none;">
+                                <p class="opti-behavior-progress-title"><?php esc_html_e( 'Cleaning bot sessions...', 'opti-behavior' ); ?></p>
+                                <div class="opti-behavior-progress-container">
+                                    <div class="opti-behavior-progress-bar">
+                                        <div id="opti-behavior-bot-progress-bar" class="opti-behavior-progress-fill"></div>
+                                    </div>
+                                    <span id="opti-behavior-bot-percent" class="opti-behavior-progress-percent">0%</span>
+                                </div>
+                                <p id="opti-behavior-bot-status" class="opti-behavior-progress-status"><?php esc_html_e( 'Initializing...', 'opti-behavior' ); ?></p>
+                            </div>
+                            <div id="opti-behavior-bot-complete" class="opti-behavior-delete-step" style="display: none;">
+                                <div class="opti-behavior-success-icon"><i data-lucide="check-circle"></i></div>
+                                <p class="opti-behavior-success-title"><?php esc_html_e( 'Cleanup Complete!', 'opti-behavior' ); ?></p>
+                                <p id="opti-behavior-bot-result" class="opti-behavior-success-message"></p>
+                                <div class="opti-behavior-modal-actions">
+                                    <button type="button" class="btn-primary opti-behavior-modal-done"><?php esc_html_e( 'Done', 'opti-behavior' ); ?></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Smart Cleanup Modal -->
+                <div id="opti-behavior-smart-cleanup-modal" class="opti-behavior-modal" style="display: none;">
+                    <div class="opti-behavior-modal-overlay"></div>
+                    <div class="opti-behavior-modal-content">
+                        <div class="opti-behavior-modal-header">
+                            <h3 class="opti-behavior-modal-title">
+                                <i data-lucide="filter"></i>
+                                <?php esc_html_e( 'Delete Matching Sessions', 'opti-behavior' ); ?>
+                            </h3>
+                            <button type="button" class="opti-behavior-modal-close">&times;</button>
+                        </div>
+                        <div class="opti-behavior-modal-body">
+                            <div id="opti-behavior-smart-confirm" class="opti-behavior-delete-step">
+                                <p class="opti-behavior-modal-warning">
+                                    <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
+                                    <?php esc_html_e( 'This will permanently delete all sessions matching your conditions and their related data. This action cannot be undone.', 'opti-behavior' ); ?>
+                                </p>
+                                <p id="opti-behavior-smart-preview-summary"></p>
+                                <div class="opti-behavior-modal-actions">
+                                    <button type="button" class="btn-secondary opti-behavior-modal-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+                                    <button type="button" id="opti-behavior-confirm-smart-cleanup-btn" class="btn-danger">
+                                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                                        <?php esc_html_e( 'Yes, Delete Matching', 'opti-behavior' ); ?>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="opti-behavior-smart-progress" class="opti-behavior-delete-step" style="display: none;">
+                                <p class="opti-behavior-progress-title"><?php esc_html_e( 'Deleting matching sessions...', 'opti-behavior' ); ?></p>
+                                <div class="opti-behavior-progress-container">
+                                    <div class="opti-behavior-progress-bar">
+                                        <div id="opti-behavior-smart-progress-bar" class="opti-behavior-progress-fill"></div>
+                                    </div>
+                                    <span id="opti-behavior-smart-percent" class="opti-behavior-progress-percent">0%</span>
+                                </div>
+                                <p id="opti-behavior-smart-status" class="opti-behavior-progress-status"><?php esc_html_e( 'Initializing...', 'opti-behavior' ); ?></p>
+                            </div>
+                            <div id="opti-behavior-smart-complete" class="opti-behavior-delete-step" style="display: none;">
+                                <div class="opti-behavior-success-icon"><i data-lucide="check-circle"></i></div>
+                                <p class="opti-behavior-success-title"><?php esc_html_e( 'Cleanup Complete!', 'opti-behavior' ); ?></p>
+                                <p id="opti-behavior-smart-result" class="opti-behavior-success-message"></p>
+                                <div class="opti-behavior-modal-actions">
+                                    <button type="button" class="btn-primary opti-behavior-modal-done"><?php esc_html_e( 'Done', 'opti-behavior' ); ?></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
             </div>
             <?php
         }
@@ -605,6 +1187,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render Uninstall Tab
          */
         private function render_uninstall_tab() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             ?>
             <div class="opti-behavior-settings-form opti-behavior-settings-form-danger">
                 <div class="settings-section settings-section-danger">
@@ -612,6 +1195,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <h3 class="section-title section-title-danger">
                             <span class="section-icon"><i data-lucide="trash-2"></i></span>
                             <?php esc_html_e( 'Uninstall Settings', 'opti-behavior' ); ?>
+                            <?php opti_behavior_tooltip_e( $tooltips['delete_on_uninstall']['title'], $tooltips['delete_on_uninstall']['content'], $tooltips['delete_on_uninstall']['simple'], '', array( 'position' => 'bottom', 'theme' => 'warning' ) ); ?>
                         </h3>
                         <p class="section-description">
                             <?php esc_html_e( 'Configure what happens when you uninstall this plugin. Choose whether to keep or remove all data and database tables.', 'opti-behavior' ); ?>
@@ -622,10 +1206,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Important:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'These settings determine what happens when you uninstall the plugin.', 'opti-behavior' ); ?></p>
                         <p class="danger-warning-text"><?php esc_html_e( 'If you enable "Delete on Uninstall", the following will be permanently removed:', 'opti-behavior' ); ?></p>
                         <ul class="danger-warning-list">
-                            <li><?php esc_html_e( 'All database tables (events, pages, sessions, analytics)', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All plugin settings and configurations', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All collected analytics data', 'opti-behavior' ); ?></li>
-                            <li><?php esc_html_e( 'All heatmap recordings', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All database tables (events, sessions, visitors, pageviews, pages, referrers, outbound clicks, bot visits, recordings, heatmap pages, daily stats, funnels, funnel tracking, journey groups, report schedules, report logs)', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All plugin settings, configurations and saved options', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All heatmap data files and click/scroll/attention maps', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All session recording files and replay data', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All event tracking data files', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All error tracking data (JS errors, broken links, performance metrics, friction events)', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All scheduled cron jobs and cleanup schedules', 'opti-behavior' ); ?></li>
+                            <li><?php esc_html_e( 'All cached transients and temporary data', 'opti-behavior' ); ?></li>
                         </ul>
                     </div>
 
@@ -649,8 +1237,8 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         </div>
 
                         <div class="uninstall-actions">
-                            <button type="submit" name="save_uninstall_settings" class="btn-save">
-                                <span class="btn-icon">💾</span>
+                            <button type="submit" name="save_uninstall_settings" class="btn-danger">
+                                <span class="btn-icon"><i data-lucide="save"></i></span>
                                 <?php esc_html_e( 'Save Uninstall Settings', 'opti-behavior' ); ?>
                             </button>
                         </div>
@@ -664,6 +1252,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render Language Tab
          */
         private function render_language_tab() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             // Check if settings were just saved (via POST)
             // phpcs:disable WordPress.Security.NonceVerification.Missing -- Checked in calling function
             $settings_saved = isset($_POST['opti_behavior_language_submit']);
@@ -674,8 +1263,22 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Define available languages
             $available_languages = array(
-                'en_US' => __('English (United States)', 'opti-behavior'),
-                'fr_FR' => __('French (France)', 'opti-behavior'),
+                'en_US' => __('English', 'opti-behavior'),
+                'fr_FR' => __('French', 'opti-behavior'),
+                'de_DE' => __('German', 'opti-behavior'),
+                'es_ES' => __('Spanish', 'opti-behavior'),
+                'pt_BR' => __('Portuguese', 'opti-behavior'),
+                'it_IT' => __('Italian', 'opti-behavior'),
+            );
+
+            // Country flag SVGs for each locale (inline, Windows-compatible)
+            $flag_svgs = array(
+                'en_US' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30" width="24" height="12"><clipPath id="usf"><rect width="60" height="30"/></clipPath><g clip-path="url(#usf)"><rect width="60" height="30" fill="#bf0a30"/><rect y="2.31" width="60" height="2.31" fill="#fff"/><rect y="6.92" width="60" height="2.31" fill="#fff"/><rect y="11.54" width="60" height="2.31" fill="#fff"/><rect y="16.15" width="60" height="2.31" fill="#fff"/><rect y="20.77" width="60" height="2.31" fill="#fff"/><rect y="25.38" width="60" height="2.31" fill="#fff"/><rect width="24" height="16.15" fill="#002868"/></g></svg>',
+                'fr_FR' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" width="24" height="16"><rect width="10" height="20" fill="#002395"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ed2939"/></svg>',
+                'de_DE' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 18" width="24" height="14"><rect width="30" height="6" fill="#000"/><rect y="6" width="30" height="6" fill="#d00"/><rect y="12" width="30" height="6" fill="#fc0"/></svg>',
+                'es_ES' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" width="24" height="16"><rect width="30" height="20" fill="#c60b1e"/><rect y="5" width="30" height="10" fill="#ffc400"/></svg>',
+                'pt_BR' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 21" width="24" height="16"><rect width="30" height="21" fill="#009b3a"/><polygon points="15,2 28,10.5 15,19 2,10.5" fill="#fedf00"/><circle cx="15" cy="10.5" r="4.5" fill="#002776"/><path d="M10.5,10.5 Q15,7.5 19.5,10.5" fill="none" stroke="#fff" stroke-width="0.6"/></svg>',
+                'it_IT' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" width="24" height="16"><rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/></svg>',
             );
             ?>
             <div class="opti-behavior-settings-form">
@@ -708,17 +1311,62 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="settings-grid">
                             <div class="setting-item">
                                 <label class="setting-label">
-                                    <span class="label-text"><?php esc_html_e('Admin Language', 'opti-behavior'); ?></span>
+                                    <span class="label-text"><?php esc_html_e('Admin Language', 'opti-behavior'); ?><?php opti_behavior_tooltip_e( $tooltips['admin_language']['title'], $tooltips['admin_language']['content'], $tooltips['admin_language']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                     <span class="label-description"><?php esc_html_e('Choose the language for plugin menus, settings, and messages', 'opti-behavior'); ?></span>
                                 </label>
                                 <div class="setting-control">
-                                    <select name="opti_behavior_language" id="opti_behavior_language" class="language-select">
-                                        <?php foreach ($available_languages as $locale => $language_name): ?>
-                                            <option value="<?php echo esc_attr($locale); ?>" <?php selected($current_language, $locale); ?>>
-                                                <?php echo esc_html($language_name); ?>
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
+                                    <input type="hidden" name="opti_behavior_language" id="opti_behavior_language" value="<?php echo esc_attr($current_language); ?>">
+                                    <div class="ob-lang-dropdown" id="ob-lang-dropdown">
+                                        <div class="ob-lang-selected" id="ob-lang-selected">
+                                            <span class="ob-lang-flag"><?php echo $flag_svgs[$current_language]; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
+                                            <span class="ob-lang-name"><?php echo esc_html($available_languages[$current_language]); ?></span>
+                                            <span class="ob-lang-arrow"><i data-lucide="chevron-down"></i></span>
+                                        </div>
+                                        <div class="ob-lang-options" id="ob-lang-options">
+                                            <?php foreach ($available_languages as $locale => $language_name): ?>
+                                                <div class="ob-lang-option<?php echo $locale === $current_language ? ' active' : ''; ?>" data-value="<?php echo esc_attr($locale); ?>">
+                                                    <span class="ob-lang-flag"><?php echo $flag_svgs[$locale]; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
+                                                    <span class="ob-lang-name"><?php echo esc_html($language_name); ?></span>
+                                                    <?php if ($locale === $current_language): ?>
+                                                        <span class="ob-lang-check"><i data-lucide="check"></i></span>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </div>
+                                    <script>
+                                    (function(){
+                                        var dd = document.getElementById('ob-lang-dropdown');
+                                        var sel = document.getElementById('ob-lang-selected');
+                                        var opts = document.getElementById('ob-lang-options');
+                                        var input = document.getElementById('opti_behavior_language');
+                                        sel.addEventListener('click', function(e) {
+                                            e.stopPropagation();
+                                            dd.classList.toggle('open');
+                                        });
+                                        opts.addEventListener('click', function(e) {
+                                            var opt = e.target.closest('.ob-lang-option');
+                                            if (!opt) return;
+                                            var val = opt.getAttribute('data-value');
+                                            input.value = val;
+                                            sel.querySelector('.ob-lang-flag').innerHTML = opt.querySelector('.ob-lang-flag').innerHTML;
+                                            sel.querySelector('.ob-lang-name').textContent = opt.querySelector('.ob-lang-name').textContent;
+                                            opts.querySelectorAll('.ob-lang-option').forEach(function(o) {
+                                                o.classList.remove('active');
+                                                var ck = o.querySelector('.ob-lang-check');
+                                                if (ck) ck.remove();
+                                            });
+                                            opt.classList.add('active');
+                                            var check = document.createElement('span');
+                                            check.className = 'ob-lang-check';
+                                            check.innerHTML = '<i data-lucide="check"></i>';
+                                            opt.appendChild(check);
+                                            if (window.lucide) lucide.createIcons();
+                                            dd.classList.remove('open');
+                                        });
+                                        document.addEventListener('click', function() { dd.classList.remove('open'); });
+                                    })();
+                                    </script>
                                 </div>
                             </div>
                         </div>
@@ -732,7 +1380,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="settings-actions">
                             <button type="submit" name="opti_behavior_language_submit" class="btn-save">
-                                <span class="btn-icon">💾</span>
+                                <span class="btn-icon"><i data-lucide="save"></i></span>
                                 <?php esc_html_e('Save Language Settings', 'opti-behavior'); ?>
                             </button>
                         </div>
@@ -753,7 +1401,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $selected_language = isset($_POST['opti_behavior_language']) ? sanitize_text_field($_POST['opti_behavior_language']) : 'en_US';
 
             // Whitelist of allowed languages
-            $allowed_languages = array('en_US', 'fr_FR');
+            $allowed_languages = array('en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT');
 
             // Validate against whitelist
             if (!in_array($selected_language, $allowed_languages, true)) {
@@ -927,100 +1575,374 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         }
 
         /**
-         * Render data protection status section
+         * Render storage stats section
          */
-        private function render_data_protection_status_impl() {
+        private function render_storage_stats_impl() {
             global $wpdb;
+            $tooltips = opti_behavior_get_settings_tooltips();
 
-            // Get data protection status
-            $protection_status = get_option('opti_behavior_heatmap_data_protection', array());
-            $last_check = isset($protection_status['last_check']) ? $protection_status['last_check'] : 0;
-            $event_count = isset($protection_status['event_count']) ? $protection_status['event_count'] : 0;
-            $accessible_count = isset($protection_status['accessible_count']) ? $protection_status['accessible_count'] : 0;
-            $auto_fixed = isset($protection_status['auto_fixed']) ? $protection_status['auto_fixed'] : array();
+            // Get database table stats
+            $table_stats = $this->get_database_table_stats();
+            $file_stats = $this->get_file_storage_stats();
 
-            // Get current database stats
-            $current_events = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_events");
-            $current_pages = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_pages");
+            // Calculate totals
+            $total_db_size = 0;
+            $total_records = 0;
+            $total_tables = count( $table_stats );
+
+            foreach ( $table_stats as $table ) {
+                $total_db_size += $table['total_size'];
+                $total_records += $table['rows'];
+            }
+
+            // Find max size for percentage calculations
+            $max_size = 0;
+            foreach ( $table_stats as $table ) {
+                if ( $table['total_size'] > $max_size ) {
+                    $max_size = $table['total_size'];
+                }
+            }
 
             ?>
             <div class="opti-behavior-settings-form">
+                <!-- Summary Stats Section -->
                 <div class="settings-section">
                     <div class="section-header">
                         <h3 class="section-title">
-                            <span class="section-icon"><i data-lucide="shield"></i></span>
-                            <?php esc_html_e( 'Data Protection & Auto-Recovery', 'opti-behavior' ); ?>
+                            <span class="section-icon"><i data-lucide="hard-drive"></i></span>
+                            <?php esc_html_e( 'Storage Overview', 'opti-behavior' ); ?>
                         </h3>
                         <p class="section-description">
-                            <?php esc_html_e( 'This plugin includes automatic data protection that prevents data loss when the plugin is disabled, renamed, or moved. The system runs integrity checks and automatically recovers your data if any issues are detected.', 'opti-behavior' ); ?>
+                            <?php esc_html_e( 'View storage usage for database tables and file storage. Understand which elements consume the most space.', 'opti-behavior' ); ?>
                         </p>
                     </div>
 
-                <div class="protection-stats-grid">
-                    <div class="protection-stat-card">
-                        <div class="stat-label"><?php esc_html_e( 'Total Events', 'opti-behavior' ); ?></div>
-                        <div class="stat-value"><?php echo number_format($current_events); ?></div>
-                    </div>
+                    <div class="storage-stats-grid">
+                        <div class="storage-stat-card storage-stat-card-primary">
+                            <div class="storage-stat-icon"><i data-lucide="database"></i></div>
+                            <div class="storage-stat-content">
+                                <div class="storage-stat-label"><?php esc_html_e( 'Database Size', 'opti-behavior' ); ?></div>
+                                <div class="storage-stat-value"><?php echo esc_html( $this->format_bytes( $total_db_size ) ); ?></div>
+                            </div>
+                            <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['database_size']['title'], $tooltips['database_size']['content'], $tooltips['database_size']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+                        </div>
 
-                    <div class="protection-stat-card">
-                        <div class="stat-label"><?php esc_html_e( 'Total Pages', 'opti-behavior' ); ?></div>
-                        <div class="stat-value"><?php echo number_format($current_pages); ?></div>
-                    </div>
+                        <div class="storage-stat-card storage-stat-card-secondary">
+                            <div class="storage-stat-icon"><i data-lucide="folder"></i></div>
+                            <div class="storage-stat-content">
+                                <div class="storage-stat-label"><?php esc_html_e( 'File Storage', 'opti-behavior' ); ?></div>
+                                <div class="storage-stat-value"><?php echo esc_html( $this->format_bytes( $file_stats['total_size'] ) ); ?></div>
+                            </div>
+                            <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['file_storage']['title'], $tooltips['file_storage']['content'], $tooltips['file_storage']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+                        </div>
 
-                    <div class="protection-stat-card">
-                        <div class="stat-label"><?php esc_html_e( 'Last Check', 'opti-behavior' ); ?></div>
-                        <div class="stat-value stat-value-small">
-                            <?php
-                            if ($last_check > 0) {
-                                /* translators: %s: time ago string */
-                                echo esc_html( sprintf( __( '%s ago', 'opti-behavior' ), human_time_diff($last_check, current_time('timestamp')) ) );
-                            } else {
-                                esc_html_e( 'Never', 'opti-behavior' );
-                            }
-                            ?>
+                        <div class="storage-stat-card">
+                            <div class="storage-stat-icon"><i data-lucide="table"></i></div>
+                            <div class="storage-stat-content">
+                                <div class="storage-stat-label"><?php esc_html_e( 'Total Tables', 'opti-behavior' ); ?></div>
+                                <div class="storage-stat-value"><?php echo esc_html( number_format( $total_tables ) ); ?></div>
+                            </div>
+                            <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['total_tables']['title'], $tooltips['total_tables']['content'], $tooltips['total_tables']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+                        </div>
+
+                        <div class="storage-stat-card">
+                            <div class="storage-stat-icon"><i data-lucide="rows-3"></i></div>
+                            <div class="storage-stat-content">
+                                <div class="storage-stat-label"><?php esc_html_e( 'Total Records', 'opti-behavior' ); ?></div>
+                                <div class="storage-stat-value"><?php echo esc_html( number_format( $total_records ) ); ?></div>
+                            </div>
+                            <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['total_records']['title'], $tooltips['total_records']['content'], $tooltips['total_records']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
                         </div>
                     </div>
+                </div>
 
-                    <div class="protection-stat-card">
-                        <div class="stat-label"><?php esc_html_e( 'Status', 'opti-behavior' ); ?></div>
-                        <div class="stat-value stat-value-small stat-value-success">
-                            <?php echo !empty($auto_fixed) ? esc_html__( '✅ Auto-Fixed', 'opti-behavior' ) : esc_html__( '✅ Healthy', 'opti-behavior' ); ?>
-                        </div>
+                <!-- Database Tables Section -->
+                <div class="settings-section" style="margin-top: 30px;">
+                    <div class="section-header">
+                        <h3 class="section-title">
+                            <span class="section-icon"><i data-lucide="database"></i></span>
+                            <?php esc_html_e( 'Database Tables', 'opti-behavior' ); ?>
+                        </h3>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Detailed breakdown of storage usage per database table, sorted by size.', 'opti-behavior' ); ?>
+                        </p>
                     </div>
+
+                    <?php if ( ! empty( $table_stats ) ) : ?>
+                    <div class="storage-table-container">
+                        <table class="storage-table">
+                            <thead>
+                                <tr>
+                                    <th class="storage-table-name"><?php esc_html_e( 'Table Name', 'opti-behavior' ); ?></th>
+                                    <th class="storage-table-rows"><?php esc_html_e( 'Rows', 'opti-behavior' ); ?></th>
+                                    <th class="storage-table-data"><?php esc_html_e( 'Data', 'opti-behavior' ); ?></th>
+                                    <th class="storage-table-index"><?php esc_html_e( 'Index', 'opti-behavior' ); ?></th>
+                                    <th class="storage-table-total"><?php esc_html_e( 'Total', 'opti-behavior' ); ?></th>
+                                    <th class="storage-table-bar"><?php esc_html_e( 'Usage', 'opti-behavior' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ( $table_stats as $table ) :
+                                    $percentage = $max_size > 0 ? ( $table['total_size'] / $max_size ) * 100 : 0;
+                                    $bar_class = $percentage > 75 ? 'high' : ( $percentage > 40 ? 'medium' : 'low' );
+                                ?>
+                                <tr>
+                                    <td class="storage-table-name">
+                                        <div class="table-name-wrapper">
+                                            <i data-lucide="<?php echo esc_attr( $table['icon'] ); ?>" class="table-icon"></i>
+                                            <div class="table-name-text">
+                                                <span class="table-friendly-name"><?php echo esc_html( $table['friendly_name'] ); ?></span>
+                                                <span class="table-technical-name"><?php echo esc_html( $table['table_name'] ); ?></span>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="storage-table-rows"><?php echo esc_html( number_format( $table['rows'] ) ); ?></td>
+                                    <td class="storage-table-data"><?php echo esc_html( $this->format_bytes( $table['data_size'] ) ); ?></td>
+                                    <td class="storage-table-index"><?php echo esc_html( $this->format_bytes( $table['index_size'] ) ); ?></td>
+                                    <td class="storage-table-total"><strong><?php echo esc_html( $this->format_bytes( $table['total_size'] ) ); ?></strong></td>
+                                    <td class="storage-table-bar">
+                                        <div class="storage-bar-wrapper">
+                                            <div class="storage-bar storage-bar-<?php echo esc_attr( $bar_class ); ?>" style="width: <?php echo esc_attr( max( 2, $percentage ) ); ?>%;"></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php else : ?>
+                    <div class="storage-empty-state">
+                        <i data-lucide="database" class="empty-icon"></i>
+                        <p><?php esc_html_e( 'No database tables found.', 'opti-behavior' ); ?></p>
+                    </div>
+                    <?php endif; ?>
                 </div>
 
-                <?php if (!empty($auto_fixed)): ?>
-                <div class="protection-alert protection-alert-success">
-                    <strong><?php esc_html_e( '✅ Auto-Recovery Completed:', 'opti-behavior' ); ?></strong>
-                    <ul class="protection-alert-list">
-                        <?php foreach ($auto_fixed as $fix): ?>
-                            <li><?php echo esc_html(str_replace('_', ' ', ucfirst($fix))); ?></li>
-                        <?php endforeach; ?>
-                    </ul>
-                </div>
-                <?php endif; ?>
+                <!-- File Storage Section -->
+                <div class="settings-section" style="margin-top: 30px;">
+                    <div class="section-header">
+                        <h3 class="section-title">
+                            <span class="section-icon"><i data-lucide="folder-open"></i></span>
+                            <?php esc_html_e( 'File Storage', 'opti-behavior' ); ?>
+                        </h3>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Storage used by session recordings and cached data files.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
 
-                <div class="protection-actions">
-                    <form method="post" class="optibehavior-inline-form-block">
-                        <?php wp_nonce_field('opti_behavior_manual_recovery', 'opti_behavior_recovery_nonce'); ?>
-                        <button type="submit" name="opti_behavior_manual_recovery" class="btn-save">
-                            <span class="btn-icon"><i data-lucide="refresh-cw"></i></span>
-                            <?php esc_html_e( 'Run Manual Data Check', 'opti-behavior' ); ?>
-                        </button>
-                    </form>
-                    <p class="protection-help-text">
-                        <?php esc_html_e( 'Click this button if you suspect data integrity issues. The system will scan and automatically fix any problems.', 'opti-behavior' ); ?>
-                    </p>
-                </div>
+                    <div class="storage-file-info">
+                        <div class="storage-file-path">
+                            <div class="file-path-label">
+                                <i data-lucide="folder"></i>
+                                <?php esc_html_e( 'Storage Location', 'opti-behavior' ); ?>
+                            </div>
+                            <code class="file-path-value"><?php echo esc_html( $file_stats['path'] ); ?></code>
+                        </div>
+
+                        <div class="storage-file-stats-grid">
+                            <div class="storage-file-stat">
+                                <div class="file-stat-icon"><i data-lucide="hard-drive"></i></div>
+                                <div class="file-stat-content">
+                                    <span class="file-stat-value"><?php echo esc_html( $this->format_bytes( $file_stats['total_size'] ) ); ?></span>
+                                    <span class="file-stat-label"><?php esc_html_e( 'Total Size', 'opti-behavior' ); ?></span>
+                                </div>
+                            </div>
+                            <div class="storage-file-stat">
+                                <div class="file-stat-icon"><i data-lucide="file"></i></div>
+                                <div class="file-stat-content">
+                                    <span class="file-stat-value"><?php echo esc_html( number_format( $file_stats['file_count'] ) ); ?></span>
+                                    <span class="file-stat-label"><?php esc_html_e( 'Files', 'opti-behavior' ); ?></span>
+                                </div>
+                            </div>
+                            <div class="storage-file-stat">
+                                <div class="file-stat-icon"><i data-lucide="folder-tree"></i></div>
+                                <div class="file-stat-content">
+                                    <span class="file-stat-value"><?php echo esc_html( number_format( $file_stats['folder_count'] ) ); ?></span>
+                                    <span class="file-stat-label"><?php esc_html_e( 'Folders', 'opti-behavior' ); ?></span>
+                                </div>
+                            </div>
+                            <div class="storage-file-stat">
+                                <div class="file-stat-icon"><i data-lucide="<?php echo $file_stats['exists'] ? 'check-circle' : 'x-circle'; ?>"></i></div>
+                                <div class="file-stat-content">
+                                    <span class="file-stat-value file-stat-<?php echo $file_stats['exists'] ? 'success' : 'muted'; ?>">
+                                        <?php echo $file_stats['exists'] ? esc_html__( 'Active', 'opti-behavior' ) : esc_html__( 'Empty', 'opti-behavior' ); ?>
+                                    </span>
+                                    <span class="file-stat-label"><?php esc_html_e( 'Status', 'opti-behavior' ); ?></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <?php if ( ! $file_stats['exists'] ) : ?>
+                        <div class="storage-file-notice">
+                            <i data-lucide="info"></i>
+                            <span><?php esc_html_e( 'File storage folder will be created automatically when recordings or file-based storage is enabled.', 'opti-behavior' ); ?></span>
+                        </div>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
             <?php
         }
 
         /**
+         * Get database table statistics for all plugin tables
+         *
+         * @return array Array of table statistics
+         */
+        private function get_database_table_stats() {
+            global $wpdb;
+
+            $table_definitions = array(
+                'optibehavior_events' => array( 'name' => __( 'Click Events', 'opti-behavior' ), 'icon' => 'mouse-pointer-click' ),
+                'optibehavior_pages' => array( 'name' => __( 'Tracked Pages', 'opti-behavior' ), 'icon' => 'file-text' ),
+                'optibehavior_sessions' => array( 'name' => __( 'Sessions', 'opti-behavior' ), 'icon' => 'user' ),
+                'optibehavior_visitors' => array( 'name' => __( 'Visitors', 'opti-behavior' ), 'icon' => 'users' ),
+                'optibehavior_pageviews' => array( 'name' => __( 'Page Views', 'opti-behavior' ), 'icon' => 'eye' ),
+                'optibehavior_recordings' => array( 'name' => __( 'Recordings', 'opti-behavior' ), 'icon' => 'video' ),
+                'optibehavior_session_pages' => array( 'name' => __( 'Session Pages', 'opti-behavior' ), 'icon' => 'layers' ),
+                'optibehavior_referrers' => array( 'name' => __( 'Referrers', 'opti-behavior' ), 'icon' => 'external-link' ),
+                'optibehavior_outbound_clicks' => array( 'name' => __( 'Outbound Clicks', 'opti-behavior' ), 'icon' => 'arrow-up-right' ),
+                'optibehavior_bot_visits' => array( 'name' => __( 'Bot Visits', 'opti-behavior' ), 'icon' => 'bot' ),
+                'optibehavior_heatmap_pages' => array( 'name' => __( 'Heatmap Data', 'opti-behavior' ), 'icon' => 'flame' ),
+                'optibehavior_daily_stats' => array( 'name' => __( 'Daily Stats', 'opti-behavior' ), 'icon' => 'bar-chart-2' ),
+                'optibehavior_errors' => array( 'name' => __( 'JS Errors', 'opti-behavior' ), 'icon' => 'alert-circle' ),
+                'optibehavior_error_types' => array( 'name' => __( 'Error Types', 'opti-behavior' ), 'icon' => 'alert-triangle' ),
+                'optibehavior_friction' => array( 'name' => __( 'Friction Events', 'opti-behavior' ), 'icon' => 'zap-off' ),
+                'optibehavior_performance' => array( 'name' => __( 'Performance', 'opti-behavior' ), 'icon' => 'gauge' ),
+                'optibehavior_broken_links' => array( 'name' => __( 'Broken Links', 'opti-behavior' ), 'icon' => 'link-2-off' ),
+                'optibehavior_report_schedules' => array( 'name' => __( 'Report Schedules', 'opti-behavior' ), 'icon' => 'calendar-clock' ),
+                'optibehavior_report_logs' => array( 'name' => __( 'Report Logs', 'opti-behavior' ), 'icon' => 'scroll-text' ),
+                'optibehavior_funnels' => array( 'name' => __( 'Funnels', 'opti-behavior' ), 'icon' => 'filter' ),
+                'optibehavior_funnel_steps' => array( 'name' => __( 'Funnel Steps', 'opti-behavior' ), 'icon' => 'git-branch' ),
+                'optibehavior_form_interactions' => array( 'name' => __( 'Form Interactions', 'opti-behavior' ), 'icon' => 'text-cursor-input' ),
+                'optibehavior_form_submissions' => array( 'name' => __( 'Form Submissions', 'opti-behavior' ), 'icon' => 'file-check' ),
+            );
+
+            $stats = array();
+
+            foreach ( $table_definitions as $table_suffix => $definition ) {
+                $full_table_name = $wpdb->prefix . $table_suffix;
+
+                // Check if table exists first
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
+                $table_exists = $wpdb->get_var( $wpdb->prepare(
+                    "SHOW TABLES LIKE %s",
+                    $full_table_name
+                ) );
+
+                if ( ! $table_exists ) {
+                    continue;
+                }
+
+                // Get table status for size information
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- SHOW TABLE STATUS requires literal table name.
+                $table_status = $wpdb->get_row(
+                    "SHOW TABLE STATUS LIKE '" . esc_sql( $full_table_name ) . "'"
+                );
+
+                if ( $table_status ) {
+                    // Use exact COUNT(*) instead of InnoDB estimated row counts
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+                    $row_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$full_table_name}`" );
+                    // When table has 0 rows, report size as 0 (InnoDB overhead is not user data)
+                    $data_size = $row_count > 0 ? (int) $table_status->Data_length : 0;
+                    $index_size = $row_count > 0 ? (int) $table_status->Index_length : 0;
+
+                    $stats[] = array(
+                        'table_name' => $full_table_name,
+                        'friendly_name' => $definition['name'],
+                        'icon' => $definition['icon'],
+                        'rows' => $row_count,
+                        'data_size' => $data_size,
+                        'index_size' => $index_size,
+                        'total_size' => $data_size + $index_size,
+                    );
+                }
+            }
+
+            // Sort by total size descending
+            usort( $stats, function( $a, $b ) {
+                return $b['total_size'] - $a['total_size'];
+            } );
+
+            return $stats;
+        }
+
+        /**
+         * Get file storage statistics
+         *
+         * @return array File storage statistics
+         */
+        private function get_file_storage_stats() {
+            $upload_dir = wp_upload_dir();
+            $storage_path = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data';
+
+            $stats = array(
+                'path' => str_replace( ABSPATH, '', $storage_path ),
+                'total_size' => 0,
+                'file_count' => 0,
+                'folder_count' => 0,
+                'exists' => false,
+            );
+
+            if ( is_dir( $storage_path ) ) {
+                $stats['exists'] = true;
+                $this->calculate_folder_size( $storage_path, $stats );
+            }
+
+            return $stats;
+        }
+
+        /**
+         * Recursively calculate folder size and counts
+         *
+         * @param string $path Folder path
+         * @param array  $stats Reference to stats array
+         */
+        private function calculate_folder_size( $path, &$stats ) {
+            $files = scandir( $path );
+
+            foreach ( $files as $file ) {
+                if ( $file === '.' || $file === '..' ) {
+                    continue;
+                }
+
+                $full_path = $path . DIRECTORY_SEPARATOR . $file;
+
+                if ( is_dir( $full_path ) ) {
+                    $stats['folder_count']++;
+                    $this->calculate_folder_size( $full_path, $stats );
+                } else {
+                    $stats['file_count']++;
+                    $stats['total_size'] += filesize( $full_path );
+                }
+            }
+        }
+
+        /**
+         * Format bytes to human readable format
+         *
+         * @param int $bytes Number of bytes
+         * @param int $precision Decimal precision
+         * @return string Formatted size string
+         */
+        private function format_bytes( $bytes, $precision = 2 ) {
+            $units = array( 'B', 'KB', 'MB', 'GB', 'TB' );
+
+            $bytes = max( $bytes, 0 );
+            $pow = floor( ( $bytes ? log( $bytes ) : 0 ) / log( 1024 ) );
+            $pow = min( $pow, count( $units ) - 1 );
+
+            $bytes /= pow( 1024, $pow );
+
+            return round( $bytes, $precision ) . ' ' . $units[ $pow ];
+        }
+
+        /**
          * Render debug settings section
          */
         private function render_debug_settings_impl() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             $debug_manager = $this->heatmap->get_debug_manager();
             $debug_settings = $debug_manager->get_settings();
             $log_file_path = $debug_manager->get_log_file_path();
@@ -1045,13 +1967,13 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <!-- PHP Debug Settings -->
                         <div class="debug-subsection">
                             <h4 class="debug-subsection-title">
-                                <span class="subsection-icon">🔧</span> <?php esc_html_e( 'PHP Debug Settings', 'opti-behavior' ); ?>
+                                <span class="subsection-icon"><i data-lucide="wrench"></i></span> <?php esc_html_e( 'PHP Debug Settings', 'opti-behavior' ); ?>
                             </h4>
 
                             <div class="debug-field">
                                 <label class="debug-checkbox-label">
                                     <input type="checkbox" name="php_debug_enabled" value="1" <?php checked($debug_settings['php_debug_enabled'], true); ?>>
-                                    <span class="checkbox-text"><?php esc_html_e( 'Enable PHP Debug Logging', 'opti-behavior' ); ?></span>
+                                    <span class="checkbox-text"><?php esc_html_e( 'Enable PHP Debug Logging', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['php_debug']['title'], $tooltips['php_debug']['content'], $tooltips['php_debug']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 </label>
                                 <p class="debug-field-description">
                                     <?php esc_html_e( 'Log PHP errors, warnings, and debug messages to custom log file', 'opti-behavior' ); ?>
@@ -1059,7 +1981,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
 
                             <div class="debug-field">
-                                <label class="debug-label"><?php esc_html_e( 'Log Level', 'opti-behavior' ); ?></label>
+                                <label class="debug-label"><?php esc_html_e( 'Log Level', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['log_level']['title'], $tooltips['log_level']['content'], $tooltips['log_level']['simple'], '', array( 'position' => 'right' ) ); ?></label>
                                 <select name="log_level" class="debug-select">
                                     <option value="error" <?php selected($debug_settings['log_level'], 'error'); ?>><?php esc_html_e( 'Error Only', 'opti-behavior' ); ?></option>
                                     <option value="warning" <?php selected($debug_settings['log_level'], 'warning'); ?>><?php esc_html_e( 'Warning & Error', 'opti-behavior' ); ?></option>
@@ -1074,14 +1996,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="debug-field">
                                 <label class="debug-checkbox-label">
                                     <input type="checkbox" name="log_to_file" value="1" <?php checked($debug_settings['log_to_file'], true); ?>>
-                                    <span class="checkbox-text"><?php esc_html_e( 'Log to File', 'opti-behavior' ); ?></span>
+                                    <span class="checkbox-text"><?php esc_html_e( 'Log to File', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['log_to_file']['title'], $tooltips['log_to_file']['content'], $tooltips['log_to_file']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 </label>
                             </div>
 
                             <div class="debug-field">
                                 <label class="debug-checkbox-label">
                                     <input type="checkbox" name="log_to_console" value="1" <?php checked($debug_settings['log_to_console'], true); ?>>
-                                    <span class="checkbox-text"><?php esc_html_e( 'Log to Browser Console (AJAX)', 'opti-behavior' ); ?></span>
+                                    <span class="checkbox-text"><?php esc_html_e( 'Log to Browser Console (AJAX)', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['log_to_console']['title'], $tooltips['log_to_console']['content'], $tooltips['log_to_console']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 </label>
                             </div>
                         </div>
@@ -1095,7 +2017,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="debug-field">
                                 <label class="debug-checkbox-label">
                                     <input type="checkbox" name="js_debug_enabled" value="1" <?php checked($debug_settings['js_debug_enabled'], true); ?>>
-                                    <span class="checkbox-text"><?php esc_html_e( 'Enable JavaScript Debug Logging', 'opti-behavior' ); ?></span>
+                                    <span class="checkbox-text"><?php esc_html_e( 'Enable JavaScript Debug Logging', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['js_debug']['title'], $tooltips['js_debug']['content'], $tooltips['js_debug']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 </label>
                                 <p class="debug-field-description">
                                     <?php esc_html_e( 'Output debug messages to browser console with timestamps and formatting', 'opti-behavior' ); ?>
@@ -1106,7 +2028,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <!-- Log File Settings -->
                         <div class="debug-subsection">
                             <h4 class="debug-subsection-title">
-                                <span class="subsection-icon">📁</span> <?php esc_html_e( 'Log File Settings', 'opti-behavior' ); ?>
+                                <span class="subsection-icon"><i data-lucide="folder"></i></span> <?php esc_html_e( 'Log File Settings', 'opti-behavior' ); ?>
                             </h4>
 
                             <div class="debug-field">
@@ -1163,7 +2085,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                     <div class="debug-actions">
                         <button type="submit" name="opti_behavior_debug_settings_submit" class="btn-save">
-                            <span class="btn-icon">💾</span>
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
                             <?php esc_html_e( 'Save Debug Settings', 'opti-behavior' ); ?>
                         </button>
                     </div>
@@ -1174,17 +2096,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <h4 class="debug-log-management-title"><?php esc_html_e( 'Log Management', 'opti-behavior' ); ?></h4>
 
                     <div class="debug-log-actions">
-                        <button type="button" id="opti-behavior-view-log-btn" class="btn-secondary">
-                            <span class="btn-icon">👁️</span>
+                        <button type="button" id="opti-behavior-view-log-btn" class="btn-save">
+                            <span class="btn-icon"><i data-lucide="eye"></i></span>
                             <?php esc_html_e( 'View Log', 'opti-behavior' ); ?>
                         </button>
-                        <a href="<?php echo esc_url(add_query_arg('opti_behavior_download_log', '1', admin_url('admin.php?page=opti-behavior-settings'))); ?>" class="btn-secondary">
-                            <span class="btn-icon">⬇️</span>
+                        <a href="<?php echo esc_url(add_query_arg('opti_behavior_download_log', '1', admin_url('admin.php?page=opti-behavior-settings'))); ?>" class="btn-save">
+                            <span class="btn-icon"><i data-lucide="download"></i></span>
                             <?php esc_html_e( 'Download Log', 'opti-behavior' ); ?>
                         </a>
                         <form method="post" class="optibehavior-inline-form-block optibehavior-delete-form" data-confirm="<?php echo esc_attr__('Are you sure you want to clear the debug log?', 'opti-behavior'); ?>">
                             <?php wp_nonce_field('opti_behavior_clear_log', 'opti_behavior_clear_log_nonce'); ?>
-                            <button type="submit" name="opti_behavior_clear_debug_log" class="btn-secondary">
+                            <button type="submit" name="opti_behavior_clear_debug_log" class="btn-save">
                                 <span class="btn-icon"><i data-lucide="trash-2"></i></span>
                                 <?php esc_html_e( 'Clear Log', 'opti-behavior' ); ?>
                             </button>
@@ -1256,6 +2178,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render file storage settings tab
          */
         private function render_file_storage_tab() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             $file_storage = $this->heatmap->get_file_storage();
             $archiver = $this->heatmap->get_data_archiver();
 
@@ -1283,14 +2206,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                     <div class="storage-stats-grid">
                         <div class="stat-card">
-                            <div class="stat-icon">💾</div>
+                            <div class="stat-icon"><i data-lucide="hard-drive"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo esc_html( size_format( $stats['total_size'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Total Storage Used', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-icon">📁</div>
+                            <div class="stat-icon"><i data-lucide="files"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo number_format($stats['file_count']); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Total Files', 'opti-behavior' ); ?></div>
@@ -1314,28 +2237,28 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                     <div class="storage-stats-grid">
                         <div class="stat-card">
-                            <div class="stat-icon">🗄️</div>
+                            <div class="stat-icon"><i data-lucide="database"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo number_format($archiver_stats['db_recordings']); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Database Recordings', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-icon">📂</div>
+                            <div class="stat-icon"><i data-lucide="folder-open"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo number_format($archiver_stats['file_recordings']); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'File-Based Recordings', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-icon">⏰</div>
+                            <div class="stat-icon"><i data-lucide="clock"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo esc_html( $archiver_stats['next_cleanup'] ? gmdate( 'M d, H:i', $archiver_stats['next_cleanup'] ) : __( 'Not scheduled', 'opti-behavior' ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Next Cleanup', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-icon">🔍</div>
+                            <div class="stat-icon"><i data-lucide="search"></i></div>
                             <div class="stat-content">
                                 <div class="stat-value"><?php echo esc_html( $archiver_stats['next_storage_check'] ? gmdate( 'M d, H:i', $archiver_stats['next_storage_check'] ) : __( 'Not scheduled', 'opti-behavior' ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Next Storage Check', 'opti-behavior' ); ?></div>
@@ -1357,7 +2280,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="settings-grid">
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Storage Type', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Storage Type', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['storage_mode']['title'], $tooltips['storage_mode']['content'], $tooltips['storage_mode']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'File storage recommended for high-traffic sites (30K+ visits/day)', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -1378,7 +2301,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Compression', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Compression', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['compression']['title'], $tooltips['compression']['content'], $tooltips['compression']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Enable gzip compression (saves 80-90% disk space)', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -1406,7 +2329,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="settings-grid">
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Retention Period', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Retention Period', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['retention_days']['title'], $tooltips['retention_days']['content'], $tooltips['retention_days']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Data older than this will be automatically deleted', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -1419,7 +2342,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Auto Cleanup', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Auto Cleanup', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['auto_cleanup']['title'], $tooltips['auto_cleanup']['content'], $tooltips['auto_cleanup']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Automatically delete old files daily', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -1447,7 +2370,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="settings-grid">
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Maximum Storage Size', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Maximum Storage Size', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['max_storage_mb']['title'], $tooltips['max_storage_mb']['content'], $tooltips['max_storage_mb']['simple'], '', array( 'position' => 'right' ) ); ?></span>
                                 <span class="label-description"><?php esc_html_e( 'Delete oldest files when this limit is exceeded', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
@@ -1638,6 +2561,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'automated_detection_enabled' => isset( $traffic_settings['automated_detection_enabled'] ) ? true : false,
                 'spam_detection_enabled'      => isset( $traffic_settings['spam_detection_enabled'] ) ? true : false,
                 'spam_duration_threshold'     => isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 3,
+                'spam_min_events_threshold'   => isset( $traffic_settings['spam_min_events_threshold'] ) ? intval( $traffic_settings['spam_min_events_threshold'] ) : 2,
                 'spam_bounce_threshold'       => isset( $traffic_settings['spam_bounce_threshold'] ) ? intval( $traffic_settings['spam_bounce_threshold'] ) : 100,
                 'custom_bot_patterns'         => array(),
             );
@@ -1648,6 +2572,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             }
             if ( $settings['spam_duration_threshold'] > 60 ) {
                 $settings['spam_duration_threshold'] = 60;
+            }
+            if ( $settings['spam_min_events_threshold'] < 1 ) {
+                $settings['spam_min_events_threshold'] = 1;
+            }
+            if ( $settings['spam_min_events_threshold'] > 100 ) {
+                $settings['spam_min_events_threshold'] = 100;
             }
             if ( $settings['spam_bounce_threshold'] < 0 ) {
                 $settings['spam_bounce_threshold'] = 0;
@@ -1673,8 +2603,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Clear traffic classification cache
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
             $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti_behavior_traffic_class_%'" );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
             $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti_behavior_traffic_class_%'" );
+
+            // Note: Spam recalculation is now handled via AJAX with progress bar
+            // The JavaScript will trigger batch recalculation after settings are saved
+            // This provides better UX for large datasets and prevents timeouts
 
             // Show success message
             add_settings_error(
@@ -1802,11 +2738,13 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render Traffic Classification category (moved from standalone tab)
          */
         private function render_traffic_classification_category() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             $settings = get_option( 'opti_behavior_traffic_settings', array(
                 'bot_detection_enabled'       => true,
                 'automated_detection_enabled' => true,
                 'spam_detection_enabled'      => true,
                 'spam_duration_threshold'     => 3,
+                'spam_min_events_threshold'   => 2,
                 'spam_bounce_threshold'       => 100,
                 'custom_bot_patterns'         => array(),
             ) );
@@ -1815,6 +2753,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $automated_enabled = isset( $settings['automated_detection_enabled'] ) ? (bool) $settings['automated_detection_enabled'] : true;
             $spam_enabled = isset( $settings['spam_detection_enabled'] ) ? (bool) $settings['spam_detection_enabled'] : true;
             $spam_duration = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 3;
+            $spam_min_events = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
             $spam_bounce = isset( $settings['spam_bounce_threshold'] ) ? intval( $settings['spam_bounce_threshold'] ) : 100;
             $custom_patterns = isset( $settings['custom_bot_patterns'] ) && is_array( $settings['custom_bot_patterns'] ) ? $settings['custom_bot_patterns'] : array();
             $custom_patterns_text = implode( "\n", $custom_patterns );
@@ -1824,9 +2763,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                 <p class="category-description"><?php esc_html_e( 'Configure how Opti-Behavior classifies different types of traffic.', 'opti-behavior' ); ?></p>
 
-                <table class="form-table">
+                <!-- Bot Detection Section -->
+                <h4 style="margin: 20px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
+                    <span class="dashicons dashicons-desktop" style="margin-right: 8px;"></span>
+                    <?php esc_html_e( 'Bot Traffic', 'opti-behavior' ); ?>
+                </h4>
+                <table class="form-table" style="margin-top: 0;">
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Bot Detection', 'opti-behavior' ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Bot Detection', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['bot_detection']['title'], $tooltips['bot_detection']['content'], $tooltips['bot_detection']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
                         <label>
                             <input type="checkbox" name="opti_behavior_traffic[bot_detection_enabled]" value="1" <?php checked( $bot_enabled ); ?> />
@@ -1837,7 +2781,22 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 </tr>
 
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Automated Traffic Detection', 'opti-behavior' ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Custom Bot Patterns', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['custom_bot_patterns']['title'], $tooltips['custom_bot_patterns']['content'], $tooltips['custom_bot_patterns']['simple'], $tooltips['custom_bot_patterns']['example'], array( 'position' => 'right' ) ); ?></th>
+                    <td>
+                        <textarea name="opti_behavior_traffic[custom_bot_patterns]" rows="5" cols="50" class="large-text code"><?php echo esc_textarea( $custom_patterns_text ); ?></textarea>
+                        <p class="description"><?php esc_html_e( 'Enter custom user agent patterns to detect as bots (one per line). Example: MyCustomBot', 'opti-behavior' ); ?></p>
+                    </td>
+                </tr>
+                </table>
+
+                <!-- Automated Traffic Section -->
+                <h4 style="margin: 30px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
+                    <span class="dashicons dashicons-admin-generic" style="margin-right: 8px;"></span>
+                    <?php esc_html_e( 'Automated Traffic', 'opti-behavior' ); ?>
+                </h4>
+                <table class="form-table" style="margin-top: 0;">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Automated Traffic Detection', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['automated_traffic']['title'], $tooltips['automated_traffic']['content'], $tooltips['automated_traffic']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
                         <label>
                             <input type="checkbox" name="opti_behavior_traffic[automated_detection_enabled]" value="1" <?php checked( $automated_enabled ); ?> />
@@ -1846,9 +2805,16 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <p class="description"><?php esc_html_e( 'Detect headless browsers, automation tools, and scripts (Selenium, Puppeteer, curl, etc.).', 'opti-behavior' ); ?></p>
                     </td>
                 </tr>
+                </table>
 
+                <!-- Spam Traffic Section -->
+                <h4 style="margin: 30px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
+                    <span class="dashicons dashicons-warning" style="margin-right: 8px;"></span>
+                    <?php esc_html_e( 'Spam Traffic', 'opti-behavior' ); ?>
+                </h4>
+                <table class="form-table" style="margin-top: 0;">
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Traffic Detection', 'opti-behavior' ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Spam Traffic Detection', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_detection_setting']['title'], $tooltips['spam_detection_setting']['content'], $tooltips['spam_detection_setting']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
                         <label>
                             <input type="checkbox" name="opti_behavior_traffic[spam_detection_enabled]" value="1" <?php checked( $spam_enabled ); ?> />
@@ -1859,7 +2825,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 </tr>
 
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Duration Threshold', 'opti-behavior' ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Spam Duration Threshold', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_duration']['title'], $tooltips['spam_duration']['content'], $tooltips['spam_duration']['simple'], $tooltips['spam_duration']['example'], array( 'position' => 'right' ) ); ?></th>
                     <td>
                         <input type="number" name="opti_behavior_traffic[spam_duration_threshold]" value="<?php echo esc_attr( $spam_duration ); ?>" min="1" max="60" step="1" class="small-text" />
                         <span><?php esc_html_e( 'seconds', 'opti-behavior' ); ?></span>
@@ -1868,25 +2834,65 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 </tr>
 
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Bounce Threshold', 'opti-behavior' ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Spam Minimum Events', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_events']['title'], $tooltips['spam_min_events']['content'], $tooltips['spam_min_events']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                    <td>
+                        <input type="number" name="opti_behavior_traffic[spam_min_events_threshold]" value="<?php echo esc_attr( $spam_min_events ); ?>" min="1" max="100" step="1" class="small-text" />
+                        <span><?php esc_html_e( 'events', 'opti-behavior' ); ?></span>
+                        <p class="description"><?php esc_html_e( 'Minimum user interactions (scroll, click) required. Sessions with fewer events may be classified as spam.', 'opti-behavior' ); ?></p>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Spam Bounce Threshold', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_bounce']['title'], $tooltips['spam_bounce']['content'], $tooltips['spam_bounce']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
                         <input type="number" name="opti_behavior_traffic[spam_bounce_threshold]" value="<?php echo esc_attr( $spam_bounce ); ?>" min="0" max="100" step="1" class="small-text" />
                         <span>%</span>
                         <p class="description"><?php esc_html_e( 'Bounce rate threshold for spam detection (100% = immediate exit).', 'opti-behavior' ); ?></p>
                     </td>
                 </tr>
-
-                <tr>
-                    <th scope="row"><?php esc_html_e( 'Custom Bot Patterns', 'opti-behavior' ); ?></th>
-                    <td>
-                        <textarea name="opti_behavior_traffic[custom_bot_patterns]" rows="5" cols="50" class="large-text code"><?php echo esc_textarea( $custom_patterns_text ); ?></textarea>
-                        <p class="description"><?php esc_html_e( 'Enter custom user agent patterns to detect as bots (one per line). Example: MyCustomBot', 'opti-behavior' ); ?></p>
-                    </td>
-                </tr>
             </table>
 
-            <?php submit_button( __( 'Save Traffic Settings', 'opti-behavior' ), 'primary', 'opti_behavior_traffic_settings_submit' ); ?>
+            <button type="submit" name="opti_behavior_traffic_settings_submit" class="btn-save">
+                <span class="btn-icon"><i data-lucide="save"></i></span>
+                <?php esc_html_e( 'Save Traffic Settings', 'opti-behavior' ); ?>
+            </button>
             </form>
+
+            <!-- Spam Recalculation Progress Bar -->
+            <div id="spam-recalc-container" style="display: none; margin-top: 20px; max-width: 600px;">
+                <div style="background: #f0f0f1; border-radius: 4px; padding: 16px; border: 1px solid #c3c4c7;">
+                    <div style="display: flex; align-items: center; margin-bottom: 12px;">
+                        <span class="dashicons dashicons-update spin" style="margin-right: 8px; color: #2271b1;"></span>
+                        <strong id="spam-recalc-title"><?php esc_html_e( 'Recalculating spam flags...', 'opti-behavior' ); ?></strong>
+                    </div>
+                    <div style="background: #fff; border-radius: 3px; height: 24px; overflow: hidden; border: 1px solid #c3c4c7;">
+                        <div id="spam-recalc-progress-bar" style="background: linear-gradient(90deg, #2271b1, #135e96); height: 100%; width: 0%; transition: width 0.3s ease; display: flex; align-items: center; justify-content: center;">
+                            <span id="spam-recalc-percent" style="color: #fff; font-weight: 600; font-size: 12px;">0%</span>
+                        </div>
+                    </div>
+                    <p id="spam-recalc-status" style="margin: 8px 0 0; color: #646970; font-size: 13px;">
+                        <?php esc_html_e( 'Processing sessions...', 'opti-behavior' ); ?>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Success Message Container -->
+            <div id="spam-recalc-success" style="display: none; margin-top: 20px; max-width: 600px;">
+                <div style="background: #d4edda; border: 1px solid #c3e6cb; border-radius: 4px; padding: 12px 16px; color: #155724;">
+                    <span class="dashicons dashicons-yes-alt" style="margin-right: 8px;"></span>
+                    <span id="spam-recalc-success-msg"><?php esc_html_e( 'Spam recalculation completed successfully!', 'opti-behavior' ); ?></span>
+                </div>
+            </div>
+
+            <style>
+                @keyframes spin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                .dashicons.spin {
+                    animation: spin 1s linear infinite;
+                }
+            </style>
             <?php
         }
 
@@ -1894,6 +2900,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * Render User Intent Rules category
          */
         private function render_user_intent_rules_category() {
+            $tooltips = opti_behavior_get_settings_tooltips();
             $intent_rules = get_option( 'opti_behavior_intent_rules', array(
                 'low_intent' => array(
                     'time_spent' => 10,
@@ -1919,121 +2926,989 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             <form method="post" action="" class="opti-behavior-category-form">
                 <?php wp_nonce_field( 'opti_behavior_intent_rules_submit', 'opti_behavior_intent_nonce' ); ?>
 
-                <p class="category-description"><?php esc_html_e( 'Define rules for classifying user intent levels based on engagement metrics. A visitor is classified as high/medium intent if they meet at least 2 out of 3 criteria below.', 'opti-behavior' ); ?></p>
+                <style>
+                    .intent-rules-card {
+                        background: #fff;
+                        border: 1px solid #e2e4e7;
+                        border-radius: 8px;
+                        padding: 24px;
+                        max-width: 800px;
+                        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                    }
+                    .intent-rules-header {
+                        display: flex;
+                        align-items: center;
+                        margin-bottom: 8px;
+                    }
+                    .intent-rules-header .dashicons {
+                        font-size: 24px;
+                        width: 24px;
+                        height: 24px;
+                        margin-right: 12px;
+                        color: #2271b1;
+                    }
+                    .intent-rules-header h3 {
+                        margin: 0;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: #1d2327;
+                    }
+                    .intent-rules-description {
+                        color: #646970;
+                        font-size: 13px;
+                        margin: 0 0 20px 36px;
+                        line-height: 1.5;
+                    }
+                    .intent-rules-table {
+                        width: 100%;
+                        border-collapse: separate;
+                        border-spacing: 0;
+                        border: 1px solid #e2e4e7;
+                        border-radius: 6px;
+                        overflow: hidden;
+                    }
+                    .intent-rules-table thead th {
+                        background: #f8f9fa;
+                        padding: 14px 16px;
+                        font-weight: 600;
+                        font-size: 13px;
+                        color: #1d2327;
+                        border-bottom: 1px solid #e2e4e7;
+                        text-align: center;
+                    }
+                    .intent-rules-table thead th:first-child {
+                        text-align: left;
+                        width: 220px;
+                    }
+                    .intent-rules-table tbody td {
+                        padding: 16px;
+                        border-bottom: 1px solid #f0f0f1;
+                        vertical-align: middle;
+                    }
+                    .intent-rules-table tbody tr:last-child td {
+                        border-bottom: none;
+                    }
+                    .intent-rules-table tbody tr:hover {
+                        background: #f8f9fa;
+                    }
+                    .intent-badge {
+                        display: inline-flex;
+                        align-items: center;
+                        padding: 4px 10px;
+                        border-radius: 12px;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+                    .intent-badge.low {
+                        background: #fce4e4;
+                        color: #9b2c2c;
+                    }
+                    .intent-badge.medium {
+                        background: #fef3cd;
+                        color: #856404;
+                    }
+                    .intent-badge.high {
+                        background: #d4edda;
+                        color: #155724;
+                    }
+                    .intent-badge .dashicons {
+                        font-size: 14px;
+                        width: 14px;
+                        height: 14px;
+                        margin-right: 4px;
+                    }
+                    .metric-cell {
+                        display: flex;
+                        align-items: center;
+                    }
+                    .metric-cell .dashicons {
+                        font-size: 18px;
+                        width: 18px;
+                        height: 18px;
+                        margin-right: 10px;
+                        color: #646970;
+                    }
+                    .metric-info {
+                        display: flex;
+                        flex-direction: column;
+                    }
+                    .metric-name {
+                        font-weight: 500;
+                        color: #1d2327;
+                        font-size: 13px;
+                    }
+                    .metric-unit {
+                        font-size: 11px;
+                        color: #898f96;
+                        margin-top: 2px;
+                    }
+                    .intent-input-wrapper {
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                    }
+                    .intent-input-wrapper input[type="number"] {
+                        width: 72px;
+                        padding: 8px 10px;
+                        border: 1px solid #dcdcde;
+                        border-radius: 4px;
+                        text-align: center;
+                        font-size: 14px;
+                        font-weight: 500;
+                        transition: border-color 0.2s, box-shadow 0.2s;
+                    }
+                    .intent-input-wrapper input[type="number"]:focus {
+                        border-color: #2271b1;
+                        box-shadow: 0 0 0 1px #2271b1;
+                        outline: none;
+                    }
+                    .intent-input-wrapper .input-suffix {
+                        margin-left: 6px;
+                        font-size: 12px;
+                        color: #898f96;
+                    }
+                    .intent-rules-footer {
+                        margin-top: 16px;
+                        padding: 12px 16px;
+                        background: #f0f6fc;
+                        border-radius: 6px;
+                        display: flex;
+                        align-items: flex-start;
+                    }
+                    .intent-rules-footer .dashicons {
+                        font-size: 16px;
+                        width: 16px;
+                        height: 16px;
+                        margin-right: 10px;
+                        color: #2271b1;
+                        flex-shrink: 0;
+                        margin-top: 2px;
+                    }
+                    .intent-rules-footer p {
+                        margin: 0;
+                        font-size: 12px;
+                        color: #50575e;
+                        line-height: 1.5;
+                    }
+                </style>
 
-                <!-- Low Intent Rules -->
-                <div class="intent-level-section">
-                    <h4 class="intent-level-title">
-                        <span class="intent-icon" style="color: #dc3545;"><i data-lucide="circle"></i></span>
-                        <?php esc_html_e( 'Low Intent', 'opti-behavior' ); ?>
-                    </h4>
-                    <table class="form-table">
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Time Spent (seconds)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[low_intent][time_spent]"
-                                       value="<?php echo esc_attr( isset( $low_intent['time_spent'] ) ? $low_intent['time_spent'] : 10 ); ?>"
-                                       min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for time spent consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[low_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $low_intent['clicks'] ) ? $low_intent['clicks'] : 0 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for clicks consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[low_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $low_intent['scroll_depth'] ) ? $low_intent['scroll_depth'] : 0 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth consideration. Values below this are counted toward low intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
+                <div class="intent-rules-card">
+                    <div class="intent-rules-header">
+                        <span class="dashicons dashicons-chart-bar"></span>
+                        <h3><?php esc_html_e( 'Engagement Thresholds', 'opti-behavior' ); ?></h3>
+                    </div>
+                    <p class="intent-rules-description">
+                        <?php esc_html_e( 'Configure the minimum thresholds for each engagement level. Visitors are classified based on meeting at least 2 of the 3 criteria below.', 'opti-behavior' ); ?>
+                    </p>
+
+                    <table class="intent-rules-table">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'Metric', 'opti-behavior' ); ?></th>
+                                <th>
+                                    <span class="intent-badge low">
+                                        <span class="dashicons dashicons-arrow-down-alt"></span>
+                                        <?php esc_html_e( 'Low', 'opti-behavior' ); ?>
+                                    </span>
+                                    <?php opti_behavior_tooltip_e( $tooltips['low_intent']['title'], $tooltips['low_intent']['content'], $tooltips['low_intent']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+                                </th>
+                                <th>
+                                    <span class="intent-badge medium">
+                                        <span class="dashicons dashicons-minus"></span>
+                                        <?php esc_html_e( 'Medium', 'opti-behavior' ); ?>
+                                    </span>
+                                    <?php opti_behavior_tooltip_e( $tooltips['medium_intent']['title'], $tooltips['medium_intent']['content'], $tooltips['medium_intent']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+                                </th>
+                                <th>
+                                    <span class="intent-badge high">
+                                        <span class="dashicons dashicons-arrow-up-alt"></span>
+                                        <?php esc_html_e( 'High', 'opti-behavior' ); ?>
+                                    </span>
+                                    <?php opti_behavior_tooltip_e( $tooltips['high_intent']['title'], $tooltips['high_intent']['content'], $tooltips['high_intent']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <div class="metric-cell">
+                                        <span class="dashicons dashicons-clock"></span>
+                                        <div class="metric-info">
+                                            <span class="metric-name"><?php esc_html_e( 'Time on Page', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['time_spent']['title'], $tooltips['time_spent']['content'], $tooltips['time_spent']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                            <span class="metric-unit"><?php esc_html_e( 'Duration in seconds', 'opti-behavior' ); ?></span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[low_intent][time_spent]"
+                                               value="<?php echo esc_attr( isset( $low_intent['time_spent'] ) ? $low_intent['time_spent'] : 10 ); ?>"
+                                               min="0" max="3600" step="1" />
+                                        <span class="input-suffix"><?php esc_html_e( 'sec', 'opti-behavior' ); ?></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[medium_intent][time_spent]"
+                                               value="<?php echo esc_attr( isset( $medium_intent['time_spent'] ) ? $medium_intent['time_spent'] : 30 ); ?>"
+                                               min="0" max="3600" step="1" />
+                                        <span class="input-suffix"><?php esc_html_e( 'sec', 'opti-behavior' ); ?></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[high_intent][time_spent]"
+                                               value="<?php echo esc_attr( isset( $high_intent['time_spent'] ) ? $high_intent['time_spent'] : 45 ); ?>"
+                                               min="0" max="3600" step="1" />
+                                        <span class="input-suffix"><?php esc_html_e( 'sec', 'opti-behavior' ); ?></span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <div class="metric-cell">
+                                        <span class="dashicons dashicons-image-rotate-left"></span>
+                                        <div class="metric-info">
+                                            <span class="metric-name"><?php esc_html_e( 'Click Interactions', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['clicks_threshold']['title'], $tooltips['clicks_threshold']['content'], $tooltips['clicks_threshold']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                            <span class="metric-unit"><?php esc_html_e( 'Number of clicks', 'opti-behavior' ); ?></span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[low_intent][clicks]"
+                                               value="<?php echo esc_attr( isset( $low_intent['clicks'] ) ? $low_intent['clicks'] : 0 ); ?>"
+                                               min="0" max="100" step="1" />
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[medium_intent][clicks]"
+                                               value="<?php echo esc_attr( isset( $medium_intent['clicks'] ) ? $medium_intent['clicks'] : 1 ); ?>"
+                                               min="0" max="100" step="1" />
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[high_intent][clicks]"
+                                               value="<?php echo esc_attr( isset( $high_intent['clicks'] ) ? $high_intent['clicks'] : 2 ); ?>"
+                                               min="0" max="100" step="1" />
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <div class="metric-cell">
+                                        <span class="dashicons dashicons-sort"></span>
+                                        <div class="metric-info">
+                                            <span class="metric-name"><?php esc_html_e( 'Scroll Depth', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['scroll_depth_threshold']['title'], $tooltips['scroll_depth_threshold']['content'], $tooltips['scroll_depth_threshold']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                            <span class="metric-unit"><?php esc_html_e( 'Percentage of page', 'opti-behavior' ); ?></span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[low_intent][scroll_depth]"
+                                               value="<?php echo esc_attr( isset( $low_intent['scroll_depth'] ) ? $low_intent['scroll_depth'] : 0 ); ?>"
+                                               min="0" max="100" step="1" />
+                                        <span class="input-suffix">%</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[medium_intent][scroll_depth]"
+                                               value="<?php echo esc_attr( isset( $medium_intent['scroll_depth'] ) ? $medium_intent['scroll_depth'] : 15 ); ?>"
+                                               min="0" max="100" step="1" />
+                                        <span class="input-suffix">%</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="intent-input-wrapper">
+                                        <input type="number" name="opti_behavior_intent[high_intent][scroll_depth]"
+                                               value="<?php echo esc_attr( isset( $high_intent['scroll_depth'] ) ? $high_intent['scroll_depth'] : 50 ); ?>"
+                                               min="0" max="100" step="1" />
+                                        <span class="input-suffix">%</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
                     </table>
+
+                    <div class="intent-rules-footer">
+                        <span class="dashicons dashicons-info-outline"></span>
+                        <p><?php esc_html_e( 'Classification Logic: A visitor must meet at least 2 out of 3 thresholds to be assigned to an intent level. Higher intent levels take priority when multiple levels match.', 'opti-behavior' ); ?></p>
+                    </div>
                 </div>
 
-                <!-- Medium Intent Rules -->
-                <div class="intent-level-section">
-                    <h4 class="intent-level-title">
-                        <span class="intent-icon" style="color: #ffc107;"><i data-lucide="circle"></i></span>
-                        <?php esc_html_e( 'Medium Intent', 'opti-behavior' ); ?>
-                    </h4>
-                    <table class="form-table">
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Time Spent (seconds)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[medium_intent][time_spent]"
-                                       value="<?php echo esc_attr( isset( $medium_intent['time_spent'] ) ? $medium_intent['time_spent'] : 30 ); ?>"
-                                       min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for time spent. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[medium_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $medium_intent['clicks'] ) ? $medium_intent['clicks'] : 1 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for clicks. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[medium_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $medium_intent['scroll_depth'] ) ? $medium_intent['scroll_depth'] : 15 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth. Meeting 2 out of 3 medium thresholds = medium intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-
-                <!-- High Intent Rules -->
-                <div class="intent-level-section">
-                    <h4 class="intent-level-title">
-                        <span class="intent-icon" style="color: #28a745;"><i data-lucide="circle"></i></span>
-                        <?php esc_html_e( 'High Intent', 'opti-behavior' ); ?>
-                    </h4>
-                    <table class="form-table">
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Time Spent (seconds)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[high_intent][time_spent]"
-                                       value="<?php echo esc_attr( isset( $high_intent['time_spent'] ) ? $high_intent['time_spent'] : 45 ); ?>"
-                                       min="0" max="3600" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for time spent. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Number of Clicks', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[high_intent][clicks]"
-                                       value="<?php echo esc_attr( isset( $high_intent['clicks'] ) ? $high_intent['clicks'] : 2 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for clicks. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><?php esc_html_e( 'Scroll Depth (%)', 'opti-behavior' ); ?></th>
-                            <td>
-                                <input type="number" name="opti_behavior_intent[high_intent][scroll_depth]"
-                                       value="<?php echo esc_attr( isset( $high_intent['scroll_depth'] ) ? $high_intent['scroll_depth'] : 50 ); ?>"
-                                       min="0" max="100" step="1" class="small-text" />
-                                <p class="description"><?php esc_html_e( 'Threshold for scroll depth. Meeting 2 out of 3 high thresholds = high intent.', 'opti-behavior' ); ?></p>
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-
-                <?php submit_button( esc_html__( 'Save User Intent Rules', 'opti-behavior' ), 'primary', 'opti_behavior_intent_rules_submit' ); ?>
+                <button type="submit" name="opti_behavior_intent_rules_submit" class="btn-save">
+                    <span class="btn-icon"><i data-lucide="save"></i></span>
+                    <?php esc_html_e( 'Save User Intent Rules', 'opti-behavior' ); ?>
+                </button>
             </form>
+            <?php
+        }
+
+        /**
+         * Recalculate spam flags for all existing sessions based on current settings.
+         *
+         * This function updates the traffic_type and spam_reason columns for all sessions
+         * based on the spam detection criteria: duration, events, and bounce rate.
+         *
+         * @since 1.0.8.28
+         * @param array $settings Traffic settings with spam thresholds.
+         */
+        private function recalculate_session_spam_flags( $settings ) {
+            global $wpdb;
+
+            $spam_duration_threshold = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 30;
+            $spam_min_events_threshold = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
+            $spam_bounce_threshold = isset( $settings['spam_bounce_threshold'] ) ? intval( $settings['spam_bounce_threshold'] ) : 100;
+
+            $sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+            $events_table = $wpdb->prefix . 'optibehavior_events';
+
+            // First, reset all sessions to 'human' traffic type (except bots)
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+            $wpdb->query(
+                "UPDATE {$sessions_table} SET traffic_type = 'human', spam_reason = NULL WHERE traffic_type = 'spam' OR traffic_type IS NULL"
+            );
+
+            // Now mark sessions as spam based on ALL THREE criteria being met:
+            // 1. Duration <= threshold (using duration column or calculated from start/end time)
+            // 2. Event count < minimum events threshold
+            // 3. is_bounce = 1 (bounced)
+            //
+            // A session is spam if: short_duration AND low_events AND bounced
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+            $wpdb->query( $wpdb->prepare(
+                "UPDATE {$sessions_table} s
+                 LEFT JOIN (
+                     SELECT session_id, COUNT(*) as event_count
+                     FROM {$events_table}
+                     GROUP BY session_id
+                 ) e ON s.id = e.session_id
+                 SET s.traffic_type = 'spam',
+                     s.spam_reason = 'short_duration,low_events,high_bounce'
+                 WHERE (
+                     CASE
+                         WHEN s.duration > 0 THEN s.duration
+                         ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                     END
+                 ) <= %d
+                 AND COALESCE(e.event_count, 0) < %d
+                 AND s.is_bounce = 1
+                 AND (s.traffic_type IS NULL OR s.traffic_type = 'human')",
+                $spam_duration_threshold,
+                $spam_min_events_threshold
+            ) );
+
+            // Clear all related caches
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
+            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_optibehavior_top_users_%'" );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
+            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_optibehavior_top_users_%'" );
+        }
+
+        /**
+         * Render Scheduled Reports Tab
+         *
+         * @since 1.1.0
+         */
+        private function render_scheduled_reports_tab() {
+            $tooltips = opti_behavior_get_settings_tooltips();
+            // Get the scheduler instance
+            $core = Opti_Behavior_Heatmap_Core::get_instance();
+            $scheduler = new Opti_Behavior_Report_Scheduler( $core );
+            $generator = new Opti_Behavior_Report_Generator( $core );
+
+            // Get schedules and stats
+            $schedules = $scheduler->get_schedules();
+            $stats = $scheduler->get_stats();
+            $logs = $scheduler->get_logs( 0, array( 'limit' => 10 ) );
+
+            // Get available sections for the form
+            $available_sections = $generator->get_available_sections();
+            $is_pro = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+
+            // Get frequency and period options
+            $frequency_options = Opti_Behavior_Report_Scheduler::get_frequency_options();
+            $period_options = Opti_Behavior_Report_Scheduler::get_period_options();
+            $day_of_week_options = Opti_Behavior_Report_Scheduler::get_day_of_week_options();
+
+            // Get current options
+            $options = $core->get_options();
+            $from_name = isset( $options['reports_from_name'] ) ? $options['reports_from_name'] : get_bloginfo( 'name' );
+            $from_email = isset( $options['reports_from_email'] ) ? $options['reports_from_email'] : '';
+            ?>
+            <div class="settings-section">
+                <div class="section-header">
+                    <h3 class="section-title">
+                        <span class="section-icon"><i data-lucide="calendar-clock"></i></span>
+                        <?php esc_html_e( 'Scheduled Reports', 'opti-behavior' ); ?>
+                        <?php opti_behavior_tooltip_e( $tooltips['scheduled_reports']['title'], $tooltips['scheduled_reports']['content'], $tooltips['scheduled_reports']['simple'], '', array( 'position' => 'right' ) ); ?>
+                    </h3>
+                    <p class="section-description">
+                        <?php esc_html_e( 'Automatically send analytics reports to your team on a regular schedule.', 'opti-behavior' ); ?>
+                    </p>
+                </div>
+
+                <!-- Stats Overview -->
+                <div class="opti-behavior-reports-stats" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px;">
+                    <div class="stat-card" style="background: #f9fafb; border-radius: 8px; padding: 16px; text-align: center;">
+                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #18181b;"><?php echo esc_html( $stats['total'] ); ?></div>
+                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Total Schedules', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="stat-card" style="background: #f0fdf4; border-radius: 8px; padding: 16px; text-align: center;">
+                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #16a34a;"><?php echo esc_html( $stats['enabled'] ); ?></div>
+                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Active', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="stat-card" style="background: #fef3c7; border-radius: 8px; padding: 16px; text-align: center;">
+                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #d97706;"><?php echo esc_html( $stats['disabled'] ); ?></div>
+                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Paused', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="stat-card" style="background: #f9fafb; border-radius: 8px; padding: 16px; text-align: center;">
+                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #18181b;"><?php echo esc_html( $stats['success_rate'] ); ?>%</div>
+                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Success Rate', 'opti-behavior' ); ?></div>
+                    </div>
+                </div>
+
+                <!-- Email Settings -->
+                <div class="opti-behavior-email-settings" style="background: #f9fafb; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+                    <h4 style="margin: 0 0 16px; font-size: 14px; font-weight: 600; color: #18181b;">
+                        <i data-lucide="mail" style="width: 16px; height: 16px; vertical-align: middle; margin-right: 8px;"></i>
+                        <?php esc_html_e( 'Email Settings', 'opti-behavior' ); ?>
+                    </h4>
+                    <form method="post" action="" id="email-settings-form" class="opti-behavior-email-settings-form">
+                        <?php wp_nonce_field( 'opti_behavior_report_email_settings', 'opti_behavior_report_email_nonce' ); ?>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                            <div class="form-group">
+                                <label for="reports_from_name" style="display: block; margin-bottom: 4px; font-size: 13px; color: #52525b;">
+                                    <?php esc_html_e( 'From Name', 'opti-behavior' ); ?>
+                                </label>
+                                <input type="text" id="reports_from_name" name="reports_from_name"
+                                       value="<?php echo esc_attr( $from_name ); ?>"
+                                       class="regular-text" style="width: 100%;"
+                                       placeholder="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="reports_from_email" style="display: block; margin-bottom: 4px; font-size: 13px; color: #52525b;">
+                                    <?php esc_html_e( 'From Email', 'opti-behavior' ); ?>
+                                </label>
+                                <input type="email" id="reports_from_email" name="reports_from_email"
+                                       value="<?php echo esc_attr( $from_email ); ?>"
+                                       class="regular-text" style="width: 100%;"
+                                       placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>">
+                                <p class="description" style="margin-top: 4px; font-size: 11px; color: #a1a1aa;">
+                                    <?php esc_html_e( 'Leave blank to use admin email', 'opti-behavior' ); ?>
+                                </p>
+                            </div>
+                        </div>
+                        <button type="submit" name="opti_behavior_save_report_email_settings" class="btn-save" style="margin-top: 12px;">
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
+                            <?php esc_html_e( 'Save Email Settings', 'opti-behavior' ); ?>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Schedules List -->
+                <div class="opti-behavior-schedules-section">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                        <h4 style="margin: 0; font-size: 14px; font-weight: 600; color: #18181b;">
+                            <i data-lucide="list" style="width: 16px; height: 16px; vertical-align: middle; margin-right: 8px;"></i>
+                            <?php esc_html_e( 'Report Schedules', 'opti-behavior' ); ?>
+                        </h4>
+                        <button type="button" id="opti-behavior-add-schedule" class="btn-save">
+                            <span class="btn-icon"><i data-lucide="plus"></i></span>
+                            <?php esc_html_e( 'New Schedule', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+
+                    <?php if ( empty( $schedules ) ) : ?>
+                        <div class="opti-behavior-empty-state" style="background: #f9fafb; border: 2px dashed #e4e4e7; border-radius: 8px; padding: 40px; text-align: center;">
+                            <div style="font-size: 48px; margin-bottom: 16px;">📊</div>
+                            <h4 style="margin: 0 0 8px; font-size: 16px; color: #18181b;"><?php esc_html_e( 'No scheduled reports yet', 'opti-behavior' ); ?></h4>
+                            <p style="margin: 0 0 16px; color: #71717a; font-size: 14px;">
+                                <?php esc_html_e( 'Create your first scheduled report to automatically receive analytics in your inbox.', 'opti-behavior' ); ?>
+                            </p>
+                            <button type="button" class="btn-save opti-behavior-add-schedule-btn">
+                                <span class="btn-icon"><i data-lucide="plus"></i></span>
+                                <?php esc_html_e( 'Create First Schedule', 'opti-behavior' ); ?>
+                            </button>
+                        </div>
+                    <?php else : ?>
+                        <div class="opti-behavior-schedules-list" style="border: 1px solid #e4e4e7; border-radius: 8px; overflow: hidden;">
+                            <?php foreach ( $schedules as $index => $schedule ) :
+                                $next_send = $schedule['next_send_at'] ? human_time_diff( strtotime( $schedule['next_send_at'] ) ) : '—';
+                                $last_sent = $schedule['last_sent_at'] ? human_time_diff( strtotime( $schedule['last_sent_at'] ) ) . ' ' . __( 'ago', 'opti-behavior' ) : __( 'Never', 'opti-behavior' );
+                                $recipients = is_array( $schedule['recipients'] ) ? $schedule['recipients'] : array();
+                            ?>
+                                <div class="schedule-item" style="display: flex; align-items: center; padding: 16px; <?php echo $index > 0 ? 'border-top: 1px solid #e4e4e7;' : ''; ?> <?php echo ! $schedule['enabled'] ? 'opacity: 0.6;' : ''; ?>">
+                                    <div class="schedule-toggle" style="margin-right: 16px;">
+                                        <label class="opti-behavior-toggle" style="position: relative; display: inline-block; width: 44px; height: 24px;">
+                                            <input type="checkbox" class="schedule-enabled-toggle" data-schedule-id="<?php echo esc_attr( $schedule['id'] ); ?>"
+                                                   <?php checked( $schedule['enabled'], 1 ); ?>
+                                                   style="opacity: 0; width: 0; height: 0;">
+                                            <span class="toggle-slider" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: <?php echo $schedule['enabled'] ? '#4f46e5' : '#ccc'; ?>; transition: .4s; border-radius: 24px;">
+                                                <span style="position: absolute; content: ''; height: 18px; width: 18px; left: <?php echo $schedule['enabled'] ? '23px' : '3px'; ?>; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%;"></span>
+                                            </span>
+                                        </label>
+                                    </div>
+                                    <div class="schedule-info" style="flex: 1;">
+                                        <div class="schedule-name" style="font-weight: 600; color: #18181b; margin-bottom: 4px;">
+                                            <?php echo esc_html( $schedule['name'] ); ?>
+                                        </div>
+                                        <div class="schedule-meta" style="font-size: 12px; color: #71717a;">
+                                            <?php
+                                            $freq_label = $frequency_options[ $schedule['frequency'] ] ?? $schedule['frequency'];
+                                            $period_label = $period_options[ $schedule['report_period'] ] ?? $schedule['report_period'];
+
+                                            if ( 'weekly' === $schedule['frequency'] ) {
+                                                $day_label = $day_of_week_options[ $schedule['day_of_week'] ] ?? '';
+                                                /* translators: %1$s: day of week, %2$s: time */
+                                                echo esc_html( sprintf( __( 'Every %1$s at %2$s', 'opti-behavior' ), $day_label, date_i18n( 'g:i A', strtotime( $schedule['send_time'] ) ) ) );
+                                            } elseif ( 'monthly' === $schedule['frequency'] ) {
+                                                /* translators: %1$s: day of month, %2$s: time */
+                                                echo esc_html( sprintf( __( '%1$s of month at %2$s', 'opti-behavior' ), ordinal( $schedule['day_of_month'] ), date_i18n( 'g:i A', strtotime( $schedule['send_time'] ) ) ) );
+                                            } else {
+                                                /* translators: %s: time of day */
+                                                echo esc_html( sprintf( __( 'Daily at %s', 'opti-behavior' ), date_i18n( 'g:i A', strtotime( $schedule['send_time'] ) ) ) );
+                                            }
+                                            ?>
+                                            &bull; <?php echo esc_html( $period_label ); ?>
+                                            &bull; <?php echo esc_html( count( $recipients ) ); ?> <?php echo esc_html( _n( 'recipient', 'recipients', count( $recipients ), 'opti-behavior' ) ); ?>
+                                        </div>
+                                    </div>
+                                    <div class="schedule-status" style="text-align: right; margin-right: 16px;">
+                                        <div style="font-size: 12px; color: #71717a;">
+                                            <?php esc_html_e( 'Next:', 'opti-behavior' ); ?>
+                                            <span style="color: #18181b; font-weight: 500;"><?php echo esc_html( $schedule['enabled'] ? $next_send : '—' ); ?></span>
+                                        </div>
+                                        <div style="font-size: 11px; color: #a1a1aa;">
+                                            <?php esc_html_e( 'Last sent:', 'opti-behavior' ); ?> <?php echo esc_html( $last_sent ); ?>
+                                        </div>
+                                    </div>
+                                    <div class="schedule-actions" style="display: flex; gap: 8px;">
+                                        <button type="button" class="button button-small schedule-edit-btn" data-schedule-id="<?php echo esc_attr( $schedule['id'] ); ?>"
+                                                title="<?php esc_attr_e( 'Edit', 'opti-behavior' ); ?>">
+                                            <i data-lucide="pencil" style="width: 14px; height: 14px;"></i>
+                                        </button>
+                                        <button type="button" class="button button-small schedule-test-btn" data-schedule-id="<?php echo esc_attr( $schedule['id'] ); ?>"
+                                                title="<?php esc_attr_e( 'Send Test', 'opti-behavior' ); ?>">
+                                            <i data-lucide="send" style="width: 14px; height: 14px;"></i>
+                                        </button>
+                                        <button type="button" class="button button-small schedule-delete-btn" data-schedule-id="<?php echo esc_attr( $schedule['id'] ); ?>"
+                                                title="<?php esc_attr_e( 'Delete', 'opti-behavior' ); ?>" style="color: #dc2626;">
+                                            <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+
+                <!-- Report History -->
+                <?php if ( ! empty( $logs ) ) : ?>
+                <div class="opti-behavior-report-logs" style="margin-top: 32px;">
+                    <h4 style="margin: 0 0 16px; font-size: 14px; font-weight: 600; color: #18181b;">
+                        <i data-lucide="history" style="width: 16px; height: 16px; vertical-align: middle; margin-right: 8px;"></i>
+                        <?php esc_html_e( 'Recent Report History', 'opti-behavior' ); ?>
+                    </h4>
+                    <div style="border: 1px solid #e4e4e7; border-radius: 8px; overflow: hidden;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                            <thead>
+                                <tr style="background: #f9fafb;">
+                                    <th style="padding: 12px; text-align: left; font-weight: 500; color: #52525b;"><?php esc_html_e( 'Report', 'opti-behavior' ); ?></th>
+                                    <th style="padding: 12px; text-align: left; font-weight: 500; color: #52525b;"><?php esc_html_e( 'Sent', 'opti-behavior' ); ?></th>
+                                    <th style="padding: 12px; text-align: center; font-weight: 500; color: #52525b;"><?php esc_html_e( 'Status', 'opti-behavior' ); ?></th>
+                                    <th style="padding: 12px; text-align: right; font-weight: 500; color: #52525b;"><?php esc_html_e( 'Recipients', 'opti-behavior' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ( $logs as $log ) :
+                                    $status_color = 'success' === $log['status'] ? '#16a34a' : ( 'failed' === $log['status'] ? '#dc2626' : '#d97706' );
+                                    $status_bg = 'success' === $log['status'] ? '#f0fdf4' : ( 'failed' === $log['status'] ? '#fef2f2' : '#fef3c7' );
+                                ?>
+                                    <tr style="border-top: 1px solid #e4e4e7;">
+                                        <td style="padding: 12px; color: #18181b;"><?php echo esc_html( $log['schedule_name'] ?? __( 'Deleted Schedule', 'opti-behavior' ) ); ?></td>
+                                        <td style="padding: 12px; color: #71717a;">
+                                            <?php echo esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $log['sent_at'] ) ) ); ?>
+                                        </td>
+                                        <td style="padding: 12px; text-align: center;">
+                                            <span style="display: inline-block; padding: 2px 8px; background: <?php echo esc_attr( $status_bg ); ?>; color: <?php echo esc_attr( $status_color ); ?>; border-radius: 4px; font-size: 11px; font-weight: 500; text-transform: uppercase;">
+                                                <?php echo esc_html( $log['status'] ); ?>
+                                            </span>
+                                        </td>
+                                        <td style="padding: 12px; text-align: right; color: #71717a;">
+                                            <?php echo esc_html( $log['recipients_success'] ); ?>/<?php echo esc_html( $log['recipients_count'] ); ?>
+                                        </td>
+                                    </tr>
+                                    <?php if ( ! empty( $log['error_message'] ) ) : ?>
+                                    <tr style="background: #fef2f2;">
+                                        <td colspan="4" style="padding: 8px 12px; font-size: 12px; color: #dc2626;">
+                                            <i data-lucide="alert-circle" style="width: 12px; height: 12px; vertical-align: middle; margin-right: 4px;"></i>
+                                            <?php echo esc_html( $log['error_message'] ); ?>
+                                        </td>
+                                    </tr>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <!-- Schedule Form Modal -->
+            <div id="opti-behavior-schedule-modal" class="opti-behavior-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 100000; align-items: center; justify-content: center;">
+                <div class="modal-content" style="background: white; border-radius: 12px; width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
+                    <div class="modal-header" style="padding: 20px 24px; border-bottom: 1px solid #e4e4e7; display: flex; justify-content: space-between; align-items: center;">
+                        <h3 id="modal-title" style="margin: 0; font-size: 18px; font-weight: 600; color: #18181b;">
+                            <?php esc_html_e( 'New Report Schedule', 'opti-behavior' ); ?>
+                        </h3>
+                        <button type="button" id="close-schedule-modal" style="background: none; border: none; cursor: pointer; padding: 4px;">
+                            <i data-lucide="x" style="width: 20px; height: 20px; color: #71717a;"></i>
+                        </button>
+                    </div>
+                    <form id="schedule-form" class="modal-body" style="padding: 24px;">
+                        <input type="hidden" id="schedule-id" name="schedule_id" value="">
+                        <?php wp_nonce_field( 'opti_behavior_schedule_action', 'schedule_nonce' ); ?>
+
+                        <!-- Report Name -->
+                        <div class="form-group" style="margin-bottom: 20px;">
+                            <label for="schedule-name" style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: #18181b;">
+                                <?php esc_html_e( 'Report Name', 'opti-behavior' ); ?>
+                            </label>
+                            <input type="text" id="schedule-name" name="name" required
+                                   style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;"
+                                   placeholder="<?php esc_attr_e( 'e.g., Weekly Performance Report', 'opti-behavior' ); ?>">
+                        </div>
+
+                        <!-- Schedule Section -->
+                        <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
+                            <h4 style="margin: 0 0 16px; font-size: 13px; font-weight: 600; color: #52525b; text-transform: uppercase; letter-spacing: 0.5px;">
+                                <?php esc_html_e( 'Schedule', 'opti-behavior' ); ?>
+                            </h4>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                                <div class="form-group">
+                                    <label for="schedule-frequency" style="display: block; margin-bottom: 6px; font-size: 13px; color: #52525b;">
+                                        <?php esc_html_e( 'Frequency', 'opti-behavior' ); ?>
+                                    </label>
+                                    <select id="schedule-frequency" name="frequency" style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;">
+                                        <?php foreach ( $frequency_options as $value => $label ) : ?>
+                                            <option value="<?php echo esc_attr( $value ); ?>"><?php echo esc_html( $label ); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="day-of-week-group">
+                                    <label for="schedule-day-of-week" style="display: block; margin-bottom: 6px; font-size: 13px; color: #52525b;">
+                                        <?php esc_html_e( 'Day', 'opti-behavior' ); ?>
+                                    </label>
+                                    <select id="schedule-day-of-week" name="day_of_week" style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;">
+                                        <?php foreach ( $day_of_week_options as $value => $label ) : ?>
+                                            <option value="<?php echo esc_attr( $value ); ?>" <?php selected( $value, 1 ); ?>><?php echo esc_html( $label ); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="day-of-month-group" style="display: none;">
+                                    <label for="schedule-day-of-month" style="display: block; margin-bottom: 6px; font-size: 13px; color: #52525b;">
+                                        <?php esc_html_e( 'Day of Month', 'opti-behavior' ); ?>
+                                    </label>
+                                    <select id="schedule-day-of-month" name="day_of_month" style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;">
+                                        <?php for ( $i = 1; $i <= 28; $i++ ) : ?>
+                                            <option value="<?php echo esc_attr( $i ); ?>"><?php echo esc_html( $i ); ?></option>
+                                        <?php endfor; ?>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="schedule-time" style="display: block; margin-bottom: 6px; font-size: 13px; color: #52525b;">
+                                        <?php esc_html_e( 'Time', 'opti-behavior' ); ?>
+                                    </label>
+                                    <input type="time" id="schedule-time" name="send_time" value="09:00"
+                                           style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Report Period -->
+                        <div class="form-group" style="margin-bottom: 20px;">
+                            <label for="schedule-period" style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: #18181b;">
+                                <?php esc_html_e( 'Report Period', 'opti-behavior' ); ?>
+                            </label>
+                            <select id="schedule-period" name="report_period" style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px;">
+                                <?php foreach ( $period_options as $value => $label ) : ?>
+                                    <option value="<?php echo esc_attr( $value ); ?>" <?php selected( $value, 'last7days' ); ?>><?php echo esc_html( $label ); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <!-- Content Sections -->
+                        <div style="margin-bottom: 20px;">
+                            <h4 style="margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #52525b; text-transform: uppercase; letter-spacing: 0.5px;">
+                                <?php esc_html_e( 'Report Content', 'opti-behavior' ); ?>
+                            </h4>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                <?php foreach ( $available_sections as $key => $section ) :
+                                    $disabled = $section['pro'] && ! $is_pro;
+                                ?>
+                                    <label style="display: flex; align-items: center; padding: 10px 12px; background: <?php echo $disabled ? '#f4f4f5' : '#f9fafb'; ?>; border-radius: 6px; cursor: <?php echo $disabled ? 'not-allowed' : 'pointer'; ?>; <?php echo $disabled ? 'opacity: 0.6;' : ''; ?>">
+                                        <input type="checkbox" name="include_<?php echo esc_attr( $key ); ?>" value="1"
+                                               <?php checked( $section['default'], true ); ?>
+                                               <?php disabled( $disabled, true ); ?>
+                                               style="margin-right: 10px;">
+                                        <span style="font-size: 13px; color: #18181b;">
+                                            <?php echo esc_html( $section['label'] ); ?>
+                                            <?php if ( $section['pro'] ) : ?>
+                                                <span style="display: inline-block; padding: 1px 6px; background: #eef2ff; color: #4f46e5; border-radius: 4px; font-size: 10px; font-weight: 600; margin-left: 4px;">PRO</span>
+                                            <?php endif; ?>
+                                        </span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <!-- Recipients -->
+                        <div class="form-group" style="margin-bottom: 20px;">
+                            <label for="schedule-recipients" style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: #18181b;">
+                                <?php esc_html_e( 'Recipients', 'opti-behavior' ); ?>
+                            </label>
+                            <textarea id="schedule-recipients" name="recipients" rows="3" required
+                                      style="width: 100%; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px; resize: vertical;"
+                                      placeholder="<?php esc_attr_e( 'Enter email addresses, one per line', 'opti-behavior' ); ?>"><?php echo esc_textarea( get_option( 'admin_email' ) ); ?></textarea>
+                            <p style="margin-top: 6px; font-size: 11px; color: #a1a1aa;">
+                                <?php esc_html_e( 'Enter one email address per line', 'opti-behavior' ); ?>
+                            </p>
+                        </div>
+                    </form>
+                    <div class="modal-footer" style="padding: 16px 24px; border-top: 1px solid #e4e4e7; display: flex; justify-content: flex-end; gap: 12px; background: #f9fafb;">
+                        <button type="button" id="cancel-schedule" class="button button-secondary">
+                            <?php esc_html_e( 'Cancel', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="test-schedule" class="button button-secondary">
+                            <i data-lucide="send" style="width: 14px; height: 14px; vertical-align: middle; margin-right: 4px;"></i>
+                            <?php esc_html_e( 'Send Test', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="save-schedule" class="button button-primary">
+                            <?php esc_html_e( 'Save Schedule', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Test Email Result Modal -->
+            <div id="opti-behavior-test-result-modal" class="opti-behavior-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 100000; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+                <div style="background: white; border-radius: 16px; width: 100%; max-width: 440px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); animation: modalSlideIn 0.3s ease-out;">
+                    <div style="padding: 24px 24px 0; text-align: left;">
+                        <h3 id="test-result-title" style="margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #18181b;"></h3>
+                        <p id="test-result-message" style="margin: 0; font-size: 14px; color: #52525b;"></p>
+                    </div>
+                    <div style="padding: 16px 24px 20px; display: flex; justify-content: flex-end;">
+                        <button type="button" id="test-result-ok" style="padding: 8px 28px; border-radius: 20px; border: 2px solid #78716c; background: transparent; color: #44403c; font-size: 14px; font-weight: 600; cursor: pointer;">
+                            <?php esc_html_e( 'OK', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <script>
+            jQuery(document).ready(function($) {
+                // Test result modal helpers
+                function showTestResultModal(title, message, isSuccess) {
+                    $('#test-result-title').text(title);
+                    var $msg = $('#test-result-message');
+                    $msg.text(message);
+                    $msg.css('color', isSuccess ? '#16a34a' : '#dc2626');
+                    $('#opti-behavior-test-result-modal').css('display', 'flex');
+                }
+                $('#test-result-ok, #opti-behavior-test-result-modal').on('click', function(e) {
+                    if (e.target === this || $(this).is('#test-result-ok')) {
+                        $('#opti-behavior-test-result-modal').fadeOut(200);
+                    }
+                });
+
+                // Modal open/close
+                $('#opti-behavior-add-schedule, .opti-behavior-add-schedule-btn').on('click', function() {
+                    $('#modal-title').text('<?php echo esc_js( __( 'New Report Schedule', 'opti-behavior' ) ); ?>');
+                    $('#schedule-id').val('');
+                    $('#schedule-form')[0].reset();
+                    $('#opti-behavior-schedule-modal').css('display', 'flex');
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                });
+
+                $('#close-schedule-modal, #cancel-schedule').on('click', function() {
+                    $('#opti-behavior-schedule-modal').hide();
+                });
+
+                // Frequency change handler
+                $('#schedule-frequency').on('change', function() {
+                    var freq = $(this).val();
+                    if (freq === 'weekly') {
+                        $('#day-of-week-group').show();
+                        $('#day-of-month-group').hide();
+                    } else if (freq === 'monthly') {
+                        $('#day-of-week-group').hide();
+                        $('#day-of-month-group').show();
+                    } else {
+                        $('#day-of-week-group').hide();
+                        $('#day-of-month-group').hide();
+                    }
+                }).trigger('change');
+
+                // Edit schedule
+                $('.schedule-edit-btn').on('click', function() {
+                    var scheduleId = $(this).data('schedule-id');
+                    // Load schedule data via AJAX
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_get_schedule',
+                        schedule_id: scheduleId,
+                        nonce: $('#schedule_nonce').val()
+                    }, function(response) {
+                        if (response.success) {
+                            var data = response.data;
+                            $('#modal-title').text('<?php echo esc_js( __( 'Edit Report Schedule', 'opti-behavior' ) ); ?>');
+                            $('#schedule-id').val(data.id);
+                            $('#schedule-name').val(data.name);
+                            $('#schedule-frequency').val(data.frequency).trigger('change');
+                            $('#schedule-day-of-week').val(data.day_of_week);
+                            $('#schedule-day-of-month').val(data.day_of_month);
+                            $('#schedule-time').val(data.send_time.substring(0, 5));
+                            $('#schedule-period').val(data.report_period);
+                            $('#schedule-recipients').val(data.recipients.join('\n'));
+                            // Set checkboxes
+                            $('input[name^="include_"]').each(function() {
+                                var key = $(this).attr('name');
+                                $(this).prop('checked', data[key] == 1);
+                            });
+                            $('#opti-behavior-schedule-modal').css('display', 'flex');
+                            if (typeof lucide !== 'undefined') lucide.createIcons();
+                        }
+                    });
+                });
+
+                // Save schedule
+                $('#save-schedule').on('click', function() {
+                    var $btn = $(this);
+                    $btn.prop('disabled', true).text('<?php echo esc_js( __( 'Saving...', 'opti-behavior' ) ); ?>');
+
+                    var formData = $('#schedule-form').serialize();
+                    formData += '&action=optibehavior_save_schedule';
+
+                    $.post(ajaxurl, formData, function(response) {
+                        if (response.success) {
+                            location.reload();
+                        } else {
+                            alert(response.data || '<?php echo esc_js( __( 'Error saving schedule', 'opti-behavior' ) ); ?>');
+                            $btn.prop('disabled', false).text('<?php echo esc_js( __( 'Save Schedule', 'opti-behavior' ) ); ?>');
+                        }
+                    });
+                });
+
+                // Toggle schedule
+                $('.schedule-enabled-toggle').on('change', function() {
+                    var scheduleId = $(this).data('schedule-id');
+                    var enabled = $(this).is(':checked') ? 1 : 0;
+                    var $toggle = $(this);
+                    var $slider = $toggle.siblings('.toggle-slider');
+
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_toggle_schedule',
+                        schedule_id: scheduleId,
+                        enabled: enabled,
+                        nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
+                    }, function(response) {
+                        if (response.success) {
+                            // Update toggle visual state
+                            if (enabled) {
+                                $slider.css('background-color', '#4f46e5');
+                                $slider.find('span').css('left', '23px');
+                            } else {
+                                $slider.css('background-color', '#ccc');
+                                $slider.find('span').css('left', '3px');
+                            }
+                            // Update stats counters
+                            var activeCount = $('.schedule-enabled-toggle:checked').length;
+                            var totalCount = $('.schedule-enabled-toggle').length;
+                            var pausedCount = totalCount - activeCount;
+                            var $statCards = $('.opti-behavior-reports-stats .stat-card');
+                            $statCards.eq(1).find('.stat-value').text(activeCount);
+                            $statCards.eq(2).find('.stat-value').text(pausedCount);
+                        } else {
+                            // Revert toggle on error
+                            $toggle.prop('checked', !enabled);
+                            location.reload();
+                        }
+                    });
+                });
+
+                // Delete schedule
+                $('.schedule-delete-btn').on('click', function() {
+                    if (!confirm('<?php echo esc_js( __( 'Are you sure you want to delete this schedule?', 'opti-behavior' ) ); ?>')) {
+                        return;
+                    }
+
+                    var scheduleId = $(this).data('schedule-id');
+
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_delete_schedule',
+                        schedule_id: scheduleId,
+                        nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
+                    }, function(response) {
+                        location.reload();
+                    });
+                });
+
+                // Test schedule
+                $('.schedule-test-btn, #test-schedule').on('click', function() {
+                    var scheduleId = $(this).data('schedule-id') || $('#schedule-id').val();
+                    var email = prompt('<?php echo esc_js( __( 'Enter email address for test:', 'opti-behavior' ) ); ?>', '<?php echo esc_js( get_option( 'admin_email' ) ); ?>');
+
+                    if (!email) return;
+
+                    var $btn = $(this);
+                    $btn.prop('disabled', true);
+
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_test_report',
+                        schedule_id: scheduleId,
+                        email: email,
+                        nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
+                    }, function(response) {
+                        $btn.prop('disabled', false);
+                        var siteHost = window.location.hostname;
+                        if (response.success) {
+                            showTestResultModal(siteHost + ' <?php echo esc_js( __( 'indicates', 'opti-behavior' ) ); ?>', '<?php echo esc_js( __( 'Test email sent successfully!', 'opti-behavior' ) ); ?>', true);
+                        } else {
+                            showTestResultModal(siteHost + ' <?php echo esc_js( __( 'indicates', 'opti-behavior' ) ); ?>', response.data || '<?php echo esc_js( __( 'Failed to send test email', 'opti-behavior' ) ); ?>', false);
+                        }
+                    });
+                });
+
+                // Email settings form
+                $('#email-settings-form').on('submit', function(e) {
+                    e.preventDefault();
+                    var $btn = $(this).find('button[type="submit"]');
+                    var originalText = $btn.text();
+                    $btn.prop('disabled', true).text('<?php echo esc_js( __( 'Saving...', 'opti-behavior' ) ); ?>');
+
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_save_email_settings',
+                        from_name: $('#reports_from_name').val(),
+                        from_email: $('#reports_from_email').val(),
+                        nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
+                    }, function(response) {
+                        $btn.prop('disabled', false).text(originalText);
+                        if (response.success) {
+                            // Show success message
+                            var $notice = $('<div class="notice notice-success is-dismissible" style="margin: 10px 0;"><p><?php echo esc_js( __( 'Email settings saved successfully!', 'opti-behavior' ) ); ?></p></div>');
+                            $('#email-settings-form').prepend($notice);
+                            setTimeout(function() { $notice.fadeOut(); }, 3000);
+                        } else {
+                            alert(response.data || '<?php echo esc_js( __( 'Error saving settings', 'opti-behavior' ) ); ?>');
+                        }
+                    });
+                });
+            });
+            </script>
             <?php
         }
 

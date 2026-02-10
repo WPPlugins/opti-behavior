@@ -1,7 +1,7 @@
 /* AI Insights Page Styles */
 .opti-behavior-ai-insights-page {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    margin: 0 0 0 -20px;
+    margin: 0;
     padding: 0;
     min-height: 100vh;
 }
