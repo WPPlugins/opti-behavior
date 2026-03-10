@@ -6,7 +6,7 @@ Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternati
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -403,6 +403,13 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.1.1 - 2026-03-10 =
+* Fix: PHP version compatibility check was comparing against non-existent PHP 7.6 instead of 7.4, preventing activation on PHP 7.4.x servers
+* Enhancement: Added OptiUser API (api.optiuser.com) and OptiUser Website (optiuser.com) to External Services disclosure for WordPress.org compliance
+* Enhancement: Expanded FAQ "Does this plugin call any external services?" with detailed list of all 4 external services
+* Enhancement: Added "Try Pro FREE for 6 months" call-to-action in Pro Features section with direct download link
+* Enhancement: Updated upgrade pages with 6-month free Pro trial messaging and hidden download page URL
 
 = 1.1.0 - 2026-03-09 =
 * Feature: Plugin install tracker with 24-hour heartbeat mechanism for anonymous usage statistics
