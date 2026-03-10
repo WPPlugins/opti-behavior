@@ -80,6 +80,12 @@
         this.lastActivityTime = Date.now();
         this.inactivityTimeout = 30 * 60 * 1000; // 30 minutes in milliseconds
         this.maxSessionDuration = 60 * 60 * 1000; // Cap session at 1 hour max
+        // Mouse move tracking state
+        this.lastMoveTime = 0;
+        this.lastMoveX = 0;
+        this.lastMoveY = 0;
+        this.moveThrottleMs = 300; // Throttle: record at most every 300ms
+        this.moveMinDistance = 30;  // Minimum 30px movement to record
     }
     
     /**
@@ -106,11 +112,38 @@
         // Attach outbound link click tracker
         document.addEventListener('click', this.handleOutboundClick.bind(this), true);
 
+        // Attach mouse move event listener for move/attention heatmap data
+        document.addEventListener('mousemove', this.handleMouseMove.bind(this), { passive: true });
+
         // Attach scroll event listener for scroll depth tracking
         window.addEventListener('scroll', this.handleScroll.bind(this), { passive: true });
 
         // Calculate initial scroll depth
         this.updateScrollDepth();
+
+        // Record initial viewport position as first breakaway event
+        // This captures the above-the-fold area even if user never scrolls
+        var initialWindowHeight = window.innerHeight;
+        var initialWidth = Math.max(
+            document.documentElement.scrollWidth,
+            document.body.scrollWidth,
+            document.documentElement.clientWidth
+        );
+        var initialHeight = Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight,
+            document.documentElement.clientHeight
+        );
+        this.eventQueue.push({
+            event: 'breakaway',
+            device: this.isMobile ? 'mobile' : 'pc',
+            x: 0,
+            y: Math.floor(initialWindowHeight),
+            width: Math.floor(initialWidth),
+            height: Math.floor(initialHeight),
+            time: 0
+        });
+        window.OptiBehaviorDebug.debug('Initial breakaway event recorded at y=' + initialWindowHeight, 'heatmap-simple');
 
         // Start periodic send timer
         this.startSendTimer();
@@ -121,9 +154,69 @@
         // Send data before page unload
         window.addEventListener('beforeunload', this.sendSessionEnd.bind(this));
 
-        window.OptiBehaviorDebug.debug('Tracking started (clicks, scroll, duration)', 'heatmap-simple');
+        window.OptiBehaviorDebug.debug('Tracking started (clicks, moves, scroll, duration)', 'heatmap-simple');
     };
     
+    /**
+     * Handle mouse move events for move/attention heatmap data.
+     * Throttled to avoid excessive data: records at most every 300ms and only
+     * when the mouse has moved at least 30px from the last recorded position.
+     */
+    HeatmapTracker.prototype.handleMouseMove = function(event) {
+        var now = Date.now();
+
+        // Throttle by time
+        if (now - this.lastMoveTime < this.moveThrottleMs) {
+            return;
+        }
+
+        // Get coordinates
+        var x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
+        var y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
+
+        // Throttle by distance (minimum movement threshold)
+        var dx = x - this.lastMoveX;
+        var dy = y - this.lastMoveY;
+        if (Math.sqrt(dx * dx + dy * dy) < this.moveMinDistance) {
+            return;
+        }
+
+        // Update tracking state
+        this.lastMoveTime = now;
+        this.lastMoveX = x;
+        this.lastMoveY = y;
+        this.lastActivityTime = now;
+        try {
+            localStorage.setItem('optibehavior_last_activity', now.toString());
+        } catch (e) {}
+
+        // Get page dimensions
+        var width = Math.max(
+            document.documentElement.scrollWidth,
+            document.body.scrollWidth,
+            document.documentElement.clientWidth
+        );
+        var height = Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight,
+            document.documentElement.clientHeight
+        );
+
+        // Create event data - sent as 'attention' type which maps to 'moves' folder
+        var eventData = {
+            event: 'attention',
+            device: this.isMobile ? 'mobile' : 'pc',
+            x: Math.floor(x),
+            y: Math.floor(y),
+            width: Math.floor(width),
+            height: Math.floor(height),
+            time: 0
+        };
+
+        // Add to queue
+        this.eventQueue.push(eventData);
+    };
+
     HeatmapTracker.prototype.handleClick = function(event) {
         window.OptiBehaviorDebug.debug('Click detected!', 'heatmap-simple', event);
 
@@ -303,6 +396,44 @@
             localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
         } catch (e) {}
         this.updateScrollDepth();
+
+        // Queue a breakaway (scroll) event for scroll heatmap data
+        // Debounce: only record once every 2 seconds to avoid flooding
+        var now = Date.now();
+        if (now - this.lastScrollUpdate < 2000) {
+            return;
+        }
+        this.lastScrollUpdate = now;
+
+        var scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+        var windowHeight = window.innerHeight;
+        var width = Math.max(
+            document.documentElement.scrollWidth,
+            document.body.scrollWidth,
+            document.documentElement.clientWidth
+        );
+        var height = Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight,
+            document.documentElement.clientHeight
+        );
+
+        // Record the bottom of the visible viewport as the scroll position
+        // This represents how far down the user has seen
+        var scrollY = Math.floor(scrollTop + windowHeight);
+
+        var eventData = {
+            event: 'breakaway',
+            device: this.isMobile ? 'mobile' : 'pc',
+            x: 0,
+            y: scrollY,
+            width: Math.floor(width),
+            height: Math.floor(height),
+            time: 0
+        };
+
+        this.eventQueue.push(eventData);
+        window.OptiBehaviorDebug.debug('Scroll breakaway event recorded at y=' + scrollY, 'heatmap-simple');
     };
 
     HeatmapTracker.prototype.updateScrollDepth = function() {

@@ -54,6 +54,7 @@ trait Opti_Behavior_Funnels_Views_Trait {
 					</div>
 				</div>
 			</div>
+			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 
 			<div class="funnels-content-wrapper">
 				<!-- Action Button (always visible) -->

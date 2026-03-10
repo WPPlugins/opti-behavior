@@ -6,17 +6,19 @@ Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternati
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.9
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Self-hosted heatmaps, click tracking, funnel analytics & real-time visitor insights. 100% local data. No third-party sharing.
+Ultra-fast self-hosted heatmaps, click tracking, funnel analytics & real-time visitor insights. Hybrid Storage engine for zero performance impact. 100% local data. No third-party sharing.
 
 == Description ==
 
-**Opti-Behavior** is the only WordPress analytics plugin that gives you **Hotjar-level behavior analytics** with **complete data privacy** -- all from your own server.
+**Opti-Behavior** is the only WordPress analytics plugin that gives you **Hotjar-level behavior analytics** with **complete data privacy** and **zero performance impact** -- all from your own server.
 
-See exactly how visitors interact with your website through powerful visual heatmaps, detailed click tracking, conversion funnels, and comprehensive real-time analytics. Unlike Hotjar, Microsoft Clarity, or Google Analytics, **all your data stays on YOUR WordPress server**. No cloud. No third-party access. No data sharing. Period.
+Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database with every pageview. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast -- even with millions of pageviews.
+
+See exactly how visitors interact with your website through powerful visual heatmaps, detailed click tracking, conversion funnels, and comprehensive real-time analytics. Unlike Hotjar, Microsoft Clarity, or Google Analytics, **all your data stays on YOUR WordPress server**. No cloud. No third-party access. No data sharing. No slowdown. Period.
 
 = Your Data, Your Server =
 
@@ -37,7 +39,8 @@ Every other analytics tool sends your visitors' data to external servers:
 * **No Session Limits** - Track every visitor, not just a sample (Hotjar free: 35/day, Mouseflow free: 500/month)
 * **No Monthly Bills** - One-time plugin, no per-session SaaS billing
 * **Beautiful Visualizations** - Modern UI with heatmaps, charts, and interactive maps
-* **Lightweight** - ~15KB minified JavaScript, loads asynchronously (lighter than Hotjar)
+* **Blazing Fast with Hybrid Storage** - Our Hybrid Storage engine writes events to optimized files on disk, not your database. Batch processing and pre-aggregated stats keep your site lightning-fast
+* **Lightweight** - ~15KB minified JavaScript, loads asynchronously (lighter than Hotjar). Zero impact on Core Web Vitals
 * **WordPress-Native** - Built for WordPress from the ground up, not a script injection wrapper
 
 = Core Features (Free) =
@@ -142,7 +145,10 @@ Take your analytics further with Opti-Behavior Pro:
 
 All Pro features are also 100% self-hosted with local data storage.
 
-[Learn more about Opti-Behavior Pro](https://optiuser.com/)
+**Try Pro FREE for 6 months** — no credit card required! Install this free plugin, then click "Try Pro Free" in your WordPress admin to get a 6-month Pro trial license automatically.
+
+[Learn more about Opti-Behavior Pro](https://optiuser.com/opti-behavior/)
+[Download Opti-Behavior Pro](https://optiuser.com/opti-behavior/ob-download-pro/)
 
 = How Opti-Behavior Compares =
 
@@ -201,11 +207,11 @@ Opti-Behavior: **$0** | Hotjar: $0-$213+ | MS Clarity: $0* | Matomo: $0 + paid p
 
 * WordPress Coding Standards compliant
 * Secure by design: prepared SQL statements, nonce verification, capability checks
-* ~15KB minified JavaScript with async loading
-* File-based storage option for high-traffic sites
-* Batch processing for efficient event handling
-* Pre-aggregated daily statistics for fast dashboard loading
-* Smart database indexing for optimized queries
+* **Hybrid Storage engine** - analytics events stored in optimized JSON files on disk, not in your database
+* ~15KB minified JavaScript with async loading -- zero Core Web Vitals impact
+* Batch processing for efficient event handling -- events collected in memory and written in batches
+* Pre-aggregated daily statistics for instant dashboard loading
+* Smart database indexing for millisecond query responses
 * Multisite compatible
 * REST API ready with hooks and filters
 * Compatible with all major caching plugins (WP Super Cache, W3 Total Cache, WP Rocket)
@@ -243,7 +249,7 @@ That's it! Opti-Behavior works out of the box with smart defaults.
 
 = Does this plugin slow down my website? =
 
-Not at all! Opti-Behavior's tracking script is only ~15KB minified and loads asynchronously, so it won't block your page rendering. This is lighter than Hotjar's tracking code, which is known to impact website performance. We've tested it on sites with millions of pageviews without any performance issues.
+Absolutely not! Opti-Behavior is built for speed from the ground up. Our **Hybrid Storage engine** writes analytics events to optimized files on disk instead of your database, eliminating database bloat and keeping queries fast. The tracking script is only ~15KB minified and loads 100% asynchronously -- it never blocks page rendering. Events are batch-processed in memory and daily statistics are pre-aggregated, so even your admin dashboard loads instantly. This is lighter and faster than Hotjar, Clarity, or any SaaS analytics tool. We've tested it on sites with millions of pageviews with zero performance impact on Core Web Vitals.
 
 = Is this plugin GDPR compliant? =
 
@@ -279,7 +285,14 @@ Yes! Opti-Behavior is multisite compatible and can be activated network-wide or 
 
 = Does this plugin call any external services? =
 
-The plugin makes minimal use of external services for optional features only. See the "External Services" section for full details. All analytics data is stored locally. All JavaScript libraries are bundled within the plugin.
+The plugin makes minimal use of external services. See the "External Services" section for full details:
+
+* **ip-api.com** — IP geolocation (only when CloudFlare headers are unavailable)
+* **OpenStreetMap** — Map tiles for the admin visitor map
+* **api.optiuser.com** — Anonymous install tracking (24-hour heartbeat), Pro trial license management, and download access codes
+* **optiuser.com** — Pro plugin download page (user-initiated only)
+
+All visitor analytics data is stored locally on your server. No analytics data is ever sent to any external service. All JavaScript libraries are bundled within the plugin.
 
 = What data does this plugin collect? =
 
@@ -307,9 +320,9 @@ Absolutely! Track checkout funnels, view heatmaps on product pages, analyze cart
 
 Yes! Works with Elementor, Divi, Beaver Builder, WPBakery, Gutenberg, and all major page builders.
 
-= What is the File Storage System? =
+= What is the Hybrid Storage Engine? =
 
-For high-traffic websites, the File Storage System stores analytics events in organized JSON files instead of the database, reducing database load. Enable it in Settings > Storage Options. Uses batch processing and compression for optimal performance.
+The Hybrid Storage engine is our innovative approach to analytics data storage. Instead of writing every click, scroll, and pageview directly to your MySQL database (which causes bloat and slowdowns), analytics events are stored in optimized JSON files on disk. This keeps your database lean and your queries fast. Combined with batch processing and compression, the Hybrid Storage engine handles millions of events without any performance impact. Enable it in Settings > Storage Options.
 
 = How do I get support? =
 
@@ -345,7 +358,36 @@ This plugin may connect to external services in limited circumstances:
 * Tile Policy: https://operations.osmfoundation.org/policies/tiles/
 * Privacy Policy: https://wiki.osmfoundation.org/wiki/Privacy_Policy
 
-**Important Note:** All analytics data is stored locally on your WordPress server. The services above are only used for optional geographic features and map visualization.
+= OptiUser API (api.optiuser.com) =
+
+**Purpose:** Handles anonymous install tracking, plugin deactivation notifications, Pro trial license generation, license validation, update checks, and download access code generation for the Pro plugin.
+
+**When Used:**
+* **Install tracker:** Sends an anonymous heartbeat once every 24 hours after activation, containing only: site URL, WordPress version, PHP version, plugin version, and plugin type (free/pro). No visitor data or personal information is sent.
+* **Deactivation:** Notifies the API when the plugin is deactivated so installation records stay up to date.
+* **Pro upgrade pages:** When an admin views a Pro feature upgrade page (Session Recordings, Error Tracking, User Journeys, Form Analytics), the plugin requests a one-time download access code from the API. This code is used to securely access the Pro download page on optiuser.com.
+
+**Data Sent:** Site URL, WordPress admin username, admin email address (only when requesting a Pro download access code). No visitor analytics data is ever sent to the API.
+
+**Privacy:**
+* Service: https://api.optiuser.com/
+* Website: https://optiuser.com/
+* Privacy Policy: https://optiuser.com/privacy-policy/
+* The API stores installation metadata (site URL, plugin version) for license management. No visitor data is collected or stored by the API.
+
+= OptiUser Website (optiuser.com) =
+
+**Purpose:** Hosts the Opti-Behavior Pro download page and sales/feature pages. When an admin clicks "Download Pro — Free for 6 Months" on a Pro upgrade page, they are redirected to optiuser.com to register and download the Pro plugin.
+
+**When Used:** Only when an admin chooses to download Opti-Behavior Pro from a Pro upgrade page within the WordPress admin. This is an optional, user-initiated action.
+
+**Data Sent:** Site URL,  username, and  email address are passed as URL parameters to pre-fill the registration form. No visitor analytics data is sent.
+
+**Privacy:**
+* Service: https://optiuser.com/
+* Privacy Policy: https://optiuser.com/privacy-policy/
+
+**Important Note:** All analytics data is stored locally on your WordPress server. The external services listed above are used only for optional geographic features (ip-api.com, OpenStreetMap), anonymous install tracking, and Pro license management (api.optiuser.com). No visitor analytics data ever leaves your server.
 
 == Screenshots ==
 
@@ -361,6 +403,26 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.1.0 - 2026-03-09 =
+* Feature: Plugin install tracker with 24-hour heartbeat mechanism for anonymous usage statistics
+* Feature: Automatic plugin type detection (Free/Pro) in tracker heartbeat data
+* Feature: Deactivation notification to API for immediate status updates
+* Enhancement: Autoloader class conflict prevention for shared Free/Pro classes (Ajax, Detail Page, Parser, Cache)
+* Enhancement: Heatmaps sessions column now uses file-based device counts (Desktop + Mobile) for accurate sorting
+* Enhancement: Heatmap table column widths rebalanced to accommodate tooltip icons and translations
+* Enhancement: Table headers no longer truncated — always fully readable with nowrap styling
+* Enhancement: Title truncation moved from PHP to CSS text-overflow for cleaner hover tooltips
+* Fix: Autoloader excluding shared Pro/Free classes to prevent Free overriding Pro AJAX handler
+* Fix: Heatmap detail page duplicate rendering caused by auto-instantiation
+* Fix: SQL prepared statement parameter mismatch when date filters were active on heatmaps
+* Fix: Sessions ORDER BY alias referencing non-existent table alias
+* Fix: Plugin re-activation now triggers immediate heartbeat to update API status
+* Fix: Removed unexpected ARCHITECTURE.md file from plugin root (Plugin Check compliance)
+* Fix: Wrapped all error_log() calls in WP_DEBUG guards for production safety
+* Fix: Synced Stable tag and Plugin Name between readme.txt and main plugin header
+* Fix: Removed localhost/development URL from tracker API endpoint
+* Code Quality: Clean uninstall with tracker options and cron job cleanup
 
 = 1.0.9 - 2026-02-10 =
 * Feature: Smart Data Cleanup system with bot/spam removal, quality thresholds, and scheduled auto-cleanup via WordPress cron
@@ -490,6 +552,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Major stability release with anonymous install tracker, autoloader conflict fixes for Free/Pro coexistence, heatmap sessions accuracy improvements, SQL fixes, and full WordPress Plugin Check compliance (0 errors, 0 warnings). Recommended for all users.
 
 = 1.0.9 =
 Major release with Smart Data Cleanup, comprehensive tooltips, Form Analytics foundation, 4 new languages (German, Italian, Spanish, Portuguese), Lucide SVG icons throughout, 15+ bug fixes for heatmaps/funnels/stats, and 100% WordPress Plugin Check compliance.

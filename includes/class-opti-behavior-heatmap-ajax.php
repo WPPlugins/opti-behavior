@@ -478,7 +478,7 @@ class Opti_Behavior_Heatmap_Ajax {
 			'click'     => 'clicks',
 			'move'      => 'moves',
 			'scroll'    => 'scrolls',
-			'attention' => 'scrolls', // Attention heatmap uses scroll data with Gaussian
+			'attention' => 'scrolls', // Attention heatmap uses scroll/viewposition data to show dwell time zones
 		);
 		$storage_type = isset( $type_map[ $type ] ) ? $type_map[ $type ] : 'clicks';
 
@@ -714,7 +714,7 @@ class Opti_Behavior_Heatmap_Ajax {
 			'click'     => 'clicks',
 			'move'      => 'moves',
 			'scroll'    => 'scrolls',
-			'attention' => 'scrolls', // Attention heatmap uses scroll data with Gaussian
+			'attention' => 'scrolls', // Attention heatmap uses scroll/viewposition data to show dwell time zones
 		);
 		$storage_type = isset( $type_map[ $type ] ) ? $type_map[ $type ] : 'clicks';
 
@@ -882,7 +882,7 @@ class Opti_Behavior_Heatmap_Ajax {
 			'click'     => 'clicks',
 			'move'      => 'moves',
 			'scroll'    => 'scrolls',
-			'attention' => 'scrolls',
+			'attention' => 'scrolls', // Attention heatmap uses scroll/viewposition data to show dwell time zones
 		);
 		$storage_type = isset( $type_map[ $type ] ) ? $type_map[ $type ] : 'clicks';
 

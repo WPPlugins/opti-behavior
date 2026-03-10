@@ -108,6 +108,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             ?>
             <div class="wrap opti-behavior-settings-page">
                 <?php $this->render_settings_header_impl(); ?>
+                <?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
                 <?php
                 // Display settings errors (for add_settings_error() calls)
                 // Note: WordPress automatically displays admin_notices on admin pages

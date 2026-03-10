@@ -234,10 +234,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 			array( $this, 'render_recordings_upgrade' )
 		);
 
-		// Errors Tracking menu - always visible
-		// If PRO is not active, shows upgrade page
-		// If PRO is active, PRO plugin will override this with actual errors page
-		if ( ! opti_behavior_pro_active() ) {
+		// Errors Tracking, User Journeys, Form Analytics menus
+		// Show upgrade placeholder pages when:
+		// - PRO plugin is not active at all, OR
+		// - PRO plugin is active but manifest validation fails (API unreachable, expired, etc.)
+		// When manifest validates successfully, the PRO plugin's page classes register their own menus at priority 13.
+		$show_pro_upgrade_menus = ! opti_behavior_pro_active()
+			|| ! function_exists( 'opti_behavior_pro_validate_env' )
+			|| ! opti_behavior_pro_validate_env();
+
+		if ( $show_pro_upgrade_menus ) {
 			$errors_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>';
 			add_submenu_page(
 				'opti-behavior-analytics',
@@ -475,6 +481,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		?>
 		<div class="wrap opti-behavior-dashboard-page">
 			<?php $this->render_dashboard_header($dashboard_data['date_range'], $period); ?>
+			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 			<?php $this->render_dashboard_stats($dashboard_data['stats'], $dashboard_data['changes']); ?>
 			<?php $this->render_dashboard_content($dashboard_data); ?>
 		</div>
@@ -723,6 +730,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 	public function render_sessions() {
 		echo '<div class="wrap opti-behavior-sessions-modern">';
 		$this->render_sessions_header();
+		if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); }
 		$this->render_sessions_content();
 		echo '</div>';
 	}
@@ -852,6 +860,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 	public function render_heatmaps() {
 		echo '<div class="wrap opti-behavior-heatmaps-modern">';
 		$this->render_heatmaps_header();
+		if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); }
 		$this->render_heatmaps_stats();
 		$this->render_heatmaps_content();
 		echo '</div>';
@@ -1751,7 +1760,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$offset = max(0, ($page - 1) * $per_page);
 			$allowed_map = array(
 				'interactions' => 'interactions',
-				'sessions'     => 'COALESCE(s.sessions,0)',
+				'sessions'     => 'sessions',
 				'last_updated' => 'last_event_time'
 			);
 			$order_by_sql = isset($allowed_map[$orderby]) ? $allowed_map[$orderby] : 'last_event_time';
@@ -1963,8 +1972,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
 			// Add search params if searching
 			if (!empty($search)) { $params = array_merge($params, $search_params); }
-			// Always add date params for sessions join when date filter is active (since we always join now)
-			if ($start_date && $end_date) { $params[] = $start_date; $params[] = $end_date; }
+			// Note: sessions subquery uses hardcoded dates, no extra placeholders needed
 			$params[] = $per_page; $params[] = $offset;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names are prefixed safely, ORDER BY/direction are validated, all user inputs properly parameterized
 			$results = $wpdb->get_results( $wpdb->prepare($sql, $params) );
@@ -2097,12 +2105,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 					return $page['page_id'];
 				}, $pages_data );
 
-				// Fetch sessions for all pages before sorting
-				$sessions_map_for_sort = $this->batch_sessions_counts_by_page( $all_page_ids, $start_date, $end_date );
+				// Use file-based device counts for sorting (same source as displayed Desktop/Mobile values).
+				// This ensures sort order matches what users see in the Sessions column.
+				$desktop_sort_map = $this->batch_recording_counts_by_device( $all_page_ids, 'desktop', $start_date, $end_date );
+				$mobile_sort_map = $this->batch_recording_counts_by_device( $all_page_ids, 'mobile', $start_date, $end_date );
 
-				// Add sessions data to pages_data array
+				// Add sessions data to pages_data array (Desktop + Mobile from files)
 				foreach ( $pages_data as &$page_data ) {
-					$page_data['sessions'] = isset( $sessions_map_for_sort[ $page_data['page_id'] ] ) ? (int)$sessions_map_for_sort[ $page_data['page_id'] ] : 0;
+					$pid = $page_data['page_id'];
+					$page_data['sessions'] = ( isset( $desktop_sort_map[ $pid ] ) ? (int) $desktop_sort_map[ $pid ] : 0 )
+						+ ( isset( $mobile_sort_map[ $pid ] ) ? (int) $mobile_sort_map[ $pid ] : 0 );
 				}
 				unset( $page_data ); // Break reference
 			}
@@ -2167,9 +2179,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query string built with table prefix and placeholders, all IDs are properly parameterized
 			$page_info_results = $wpdb->get_results( $wpdb->prepare( $query_string, $page_ids ), 'OBJECT_K' );
 
-			// Query database for session counts
-			$sessions_map = $this->batch_sessions_counts_by_page( $page_ids, $start_date, $end_date );
-
 			// Check if events table exists (works in both free and pro versions)
 			$events_table = $wpdb->prefix . 'optibehavior_events';
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
@@ -2201,10 +2210,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$title = $page_info->title ? $page_info->title : 'Untitled Page';
 				$url = $page_info->url;
 
-				// Truncate long titles
-				if ( strlen( $title ) > 50 ) {
-					$title = substr( $title, 0, 47 ) . '...';
-				}
+				// Title truncation handled by CSS text-overflow: ellipsis
+				// Full title preserved for hover tooltip via title attribute
 
 				// Calculate totals
 				$click_pc = intval( $page_data['click_pc'] );
@@ -2324,8 +2331,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 				// Calculate total interactions per device type (clicks + scroll + attention)
 				$total_interactions = $total_clicks + $total_breakaway + $total_attention;
 
-				// Use session counts by device from recordings map (already calculated above)
-				// $desktop_sessions_for_page and $mobile_sessions_for_page are set earlier
+				// Sessions = Desktop + Mobile from file storage (same source as the Desktop/Mobile buttons).
+				// This ensures the Sessions column matches the sum of the device buttons in the Actions column.
 				$total_sessions = $desktop_sessions_for_page + $mobile_sessions_for_page;
 
 				$rows[] = array(
@@ -3296,8 +3303,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$stats = $wpdb->get_row( $wpdb->prepare(
 				"SELECT SUM(total_duration) as total_duration, SUM(sessions) as sessions
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				FROM " . $daily_stats_table . " WHERE stat_date BETWEEN %s AND %s",
+				FROM " . $daily_stats_table . " WHERE stat_date BETWEEN %s AND %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$start_d,
 				$end_d
 			) );

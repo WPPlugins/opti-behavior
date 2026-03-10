@@ -82,6 +82,21 @@ class Opti_Behavior_Heatmap_Autoloader {
 			return;
 		}
 
+		// These classes exist in BOTH Free and Pro plugins with the same class name.
+		// They must NOT be autoloaded — they are loaded explicitly by the Free Core
+		// constructor (when Pro is inactive) or by the Pro Core (when Pro is active).
+		// Without this exclusion, Pro's class_exists() checks trigger this autoloader,
+		// which loads the Free version, preventing Pro from loading its own version.
+		$shared_classes = array(
+			'Opti_Behavior_Heatmap_Ajax',
+			'Opti_Behavior_Heatmap_Detail_Page',
+			'Opti_Behavior_Heatmap_Parser',
+			'Opti_Behavior_Heatmap_Cache',
+		);
+		if ( in_array( $class_name, $shared_classes, true ) ) {
+			return;
+		}
+
 		if ( isset( self::$class_map[ $class_name ] ) ) {
 			$file_path = self::$plugin_dir . '/' . self::$class_map[ $class_name ];
 			if ( file_exists( $file_path ) ) {

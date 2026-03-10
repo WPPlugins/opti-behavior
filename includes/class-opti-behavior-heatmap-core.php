@@ -546,7 +546,7 @@ class Opti_Behavior_Heatmap_Core {
 						SUM(CASE WHEN traffic_type = 'human' THEN 1 ELSE 0 END) as human_sessions,
 						SUM(CASE WHEN traffic_type = 'spam' THEN 1 ELSE 0 END) as spam_sessions,
 						SUM(CASE WHEN traffic_type = 'automated' OR traffic_type = 'bot' THEN 1 ELSE 0 END) as automated_sessions
-					FROM {$sessions_table} -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					FROM {$sessions_table}
 					WHERE start_time BETWEEN %s AND %s",
 					$date_start,
 					$date_end
@@ -560,7 +560,7 @@ class Opti_Behavior_Heatmap_Core {
 					"SELECT
 						SUM(scroll_depth) as total_scroll_depth,
 						COUNT(CASE WHEN scroll_depth > 0 THEN 1 END) as scroll_depth_count
-					FROM {$pageviews_table} -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					FROM {$pageviews_table}
 					WHERE view_time BETWEEN %s AND %s",
 					$date_start,
 					$date_end
@@ -574,8 +574,8 @@ class Opti_Behavior_Heatmap_Core {
 					"SELECT
 						COUNT(DISTINCT CASE WHEN v.first_visit >= %s AND v.first_visit <= %s THEN s.visitor_id END) as new_visitors,
 						COUNT(DISTINCT CASE WHEN v.first_visit < %s THEN s.visitor_id END) as returning_visitors
-					FROM {$sessions_table} s -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id -- phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					FROM {$sessions_table} s
+					LEFT JOIN {$visitors_table} v ON s.visitor_id = v.id
 					WHERE s.start_time BETWEEN %s AND %s",
 					$date_start,
 					$date_end,

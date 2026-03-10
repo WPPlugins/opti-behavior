@@ -58,7 +58,7 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 */
 	public function add_hidden_page() {
 		add_submenu_page(
-			null, // No parent = hidden page.
+			'', // No parent = hidden page (empty string avoids PHP 8.1 null deprecation).
 			__( 'Heatmap Details', 'opti-behavior' ),
 			__( 'Heatmap Details', 'opti-behavior' ),
 			'manage_options',
@@ -187,6 +187,7 @@ class Opti_Behavior_Heatmap_Detail_Page {
 		?>
 		<div class="wrap opti-heatmap-detail-wrap">
 			<?php $this->render_header( $current_device, $current_type ); ?>
+			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 			<?php $this->render_filters_bar( $heatmap_tooltips ); ?>
 			<?php $this->render_device_stats_bar( $current_device, $current_type, $heatmap_tooltips ); ?>
 			<?php $this->render_heatmap_container( $current_type ); ?>
@@ -705,5 +706,8 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	}
 }
 
-// Initialize the page.
-new Opti_Behavior_Heatmap_Detail_Page();
+// Note: Do NOT auto-instantiate here.
+// The class is instantiated explicitly by Opti_Behavior_Heatmap_Core (line 323)
+// or by OptiBehavior_Pro_Core (line 103) depending on which plugin is active.
+// Auto-instantiation here would create a DUPLICATE instance causing the heatmap
+// to render twice on the detail page.

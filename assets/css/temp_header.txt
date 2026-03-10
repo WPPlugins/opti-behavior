@@ -1,9 +1,0 @@
-﻿/**
- * Funnel Analytics Page Styles - Modern Horizontal Step Design
- *
- * Matches the reference design with horizontal steps, vertical bars, and metrics
- *
- * @package opti-behavior
- * @version 2.0.0
- */
-

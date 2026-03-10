@@ -431,7 +431,7 @@ class Opti_Behavior_Heatmap_Parser {
 			'click'     => 'clicks',
 			'move'      => 'moves',
 			'scroll'    => 'scrolls',
-			'attention' => 'scrolls', // Attention heatmap uses scroll data with Gaussian distribution
+			'attention' => 'scrolls', // Attention heatmap uses scroll/viewposition data to show dwell time zones
 		);
 
 		$data_key = isset( $type_map[ $type ] ) ? $type_map[ $type ] : $type . 's';

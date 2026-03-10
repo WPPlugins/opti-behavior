@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: Opti-Behavior
+ * Plugin Name: Opti-Behavior – Analytics That Grows Your Business
  * Plugin URI:  https://optiuser.com/
- * Description: Transform your WordPress site with powerful analytics! Track user behavior with beautiful heatmaps and real-time insights. Boost conversions and optimize user experience with data-driven decisions.
- * Version:     1.0.9
+ * Description: Ultra-fast self-hosted analytics with Hybrid Storage engine. Heatmaps, real-time dashboard, conversion funnels, bot detection & AI insights. Zero performance impact, zero data sharing. Your data stays on YOUR server.
+ * Version:     1.1.0
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -13,7 +13,7 @@
  *
  * @package opti-behavior
  * @copyright 2025 OptiUser
- * @version 1.0.5
+ * @version 1.1.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.0.8.99' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.1.0' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -150,6 +150,9 @@ if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
 		delete_option( 'opti_behavior_traffic_settings' );
 		delete_option( 'opti_behavior_intent_rules' );
 		delete_option( 'opti_behavior_form_analytics_settings' );
+		// Free tracker options
+		delete_option( 'opti_behavior_tracker_last_heartbeat' );
+		delete_option( 'opti_behavior_tracked' );
 
 		// Clear all scheduled cron jobs.
 		wp_clear_scheduled_hook( 'opti_behavior_heatmap_cron_daily' );
@@ -157,6 +160,7 @@ if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
 		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
 		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
 		wp_clear_scheduled_hook( 'opti_behavior_heatmap_migration_batch' );
+		wp_clear_scheduled_hook( 'opti_behavior_daily_heartbeat' );
 
 		// Drop all database tables.
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_events" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -464,6 +468,11 @@ add_action(
 
 		// Initialize file storage
 		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-file-storage.php';
+
+		// Initialize plugin tracker (works for both Free-only and Free+Pro setups)
+		// Sends installation data with 24h heartbeat, auto-detects plugin type
+		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-free-tracker.php';
+		Opti_Behavior_Free_Tracker::init();
 
 		// Session recording is now a PRO feature
 		// It will be initialized by opti-behavior-pro plugin if active

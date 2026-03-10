@@ -381,13 +381,13 @@
 .heatmap-table th:first-child,
 .heatmap-table td.page-info { width: clamp(180px, 28vw, 260px); max-width: 260px; }
 /* Column widths - adjusted for tooltip icons and i18n translations */
-.heatmap-table th:nth-child(2), .heatmap-table td.interactions-count { width: 115px; }
-.heatmap-table th:nth-child(3), .heatmap-table td.sessions-count { width: 105px; }
-.heatmap-table th:nth-child(4), .heatmap-table td.device-info { width: 130px; }
-.heatmap-table th:nth-child(5), .heatmap-table td.last-updated { width: 130px; }
-.heatmap-table th:nth-child(6), .heatmap-table td.actions { width: 260px; }
-/* Prevent header text overflow */
-.heatmap-table th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heatmap-table th:nth-child(2), .heatmap-table td.interactions-count { width: 140px; }
+.heatmap-table th:nth-child(3), .heatmap-table td.sessions-count { width: 115px; }
+.heatmap-table th:nth-child(4), .heatmap-table td.device-info { width: 120px; }
+.heatmap-table th:nth-child(5), .heatmap-table td.last-updated { width: 120px; }
+.heatmap-table th:nth-child(6), .heatmap-table td.actions { width: 250px; }
+/* Header text: keep on one line but never truncate (headers must always be readable) */
+.heatmap-table th { white-space: nowrap; }
 /* Truncate long title/url with ellipsis, show full on hover via title attr */
 .heatmap-table .page-title,
 .heatmap-table .page-url { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -400,7 +400,7 @@
 .heatmaps-panel .heatmap-table th, .heatmaps-panel .heatmap-table td { padding: 10px 8px !important; box-sizing: border-box; }
 .heatmaps-panel .heatmap-table th:first-child,
 .heatmaps-panel .heatmap-table td.page-info { width: 200px !important; max-width: 200px !important; }
-.heatmaps-panel .heatmap-table th:nth-child(6), .heatmaps-panel .heatmap-table td.actions { width: 280px !important; }
+.heatmaps-panel .heatmap-table th:nth-child(6), .heatmaps-panel .heatmap-table td.actions { width: 265px !important; }
 .heatmaps-panel .simplified-heatmap-table { overflow-x: hidden !important; }
 .heatmaps-panel .heatmap-table .page-url { display:block !important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
