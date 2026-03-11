@@ -147,6 +147,25 @@ div[id*="opti-behavior-notice"],
 	height: auto !important;
 }
 
+/* EXCEPTION: Keep Opti-Behavior Pro Trial banner and all children visible */
+div.opti-behavior-trial-banner {
+	display: flex !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+	margin: 0 0 24px 0 !important;
+	padding: 18px 28px !important;
+	overflow: hidden !important;
+}
+
+div.opti-behavior-trial-banner div {
+	display: flex !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+	overflow: visible !important;
+}
+
 /* EXCEPTION: Keep AI Insights support form visible */
 .ai-feedback-section,
 .ai-feedback-section *,

@@ -135,6 +135,47 @@ trait Opti_Behavior_Assets_Trait {
             });'
         );
 
+        // Enqueue Pro Trial Banner assets (shown when Pro is not active)
+        $opti_behavior_trial_state = $this->get_trial_banner_state();
+        if ( 'hidden' !== $opti_behavior_trial_state['display'] ) {
+            wp_enqueue_style(
+                'opti-behavior-pro-trial-banner',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/pro-trial-banner.css',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION
+            );
+
+            wp_enqueue_script(
+                'opti-behavior-pro-trial-banner',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/pro-trial-banner.js',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION,
+                true
+            );
+
+            wp_localize_script(
+                'opti-behavior-pro-trial-banner',
+                'optiBehaviorTrial',
+                array(
+                    'ajaxUrl'               => admin_url( 'admin-ajax.php' ),
+                    'startNonce'            => wp_create_nonce( 'opti_behavior_start_trial' ),
+                    'dismissNonce'          => wp_create_nonce( 'opti_behavior_dismiss_trial' ),
+                    'trialState'            => $opti_behavior_trial_state['display'],
+                    'trialDaysLeft'         => $opti_behavior_trial_state['days_left'],
+                    'trialExpiresTimestamp' => $opti_behavior_trial_state['expires_timestamp'],
+                    'downloadUrl'           => $opti_behavior_trial_state['download_url'],
+                    'i18n'                  => array(
+                        'trialActivated' => __( 'Pro Trial Activated!', 'opti-behavior' ),
+                        'trialActiveDesc' => __( 'You have 6 months of free access to all Pro features. Download the Pro plugin to get started!', 'opti-behavior' ),
+                        'daysLeft'       => __( 'days left', 'opti-behavior' ),
+                        'downloadPro'    => __( 'Download Pro Plugin', 'opti-behavior' ),
+                        'dismiss'        => __( 'Dismiss', 'opti-behavior' ),
+                        'trialExpired'   => __( 'Trial expired', 'opti-behavior' ),
+                    ),
+                )
+            );
+        }
+
         // Add modern sessions styles only for sessions page
         if ( strpos( $hook_suffix, 'opti-behavior-sessions' ) !== false ) {
             wp_enqueue_style(
@@ -449,7 +490,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-admin-notices',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-notices.css',
             array(),
-            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v2'
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v4'
         );
 
         // TECHNIQUE 3: JavaScript cleanup for dynamically added notices
@@ -548,6 +589,119 @@ trait Opti_Behavior_Assets_Trait {
         // All JavaScript code has been moved to assets/js/notice-cleanup.js
         // Returning empty string - the external file handles all notice cleanup functionality
         return '';
+    }
+
+    /**
+     * Determine the current trial banner display state.
+     *
+     * Returns an array with:
+     *  - display: 'invite' | 'active' | 'expired' | 'hidden'
+     *  - days_left: int (0 when not active)
+     *  - expires_timestamp: int Unix timestamp (0 when not applicable)
+     *  - download_url: string URL to download Pro
+     *
+     * @since 1.1.3
+     * @return array Trial state data.
+     */
+    private function get_trial_banner_state() {
+        $result = array(
+            'display'           => 'hidden',
+            'days_left'         => 0,
+            'expires_timestamp' => 0,
+            'download_url'      => '',
+        );
+
+        // If Pro plugin is active, check the manifest to decide banner visibility.
+        // Only hide the banner if the user has a valid paid license (pro/premium/enterprise).
+        // If their license/trial has expired, they should still see the banner.
+        if ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) {
+            if ( class_exists( 'Opti_Behavior_Manifest_Manager' ) ) {
+                $manifest_mgr = Opti_Behavior_Manifest_Manager::get_instance();
+
+                // If trial expired → show expired banner so user can upgrade.
+                if ( $manifest_mgr->is_trial_expired() ) {
+                    $result['display']      = 'expired';
+                    $result['download_url'] = $this->get_pro_download_url_for_banner();
+                    return $result;
+                }
+
+                // If manifest confirms active Pro features → no banner needed.
+                if ( $manifest_mgr->is_pro() ) {
+                    return $result; // hidden
+                }
+            } else {
+                // Manifest manager not available but Pro constant is defined.
+                // Assume Pro is legitimately active → hide banner.
+                return $result; // hidden
+            }
+
+            // Pro plugin active but no valid pro manifest (e.g. license expired,
+            // free-tier fallback). Fall through to free-only logic below.
+        }
+
+        // --- Free-only mode: decide banner state ---
+
+        $trial_started = (int) get_option( 'opti_behavior_pro_trial_started', 0 );
+
+        // Trial never started
+        if ( 0 === $trial_started ) {
+            // Check if user dismissed the banner
+            $dismissed = (int) get_option( 'opti_behavior_pro_trial_banner_dismissed', 0 );
+            if ( $dismissed > 0 ) {
+                // Re-show after 30 days
+                if ( ( time() - $dismissed ) < ( 30 * DAY_IN_SECONDS ) ) {
+                    return $result; // hidden
+                }
+            }
+            $result['display']      = 'invite';
+            $result['download_url'] = $this->get_pro_download_url_for_banner();
+            return $result;
+        }
+
+        // Trial was started — check expiry
+        $expires   = $trial_started + ( 180 * DAY_IN_SECONDS );
+        $days_left = max( 0, (int) ceil( ( $expires - time() ) / DAY_IN_SECONDS ) );
+
+        if ( $days_left > 0 ) {
+            $result['display']           = 'active';
+            $result['days_left']         = $days_left;
+            $result['expires_timestamp'] = $expires;
+            $result['download_url']      = $this->get_pro_download_url_for_banner();
+        } else {
+            // Check if dismissed
+            $dismissed = (int) get_option( 'opti_behavior_pro_trial_banner_dismissed', 0 );
+            if ( $dismissed > 0 && ( time() - $dismissed ) < ( 30 * DAY_IN_SECONDS ) ) {
+                return $result; // hidden
+            }
+            $result['display']      = 'expired';
+            $result['download_url'] = $this->get_pro_download_url_for_banner();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Build the Pro download URL for the trial banner (lightweight version).
+     *
+     * Uses cached access code when available, falls back to URL without code.
+     *
+     * @since 1.1.3
+     * @return string Download URL.
+     */
+    private function get_pro_download_url_for_banner() {
+        $current_user = wp_get_current_user();
+        $cache_key    = 'ob_dl_access_' . md5( $current_user->user_login . site_url() );
+        $access_code  = get_transient( $cache_key );
+
+        return add_query_arg(
+            array(
+                'site_url'    => rawurlencode( site_url() ),
+                'username'    => rawurlencode( $current_user->user_login ),
+                'email'       => rawurlencode( $current_user->user_email ),
+                'access_code' => rawurlencode( $access_code ? $access_code : '' ),
+            ),
+            'https://optiuser.com/opti-behavior/ob-download-pro/'
+        );
     }
 }
 

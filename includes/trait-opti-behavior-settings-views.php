@@ -107,6 +107,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $settings = $this->get_current_settings_impl();
             ?>
             <div class="wrap opti-behavior-settings-page">
+                <?php $this->render_pro_trial_banner(); ?>
                 <?php $this->render_settings_header_impl(); ?>
                 <?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
                 <?php

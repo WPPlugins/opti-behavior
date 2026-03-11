@@ -6,11 +6,11 @@ Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternati
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Ultra-fast self-hosted heatmaps, click tracking, funnel analytics & real-time visitor insights. Hybrid Storage engine for zero performance impact. 100% local data. No third-party sharing.
+Ultra-fast self-hosted heatmaps, click tracking, funnel analytics & real-time visitor insights. Hybrid Storage engine. 100% local data.
 
 == Description ==
 
@@ -287,7 +287,8 @@ Yes! Opti-Behavior is multisite compatible and can be activated network-wide or 
 
 The plugin makes minimal use of external services. See the "External Services" section for full details:
 
-* **ip-api.com** — IP geolocation (only when CloudFlare headers are unavailable)
+* **ip-api.com** — Primary IP geolocation (only when CloudFlare headers are unavailable)
+* **ipwho.is** — Secondary IP geolocation fallback (only when ip-api.com is rate-limited or unavailable)
 * **OpenStreetMap** — Map tiles for the admin visitor map
 * **api.optiuser.com** — Anonymous install tracking (24-hour heartbeat), Pro trial license management, and download access codes
 * **optiuser.com** — Pro plugin download page (user-initiated only)
@@ -347,6 +348,21 @@ This plugin may connect to external services in limited circumstances:
 * Terms & Privacy: https://ip-api.com/docs/legal
 * Note: ip-api.com may log IP addresses. Review their privacy policy for details.
 
+= IP Geolocation Fallback (ipwho.is) =
+
+**Purpose:** Secondary geolocation fallback when ip-api.com is rate-limited or unavailable. Provides geographic location data (country, city, region, timezone) for visitor analytics.
+
+**When Used:** Only when both CloudFlare headers and ip-api.com fail to resolve a visitor's location. ip-api.com's free tier has a 45 requests/minute rate limit, so on high-traffic sites ipwho.is ensures visitors are still geolocated accurately.
+
+**Data Sent:** Only the visitor's IP address. No personally identifiable information is transmitted.
+
+**Caching:** Results are cached for 1 hour to minimize API requests.
+
+**Privacy:**
+* Service: https://ipwho.is/
+* Terms & Privacy: https://ipwho.is/
+* Note: ipwho.is may log IP addresses. Review their privacy policy for details.
+
 = OpenStreetMap Tiles =
 
 **Purpose:** Displays the interactive visitor location map in your WordPress admin dashboard.
@@ -387,7 +403,7 @@ This plugin may connect to external services in limited circumstances:
 * Service: https://optiuser.com/
 * Privacy Policy: https://optiuser.com/privacy-policy/
 
-**Important Note:** All analytics data is stored locally on your WordPress server. The external services listed above are used only for optional geographic features (ip-api.com, OpenStreetMap), anonymous install tracking, and Pro license management (api.optiuser.com). No visitor analytics data ever leaves your server.
+**Important Note:** All analytics data is stored locally on your WordPress server. The external services listed above are used only for optional geographic features (ip-api.com, ipwho.is, OpenStreetMap), anonymous install tracking, and Pro license management (api.optiuser.com). No visitor analytics data ever leaves your server.
 
 == Screenshots ==
 
@@ -403,6 +419,18 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.2.0 - 2026-03-11 =
+* Feature: "Try Pro FREE for 6 Months" admin banner with trial countdown, dismiss, and expired state variants
+* Feature: ipwho.is secondary geolocation API fallback when ip-api.com is rate-limited (free, HTTPS, no rate limit)
+* Enhancement: License-aware trial banner visibility using Manifest Manager (hidden for valid Pro license, shown for expired trial)
+* Enhancement: Geolocation fallback chain expanded: CloudFlare → Cache → ip-api.com → ipwho.is → Timezone → Browser Language
+* Enhancement: Added ipwho.is to External Services disclosure, FAQ, and Privacy Policy sections in readme.txt
+* Fix: Trial banner dismiss button now removes element from DOM instead of CSS hide (fixes specificity conflict with admin-notices.css)
+* Fix: Trial banner no longer appears when Pro plugin is active with a valid license
+* Fix: "Unknown" country in Real-time Visitors resolved for high-traffic sites exceeding ip-api.com 45 req/min rate limit
+* Fix: Stable tag mismatch between readme.txt and main plugin file header
+* Fix: Short description trimmed to 150-character WordPress.org maximum
 
 = 1.1.1 - 2026-03-10 =
 * Fix: PHP version compatibility check was comparing against non-existent PHP 7.6 instead of 7.4, preventing activation on PHP 7.4.x servers
@@ -560,6 +588,9 @@ Review and fix all the issues listed in the review email.
 
 == Upgrade Notice ==
 
+= 1.2.0 =
+New Pro trial banner with license-aware visibility, ipwho.is geolocation fallback for high-traffic sites, and fixes for "Unknown" country in Real-time Visitors. Recommended for all users.
+
 = 1.1.0 =
 Major stability release with anonymous install tracker, autoloader conflict fixes for Free/Pro coexistence, heatmap sessions accuracy improvements, SQL fixes, and full WordPress Plugin Check compliance (0 errors, 0 warnings). Recommended for all users.
 
@@ -600,7 +631,7 @@ Opti-Behavior collects user interaction data to provide analytics insights. This
 
 **Data Storage:** All analytics data is stored locally in your WordPress database or file system. No data is sent to external analytics servers.
 
-**External Services:** This plugin may make API calls to ip-api.com for IP geolocation when CloudFlare headers are not available. Only the visitor's IP address is sent to this service. See the "External Services" section above for complete details.
+**External Services:** This plugin may make API calls to ip-api.com and ipwho.is for IP geolocation when CloudFlare headers are not available. ipwho.is is used as a secondary fallback when ip-api.com is rate-limited or unavailable. Only the visitor's IP address is sent to these services. See the "External Services" section above for complete details.
 
 **No Third-Party Data Sharing:** Unlike cloud-based analytics tools, Opti-Behavior does not share, sell, or transfer your visitors' data to any third party. You are the sole data controller.
 

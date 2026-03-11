@@ -1590,6 +1590,145 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             return $sanitized;
         }
 
+		/**
+		 * AJAX handler: Start Pro free trial.
+		 *
+		 * Saves trial start timestamp to WP options and attempts to notify the API.
+		 * Trial activates locally even if API is unreachable (graceful degradation).
+		 *
+		 * @since 1.1.3
+		 */
+		private function ajax_start_pro_trial_impl() {
+			// Verify nonce
+			check_ajax_referer( 'opti_behavior_start_trial', 'nonce' );
+
+			// Verify capabilities
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'opti-behavior' ) ) );
+			}
+
+			// Check if trial already started
+			$trial_started = get_option( 'opti_behavior_pro_trial_started', 0 );
+			if ( $trial_started > 0 ) {
+				$expires   = $trial_started + ( 180 * DAY_IN_SECONDS );
+				$days_left = max( 0, (int) ceil( ( $expires - time() ) / DAY_IN_SECONDS ) );
+				wp_send_json_success( array(
+					'message'      => __( 'Your Pro trial is already active!', 'opti-behavior' ),
+					'days_left'    => $days_left,
+					'download_url' => $this->get_pro_download_url(),
+				) );
+			}
+
+			// Activate trial locally
+			$now = time();
+			update_option( 'opti_behavior_pro_trial_started', $now );
+			delete_option( 'opti_behavior_pro_trial_banner_dismissed' );
+
+			// Calculate expiry
+			$expires   = $now + ( 180 * DAY_IN_SECONDS );
+			$days_left = 180;
+
+			// Attempt to notify the API (non-blocking, informational)
+			$this->notify_api_trial_started();
+
+			wp_send_json_success( array(
+				'message'      => __( 'Pro trial activated! You have 6 months of free access to all Pro features.', 'opti-behavior' ),
+				'days_left'    => $days_left,
+				'download_url' => $this->get_pro_download_url(),
+			) );
+		}
+
+		/**
+		 * AJAX handler: Dismiss trial banner.
+		 *
+		 * Stores a dismiss timestamp. Banner will re-appear after 30 days.
+		 *
+		 * @since 1.1.3
+		 */
+		private function ajax_dismiss_trial_banner_impl() {
+			check_ajax_referer( 'opti_behavior_dismiss_trial', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'opti-behavior' ) ) );
+			}
+
+			update_option( 'opti_behavior_pro_trial_banner_dismissed', time() );
+			wp_send_json_success( array( 'message' => 'Banner dismissed' ) );
+		}
+
+		/**
+		 * Get Pro download URL with access code.
+		 *
+		 * Mirrors the logic in recordings-upgrade-page.php — requests a one-time
+		 * access code from the API so the download page can verify the visitor.
+		 *
+		 * @since 1.1.3
+		 * @return string Download URL.
+		 */
+		private function get_pro_download_url() {
+			$current_user = wp_get_current_user();
+			$cache_key    = 'ob_dl_access_' . md5( $current_user->user_login . site_url() );
+			$access_code  = get_transient( $cache_key );
+
+			if ( ! $access_code ) {
+				$api_response = wp_remote_post(
+					'https://api.optiuser.com/request-download-access',
+					array(
+						'body'    => wp_json_encode( array(
+							'site_url' => site_url(),
+							'username' => $current_user->user_login,
+							'email'    => $current_user->user_email,
+						) ),
+						'headers' => array( 'Content-Type' => 'application/json' ),
+						'timeout' => 10,
+					)
+				);
+				if ( ! is_wp_error( $api_response ) ) {
+					$api_body = json_decode( wp_remote_retrieve_body( $api_response ), true );
+					if ( ! empty( $api_body['data']['access_code'] ) ) {
+						$access_code = $api_body['data']['access_code'];
+						set_transient( $cache_key, $access_code, 10 * MINUTE_IN_SECONDS );
+					}
+				}
+			}
+
+			return add_query_arg(
+				array(
+					'site_url'    => rawurlencode( site_url() ),
+					'username'    => rawurlencode( $current_user->user_login ),
+					'email'       => rawurlencode( $current_user->user_email ),
+					'access_code' => rawurlencode( $access_code ? $access_code : '' ),
+				),
+				'https://optiuser.com/opti-behavior/ob-download-pro/'
+			);
+		}
+
+		/**
+		 * Notify the API that a trial was started (non-blocking, informational).
+		 *
+		 * @since 1.1.3
+		 */
+		private function notify_api_trial_started() {
+			$current_user = wp_get_current_user();
+
+			wp_remote_post(
+				'https://api.optiuser.com/trial-started',
+				array(
+					'body'     => wp_json_encode( array(
+						'site_url' => site_url(),
+						'domain'   => wp_parse_url( home_url(), PHP_URL_HOST ),
+						'email'    => get_option( 'admin_email' ),
+						'username' => $current_user->user_login,
+						'plugin'   => 'opti-behavior',
+						'version'  => OPTI_BEHAVIOR_HEATMAP_VERSION,
+					) ),
+					'headers'  => array( 'Content-Type' => 'application/json' ),
+					'timeout'  => 5,
+					'blocking' => false,
+				)
+			);
+		}
+
     }
 }
 

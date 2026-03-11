@@ -1399,7 +1399,160 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             <?php
         }
 
+		/**
+		 * Render the Pro Trial Banner.
+		 *
+		 * Displays one of three banner variants depending on trial state:
+		 * - invite:  Encourages user to start 6-month free trial
+		 * - active:  Shows countdown and download link
+		 * - expired: Shows trial ended message with upgrade link
+		 *
+		 * Banner is hidden when Pro is active with valid manifest,
+		 * or when the user has recently dismissed it.
+		 *
+		 * @since 1.1.3
+		 */
+		private function render_pro_trial_banner() {
+			$state = $this->get_trial_banner_state();
+
+			if ( 'hidden' === $state['display'] ) {
+				return;
+			}
+
+			// Build CSS classes
+			$classes = 'opti-behavior-trial-banner';
+			if ( 'active' === $state['display'] ) {
+				$classes .= ' opti-behavior-trial-active';
+			} elseif ( 'expired' === $state['display'] ) {
+				$classes .= ' opti-behavior-trial-expired';
+			}
+
+			?>
+			<div class="<?php echo esc_attr( $classes ); ?>">
+				<?php if ( 'invite' === $state['display'] ) : ?>
+					<?php // --- INVITE STATE --- ?>
+					<div class="opti-behavior-trial-banner-content">
+						<div class="opti-behavior-trial-banner-icon">
+							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
+						</div>
+						<div class="opti-behavior-trial-banner-text">
+							<p class="opti-behavior-trial-banner-title">
+								<?php
+								printf(
+									/* translators: %s: highlighted "6 months" text */
+									esc_html__( 'Try Pro FREE for %s — No Credit Card Needed!', 'opti-behavior' ),
+									'<span class="opti-behavior-trial-highlight">' . esc_html__( '6 Months', 'opti-behavior' ) . '</span>'
+								);
+								?>
+							</p>
+							<p class="opti-behavior-trial-banner-description">
+								<?php esc_html_e( 'Unlock session recordings, error tracking, user journeys, form analytics & advanced heatmaps. One click to activate.', 'opti-behavior' ); ?>
+							</p>
+							<div class="opti-behavior-trial-features">
+								<span class="opti-behavior-trial-feature-pill">
+									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+									<?php esc_html_e( 'Recordings', 'opti-behavior' ); ?>
+								</span>
+								<span class="opti-behavior-trial-feature-pill">
+									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+									<?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?>
+								</span>
+								<span class="opti-behavior-trial-feature-pill">
+									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+									<?php esc_html_e( 'User Journeys', 'opti-behavior' ); ?>
+								</span>
+								<span class="opti-behavior-trial-feature-pill">
+									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+									<?php esc_html_e( 'Form Analytics', 'opti-behavior' ); ?>
+								</span>
+							</div>
+						</div>
+					</div>
+					<div class="opti-behavior-trial-banner-actions">
+						<button type="button" class="opti-behavior-trial-btn-start">
+							<span class="opti-behavior-trial-spinner"></span>
+							<span class="opti-behavior-trial-btn-icon">
+								<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>
+							</span>
+							<?php esc_html_e( 'Start Free Trial', 'opti-behavior' ); ?>
+						</button>
+						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
+							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+						</button>
+					</div>
+
+				<?php elseif ( 'active' === $state['display'] ) : ?>
+					<?php // --- ACTIVE STATE --- ?>
+					<div class="opti-behavior-trial-banner-content">
+						<div class="opti-behavior-trial-success-check">
+							<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+						</div>
+						<div class="opti-behavior-trial-banner-text">
+							<p class="opti-behavior-trial-banner-title">
+								<?php esc_html_e( 'Pro Trial Active', 'opti-behavior' ); ?>
+							</p>
+							<p class="opti-behavior-trial-banner-description">
+								<?php
+								if ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) {
+									esc_html_e( 'All Pro features are unlocked. Enjoy session recordings, error tracking, and more!', 'opti-behavior' );
+								} else {
+									esc_html_e( 'Your trial is active! Download and install the Pro plugin to unlock all premium features.', 'opti-behavior' );
+								}
+								?>
+							</p>
+						</div>
+					</div>
+					<div class="opti-behavior-trial-banner-actions">
+						<span class="opti-behavior-trial-banner-countdown">
+							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+							<?php
+							printf(
+								/* translators: %d: number of days remaining */
+								esc_html__( '%d days left', 'opti-behavior' ),
+								(int) $state['days_left']
+							);
+							?>
+						</span>
+						<?php if ( ! ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) ) : ?>
+							<a href="<?php echo esc_url( $state['download_url'] ); ?>" class="opti-behavior-trial-btn-download" target="_blank" rel="noopener noreferrer">
+								<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+								<?php esc_html_e( 'Download Pro Plugin', 'opti-behavior' ); ?>
+							</a>
+						<?php endif; ?>
+						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
+							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+						</button>
+					</div>
+
+				<?php elseif ( 'expired' === $state['display'] ) : ?>
+					<?php // --- EXPIRED STATE --- ?>
+					<div class="opti-behavior-trial-banner-content">
+						<div class="opti-behavior-trial-banner-icon">
+							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+						</div>
+						<div class="opti-behavior-trial-banner-text">
+							<p class="opti-behavior-trial-banner-title">
+								<?php esc_html_e( 'Your Pro Trial Has Ended', 'opti-behavior' ); ?>
+							</p>
+							<p class="opti-behavior-trial-banner-description">
+								<?php esc_html_e( 'Your 6-month free trial has expired. Upgrade to continue using session recordings, error tracking, and all premium features.', 'opti-behavior' ); ?>
+							</p>
+						</div>
+					</div>
+					<div class="opti-behavior-trial-banner-actions">
+						<a href="<?php echo esc_url( $state['download_url'] ); ?>" class="opti-behavior-trial-btn-upgrade" target="_blank" rel="noopener noreferrer">
+							<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+							<?php esc_html_e( 'Upgrade to Pro', 'opti-behavior' ); ?>
+						</a>
+						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
+							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+						</button>
+					</div>
+				<?php endif; ?>
+			</div>
+			<?php
+		}
+
     }
 }
-
 

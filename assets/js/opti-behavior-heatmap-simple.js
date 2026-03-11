@@ -889,6 +889,7 @@
             title: document.title,
             userAgent: userAgent,
             language: navigator.language || navigator.userLanguage || '',
+            timezone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '',
             screen_width: screenWidth,
             screen_height: window.screen.height,
             referrer: document.referrer || trackingConfig.referrer || '',

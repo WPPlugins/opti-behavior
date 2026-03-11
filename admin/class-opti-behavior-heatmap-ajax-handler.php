@@ -80,6 +80,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Database optimization handler
 		add_action( 'wp_ajax_opti_behavior_run_db_optimization', array( $this, 'ajax_run_db_optimization' ) );
+
+		// Country backfill handler — retries country detection for visitors with NULL country
+		add_action( 'wp_ajax_opti_behavior_backfill_countries', array( $this, 'ajax_backfill_countries' ) );
 	}
 
 	/**
@@ -583,28 +586,22 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	private function ensure_visitor_exists( $visitor_id, $screen_width = null, $screen_height = null ) {
 		global $wpdb;
 
-		// Check if visitor already exists
+		// Single query to check existence AND get screen + geo data (avoids 3 separate queries)
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$exists = $wpdb->get_var( $wpdb->prepare(
-			"SELECT id FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+		$existing = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, screen_width, screen_height, country, country_name, timezone FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
 			$visitor_id
 		) );
 
-		if ( $exists ) {
+		if ( $existing ) {
 			// Update last_visit and screen resolution if provided
 			$update_data = array( 'last_visit' => current_time( 'mysql' ) );
 			$update_format = array( '%s' );
 
 			// Only update screen resolution if provided and not already set
 			if ( $screen_width !== null && $screen_height !== null ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$current_screen = $wpdb->get_row( $wpdb->prepare(
-					"SELECT screen_width, screen_height FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
-					$visitor_id
-				) );
-
 				// Update if not set or if values changed
-				if ( ! $current_screen || $current_screen->screen_width === null || $current_screen->screen_height === null ) {
+				if ( $existing->screen_width === null || $existing->screen_height === null ) {
 					$update_data['screen_width'] = $screen_width;
 					$update_data['screen_height'] = $screen_height;
 					$update_format[] = '%d';
@@ -612,17 +609,12 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				}
 			}
 
-			// Check if we need to update country data for existing visitors
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$current_geo = $wpdb->get_row( $wpdb->prepare(
-				"SELECT country, country_name FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
-				$visitor_id
-			) );
-
 			// Update geolocation if country is missing or unknown
-			if ( ! $current_geo || $current_geo->country === null || $current_geo->country === 'UN' || $current_geo->country_name === 'Unknown' ) {
+			if ( $existing->country === null || $existing->country === 'UN' || $existing->country_name === 'Unknown' ) {
 				$ip = $this->get_client_ip();
-				$geo_data = $this->geolocate_ip( $ip );
+				// Use stored timezone as fallback hint for geolocation
+				$stored_tz = ! empty( $existing->timezone ) ? $existing->timezone : '';
+				$geo_data = $this->geolocate_ip( $ip, $stored_tz );
 
 				if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
 					$update_data['country'] = $geo_data['country'];
@@ -662,8 +654,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Get client IP
 		$ip = $this->get_client_ip();
 
-		// Try geolocation
-		$geo_data = $this->geolocate_ip( $ip );
+		// Try geolocation (no client timezone available in this code path)
+		$geo_data = $this->geolocate_ip( $ip, '' );
 
 		if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
 			$country = $geo_data['country'];
@@ -1280,8 +1272,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	 * @param string $ip IP address.
 	 * @return array
 	 */
-	private function geolocate_ip( $ip ) {
-		// Check CloudFlare country header first
+	private function geolocate_ip( $ip, $client_timezone = '' ) {
+		// === Layer 1: CloudFlare CF-IPCountry header (instant, free) ===
 		if ( isset( $_SERVER['HTTP_CF_IPCOUNTRY'] ) && ! empty( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) {
 			$cf_country = strtoupper( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) );
 			if ( $cf_country && $cf_country !== 'XX' ) {
@@ -1290,105 +1282,251 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 					'country_name' => $this->get_country_name( $cf_country ),
 					'region'       => '',
 					'city'         => '',
-					'timezone'     => '',
+					'timezone'     => $client_timezone ?: '',
 					'source'       => 'cloudflare',
 				);
 			}
 		}
 
-		// For local/private IPs, return unknown (don't use browser language as it's unreliable)
+		// For local/private IPs, try timezone and browser language fallbacks
 		if ( $this->is_private_ip( $ip ) ) {
+			// Try timezone-based detection for local IPs
+			if ( ! empty( $client_timezone ) ) {
+				$tz_result = $this->get_country_from_timezone( $client_timezone );
+				if ( ! empty( $tz_result['country'] ) ) {
+					return $tz_result;
+				}
+			}
+			// Try browser language as last resort for local IPs
+			$browser_result = $this->detect_country_from_browser();
+			if ( ! empty( $browser_result['country'] ) ) {
+				return $browser_result;
+			}
+			return array(
+				'country'      => null,
+				'country_name' => null,
+				'region'       => null,
+				'city'         => null,
+				'timezone'     => $client_timezone ?: '',
+				'source'       => 'local',
+			);
+		}
+
+		// === Layer 2: WordPress transient cache (1 hour TTL) ===
+		$cache_key = 'opti_geo_' . md5( $ip );
+		$cached = get_transient( $cache_key );
+		if ( $cached !== false ) {
+			// Return successful cached result (has country)
+			if ( ! empty( $cached['country'] ) ) {
+				return $cached;
+			}
+			// Previously failed result is cached — skip the API call to avoid
+			// blocking a PHP worker for 3s on every request. Fall through to
+			// instant timezone/browser fallbacks only.
+			$api_failed_recently = true;
+		} else {
+			$api_failed_recently = false;
+		}
+
+		// === Layer 3: ip-api.com API call (rate-limited: 45 req/min) ===
+		// Free for non-commercial use, no API key required
+		// IMPORTANT: Free tier only supports HTTP (not HTTPS)
+		// Server-side call so no mixed content issues
+		// Skip if a recent attempt already failed (error cached) to protect PHP workers
+		if ( ! $api_failed_recently ) {
+			$api_url = 'http://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
+
+			$response = wp_remote_get( $api_url, array(
+				'timeout' => 3,
+				'headers' => array(
+					'Accept' => 'application/json',
+				),
+			) );
+
+			if ( ! is_wp_error( $response ) ) {
+				$body = wp_remote_retrieve_body( $response );
+				$data = json_decode( $body, true );
+
+				// Log the API response for debugging
+				if ( $this->core ) {
+					$debug_manager = $this->core->get_debug_manager();
+					if ( $debug_manager ) {
+						$debug_manager->log( 'Geolocation API response for IP ' . $ip . ': ' . wp_json_encode( $data ), 'debug', 'geolocation' );
+					}
+				}
+
+				if ( isset( $data['status'] ) && $data['status'] === 'success' ) {
+					$result = array(
+						'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : null,
+						'country_name' => isset( $data['country'] ) ? sanitize_text_field( $data['country'] ) : null,
+						'region'       => isset( $data['regionName'] ) ? sanitize_text_field( $data['regionName'] ) : null,
+						'city'         => isset( $data['city'] ) ? sanitize_text_field( $data['city'] ) : null,
+						'timezone'     => isset( $data['timezone'] ) ? sanitize_text_field( $data['timezone'] ) : ( $client_timezone ?: '' ),
+						'source'       => 'ip-api',
+					);
+					// Cache for 1 hour
+					set_transient( $cache_key, $result, HOUR_IN_SECONDS );
+					return $result;
+				}
+
+				// Log API error
+				if ( $this->core ) {
+					$debug_manager = $this->core->get_debug_manager();
+					if ( $debug_manager ) {
+						$debug_manager->log( 'Geolocation API failed for IP ' . $ip . ': ' . ( isset( $data['message'] ) ? $data['message'] : 'Unknown error' ), 'error', 'geolocation' );
+					}
+				}
+			} else {
+				// Log WP error
+				if ( $this->core ) {
+					$debug_manager = $this->core->get_debug_manager();
+					if ( $debug_manager ) {
+						$debug_manager->log( 'Geolocation API request error for IP ' . $ip . ': ' . $response->get_error_message(), 'error', 'geolocation' );
+					}
+				}
+			}
+		}
+
+		// === Layer 3.5: ipwho.is secondary API (free, HTTPS, no rate limit) ===
+		// Fallback when ip-api.com is rate-limited (45 req/min on free tier).
+		// ipwho.is has no rate limit and supports HTTPS.
+		// Note: intentionally NOT guarded by $api_failed_recently — if ip-api.com
+		// cached a failure, ipwho.is (with no rate limit) may still resolve it.
+		// On success, the transient cache is updated with the correct country.
+		{
+			$ipwho_url = 'https://ipwho.is/' . $ip;
+
+			$ipwho_response = wp_remote_get( $ipwho_url, array(
+				'timeout' => 3,
+				'headers' => array(
+					'Accept' => 'application/json',
+				),
+			) );
+
+			if ( ! is_wp_error( $ipwho_response ) ) {
+				$ipwho_body = wp_remote_retrieve_body( $ipwho_response );
+				$ipwho_data = json_decode( $ipwho_body, true );
+
+				if ( $this->core ) {
+					$debug_manager = $this->core->get_debug_manager();
+					if ( $debug_manager ) {
+						$debug_manager->log( 'ipwho.is API response for IP ' . $ip . ': ' . wp_json_encode( $ipwho_data ), 'debug', 'geolocation' );
+					}
+				}
+
+				if ( isset( $ipwho_data['success'] ) && $ipwho_data['success'] === true && ! empty( $ipwho_data['country_code'] ) ) {
+					$result = array(
+						'country'      => strtoupper( sanitize_text_field( $ipwho_data['country_code'] ) ),
+						'country_name' => isset( $ipwho_data['country'] ) ? sanitize_text_field( $ipwho_data['country'] ) : null,
+						'region'       => isset( $ipwho_data['region'] ) ? sanitize_text_field( $ipwho_data['region'] ) : null,
+						'city'         => isset( $ipwho_data['city'] ) ? sanitize_text_field( $ipwho_data['city'] ) : null,
+						'timezone'     => isset( $ipwho_data['timezone'], $ipwho_data['timezone']['id'] ) ? sanitize_text_field( $ipwho_data['timezone']['id'] ) : ( $client_timezone ?: '' ),
+						'source'       => 'ipwho',
+					);
+					// Cache for 1 hour
+					set_transient( $cache_key, $result, HOUR_IN_SECONDS );
+					return $result;
+				}
+			} else {
+				if ( $this->core ) {
+					$debug_manager = $this->core->get_debug_manager();
+					if ( $debug_manager ) {
+						$debug_manager->log( 'ipwho.is request error for IP ' . $ip . ': ' . $ipwho_response->get_error_message(), 'error', 'geolocation' );
+					}
+				}
+			}
+		}
+
+		// === Layer 4: Timezone → Country mapping (instant, local, no API) ===
+		if ( ! empty( $client_timezone ) ) {
+			$tz_result = $this->get_country_from_timezone( $client_timezone );
+			if ( ! empty( $tz_result['country'] ) ) {
+				// Cache the timezone-based result for 1 hour (replaces failed cache entry)
+				set_transient( $cache_key, $tz_result, HOUR_IN_SECONDS );
+				return $tz_result;
+			}
+		}
+
+		// === Layer 5: Browser Accept-Language header fallback ===
+		$browser_result = $this->detect_country_from_browser();
+		if ( ! empty( $browser_result['country'] ) ) {
+			// Cache browser-based result for 1 hour (replaces failed cache entry)
+			set_transient( $cache_key, $browser_result, HOUR_IN_SECONDS );
+			return $browser_result;
+		}
+
+		// All methods failed — cache failure for 30 minutes to prevent
+		// re-hitting the API on every request (protects PHP worker pool)
+		$result = array(
+			'country'      => null,
+			'country_name' => null,
+			'region'       => null,
+			'city'         => null,
+			'timezone'     => $client_timezone ?: '',
+			'source'       => 'failed',
+		);
+		set_transient( $cache_key, $result, 30 * MINUTE_IN_SECONDS );
+		return $result;
+	}
+
+	/**
+	 * Get country from IANA timezone using PHP's built-in DateTimeZone
+	 *
+	 * Maps timezone strings like 'Europe/Paris' → 'FR', 'Asia/Tokyo' → 'JP'.
+	 * Uses PHP's DateTimeZone::getLocation() — no external API needed.
+	 *
+	 * @param string $timezone IANA timezone string (e.g., 'Europe/Paris').
+	 * @return array Country data array.
+	 */
+	private function get_country_from_timezone( $timezone ) {
+		$timezone = sanitize_text_field( $timezone );
+
+		if ( empty( $timezone ) ) {
 			return array(
 				'country'      => null,
 				'country_name' => null,
 				'region'       => null,
 				'city'         => null,
 				'timezone'     => '',
-				'source'       => 'local',
+				'source'       => 'timezone_empty',
 			);
 		}
 
-		// Try to get from cache first (1 hour TTL)
-		$cache_key = 'opti_geo_' . md5( $ip );
-		$cached = get_transient( $cache_key );
-		if ( $cached !== false ) {
-			return $cached;
-		}
+		try {
+			$dtz = new \DateTimeZone( $timezone );
+			$location = $dtz->getLocation();
 
-		// Use free IP geolocation API (ip-api.com)
-		// Free for non-commercial use, no API key required
-		// Rate limit: 45 requests per minute
-		// IMPORTANT: Free tier only supports HTTP (not HTTPS)
-		// Server-side call so no mixed content issues
-		$api_url = 'http://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
+			if ( $location && ! empty( $location['country_code'] ) && $location['country_code'] !== '??' ) {
+				$country_code = strtoupper( $location['country_code'] );
+				$country_name = $this->get_country_name( $country_code );
 
-		$response = wp_remote_get( $api_url, array(
-			'timeout' => 3,
-			'headers' => array(
-				'Accept' => 'application/json',
-			),
-		) );
-
-		if ( is_wp_error( $response ) ) {
-			// API request failed, return null to avoid storing incorrect data
-			$result = array(
-				'country'      => null,
-				'country_name' => null,
-				'region'       => null,
-				'city'         => null,
-				'timezone'     => '',
-				'source'       => 'error',
-			);
-			// Cache for shorter time on error (5 minutes) to allow retry
-			set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
-			return $result;
-		}
-
-		$body = wp_remote_retrieve_body( $response );
-		// Decode JSON first, then sanitize individual values
-		$data = json_decode( $body, true );
-
-		// Log the API response for debugging (only if debug manager exists)
-		if ( $this->core ) {
-			$debug_manager = $this->core->get_debug_manager();
-			if ( $debug_manager ) {
-				$debug_manager->log( 'Geolocation API response for IP ' . $ip . ': ' . wp_json_encode( $data ), 'debug', 'geolocation' );
+				return array(
+					'country'      => $country_code,
+					'country_name' => $country_name,
+					'region'       => null,
+					'city'         => null,
+					'timezone'     => $timezone,
+					'source'       => 'timezone',
+				);
+			}
+		} catch ( \Exception $e ) {
+			// Invalid timezone string — fall through
+			if ( $this->core ) {
+				$debug_manager = $this->core->get_debug_manager();
+				if ( $debug_manager ) {
+					$debug_manager->log( 'Invalid timezone for geo lookup: ' . $timezone . ' — ' . $e->getMessage(), 'debug', 'geolocation' );
+				}
 			}
 		}
 
-		if ( isset( $data['status'] ) && $data['status'] === 'success' ) {
-			$result = array(
-				'country'      => isset( $data['countryCode'] ) ? strtoupper( sanitize_text_field( $data['countryCode'] ) ) : null,
-				'country_name' => isset( $data['country'] ) ? sanitize_text_field( $data['country'] ) : null,
-				'region'       => isset( $data['regionName'] ) ? sanitize_text_field( $data['regionName'] ) : null,
-				'city'         => isset( $data['city'] ) ? sanitize_text_field( $data['city'] ) : null,
-				'timezone'     => isset( $data['timezone'] ) ? sanitize_text_field( $data['timezone'] ) : '',
-				'source'       => 'ip-api',
-			);
-			// Cache for 1 hour
-			set_transient( $cache_key, $result, HOUR_IN_SECONDS );
-			return $result;
-		}
-
-		// API returned error or invalid data
-		if ( $this->core ) {
-			$debug_manager = $this->core->get_debug_manager();
-			if ( $debug_manager ) {
-				$debug_manager->log( 'Geolocation API failed for IP ' . $ip . ': ' . ( isset( $data['message'] ) ? $data['message'] : 'Unknown error' ), 'error', 'geolocation' );
-			}
-		}
-
-		$result = array(
+		return array(
 			'country'      => null,
 			'country_name' => null,
 			'region'       => null,
 			'city'         => null,
-			'timezone'     => '',
-			'source'       => 'failed',
+			'timezone'     => $timezone,
+			'source'       => 'timezone_failed',
 		);
-		// Cache for shorter time on failure (5 minutes) to allow retry
-		set_transient( $cache_key, $result, 5 * MINUTE_IN_SECONDS );
-		return $result;
 	}
 
 	/**
@@ -1717,11 +1855,21 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$city = isset( $location_data['city'] ) ? $location_data['city'] : null;
 		$timezone = isset( $location_data['timezone'] ) ? $location_data['timezone'] : null;
 
+		// Extract client timezone from session_start data (sent by frontend JS)
+		$client_timezone = '';
+		if ( ! empty( $data['timezone'] ) ) {
+			$client_timezone = sanitize_text_field( $data['timezone'] );
+		}
+		// Use client timezone if location timezone is empty
+		if ( empty( $timezone ) && ! empty( $client_timezone ) ) {
+			$timezone = $client_timezone;
+		}
+
 		// Try server-side IP geolocation only if client didn't provide valid country data
-		// Don't override client-side detection with 'UN' for local IPs
+		// Now passes client_timezone as fallback hint for the multi-layer detection chain
 		if ( empty( $country ) || $country === 'UN' ) {
 			$ip = $this->get_client_ip();
-			$geo_data = $this->geolocate_ip( $ip );
+			$geo_data = $this->geolocate_ip( $ip, $client_timezone );
 
 			// Only use geo_data if it provides a valid country (not null, not 'UN')
 			if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
@@ -1731,7 +1879,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$city = ! empty( $geo_data['city'] ) ? $geo_data['city'] : null;
 				$timezone = ! empty( $geo_data['timezone'] ) ? $geo_data['timezone'] : $timezone;
 			}
-			// Note: For local/private IPs, we no longer attempt browser language detection as it's unreliable
 		}
 
 		// If country code exists but country_name is empty, resolve it from the code
@@ -2730,6 +2877,119 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$affected_rows
 			),
 			'affected_rows' => $affected_rows,
+		) );
+	}
+
+	/**
+	 * AJAX handler for backfilling country data on visitors with NULL country.
+	 *
+	 * Uses timezone and browser language fallbacks to resolve countries
+	 * for visitors where ip-api.com previously failed (rate limiting, etc.).
+	 * Processes in batches to avoid timeouts.
+	 *
+	 * @since 1.1.2
+	 */
+	public function ajax_backfill_countries() {
+		// Security checks
+		check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array(
+				'message' => __( 'You do not have permission to perform this action.', 'opti-behavior' ),
+			) );
+		}
+
+		global $wpdb;
+		$visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
+		$batch_size = isset( $_POST['batch_size'] ) ? min( absint( wp_unslash( $_POST['batch_size'] ) ), 500 ) : 100;
+
+		// Get visitors with NULL country that have a timezone stored
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics backfill query; table name from $wpdb->prefix.
+		$visitors = $wpdb->get_results( $wpdb->prepare(
+			"SELECT id, timezone, language FROM {$visitors_table}
+			WHERE (country IS NULL OR country = '' OR country = 'UN')
+			ORDER BY last_visit DESC
+			LIMIT %d",
+			$batch_size
+		) );
+
+		$updated = 0;
+		$skipped = 0;
+
+		foreach ( $visitors as $visitor ) {
+			$country = null;
+			$country_name = null;
+			$source = '';
+
+			// Try timezone-based detection first
+			if ( ! empty( $visitor->timezone ) ) {
+				$tz_result = $this->get_country_from_timezone( $visitor->timezone );
+				if ( ! empty( $tz_result['country'] ) ) {
+					$country = $tz_result['country'];
+					$country_name = $tz_result['country_name'];
+					$source = 'timezone_backfill';
+				}
+			}
+
+			// Try language-based detection as fallback
+			if ( empty( $country ) && ! empty( $visitor->language ) ) {
+				$lang = sanitize_text_field( $visitor->language );
+				// Parse language string (e.g., "fr-FR" or "fr")
+				if ( preg_match( '/^([a-z]{2})-([A-Z]{2})/', $lang, $matches ) ) {
+					$lang_country = strtoupper( $matches[2] );
+					$lang_name = $this->get_country_name( $lang_country );
+					if ( $lang_name && $lang_name !== 'Unknown' && $lang_name !== $lang_country ) {
+						$country = $lang_country;
+						$country_name = $lang_name;
+						$source = 'language_backfill';
+					}
+				}
+			}
+
+			if ( ! empty( $country ) ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics backfill update; table name from $wpdb->prefix.
+				$wpdb->update(
+					$wpdb->prefix . 'optibehavior_visitors',
+					array(
+						'country'      => $country,
+						'country_name' => $country_name,
+					),
+					array( 'id' => $visitor->id ),
+					array( '%s', '%s' ),
+					array( '%s' )
+				);
+				$updated++;
+			} else {
+				$skipped++;
+			}
+		}
+
+		// Count total remaining visitors with NULL country
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics count query; table name from $wpdb->prefix.
+		$remaining = $wpdb->get_var(
+			"SELECT COUNT(*) FROM {$visitors_table} WHERE country IS NULL OR country = '' OR country = 'UN'"
+		);
+
+		// Clear countries cache so dashboard refreshes
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE %s OR option_name LIKE %s",
+				$wpdb->esc_like( '_transient_opti_behavior_countries_' ) . '%',
+				$wpdb->esc_like( '_transient_timeout_opti_behavior_countries_' ) . '%'
+			)
+		);
+
+		wp_send_json_success( array(
+			'updated'   => $updated,
+			'skipped'   => $skipped,
+			'remaining' => intval( $remaining ),
+			'message'   => sprintf(
+				/* translators: 1: updated count, 2: remaining count */
+				__( 'Updated %1$d visitors. %2$d visitors still have unknown country.', 'opti-behavior' ),
+				$updated,
+				intval( $remaining )
+			),
 		) );
 	}
 

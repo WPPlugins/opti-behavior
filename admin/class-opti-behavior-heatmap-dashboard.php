@@ -137,6 +137,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'admin_init', array( $this, 'maybe_ensure_db_indexes' ) );
 		// Throttled referrers backfill (parse utm_source from entry_page) — only on our analytics screens
 		add_action( 'load-toplevel_page_opti-behavior-analytics', array( $this, 'maybe_backfill_referrers' ) );
+		// Pro trial banner AJAX handlers
+		add_action( 'wp_ajax_opti_behavior_start_pro_trial', array( $this, 'ajax_start_pro_trial' ) );
+		add_action( 'wp_ajax_opti_behavior_dismiss_trial_banner', array( $this, 'ajax_dismiss_trial_banner' ) );
 	}
 
 		public function handle_export(){
@@ -158,6 +161,24 @@ class Opti_Behavior_Heatmap_Dashboard {
 		 */
 		public function suppress_admin_notices() {
 		return $this->suppress_admin_notices_impl();
+	}
+
+	/**
+	 * AJAX: Start Pro free trial.
+	 *
+	 * @since 1.1.3
+	 */
+	public function ajax_start_pro_trial() {
+		return $this->ajax_start_pro_trial_impl();
+	}
+
+	/**
+	 * AJAX: Dismiss trial banner.
+	 *
+	 * @since 1.1.3
+	 */
+	public function ajax_dismiss_trial_banner() {
+		return $this->ajax_dismiss_trial_banner_impl();
 	}
 
 
@@ -480,6 +501,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		?>
 		<div class="wrap opti-behavior-dashboard-page">
+			<?php $this->render_pro_trial_banner(); ?>
 			<?php $this->render_dashboard_header($dashboard_data['date_range'], $period); ?>
 			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 			<?php $this->render_dashboard_stats($dashboard_data['stats'], $dashboard_data['changes']); ?>
@@ -859,6 +881,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 */
 	public function render_heatmaps() {
 		echo '<div class="wrap opti-behavior-heatmaps-modern">';
+		$this->render_pro_trial_banner();
 		$this->render_heatmaps_header();
 		if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); }
 		$this->render_heatmaps_stats();
@@ -3945,8 +3968,32 @@ class Opti_Behavior_Heatmap_Dashboard {
 			);
 		}
 
-		// Cache for 5 minutes
-		set_transient( $cache_key, $data, 900 ); // 15 minutes for dashboard performance
+		// Count visitors with unknown/NULL country for this period
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$unknown_count = $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM (
+				SELECT v.id
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				INNER JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
+				WHERE s.start_time BETWEEN %s AND %s
+				  AND (v.country IS NULL OR TRIM(v.country) = '' OR UPPER(TRIM(v.country)) = 'UN')" . $spam_clause . "
+				LIMIT 50000
+			) unknown_sampled",
+			$start_date,
+			$end_date
+		) );
+
+		if ( $unknown_count > 0 ) {
+			$data[] = array(
+				'country'      => 'UN',
+				'country_name' => __( 'Unknown', 'opti-behavior' ),
+				'count'        => intval( $unknown_count ),
+			);
+		}
+
+		// Cache for 15 minutes for dashboard performance
+		set_transient( $cache_key, $data, 900 );
 
 		return $data;
 	}

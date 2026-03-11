@@ -29,6 +29,7 @@ trait Opti_Behavior_AI_Insights_Views_Trait {
 	public function render_ai_insights() {
 		?>
 		<div class="wrap opti-behavior-ai-insights-page">
+			<?php $this->render_pro_trial_banner(); ?>
 			<?php $this->render_ai_insights_header(); ?>
 			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 			<?php $this->render_ai_insights_content(); ?>
