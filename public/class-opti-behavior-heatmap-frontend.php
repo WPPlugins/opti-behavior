@@ -46,6 +46,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function __construct( $core ) {
 		$this->core = $core;
+		$this->handle_heatmap_iframe_headers();
 		$this->handle_guest_preview_mode();
 		$this->handle_mobile_preview_mode();
 		$this->init_hooks();
@@ -60,6 +61,54 @@ class Opti_Behavior_Heatmap_Frontend {
 	private function init_hooks() {
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_scripts' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'wp_enqueue_scripts' ) );
+	}
+
+	/**
+	 * Remove X-Frame-Options header when page is loaded inside heatmap iframe.
+	 *
+	 * Many servers, security plugins, or themes send X-Frame-Options: DENY or
+	 * SAMEORIGIN, which blocks the heatmap detail page from embedding the
+	 * frontend page in an iframe. This method detects the heatmap iframe context
+	 * (via opti_heatmap_preview, opti_preview_as_guest, or opti_preview_as_mobile
+	 * query parameters) and removes the header so the iframe can load.
+	 *
+	 * SECURITY: This only fires when a specific preview parameter is present,
+	 * so normal page visits are unaffected.
+	 *
+	 * @since 1.5.17
+	 */
+	public function handle_heatmap_iframe_headers() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only preview mode parameter
+		$is_heatmap_preview = (
+			( isset( $_GET['opti_heatmap_preview'] ) && '1' === $_GET['opti_heatmap_preview'] ) ||
+			( isset( $_GET['opti_preview_as_guest'] ) && '1' === $_GET['opti_preview_as_guest'] ) ||
+			( isset( $_GET['opti_preview_as_mobile'] ) && '1' === $_GET['opti_preview_as_mobile'] )
+		);
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( ! $is_heatmap_preview || is_admin() ) {
+			return;
+		}
+
+		// Remove X-Frame-Options via wp_headers filter (works for most cases).
+		add_filter(
+			'wp_headers',
+			function ( $headers ) {
+				unset( $headers['X-Frame-Options'] );
+				return $headers;
+			},
+			999
+		);
+
+		// Fallback: also remove via send_headers action (catches headers set by
+		// server config, security plugins, or PHP ini settings).
+		add_action(
+			'send_headers',
+			function () {
+				header_remove( 'X-Frame-Options' );
+			},
+			999
+		);
 	}
 
 	/**

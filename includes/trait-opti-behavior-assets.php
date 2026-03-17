@@ -619,14 +619,15 @@ trait Opti_Behavior_Assets_Trait {
                 $manifest_mgr = Opti_Behavior_Manifest_Manager::get_instance();
 
                 // If trial expired → show expired banner so user can upgrade.
-                if ( $manifest_mgr->is_trial_expired() ) {
+                // Guard with method_exists() for backward compatibility with older Pro versions.
+                if ( method_exists( $manifest_mgr, 'is_trial_expired' ) && $manifest_mgr->is_trial_expired() ) {
                     $result['display']      = 'expired';
                     $result['download_url'] = $this->get_pro_download_url_for_banner();
                     return $result;
                 }
 
                 // If manifest confirms active Pro features → no banner needed.
-                if ( $manifest_mgr->is_pro() ) {
+                if ( method_exists( $manifest_mgr, 'is_pro' ) && $manifest_mgr->is_pro() ) {
                     return $result; // hidden
                 }
             } else {

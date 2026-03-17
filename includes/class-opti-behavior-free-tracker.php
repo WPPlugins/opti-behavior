@@ -153,6 +153,8 @@ class Opti_Behavior_Free_Tracker {
 	 * Send a heartbeat/tracking request to the API.
 	 *
 	 * Automatically detects whether Pro is active and sets plugin_type accordingly.
+	 * Always sends both free_plugin_version and pro_plugin_version independently
+	 * so the API can track each plugin's version separately.
 	 *
 	 * @return bool True if successful, false otherwise.
 	 */
@@ -163,19 +165,25 @@ class Opti_Behavior_Free_Tracker {
 		$is_pro_active = defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
 		$plugin_type   = $is_pro_active ? 'pro' : 'free';
 
-		// Use Pro version if Pro is active, otherwise use Free version
-		$plugin_version = $is_pro_active
-			? OPTI_BEHAVIOR_PRO_VERSION
-			: ( defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '1.0.0' );
+		// Free version is always available (this IS the free plugin)
+		$free_version = defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '1.0.0';
+
+		// Pro version only if Pro add-on is active
+		$pro_version = $is_pro_active ? OPTI_BEHAVIOR_PRO_VERSION : null;
+
+		// Legacy plugin_version field (kept for backward compatibility)
+		$plugin_version = $is_pro_active ? OPTI_BEHAVIOR_PRO_VERSION : $free_version;
 
 		// Prepare tracking data
 		$data = array(
-			'site_url'       => get_site_url(),
-			'plugin_type'    => $plugin_type,
-			'plugin_version' => $plugin_version,
-			'wp_version'     => get_bloginfo( 'version' ),
-			'php_version'    => PHP_VERSION,
-			'admin_email'    => get_option( 'admin_email' ),
+			'site_url'            => get_site_url(),
+			'plugin_type'         => $plugin_type,
+			'plugin_version'      => $plugin_version,
+			'free_plugin_version' => $free_version,
+			'pro_plugin_version'  => $pro_version,
+			'wp_version'          => get_bloginfo( 'version' ),
+			'php_version'         => PHP_VERSION,
+			'admin_email'         => get_option( 'admin_email' ),
 		);
 
 		// Send tracking request

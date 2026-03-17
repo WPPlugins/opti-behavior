@@ -56,6 +56,7 @@ class Opti_Behavior_Heatmap_Ajax {
 		add_action( 'wp_ajax_opti_behavior_get_heatmap_batch', array( $this, 'ajax_get_heatmap_batch' ) );
 		add_action( 'wp_ajax_opti_behavior_get_filter_options', array( $this, 'ajax_get_filter_options' ) );
 		add_action( 'wp_ajax_opti_behavior_get_dependent_filter_options', array( $this, 'ajax_get_dependent_filter_options' ) );
+		add_action( 'wp_ajax_opti_behavior_proxy_page', array( $this, 'ajax_proxy_page' ) );
 	}
 
 	/**
@@ -1926,5 +1927,81 @@ class Opti_Behavior_Heatmap_Ajax {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query is safely constructed from prepared parts above.
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * AJAX handler: proxy a frontend page for heatmap iframe display.
+	 *
+	 * Some hosting providers (e.g., Hostinger CDN) add X-Frame-Options: DENY
+	 * at the infrastructure level, which cannot be overridden from PHP.
+	 * This proxy fetches the page HTML server-side via wp_remote_get() and
+	 * returns it so the JS can inject it into the iframe via srcdoc.
+	 *
+	 * SECURITY: Only admins can use this endpoint, and only same-site URLs
+	 * are allowed (must match the WordPress site URL).
+	 *
+	 * @since 1.5.17
+	 */
+	public function ajax_proxy_page() {
+		// Verify nonce.
+		if ( ! check_ajax_referer( 'opti_heatmap_detail', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => 'Invalid nonce' ) );
+		}
+
+		// Verify permissions - admin only.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Insufficient permissions' ) );
+		}
+
+		// Get and validate the URL.
+		$url = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
+		if ( empty( $url ) ) {
+			wp_send_json_error( array( 'message' => 'No URL provided' ) );
+		}
+
+		// SECURITY: Only allow same-site URLs to prevent SSRF attacks.
+		$site_url  = wp_parse_url( home_url(), PHP_URL_HOST );
+		$requested = wp_parse_url( $url, PHP_URL_HOST );
+		if ( ! $site_url || ! $requested || strtolower( $site_url ) !== strtolower( $requested ) ) {
+			wp_send_json_error( array( 'message' => 'Only same-site URLs are allowed' ) );
+		}
+
+		// Fetch the page HTML server-side (bypasses CDN X-Frame-Options).
+		$response = wp_remote_get(
+			$url,
+			array(
+				'timeout'    => 30,
+				'sslverify'  => false,
+				'user-agent' => 'OptiBehavior-HeatmapProxy/1.0',
+				'cookies'    => array(), // Fetch as guest (no cookies).
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			wp_send_json_error( array( 'message' => 'Failed to fetch page: ' . $response->get_error_message() ) );
+		}
+
+		$status_code = wp_remote_retrieve_response_code( $response );
+		if ( $status_code < 200 || $status_code >= 400 ) {
+			wp_send_json_error( array( 'message' => 'Page returned HTTP ' . $status_code ) );
+		}
+
+		$html = wp_remote_retrieve_body( $response );
+		if ( empty( $html ) ) {
+			wp_send_json_error( array( 'message' => 'Empty page response' ) );
+		}
+
+		// Inject a <base> tag so relative URLs (CSS, images, JS) resolve correctly.
+		// Also inject CSS to hide admin bar and disable pointer events/scrolling.
+		$base_url    = trailingslashit( home_url() );
+		$inject_head = '<base href="' . esc_url( $base_url ) . '">' . "\n"
+			. '<style>html{margin-top:0!important}body{margin-top:0!important;overflow:hidden!important}'
+			. '#wpadminbar{display:none!important}</style>' . "\n";
+
+		// Insert after <head> tag (case-insensitive).
+		$html = preg_replace( '/(<head[^>]*>)/i', '$1' . "\n" . $inject_head, $html, 1 );
+
+		// Return the HTML as a JSON response.
+		wp_send_json_success( array( 'html' => $html ) );
 	}
 }

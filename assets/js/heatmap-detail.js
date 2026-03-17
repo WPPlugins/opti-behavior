@@ -1205,10 +1205,16 @@
 			// Get page URL and modify based on visitor_type filter
 			let pageUrl = this.config.page_url;
 
+			// Always mark URL as heatmap iframe preview so the server removes
+			// X-Frame-Options headers that would otherwise block iframe loading.
+			if (pageUrl) {
+				const sep0 = pageUrl.includes('?') ? '&' : '?';
+				pageUrl = pageUrl + sep0 + 'opti_heatmap_preview=1';
+			}
+
 			// If filtering by "guest" visitors, append parameter to show page as logged-out user
 			if (this.filters.visitor_type === 'guest' && pageUrl) {
-				const separator = pageUrl.includes('?') ? '&' : '?';
-				pageUrl = pageUrl + separator + 'opti_preview_as_guest=1';
+				pageUrl = pageUrl + '&opti_preview_as_guest=1';
 			}
 
 			const self = this;
@@ -1216,6 +1222,9 @@
 
 			// Create iframe for page background (if page URL available)
 			if (pageUrl) {
+				// Helper: create and configure the iframe, then load content.
+				// @param {string|null} proxyHtml - If provided, use srcdoc; else use direct src.
+				const createAndLoadIframe = function(proxyHtml) {
 				const iframe = document.createElement('iframe');
 
 				// Set onload handler BEFORE setting src to ensure we catch the load event
@@ -1249,12 +1258,37 @@
 							// Wait a bit for page content to settle, then measure from actual iframe
 							setTimeout(() => {
 								try {
+									// FIX: Inject a temporary <style> tag with !important to override
+									// stylesheet rules like min-height:100% and flex-grow that cause page
+									// elements to stretch to fill the iframe's initial 10000px height.
+									// Must target html, body AND common theme wrappers that also use
+									// min-height:100% + flexbox, otherwise scrollHeight stays inflated.
+									// SLIDER-SAFE: shrink iframe so min-height:100% wrappers become small
+									var origIframeH = iframe.style.height;
+									iframe.style.height = '100px';
+									var measureStyle = doc.createElement('style');
+									measureStyle.textContent = 'html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; } ' +
+											'rs-fullwidth-wrap, rs-module-wrap, ' + // RevSlider 6
+											'.slick-slider, .flexslider, ' + // Slick, Flexslider
+											'.swiper-container, .swiper, ' + // Swiper
+											'.ls-wp-container, .ls-container, ' + // LayerSlider
+											'.n2-ss-slider, ' + // Smart Slider 3
+											'.owl-carousel, ' + // Owl Carousel
+											'.elementor-slides-wrapper, .elementor-widget-slides ' + // Elementor
+											'{ display: none !important; }';
+									doc.head.appendChild(measureStyle);
+									void doc.body.offsetHeight; // force reflow
+
 									// Measure actual page dimensions from iframe
 									const bodyWidth = doc.body.scrollWidth;
 									const docWidth = doc.documentElement.scrollWidth;
 									const bodyHeight = doc.body.scrollHeight;
 
-									// Use the larger of body/document width, or fall back to reference width
+									// Remove temporary style
+									doc.head.removeChild(measureStyle);
+									iframe.style.height = origIframeH;
+
+									// Use bodyHeight as primary since it reflects true content size
 									const actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
 									const actualHeight = bodyHeight > 100 ? bodyHeight : referenceHeight;
 
@@ -1289,11 +1323,146 @@
 									}
 
 									if (doc && doc.body) {
-										doc.body.style.overflow = 'hidden';
+										// body overflow preserved for slider compatibility
 										doc.documentElement.style.overflow = 'hidden';
 									}
 
+									// FIX v6: UNIVERSAL slider/hero height cap.
+									// Many slider frameworks (RevSlider, Swiper, Slick, etc.) and hero
+									// sections read the container/viewport height during init and stretch
+									// to fill it. Inside an iframe, "viewport" = iframe height, so if the
+									// iframe was tall during init, these elements become huge gray blocks.
+									// We apply: (1) CSS caps for known frameworks, (2) generic JS scan
+									// for ANY element with inflated inline height.
+									var sliderViewportH = Math.max(window.innerHeight || 800, 800);
+									try {
+										var sliderFixStyle = doc.createElement('style');
+										sliderFixStyle.id = 'opti-slider-fix';
+										sliderFixStyle.textContent =
+											// RevSlider 6
+											'rs-fullwidth-wrap, rs-module-wrap { max-height: ' + sliderViewportH + 'px !important; } ' +
+											'rs-module { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Swiper
+											'.swiper-container, .swiper { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Slick
+											'.slick-slider, .slick-list { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Flexslider
+											'.flexslider { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// LayerSlider
+											'.ls-wp-container, .ls-container { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Smart Slider 3
+											'.n2-ss-slider { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Owl Carousel
+											'.owl-carousel, .owl-stage-outer { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; } ' +
+											// Elementor slides
+											'.elementor-slides-wrapper, .elementor-widget-slides { max-height: ' + sliderViewportH + 'px !important; overflow: hidden !important; }';
+										doc.head.appendChild(sliderFixStyle);
+
+										// GENERIC: Scan ALL elements for inflated inline heights.
+										// Any element with style.height > 1.5x viewport was likely inflated
+										// by JS reading the iframe height during init. Cap it.
+										// This catches unknown/custom slider frameworks automatically.
+										var inflatedThreshold = sliderViewportH * 1.5;
+										var allEls = doc.querySelectorAll('*');
+										allEls.forEach(function(el) {
+											var inlineH = parseInt(el.style.height);
+											if (!isNaN(inlineH) && inlineH > inflatedThreshold) {
+												// Only cap elements that are reasonably wide (likely full-width heroes/sliders)
+												// Skip narrow elements like sidebars, tall scrollable lists, etc.
+												var elWidth = el.offsetWidth || el.clientWidth || 0;
+												if (elWidth > sliderViewportH * 0.4) {
+													el.style.maxHeight = sliderViewportH + 'px';
+													el.style.overflow = 'hidden';
+												}
+											}
+										});
+
+										// RevSlider-specific: rescale layer positions proportionally.
+										// (Only runs if rs-layer-wrap elements exist - harmless on non-RS pages)
+										if (actualHeight > sliderViewportH) {
+											var layerScaleFactor = sliderViewportH / actualHeight;
+											var layerWraps = doc.querySelectorAll('rs-layer-wrap');
+											layerWraps.forEach(function(wrap) {
+												var origTop = parseFloat(wrap.style.top);
+												if (!isNaN(origTop) && origTop > sliderViewportH) {
+													wrap.style.top = (origTop * layerScaleFactor) + 'px';
+												}
+											});
+										}
+									// NOTE: Do NOT call revredraw() or dispatchEvent('resize') here.
+									// Those cause a feedback loop with slider frameworks.
+									} catch(sliderFixErr) {}
+
+									// FIX v5: Re-measure height with sliders VISIBLE (but capped).
+									// The initial measurement hid sliders with display:none, so
+									// actualHeight doesn't include slider space. Now that sliders
+									// are capped to viewport height, measure again to get the TRUE
+									// page height including the capped sliders.
+										try {
+											var postSliderH = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+											if (postSliderH > actualHeight + 50) {
+												console.log('[SLIDER-FIX] Post-slider re-measure: ' + postSliderH + ' vs ' + actualHeight);
+												actualHeight = postSliderH;
+												self.idealHeight = actualHeight;
+												var newScaledH = actualHeight * scale;
+												iframe.style.height = actualHeight + 'px';
+												if (scale < 1) {
+													container.style.height = newScaledH + 'px';
+												} else {
+													container.style.height = actualHeight + 'px';
+												}
+											}
+										} catch(postSliderErr) {}
+
 									self.createOverlayAndRenderHeatmap(data, viewport);
+
+									// Schedule delayed re-measurements to catch dynamically growing content
+									// (lazy images, Elementor, Slider Revolution, etc.)
+									// Multiple checks at 2s, 5s, 10s for heavy pages.
+									var lastMeasuredH = actualHeight;
+									var cssFixRule = 'html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; } ' +
+											'rs-fullwidth-wrap, rs-module-wrap, ' + // RevSlider 6
+											'.slick-slider, .flexslider, ' + // Slick, Flexslider
+											'.swiper-container, .swiper, ' + // Swiper
+											'.ls-wp-container, .ls-container, ' + // LayerSlider
+											'.n2-ss-slider, ' + // Smart Slider 3
+											'.owl-carousel, ' + // Owl Carousel
+											'.elementor-slides-wrapper, .elementor-widget-slides ' + // Elementor
+											'{ display: none !important; }';
+									[2000, 5000, 10000].forEach(function(delay) {
+										setTimeout(function() {
+											try {
+												var rDoc = iframe.contentDocument || iframe.contentWindow.document;
+												if (!rDoc || !rDoc.body) return;
+											// Keep slider-fix CSS during measurement (do not remove)
+												var prevH = iframe.style.height;
+												iframe.style.height = '100px'; // Shrink to measure natural content overflow
+												var rStyle = rDoc.createElement('style');
+												rStyle.textContent = cssFixRule;
+												rDoc.head.appendChild(rStyle);
+												void rDoc.body.offsetHeight;
+												var rBodyH = rDoc.body.scrollHeight;
+												rDoc.head.removeChild(rStyle);
+												// Restore iframe height, then re-measure with sliders visible (capped)
+												iframe.style.height = prevH;
+												void rDoc.body.offsetHeight;
+												var rFullH = Math.max(rDoc.body.scrollHeight, rDoc.documentElement.scrollHeight);
+												var rFinalH = Math.max(rBodyH, rFullH);
+												if (rFinalH > lastMeasuredH + 50) {
+													self.debug('debug', 'Re-measurement at ' + delay + 'ms: ' + rFinalH + ' vs ' + lastMeasuredH);
+													console.log('[REMEASURE] ' + delay + 'ms: ' + rFinalH + ' (content: ' + rBodyH + ', withSliders: ' + rFullH + ') vs ' + lastMeasuredH);
+													lastMeasuredH = rFinalH;
+													var nScale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
+													self.idealHeight = rFinalH;
+													iframe.style.height = rFinalH + 'px';
+													container.style.height = (nScale < 1 ? rFinalH * nScale : rFinalH) + 'px';
+													self.createOverlayAndRenderHeatmap(data, viewport);
+												}
+											} catch (e2) {
+												self.debug('warn', 'Re-measurement at ' + delay + 'ms failed:', e2);
+											}
+										}, delay);
+									});
 								} catch (e) {
 										self.debug('error', 'Error measuring page dimensions:', e);
 									// Fallback: use container width without scaling
@@ -1306,7 +1475,7 @@
 									container.style.height = referenceHeight + 'px';
 
 									if (doc && doc.body) {
-										doc.body.style.overflow = 'hidden';
+										// body overflow preserved for slider compatibility
 										doc.documentElement.style.overflow = 'hidden';
 									}
 
@@ -1329,10 +1498,9 @@
 					waitForPageReady();
 				};
 
-				// Now set src and style AFTER onload handler is attached
-				iframe.src = pageUrl;
-				iframe.style.width = referenceWidth + 'px'; // Use reference width from heatmap data
-				iframe.style.height = '10000px'; // Large initial height to measure actual content
+				// Now set src/srcdoc and style AFTER onload handler is attached
+				iframe.style.width = referenceWidth + 'px';
+				iframe.style.height = Math.max(window.innerHeight || 800, 800) + 'px';
 				iframe.style.border = 'none';
 				iframe.style.position = 'absolute';
 				iframe.style.top = '0';
@@ -1343,7 +1511,43 @@
 				iframe.scrolling = 'no';
 				iframe.setAttribute('scrolling', 'no');
 
+				if (proxyHtml) {
+					self.debug('debug', 'Loading iframe via proxy srcdoc (' + proxyHtml.length + ' bytes)');
+					iframe.srcdoc = proxyHtml;
+				} else {
+					self.debug('debug', 'Loading iframe via direct src: ' + pageUrl);
+					iframe.src = pageUrl;
+				}
+
 				innerWrapper.appendChild(iframe);
+				}; // end createAndLoadIframe
+
+				// Try server-side proxy first (bypasses CDN X-Frame-Options: DENY).
+				// Falls back to direct src if proxy fails.
+				self.debug('debug', 'Fetching page via proxy...');
+				jQuery.ajax({
+					url: self.config.ajax_url,
+					type: 'POST',
+					data: {
+						action: 'opti_behavior_proxy_page',
+						nonce: self.config.nonce,
+						url: pageUrl
+					},
+					timeout: 35000,
+					success: function(response) {
+						if (response && response.success && response.data && response.data.html) {
+							self.debug('debug', 'Proxy fetch succeeded');
+							createAndLoadIframe(response.data.html);
+						} else {
+							self.debug('warn', 'Proxy response invalid, falling back to direct src');
+							createAndLoadIframe(null);
+						}
+					},
+					error: function(xhr, status, error) {
+						self.debug('warn', 'Proxy fetch failed (' + status + ': ' + error + '), falling back to direct src');
+						createAndLoadIframe(null);
+					}
+				});
 			}
 
 			// If there's no iframe, create overlay and render immediately
@@ -1395,7 +1599,7 @@
 					try {
 						const doc = iframe.contentDocument || iframe.contentWindow.document;
 						if (doc && doc.body) {
-							doc.body.style.overflow = 'hidden';
+							// body overflow preserved for slider compatibility
 							doc.documentElement.style.overflow = 'hidden';
 						}
 					} catch (e) {

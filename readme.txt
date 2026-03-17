@@ -6,7 +6,7 @@ Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternati
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -420,6 +420,15 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.1 - 2026-03-17 =
+* Feature: Server-side proxy for heatmap iframe loading — bypasses CDN-level X-Frame-Options restrictions (e.g., Hostinger) that block iframe embedding
+* Enhancement: Heatmap iframe now uses `srcdoc` with proxied HTML content, injecting `<base href>` for correct relative URL resolution
+* Enhancement: Generic JS scan to detect and cap elements with inflated inline heights from unknown/custom slider frameworks
+* Fix: Heatmap iframe blank/error on sites with CDN-level `X-Frame-Options: deny` (e.g., Hostinger-hosted sites)
+* Fix: Server-side proxy added to both Free and Pro AJAX classes to prevent action not registered error when Pro overrides Free
+* Fix: Removed broken CDN Lucide CSS (`cdn.jsdelivr.net`) from Pro detail page that caused MIME type error
+* Security: Proxy endpoint restricted to same-site URLs only, with nonce verification and `manage_options` capability check
+
 = 1.2.0 - 2026-03-11 =
 * Feature: "Try Pro FREE for 6 Months" admin banner with trial countdown, dismiss, and expired state variants
 * Feature: ipwho.is secondary geolocation API fallback when ip-api.com is rate-limited (free, HTTPS, no rate limit)
@@ -587,6 +596,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Critical fix for heatmap iframe not loading on Hostinger and other CDN-hosted sites. Server-side proxy bypasses X-Frame-Options restrictions. Also fixes slider height issues and fatal error with older Pro versions. Recommended for all users.
 
 = 1.2.0 =
 New Pro trial banner with license-aware visibility, ipwho.is geolocation fallback for high-traffic sites, and fixes for "Unknown" country in Real-time Visitors. Recommended for all users.
