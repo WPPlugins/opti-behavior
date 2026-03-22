@@ -542,11 +542,13 @@ trait Opti_Behavior_Assets_Trait {
                                 ? get_class( $function['function'][0] )
                                 : $function['function'][0];
 
-                            if ( strpos( $class_name, 'opti-behavior' ) !== false ) {
+                            $class_lower = strtolower( $class_name );
+                            if ( strpos( $class_lower, 'opti_behavior' ) !== false || strpos( $class_lower, 'opti-behavior' ) !== false ) {
                                 $is_opti_behavior = true;
                             }
                         } elseif ( is_string( $function['function'] ) ) {
-                            if ( strpos( $function['function'], 'opti-behavior' ) !== false ) {
+                            $func_lower = strtolower( $function['function'] );
+                            if ( strpos( $func_lower, 'opti_behavior' ) !== false || strpos( $func_lower, 'opti-behavior' ) !== false ) {
                                 $is_opti_behavior = true;
                             }
                         }

@@ -623,15 +623,20 @@
         // Use optiBehaviorHeatmapConfig if available, otherwise use config
         const trackingConfig = window.optiBehaviorHeatmapConfig || this.config;
 
-        // Send referrer - use document.referrer as primary source for current page referrer
-        const referrer = document.referrer || trackingConfig.referrer || '';
-
-        // Debug logging
-        // if (this.config.debug) {
-        //     window.OptiBehaviorDebug.debug('Referrer:', 'heatmap-simple', referrer);
-        //     window.OptiBehaviorDebug.debug('document.referrer:', 'heatmap-simple', document.referrer);
-        //     window.OptiBehaviorDebug.debug('trackingConfig.referrer:', 'heatmap-simple', trackingConfig.referrer);
-        // }
+        // Send referrer - filter out internal referrers (same domain = not an external referral)
+        let referrer = document.referrer || trackingConfig.referrer || '';
+        if (referrer) {
+            try {
+                var referrerHost = new URL(referrer).hostname;
+                var currentHost = window.location.hostname;
+                // Strip www. prefix for robust comparison
+                if (referrerHost.replace(/^www\./i, '') === currentHost.replace(/^www\./i, '')) {
+                    referrer = ''; // Internal referrer, treat as Direct
+                }
+            } catch (e) {
+                // Invalid URL, keep as-is
+            }
+        }
 
         if (referrer) {
             formData.append('referrer', referrer);
@@ -892,7 +897,17 @@
             timezone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '',
             screen_width: screenWidth,
             screen_height: window.screen.height,
-            referrer: document.referrer || trackingConfig.referrer || '',
+            referrer: (function() {
+                var ref = document.referrer || trackingConfig.referrer || '';
+                if (ref) {
+                    try {
+                        var refHost = new URL(ref).hostname.replace(/^www\./i, '');
+                        var curHost = window.location.hostname.replace(/^www\./i, '');
+                        if (refHost === curHost) { return ''; } // Internal referrer, treat as Direct
+                    } catch (e) {}
+                }
+                return ref;
+            })(),
             utm_source: trackingConfig.utm_source || '',
             utm_medium: trackingConfig.utm_medium || '',
             utm_campaign: trackingConfig.utm_campaign || '',

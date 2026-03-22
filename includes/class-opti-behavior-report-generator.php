@@ -380,10 +380,17 @@ class Opti_Behavior_Report_Generator {
 					p.title,
 					p.url,
 					COUNT(pv.id) as views,
-					AVG(pv.time_on_page) as avg_time,
+					AVG(
+						CASE
+							WHEN pv.time_on_page > 0 THEN pv.time_on_page
+							WHEN s.end_time IS NOT NULL THEN GREATEST(0, TIMESTAMPDIFF(SECOND, pv.view_time, s.end_time))
+							ELSE NULL
+						END
+					) as avg_time,
 					AVG(pv.scroll_depth) as avg_scroll
 				FROM {$wpdb->prefix}optibehavior_pageviews pv
 				INNER JOIN {$wpdb->prefix}optibehavior_pages p ON pv.page_id = p.id
+				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON pv.session_id = s.id
 				WHERE pv.view_time BETWEEN %s AND %s
 				GROUP BY p.id
 				ORDER BY views DESC
@@ -431,6 +438,7 @@ class Opti_Behavior_Report_Generator {
 				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON r.session_id = s.id
 				WHERE r.created_at BETWEEN %s AND %s
 				AND s.traffic_type = 'human'
+				AND r.referrer_type != 'internal'
 				GROUP BY source, r.referrer_type
 				ORDER BY visits DESC
 				LIMIT %d",
@@ -463,13 +471,13 @@ class Opti_Behavior_Report_Generator {
 		$breakdown = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
-					r.referrer_type as type,
+					CASE WHEN r.referrer_type = 'internal' THEN 'direct' ELSE r.referrer_type END as type,
 					COUNT(*) as count
 				FROM {$wpdb->prefix}optibehavior_referrers r
 				INNER JOIN {$wpdb->prefix}optibehavior_sessions s ON r.session_id = s.id
 				WHERE r.created_at BETWEEN %s AND %s
 				AND s.traffic_type = 'human'
-				GROUP BY r.referrer_type
+				GROUP BY type
 				ORDER BY count DESC",
 				$start,
 				$end

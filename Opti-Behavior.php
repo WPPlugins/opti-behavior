@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior – Analytics That Grows Your Business
  * Plugin URI:  https://optiuser.com/
  * Description: Ultra-fast self-hosted analytics with Hybrid Storage engine. Heatmaps, real-time dashboard, conversion funnels, bot detection & AI insights. Zero performance impact, zero data sharing. Your data stays on YOUR server.
- * Version:     1.2.1
+ * Version:     1.2.2
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.1' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.2' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -473,6 +473,10 @@ add_action(
 		// Sends installation data with 24h heartbeat, auto-detects plugin type
 		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-free-tracker.php';
 		Opti_Behavior_Free_Tracker::init();
+
+		// Initialize broadcast banner manager (API-driven in-plugin messages)
+		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-broadcast.php';
+		Opti_Behavior_Broadcast::init();
 
 		// Session recording is now a PRO feature
 		// It will be initialized by opti-behavior-pro plugin if active

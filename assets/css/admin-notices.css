@@ -147,6 +147,34 @@ div[id*="opti-behavior-notice"],
 	height: auto !important;
 }
 
+/* EXCEPTION: Keep Opti-Behavior Broadcast banners visible */
+div.opti-behavior-broadcast-banner {
+	display: flex !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+	margin: 10px 0 16px 0 !important;
+	padding: 0 !important;
+	overflow: hidden !important;
+}
+
+div.opti-behavior-broadcast-banner div,
+div.opti-behavior-broadcast-banner p,
+div.opti-behavior-broadcast-banner a,
+div.opti-behavior-broadcast-banner button,
+div.opti-behavior-broadcast-banner img,
+div.opti-behavior-broadcast-banner span {
+	display: revert !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+	overflow: visible !important;
+}
+
+div.opti-behavior-broadcast-banner .opti-behavior-broadcast-inner {
+	display: flex !important;
+}
+
 /* EXCEPTION: Keep Opti-Behavior Pro Trial banner and all children visible */
 div.opti-behavior-trial-banner {
 	display: flex !important;

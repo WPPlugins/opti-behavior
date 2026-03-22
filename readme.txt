@@ -6,7 +6,7 @@ Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternati
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -419,6 +419,11 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.2.2 - 2026-03-22 =
+* Feature: Rich banner styles — info, warning, success, promo, custom with configurable colors, images, and CTA buttons
+* Enhancement: Dismiss tracking stores timestamps for duration-based re-show logic with automatic migration from old format
+* Fix: Self-referral bug — site's own domain no longer appears as referrer in analytics, user journey, and form analytics views
 
 = 1.2.1 - 2026-03-17 =
 * Feature: Server-side proxy for heatmap iframe loading — bypasses CDN-level X-Frame-Options restrictions (e.g., Hostinger) that block iframe embedding

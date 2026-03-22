@@ -464,6 +464,19 @@ class Opti_Behavior_Heatmap_Session {
 	public function track_referrer( $data ) {
 		global $wpdb;
 
+		// Filter out internal referrers (same domain) - should not be stored as referrals
+		if ( ! empty( $data['referrer_url'] ) ) {
+			$referrer_host = wp_parse_url( $data['referrer_url'], PHP_URL_HOST );
+			$site_host     = wp_parse_url( home_url(), PHP_URL_HOST );
+			if ( $referrer_host && $site_host ) {
+				$ref_clean  = preg_replace( '/^www\./i', '', $referrer_host );
+				$site_clean = preg_replace( '/^www\./i', '', $site_host );
+				if ( strcasecmp( $ref_clean, $site_clean ) === 0 ) {
+					$data['referrer_url'] = null; // Internal referrer, treat as Direct
+				}
+			}
+		}
+
 		$referrer_data = array(
 			'session_id'   => $data['session_id'],
 			'page_id'      => $data['page_id'],
@@ -570,17 +583,19 @@ class Opti_Behavior_Heatmap_Session {
 	public function get_page_referrers( $page_id, $limit = 10 ) {
 		global $wpdb;
 
-		// Always get ALL referrer data from sessions table to ensure we capture:
-		// 1. Direct visitors (no referrer)
-		// 2. Internal referrers (from same site)
-		// 3. External referrers (from other sites)
-		// This ensures the entry count matches the exit count in the metabox
+		// Get referrer data from sessions table, excluding internal referrers.
+		// Internal referrers (same site domain) are reclassified as 'direct' so the
+		// site's own URL never appears as a referring website.
 		$sessions = $wpdb->get_results( $wpdb->prepare(
 			"SELECT
-				COALESCE(NULLIF(TRIM(s.referrer), ''), NULL) as referrer_url,
+				CASE
+					WHEN s.referrer IS NULL OR TRIM(s.referrer) = '' THEN NULL
+					WHEN s.referrer LIKE CONCAT('%%', %s, '%%') THEN NULL
+					ELSE COALESCE(NULLIF(TRIM(s.referrer), ''), NULL)
+				END as referrer_url,
 				CASE
 					WHEN s.referrer IS NULL OR TRIM(s.referrer) = '' THEN 'direct'
-					WHEN s.referrer LIKE CONCAT('%%', %s, '%%') THEN 'internal'
+					WHEN s.referrer LIKE CONCAT('%%', %s, '%%') THEN 'direct'
 					ELSE 'external'
 				END as referrer_type,
 				COUNT(DISTINCT s.id) as count,
@@ -591,13 +606,14 @@ class Opti_Behavior_Heatmap_Session {
 			 FROM {$wpdb->prefix}optibehavior_sessions s
 			 INNER JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
 			 WHERE pv.page_id = %d
-			 GROUP BY COALESCE(NULLIF(TRIM(s.referrer), ''), 'DIRECT'),
+			 GROUP BY referrer_url,
 					  referrer_type,
 					  COALESCE(NULLIF(TRIM(s.utm_source), ''), 'NONE'),
 					  COALESCE(NULLIF(TRIM(s.utm_medium), ''), 'NONE'),
 					  COALESCE(NULLIF(TRIM(s.utm_campaign), ''), 'NONE')
 			 ORDER BY count DESC, last_visit DESC
 			 LIMIT %d",
+			wp_parse_url( home_url(), PHP_URL_HOST ),
 			wp_parse_url( home_url(), PHP_URL_HOST ),
 			$page_id,
 			$limit

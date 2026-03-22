@@ -599,7 +599,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'screen_width'     => 0, // Will be set by JavaScript
 			'screen_height'    => 0, // Will be set by JavaScript
 			'user_agent'       => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
-			'referrer'         => isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '',
+			'referrer'         => $this->get_filtered_referrer(),
 			'is_logged_in'     => is_user_logged_in() ? 1 : 0,
 			'user_id'          => get_current_user_id(),
 			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- UTM parameters for frontend tracking (no authentication required)
@@ -691,6 +691,39 @@ class Opti_Behavior_Heatmap_Frontend {
 
 		$marker = '<div class="optibehavior-content-end-marker"></div>';
 		return $content . $marker;
+	}
+
+	/**
+	 * Get filtered referrer URL, excluding internal (same-domain) referrers.
+	 *
+	 * When a visitor navigates between pages on the same site, the browser's
+	 * HTTP_REFERER header contains the previous page URL. This is an internal
+	 * referrer and should not be recorded as an external traffic source.
+	 *
+	 * @since 1.5.20
+	 * @return string Filtered referrer URL, or empty string for internal/no referrer.
+	 */
+	private function get_filtered_referrer() {
+		if ( ! isset( $_SERVER['HTTP_REFERER'] ) ) {
+			return '';
+		}
+		$referrer = esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) );
+		if ( empty( $referrer ) ) {
+			return '';
+		}
+
+		$referrer_host = wp_parse_url( $referrer, PHP_URL_HOST );
+		$site_host     = wp_parse_url( home_url(), PHP_URL_HOST );
+		if ( $referrer_host && $site_host ) {
+			// Strip www. prefix for robust comparison
+			$ref_clean  = preg_replace( '/^www\./i', '', $referrer_host );
+			$site_clean = preg_replace( '/^www\./i', '', $site_host );
+			if ( strcasecmp( $ref_clean, $site_clean ) === 0 ) {
+				return ''; // Internal referrer, treat as Direct
+			}
+		}
+
+		return $referrer;
 	}
 
 	/**

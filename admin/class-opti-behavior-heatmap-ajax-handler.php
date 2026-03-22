@@ -432,6 +432,21 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	private function ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width = null, $screen_height = null, $referrer = '', $utm_source = '', $utm_medium = '', $utm_campaign = '', $utm_term = '', $utm_content = '' ) {
 		global $wpdb;
 
+		// Filter out internal referrers (same domain) - server-side safety net
+		// Internal navigations within the same site should not be recorded as referrals
+		if ( ! empty( $referrer ) ) {
+			$referrer_host = wp_parse_url( $referrer, PHP_URL_HOST );
+			$site_host     = wp_parse_url( home_url(), PHP_URL_HOST );
+			if ( $referrer_host && $site_host ) {
+				// Strip www. prefix for robust comparison (handles www vs non-www mismatch)
+				$ref_clean  = preg_replace( '/^www\./i', '', $referrer_host );
+				$site_clean = preg_replace( '/^www\./i', '', $site_host );
+				if ( strcasecmp( $ref_clean, $site_clean ) === 0 ) {
+					$referrer = '';
+				}
+			}
+		}
+
 		// Always ensure visitor exists and update screen resolution if provided
 		$this->ensure_visitor_exists( $visitor_id, $screen_width, $screen_height );
 

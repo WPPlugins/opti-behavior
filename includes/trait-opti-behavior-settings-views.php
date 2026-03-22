@@ -3882,6 +3882,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         } else {
                             showTestResultModal(siteHost + ' <?php echo esc_js( __( 'indicates', 'opti-behavior' ) ); ?>', response.data || '<?php echo esc_js( __( 'Failed to send test email', 'opti-behavior' ) ); ?>', false);
                         }
+                    }).fail(function(jqXHR, textStatus, errorThrown) {
+                        $btn.prop('disabled', false);
+                        var siteHost = window.location.hostname;
+                        var errorMsg = '<?php echo esc_js( __( 'Server error', 'opti-behavior' ) ); ?>: ' + textStatus + ' (' + (jqXHR.status || '<?php echo esc_js( __( 'unknown', 'opti-behavior' ) ); ?>') + ')';
+                        showTestResultModal(siteHost + ' <?php echo esc_js( __( 'indicates', 'opti-behavior' ) ); ?>', errorMsg, false);
                     });
                 });
 

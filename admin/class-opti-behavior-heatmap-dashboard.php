@@ -4139,6 +4139,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 		$agg = array();
 
+		// Strip www. prefix from site host for robust comparison (handles www vs non-www mismatch)
+		$site_host_clean = $site_host ? preg_replace( '/^www\./i', '', $site_host ) : '';
+
 		// Known classifiers
 		$search_map = array(
 			'google.' => 'Google', 'bing.com' => 'Bing', 'duckduckgo.com' => 'DuckDuckGo',
@@ -4160,8 +4163,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$entry = is_string($r->entry_url) ? trim($r->entry_url) : '';
 			$host = '';
 			if ($ref !== '') { $host = wp_parse_url($ref, PHP_URL_HOST) ?: ''; }
-			// Same-site referrer => direct
-			if ($host && $site_host && stripos($host, $site_host) !== false) { $host = ''; }
+			// Same-site referrer => direct (strip www. for robust comparison)
+			$host_clean = $host ? preg_replace( '/^www\./i', '', $host ) : '';
+			if ($host_clean && $site_host_clean && strcasecmp($host_clean, $site_host_clean) === 0) { $host = ''; }
 
 			// Inspect entry_page query for click IDs and UTM
 			$qs = $entry ? wp_parse_url($entry, PHP_URL_QUERY) : '';
@@ -4368,8 +4372,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// Get spam exclusion clause
 		$spam_clause = $this->get_spam_exclusion_clause( 's' );
 
-		// Get active visitors with their details
-		// Simplified query: just get recent sessions without complex pageview subquery
+		// Get active visitors with their CURRENT page (most recent pageview), not just entry page.
+		// Uses a subquery on optibehavior_pageviews to find the last page viewed per session.
+		// Falls back to entry_page if no pageview exists yet (e.g., session just started).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
@@ -4384,12 +4389,21 @@ class Opti_Behavior_Heatmap_Dashboard {
 				COALESCE(NULLIF(TRIM(v.country),''), 'UN') AS country,
 				v.country_name,
 				v.device_type,
-				s.entry_page as current_page,
-				COALESCE(p.title, 'Unknown Page') as page_title,
+				COALESCE(latest_pv.url, s.entry_page) as current_page,
+				COALESCE(latest_pv.title, p.title, 'Unknown Page') as page_title,
 				COALESCE(s.end_time, s.start_time) as last_activity
 			FROM " . $wpdb->prefix . "optibehavior_sessions s
 			LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
 			LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON p.url = s.entry_page OR p.url2 = s.entry_page
+			LEFT JOIN (
+				SELECT pv1.session_id, pv1.url, pv1.title
+				FROM " . $wpdb->prefix . "optibehavior_pageviews pv1
+				INNER JOIN (
+					SELECT session_id, MAX(view_time) as max_view_time
+					FROM " . $wpdb->prefix . "optibehavior_pageviews
+					GROUP BY session_id
+				) pv2 ON pv1.session_id = pv2.session_id AND pv1.view_time = pv2.max_view_time
+			) latest_pv ON s.id = latest_pv.session_id
 			WHERE (s.end_time > %s OR s.start_time > %s)" . $spam_clause . "
 			ORDER BY last_activity DESC
 			LIMIT 50",
@@ -5012,15 +5026,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 				$schedule = $scheduler->get_schedule( $schedule_id );
 			}
 
-			// Send test
-			$mailer = new Opti_Behavior_Report_Mailer( $this->heatmap );
-			$result = $mailer->send_test( $email, $schedule );
+			try {
+				// Send test
+				$mailer = new Opti_Behavior_Report_Mailer( $this->heatmap );
+				$result = $mailer->send_test( $email, $schedule );
 
-			if ( is_wp_error( $result ) ) {
-				wp_send_json_error( $result->get_error_message() );
+				if ( is_wp_error( $result ) ) {
+					wp_send_json_error( $result->get_error_message() );
+				}
+
+				wp_send_json_success();
+			} catch ( \Throwable $opti_behavior_err ) {
+				wp_send_json_error( 'Exception: ' . $opti_behavior_err->getMessage() . ' in ' . $opti_behavior_err->getFile() . ':' . $opti_behavior_err->getLine() );
 			}
-
-			wp_send_json_success();
 		}
 
 		/**
