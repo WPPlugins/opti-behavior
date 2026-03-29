@@ -470,6 +470,9 @@ class Opti_Behavior_Heatmap_Core {
 	public function opti_behavior_heatmap_cron_daily() {
 		$this->database->delete_old_data( $this->options['period'] );
 		$this->database->cleanup_pages();
+		if ( $this->debug_manager ) {
+			$this->debug_manager->cleanup_old_logs();
+		}
 	}
 
 	/**

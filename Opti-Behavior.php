@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: Opti-Behavior – Analytics That Grows Your Business
+ * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative)
  * Plugin URI:  https://optiuser.com/
- * Description: Ultra-fast self-hosted analytics with Hybrid Storage engine. Heatmaps, real-time dashboard, conversion funnels, bot detection & AI insights. Zero performance impact, zero data sharing. Your data stays on YOUR server.
- * Version:     1.2.2
+ * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR-ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
+ * Version:     1.2.3
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.2' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.3' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );

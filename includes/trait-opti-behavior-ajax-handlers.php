@@ -633,11 +633,15 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Escape table name for WordPress Plugin Check compliance
             $safe_table = esc_sql( $table );
 
-            // Get all recordings (use start_time instead of created_at)
-            $recordings = $wpdb->get_results(
-                "SELECT id, session_id, file_path, storage_type, recording_data, start_time, duration
-                FROM " . $safe_table
-            );
+            // Bug 10: Filter by duration threshold in SQL and cap batch size to avoid memory exhaustion.
+            // recording_data (large blob) and start_time are excluded as they are not needed here.
+            $recordings = $wpdb->get_results( $wpdb->prepare(
+                "SELECT id, session_id, file_path, storage_type, duration
+                FROM " . $safe_table . "
+                WHERE duration > 0 AND duration < %d
+                LIMIT 500",
+                $min_duration
+            ) );
 
             $deleted_count = 0;
             $deleted_size = 0;

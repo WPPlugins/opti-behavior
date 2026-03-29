@@ -1937,6 +1937,10 @@ class Opti_Behavior_Heatmap_Database {
 		global $wpdb;
 
 		$debug_manager = $this->core->get_debug_manager();
+		$months = absint( $months );
+		if ( $months < 1 ) {
+			$months = 1;
+		}
 		$date = new DateTime();
 		$date->sub( new DateInterval( "P" . $months . "M" ) );
 		$cutoff = $date->format( 'Y-m-d H:i:s' );

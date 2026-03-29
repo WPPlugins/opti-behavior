@@ -55,6 +55,8 @@ class Opti_Behavior_Heatmap_Session {
 	 */
 	public function __construct( $core ) {
 		$this->core = $core;
+		add_action( 'wp_ajax_opti_behavior_refresh_nonces', array( $this, 'ajax_refresh_nonces' ) );
+		add_action( 'wp_ajax_nopriv_opti_behavior_refresh_nonces', array( $this, 'ajax_refresh_nonces' ) );
 	}
 
 	/**
@@ -114,6 +116,28 @@ class Opti_Behavior_Heatmap_Session {
 	 */
 	protected function generate_unique_id() {
 		return wp_generate_uuid4();
+	}
+
+	/**
+	 * AJAX handler: return fresh nonces for all frontend tracking scripts.
+	 *
+	 * Called by JS trackers when they detect a 403 nonce-expired response.
+	 * Works for both logged-in (wp_ajax_*) and guest (wp_ajax_nopriv_*) visitors.
+	 * admin-ajax.php is always excluded from full-page caches, so this endpoint
+	 * always executes PHP and returns a valid, freshly-generated nonce.
+	 *
+	 * @since 1.0.0
+	 */
+	public function ajax_refresh_nonces() {
+		wp_send_json_success(
+			array(
+				'nonce_heatmap'        => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
+				'nonce_recording'      => wp_create_nonce( 'opti_behavior_recording' ),
+				'nonce_errors'         => wp_create_nonce( 'opti_behavior_errors' ),
+				'nonce_form_analytics' => wp_create_nonce( 'opti_behavior_form_analytics' ),
+				'nonce_funnels'        => wp_create_nonce( 'opti_behavior_funnels' ),
+			)
+		);
 	}
 
 	/**

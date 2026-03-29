@@ -87,8 +87,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 */
 	private function init_hooks() {
 		add_action( 'admin_menu', array( $this, 'add_dashboard_menu' ), 10 );
-		add_action( 'admin_menu', array( $this, 'add_settings_menu' ), 15 );
-		add_action( 'admin_menu', array( $this, 'add_ai_insights_menu' ), 20 );
+		add_action( 'admin_menu', array( $this, 'add_ai_insights_menu' ), 15 );
+		add_action( 'admin_menu', array( $this, 'add_settings_menu' ), 20 );
+		add_action( 'admin_menu', array( $this, 'reorder_submenu' ), 999 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_dashboard_assets' ) );
 		add_filter( 'script_loader_tag', array( $this, 'filter_script_loader_tag' ), 10, 3 );
 		add_action( 'wp_ajax_optibehavior_dashboard_data', array( $this, 'ajax_dashboard_data' ) );
@@ -131,6 +132,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_optibehavior_delete_schedule', array( $this, 'ajax_delete_schedule' ) );
 		add_action( 'wp_ajax_optibehavior_test_report', array( $this, 'ajax_test_report' ) );
 		add_action( 'wp_ajax_optibehavior_save_email_settings', array( $this, 'ajax_save_email_settings' ) );
+		add_action( 'wp_ajax_optibehavior_test_email_connection', array( $this, 'ajax_test_email_connection' ) );
 		// Export handlers (admin-post)
 		add_action( 'admin_post_opti_behavior_export', array( $this, 'handle_export' ) );
 		// Throttled DB index enforcement for performance on admin pages
@@ -225,19 +227,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			array( $this, 'render_heatmaps' )
 		);
 
-		// Lucide "filter" icon for Funnels (20x20)
-		$funnels_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></span>';
-		// Funnel Analytics menu
-		add_submenu_page(
-			'opti-behavior-analytics',
-			__( 'Funnel Analytics', 'opti-behavior' ),
-			$funnels_icon . __( 'Funnels', 'opti-behavior' ),
-			'manage_options',
-			'opti-behavior-funnels',
-			array( $this->funnel_page, 'render_funnels' )
-		);
-
-		// Lucide "video" icon for Recordings (20x20)
+		// Lucide "video" icon for Recordings (20x20) — placed before Funnels for logical flow
 		$recordings_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>';
 		$recordings_pro_badge = '';
 		if ( ! opti_behavior_pro_active() ) {
@@ -255,7 +245,19 @@ class Opti_Behavior_Heatmap_Dashboard {
 			array( $this, 'render_recordings_upgrade' )
 		);
 
-		// Errors Tracking, User Journeys, Form Analytics menus
+		// Lucide "filter" icon for Funnels (20x20)
+		$funnels_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></span>';
+		// Funnel Analytics menu
+		add_submenu_page(
+			'opti-behavior-analytics',
+			__( 'Funnel Analytics', 'opti-behavior' ),
+			$funnels_icon . __( 'Funnels', 'opti-behavior' ),
+			'manage_options',
+			'opti-behavior-funnels',
+			array( $this->funnel_page, 'render_funnels' )
+		);
+
+		// PRO feature menus: User Journeys, Errors Tracking, Form Analytics
 		// Show upgrade placeholder pages when:
 		// - PRO plugin is not active at all, OR
 		// - PRO plugin is active but manifest validation fails (API unreachable, expired, etc.)
@@ -265,16 +267,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 			|| ! opti_behavior_pro_validate_env();
 
 		if ( $show_pro_upgrade_menus ) {
-			$errors_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>';
-			add_submenu_page(
-				'opti-behavior-analytics',
-				__( 'Errors Tracking', 'opti-behavior' ),
-				$errors_icon . __( 'Errors Tracking', 'opti-behavior' ) . '<span class="opti-menu-pro-badge">PRO</span>',
-				'manage_options',
-				'opti-behavior-errors',
-				array( $this, 'render_errors_upgrade' )
-			);
-
 			// User Journeys menu - placeholder when PRO is not active
 			$journey_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></span>';
 			add_submenu_page(
@@ -284,6 +276,16 @@ class Opti_Behavior_Heatmap_Dashboard {
 				'manage_options',
 				'opti-behavior-user-journey',
 				array( $this, 'render_user_journey_upgrade' )
+			);
+
+			$errors_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>';
+			add_submenu_page(
+				'opti-behavior-analytics',
+				__( 'Errors Tracking', 'opti-behavior' ),
+				$errors_icon . __( 'Errors Tracking', 'opti-behavior' ) . '<span class="opti-menu-pro-badge">PRO</span>',
+				'manage_options',
+				'opti-behavior-errors',
+				array( $this, 'render_errors_upgrade' )
 			);
 
 			// Form Analytics menu - placeholder when PRO is not active
@@ -330,6 +332,61 @@ class Opti_Behavior_Heatmap_Dashboard {
 			'opti-behavior-ai-insights',
 			array( $this, 'render_ai_insights' )
 		);
+	}
+
+	/**
+	 * Reorder Opti-Behavior submenu items for a logical flow.
+	 * Runs at priority 999 so all plugins (free + pro) have registered their items.
+	 *
+	 * Target order:
+	 * Dashboard → Heatmaps → Recordings → Funnels → User Journeys →
+	 * Errors Tracking → Forms → AI Insights → Settings
+	 */
+	public function reorder_submenu() {
+		global $submenu;
+		if ( ! isset( $submenu['opti-behavior-analytics'] ) ) {
+			return;
+		}
+
+		$items = $submenu['opti-behavior-analytics'];
+
+		// Desired slug order
+		$slug_order = array(
+			'opti-behavior-analytics',       // Dashboard
+			'opti-behavior-heatmaps',        // Heatmaps
+			'opti-behavior-recordings',      // Recordings
+			'opti-behavior-funnels',         // Funnels
+			'opti-behavior-user-journey',    // User Journeys
+			'opti-behavior-errors',          // Errors Tracking
+			'opti-behavior-form-analytics',  // Forms
+			'opti-behavior-ai-insights',     // AI Insights
+			'opti-behavior-settings',        // Settings (last)
+		);
+
+		$ordered  = array();
+		$leftover = array();
+
+		// Index items by slug (position [2] in the submenu array)
+		$by_slug = array();
+		foreach ( $items as $item ) {
+			$slug = $item[2];
+			$by_slug[ $slug ] = $item;
+		}
+
+		// Place items in desired order
+		foreach ( $slug_order as $slug ) {
+			if ( isset( $by_slug[ $slug ] ) ) {
+				$ordered[] = $by_slug[ $slug ];
+				unset( $by_slug[ $slug ] );
+			}
+		}
+
+		// Append any remaining items (hidden pages, etc.)
+		foreach ( $by_slug as $item ) {
+			$ordered[] = $item;
+		}
+
+		$submenu['opti-behavior-analytics'] = $ordered; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**
@@ -4380,21 +4437,29 @@ class Opti_Behavior_Heatmap_Dashboard {
 		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$results = $wpdb->get_results( $wpdb->prepare(
 			"SELECT
-				s.id as session_id,
-				s.visitor_id,
-				s.entry_page,
-				s.start_time,
-				s.end_time,
-				s.ip AS ip,
+				ls.session_id,
+				ls.visitor_id,
+				ls.entry_page,
+				ls.start_time,
+				ls.end_time,
+				ls.ip,
 				COALESCE(NULLIF(TRIM(v.country),''), 'UN') AS country,
 				v.country_name,
 				v.device_type,
-				COALESCE(latest_pv.url, s.entry_page) as current_page,
+				COALESCE(latest_pv.url, ls.entry_page) as current_page,
 				COALESCE(latest_pv.title, p.title, 'Unknown Page') as page_title,
-				COALESCE(s.end_time, s.start_time) as last_activity
-			FROM " . $wpdb->prefix . "optibehavior_sessions s
-			LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON s.visitor_id = v.id
-			LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON p.url = s.entry_page OR p.url2 = s.entry_page
+				COALESCE(ls.end_time, ls.start_time) as last_activity
+			FROM (
+				SELECT s.id as session_id, s.visitor_id, s.entry_page, s.start_time, s.end_time, s.ip,
+					ROW_NUMBER() OVER (PARTITION BY s.visitor_id ORDER BY COALESCE(s.end_time, s.start_time) DESC) as rn
+				FROM " . $wpdb->prefix . "optibehavior_sessions s
+				WHERE (s.end_time > %s OR s.start_time > %s)" . $spam_clause . "
+			) ls
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_visitors v ON ls.visitor_id = v.id
+			LEFT JOIN " . $wpdb->prefix . "optibehavior_pages p ON p.id = (
+				SELECT MIN(p2.id) FROM " . $wpdb->prefix . "optibehavior_pages p2
+				WHERE p2.url = ls.entry_page OR p2.url2 = ls.entry_page
+			)
 			LEFT JOIN (
 				SELECT pv1.session_id, pv1.url, pv1.title
 				FROM " . $wpdb->prefix . "optibehavior_pageviews pv1
@@ -4403,8 +4468,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 					FROM " . $wpdb->prefix . "optibehavior_pageviews
 					GROUP BY session_id
 				) pv2 ON pv1.session_id = pv2.session_id AND pv1.view_time = pv2.max_view_time
-			) latest_pv ON s.id = latest_pv.session_id
-			WHERE (s.end_time > %s OR s.start_time > %s)" . $spam_clause . "
+			) latest_pv ON ls.session_id = latest_pv.session_id
+			WHERE ls.rn = 1
 			ORDER BY last_activity DESC
 			LIMIT 50",
 			$cutoff,
@@ -4859,14 +4924,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			header( 'Content-Disposition: attachment; filename="opti-behavior-heatmap-debug-' . gmdate( 'Y-m-d-H-i-s' ) . '.log"' );
 			header( 'Content-Length: ' . filesize( $log_file ) );
 
-			// Output file contents using WP_Filesystem
-			global $wp_filesystem;
-			if ( empty( $wp_filesystem ) ) {
-				require_once ABSPATH . 'wp-admin/includes/file.php';
-				WP_Filesystem();
-			}
-			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- File output for download
-			echo $wp_filesystem->get_contents( $log_file );
+			// Stream file contents directly -- readfile() is correct for local file downloads
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Streaming local log file for admin download
+			readfile( $log_file );
 			exit;
 		}
 
@@ -5053,6 +5113,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 			$from_name = isset( $_POST['from_name'] ) ? sanitize_text_field( wp_unslash( $_POST['from_name'] ) ) : '';
 			$from_email = isset( $_POST['from_email'] ) ? sanitize_email( wp_unslash( $_POST['from_email'] ) ) : '';
+			$email_method = isset( $_POST['email_method'] ) && in_array( $_POST['email_method'], array( 'wp_mail', 'smtp' ), true )
+				? sanitize_text_field( wp_unslash( $_POST['email_method'] ) )
+				: 'wp_mail';
 
 			// Validate email if provided
 			if ( ! empty( $from_email ) && ! is_email( $from_email ) ) {
@@ -5063,11 +5126,89 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$options = $this->heatmap->get_options();
 			$options['reports_from_name'] = $from_name;
 			$options['reports_from_email'] = $from_email;
+			$options['email_method'] = $email_method;
+
+			// Save SMTP settings if method is smtp
+			if ( 'smtp' === $email_method ) {
+				$options['smtp_host'] = isset( $_POST['smtp_host'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_host'] ) ) : '';
+				$options['smtp_port'] = isset( $_POST['smtp_port'] ) ? absint( $_POST['smtp_port'] ) : 587;
+				$options['smtp_encryption'] = isset( $_POST['smtp_encryption'] ) && in_array( $_POST['smtp_encryption'], array( 'none', 'ssl', 'tls' ), true )
+					? sanitize_text_field( wp_unslash( $_POST['smtp_encryption'] ) )
+					: 'tls';
+				$options['smtp_username'] = isset( $_POST['smtp_username'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_username'] ) ) : '';
+				// Only update password if a new one was provided (not the placeholder)
+				$smtp_password = isset( $_POST['smtp_password'] ) ? wp_unslash( $_POST['smtp_password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+				if ( ! empty( $smtp_password ) ) {
+					$options['smtp_password'] = $smtp_password;
+				}
+			}
+
 			$this->heatmap->save( $options );
 
 			wp_send_json_success( array(
 				'message' => __( 'Email settings saved', 'opti-behavior' ),
 			) );
+		}
+
+		/**
+		 * AJAX: Test email connection (sends a simple test email using saved settings)
+		 */
+		public function ajax_test_email_connection() {
+			check_ajax_referer( 'opti_behavior_schedule_action', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( 'Permission denied' );
+			}
+
+			$email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+			if ( ! is_email( $email ) ) {
+				wp_send_json_error( __( 'Invalid email address', 'opti-behavior' ) );
+			}
+
+			$options = $this->heatmap->get_options();
+			$email_method = isset( $options['email_method'] ) ? $options['email_method'] : 'wp_mail';
+			$from_name = ! empty( $options['reports_from_name'] ) ? $options['reports_from_name'] : get_bloginfo( 'name' );
+			$from_email = ! empty( $options['reports_from_email'] ) ? $options['reports_from_email'] : get_option( 'admin_email' );
+
+			$subject = sprintf(
+				/* translators: %s: site name */
+				__( '[%s] Opti-Behavior Test Email', 'opti-behavior' ),
+				get_bloginfo( 'name' )
+			);
+			$body = sprintf(
+				/* translators: 1: site name, 2: email method */
+				__( 'This is a test email from %1$s sent via %2$s. If you received this, your email configuration is working correctly.', 'opti-behavior' ),
+				get_bloginfo( 'name' ),
+				'smtp' === $email_method ? 'Custom SMTP' : 'WordPress Default (wp_mail)'
+			);
+
+			try {
+				if ( 'smtp' === $email_method ) {
+					$result = Opti_Behavior_Report_Mailer::send_via_smtp(
+						$email,
+						$subject,
+						$body,
+						$from_name,
+						$from_email,
+						$options
+					);
+					if ( true !== $result ) {
+						wp_send_json_error( $result );
+					}
+				} else {
+					$headers = array(
+						'Content-Type: text/html; charset=UTF-8',
+						sprintf( 'From: %s <%s>', $from_name, $from_email ),
+					);
+					$sent = wp_mail( $email, $subject, $body, $headers );
+					if ( ! $sent ) {
+						wp_send_json_error( __( 'wp_mail() failed — check your server mail configuration', 'opti-behavior' ) );
+					}
+				}
+				wp_send_json_success();
+			} catch ( \Throwable $opti_behavior_err ) {
+				wp_send_json_error( $opti_behavior_err->getMessage() );
+			}
 		}
 
 }

@@ -75,6 +75,78 @@ class Opti_Behavior_Funnel_Page {
 
 		// Universal URL tracking - tracks EVERY WordPress request
 		add_action( 'wp', array( $this, 'track_all_requests' ), 1 );
+
+		// Prevent Autoptimize from merging/concatenating the funnel tracker script.
+		add_filter( 'autoptimize_filter_js_exclude', array( $this, 'exclude_from_autoptimize' ) );
+
+		// LiteSpeed Cache: exclude funnel-tracker from JS combine and defer.
+		add_filter( 'litespeed_optimize_js_excludes', array( $this, 'litespeed_js_excludes' ) );
+		add_filter( 'litespeed_optm_js_defer_exc',    array( $this, 'litespeed_js_excludes' ) );
+
+		// WP Rocket: exclude from JS combine and delay-JS execution.
+		add_filter( 'rocket_exclude_js',          array( $this, 'wp_rocket_js_excludes' ) );
+		add_filter( 'rocket_delay_js_exclusions', array( $this, 'wp_rocket_delay_exclusions' ) );
+
+		// SG Optimizer: exclude funnel-tracker from JS combine.
+		add_filter( 'sgo_javascript_combine_exclude', array( $this, 'sgo_js_excludes' ) );
+	}
+
+	/**
+	 * Exclude funnel-tracker from Autoptimize JS aggregation.
+	 *
+	 * Autoptimize's "Aggregate JS" option may merge this script into a bundle,
+	 * separating it from the inline wp_localize_script variables it depends on.
+	 *
+	 * @param string $exclude Comma-separated list of exclusion patterns.
+	 * @return string Updated exclusion list.
+	 */
+	public function exclude_from_autoptimize( $exclude ) {
+		$exclude .= ', funnel-tracker.js';
+		return $exclude;
+	}
+
+	/**
+	 * Exclude funnel-tracker from LiteSpeed Cache JS optimization.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function litespeed_js_excludes( $excludes ) {
+		$excludes[] = 'funnel-tracker.js';
+		return $excludes;
+	}
+
+	/**
+	 * Exclude funnel-tracker from WP Rocket JS combine.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function wp_rocket_js_excludes( $excludes ) {
+		$excludes[] = '/opti-behavior(.*)funnel-tracker\.js/';
+		return $excludes;
+	}
+
+	/**
+	 * Exclude funnel-tracker from WP Rocket delay-JS execution.
+	 *
+	 * @param array $exclusions Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function wp_rocket_delay_exclusions( $exclusions ) {
+		$exclusions[] = 'funnel-tracker.js';
+		return $exclusions;
+	}
+
+	/**
+	 * Exclude funnel-tracker from SG Optimizer JS combine.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function sgo_js_excludes( $excludes ) {
+		$excludes[] = 'funnel-tracker.js';
+		return $excludes;
 	}
 
 	/**
@@ -212,7 +284,7 @@ class Opti_Behavior_Funnel_Page {
 		wp_enqueue_script(
 			'opti-behavior-funnel-tracker',
 			plugins_url( 'assets/js/funnel-tracker.js', dirname( __FILE__ ) ),
-			array(),
+			array( 'opti-behavior-debug' ),
 			OPTI_BEHAVIOR_HEATMAP_VERSION,
 			true
 		);

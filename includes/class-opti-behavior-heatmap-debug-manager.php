@@ -276,7 +276,7 @@ class Opti_Behavior_Heatmap_Debug_Manager {
 	 *
 	 * @since 1.0.0
 	 */
-	private function cleanup_old_logs() {
+	public function cleanup_old_logs() {
 		$log_dir = dirname( $this->get_log_file_path() );
 		$cleanup_time = time() - ( $this->settings['cleanup_days'] * DAY_IN_SECONDS );
 

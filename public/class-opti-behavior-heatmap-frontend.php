@@ -61,6 +61,87 @@ class Opti_Behavior_Heatmap_Frontend {
 	private function init_hooks() {
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_scripts' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'wp_enqueue_scripts' ) );
+
+		// Frontend Stats Bar: AJAX endpoint (admin-only).
+		add_action( 'wp_ajax_opti_behavior_frontend_stats', array( $this, 'ajax_frontend_stats' ) );
+
+		// Frontend Stats Bar: enqueue assets early (must run before wp_head closes).
+		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_frontend_stats_bar_assets' ), 20 );
+
+		// Frontend Stats Bar: render bar HTML in footer BEFORE scripts (priority 5 < wp_print_footer_scripts at 20).
+		add_action( 'wp_footer', array( $this, 'render_frontend_stats_bar' ), 5 );
+
+		// Prevent Autoptimize from merging/concatenating the heatmap reporter script.
+		add_filter( 'autoptimize_filter_js_exclude', array( $this, 'exclude_from_autoptimize' ) );
+
+		// LiteSpeed Cache: exclude heatmap reporter from JS combine and defer.
+		add_filter( 'litespeed_optimize_js_excludes', array( $this, 'litespeed_js_excludes' ) );
+		add_filter( 'litespeed_optm_js_defer_exc',    array( $this, 'litespeed_js_excludes' ) );
+
+		// WP Rocket: exclude from JS combine and delay-JS execution.
+		add_filter( 'rocket_exclude_js',          array( $this, 'wp_rocket_js_excludes' ) );
+		add_filter( 'rocket_delay_js_exclusions', array( $this, 'wp_rocket_delay_exclusions' ) );
+
+		// SG Optimizer: exclude heatmap reporter from JS combine.
+		add_filter( 'sgo_javascript_combine_exclude', array( $this, 'sgo_js_excludes' ) );
+	}
+
+	/**
+	 * Exclude heatmap reporter script from Autoptimize JS aggregation.
+	 *
+	 * Autoptimize's "Aggregate JS" option may merge this script into a bundle,
+	 * separating it from the inline wp_localize_script variables it depends on.
+	 *
+	 * @param string $exclude Comma-separated list of exclusion patterns.
+	 * @return string Updated exclusion list.
+	 */
+	public function exclude_from_autoptimize( $exclude ) {
+		$exclude .= ', opti-behavior-heatmap-simple.js';
+		return $exclude;
+	}
+
+	/**
+	 * Exclude heatmap reporter from LiteSpeed Cache JS optimization.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function litespeed_js_excludes( $excludes ) {
+		$excludes[] = 'opti-behavior-heatmap-simple.js';
+		return $excludes;
+	}
+
+	/**
+	 * Exclude heatmap reporter from WP Rocket JS combine.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function wp_rocket_js_excludes( $excludes ) {
+		$excludes[] = '/opti-behavior(.*)opti-behavior-heatmap-simple\.js/';
+		return $excludes;
+	}
+
+	/**
+	 * Exclude heatmap reporter from WP Rocket delay-JS execution.
+	 *
+	 * @param array $exclusions Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function wp_rocket_delay_exclusions( $exclusions ) {
+		$exclusions[] = 'opti-behavior-heatmap-simple.js';
+		return $exclusions;
+	}
+
+	/**
+	 * Exclude heatmap reporter from SG Optimizer JS combine.
+	 *
+	 * @param array $excludes Current exclusion list.
+	 * @return array Updated exclusion list.
+	 */
+	public function sgo_js_excludes( $excludes ) {
+		$excludes[] = 'opti-behavior-heatmap-simple.js';
+		return $excludes;
 	}
 
 	/**
@@ -588,8 +669,8 @@ class Opti_Behavior_Heatmap_Frontend {
 		$config = array(
 			'ajax_url'         => admin_url( 'admin-ajax.php' ),
 			'nonce'            => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
-			'session_id'       => $session->get_session_id(),
-			'visitor_id'       => $session->get_visitor_id(),
+			'session_id'       => '', // Generated client-side from cookies (RISK-02 fix: avoids caching shared IDs)
+			'visitor_id'       => '', // Generated client-side from cookies (RISK-02 fix: avoids caching shared IDs)
 			'ajax_delay_time'  => $options['ajax_delay_time'],
 			'ajax_interval'    => $options['ajax_interval'],
 			'ajax_bulk'        => $options['ajax_bulk'],
@@ -829,5 +910,422 @@ class Opti_Behavior_Heatmap_Frontend {
 		);
 
 		// All JavaScript code has been moved to assets/js/frontend-mobile-simulator.js
+	}
+
+	/**
+	 * =========================================================================
+	 * Frontend Stats Bar — AJAX Endpoint + Rendering
+	 * =========================================================================
+	 */
+
+	/**
+	 * Get Frontend Stats Bar settings with defaults.
+	 *
+	 * @since 1.2.3
+	 * @return array Settings array.
+	 */
+	private function get_stats_bar_settings() {
+		$defaults = array(
+			'enabled'           => true,
+			'period'            => 'last30days',
+			'color_theme'       => 'dark',
+			'show_visitors'     => true,
+			'show_sessions'     => true,
+			'show_pageviews'    => true,
+			'show_avg_time'     => true,
+			'show_scroll_depth' => true,
+			'show_bounce_rate'  => true,
+			'show_recordings'   => true,
+			'show_errors'       => true,
+			'show_friction'     => true,
+			'show_forms'        => true,
+		);
+		$saved = get_option( 'opti_behavior_frontend_stats_bar', array() );
+		return wp_parse_args( $saved, $defaults );
+	}
+
+	/**
+	 * Compute start/end dates for a given period identifier.
+	 *
+	 * Mirrors the logic in Data_Helpers_Trait::get_date_range_impl() but is
+	 * self-contained so the frontend class doesn't depend on the dashboard.
+	 *
+	 * @since 1.2.3
+	 * @param string $period Period identifier (today|last7days|last30days).
+	 * @return array { start: string, end: string }
+	 */
+	private function get_stats_bar_date_range( $period ) {
+		$now = current_time( 'mysql' );
+
+		switch ( $period ) {
+			case 'today':
+				$start = gmdate( 'Y-m-d 00:00:00', strtotime( $now ) );
+				break;
+			case 'last7days':
+				$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-7 days', strtotime( $now ) ) );
+				break;
+			case 'last30days':
+				$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-30 days', strtotime( $now ) ) );
+				break;
+			default:
+				$start = gmdate( 'Y-m-d 00:00:00', strtotime( $now ) );
+		}
+
+		return array(
+			'start' => $start,
+			'end'   => $now,
+		);
+	}
+
+	/**
+	 * AJAX handler: return frontend stats as JSON.
+	 *
+	 * Protected by nonce + manage_options capability.
+	 * Uses transient caching (60 s TTL) to avoid DB hammering.
+	 *
+	 * @since 1.2.3
+	 */
+	public function ajax_frontend_stats() {
+		// Security checks.
+		check_ajax_referer( 'opti_behavior_frontend_stats_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		$settings = $this->get_stats_bar_settings();
+		$period   = $settings['period'];
+
+		// Resolve current page URL to a page_id for page-specific stats.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+		$page_url = isset( $_POST['page_url'] ) ? esc_url_raw( wp_unslash( $_POST['page_url'] ) ) : '';
+		$page_id  = 0;
+
+		if ( ! empty( $page_url ) ) {
+			global $wpdb;
+			$pages_table = esc_sql( $wpdb->prefix . 'optibehavior_pages' );
+
+			// Strip query string for cleaner matching (e.g. ?ver=xxx, UTM params).
+			$clean_url = strtok( $page_url, '?' );
+
+			// Try exact match first, then without query string.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$page_id = (int) $wpdb->get_var( $wpdb->prepare(
+				'SELECT id FROM ' . $pages_table . ' WHERE url = %s LIMIT 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_url
+			) );
+
+			if ( ! $page_id && $clean_url !== $page_url ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$page_id = (int) $wpdb->get_var( $wpdb->prepare(
+					'SELECT id FROM ' . $pages_table . ' WHERE url = %s LIMIT 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+					$clean_url
+				) );
+			}
+
+			// Also try with trailing slash variants.
+			if ( ! $page_id ) {
+				$alt_url = ( substr( $clean_url, -1 ) === '/' ) ? rtrim( $clean_url, '/' ) : $clean_url . '/';
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$page_id = (int) $wpdb->get_var( $wpdb->prepare(
+					'SELECT id FROM ' . $pages_table . ' WHERE url = %s LIMIT 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+					$alt_url
+				) );
+			}
+		}
+
+		// Build cache key including page_id so each page is cached separately.
+		$cache_key = 'opti_behavior_frontend_stats_' . $period . '_' . $page_id;
+		$cached    = get_transient( $cache_key );
+
+		if ( false !== $cached ) {
+			/**
+			 * Filters Pro plugin stats for the Frontend Stats Bar.
+			 *
+			 * @since 1.2.3
+			 * @param array  $pro_stats  Empty array — Pro adds keys and returns it.
+			 * @param string $period     Period identifier.
+			 * @param array  $settings   Full settings array.
+			 * @param int    $page_id    Page ID (0 = unknown page).
+			 * @return array Pro stats keyed by stat name.
+			 */
+			$pro_stats = apply_filters( 'opti_behavior_frontend_stats_bar_pro_stats', array(), $period, $settings, $page_id );
+
+			if ( ! empty( $pro_stats ) ) {
+				$cached['pro'] = $pro_stats;
+			}
+			wp_send_json_success( $cached );
+		}
+
+		// Compute date range.
+		$range      = $this->get_stats_bar_date_range( $period );
+		$start_date = $range['start'];
+		$end_date   = $range['end'];
+
+		global $wpdb;
+
+		$sessions_table  = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
+		$pageviews_table = esc_sql( $wpdb->prefix . 'optibehavior_pageviews' );
+
+		// All stats are page-specific: query from pageviews + sessions tables.
+		if ( $page_id > 0 ) {
+			// Page-specific stats from pageviews table.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$pageviews_count = intval( $wpdb->get_var( $wpdb->prepare(
+				'SELECT COUNT(*) FROM ' . $pageviews_table . ' WHERE page_id = %d AND view_time BETWEEN %s AND %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_id,
+				$start_date,
+				$end_date
+			) ) );
+
+			// Unique visitors who viewed this page.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$visitors = intval( $wpdb->get_var( $wpdb->prepare(
+				'SELECT COUNT(DISTINCT visitor_id) FROM ' . $pageviews_table . ' WHERE page_id = %d AND view_time BETWEEN %s AND %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_id,
+				$start_date,
+				$end_date
+			) ) );
+
+			// Unique sessions that viewed this page.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$sessions = intval( $wpdb->get_var( $wpdb->prepare(
+				'SELECT COUNT(DISTINCT session_id) FROM ' . $pageviews_table . ' WHERE page_id = %d AND view_time BETWEEN %s AND %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_id,
+				$start_date,
+				$end_date
+			) ) );
+
+			// Average time on this page — use session duration (time_on_page is not populated by the tracker).
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$avg_time = intval( $wpdb->get_var( $wpdb->prepare(
+				'SELECT AVG(s.duration) FROM ' . $sessions_table . ' s INNER JOIN ' . $pageviews_table . ' pv ON pv.session_id = s.id WHERE pv.page_id = %d AND pv.view_time BETWEEN %s AND %s AND s.duration > 0', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_id,
+				$start_date,
+				$end_date
+			) ) );
+
+			// Scroll depth for this page.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$scroll_depth = $wpdb->get_var( $wpdb->prepare(
+				'SELECT AVG(scroll_depth) FROM ' . $pageviews_table . ' WHERE page_id = %d AND view_time BETWEEN %s AND %s AND scroll_depth > 0', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$page_id,
+				$start_date,
+				$end_date
+			) );
+			$scroll_depth = $scroll_depth !== null ? round( floatval( $scroll_depth ), 1 ) : 0;
+
+			// Bounce rate: sessions that viewed this page and bounced.
+			if ( $sessions > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$bounces = intval( $wpdb->get_var( $wpdb->prepare(
+					'SELECT COUNT(DISTINCT pv.session_id) FROM ' . $pageviews_table . ' pv INNER JOIN ' . $sessions_table . ' s ON pv.session_id = s.id WHERE pv.page_id = %d AND pv.view_time BETWEEN %s AND %s AND s.is_bounce = 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+					$page_id,
+					$start_date,
+					$end_date
+				) ) );
+				$bounce_rate = round( ( $bounces / $sessions ) * 100, 1 );
+			} else {
+				$bounce_rate = 0;
+			}
+		} else {
+			// Page not found in tracking — return zeros.
+			$visitors        = 0;
+			$sessions        = 0;
+			$pageviews_count = 0;
+			$avg_time        = 0;
+			$scroll_depth    = 0;
+			$bounce_rate     = 0;
+		}
+
+		// Format avg time as "Xm Ys".
+		$avg_minutes = floor( $avg_time / 60 );
+		$avg_seconds = $avg_time % 60;
+		$avg_time_formatted = $avg_minutes . 'm ' . $avg_seconds . 's';
+
+		$data = array(
+			'visitors'     => $visitors,
+			'sessions'     => $sessions,
+			'pageviews'    => $pageviews_count,
+			'avg_time'     => $avg_time_formatted,
+			'scroll_depth' => $scroll_depth . '%',
+			'bounce_rate'  => $bounce_rate . '%',
+		);
+
+		// Cache for 60 seconds (per page).
+		set_transient( $cache_key, $data, 60 );
+
+		// Let Pro plugin add its stats.
+		/** This filter is documented above. */
+		$pro_stats = apply_filters( 'opti_behavior_frontend_stats_bar_pro_stats', array(), $period, $settings, $page_id );
+
+		if ( ! empty( $pro_stats ) ) {
+			$data['pro'] = $pro_stats;
+		}
+
+		wp_send_json_success( $data );
+	}
+
+	/**
+	 * Enqueue Frontend Stats Bar CSS and JS assets.
+	 *
+	 * Runs on wp_enqueue_scripts (early) so assets are included in wp_head
+	 * and wp_print_footer_scripts. The HTML is rendered later in wp_footer.
+	 *
+	 * @since 1.2.3
+	 */
+	public function enqueue_frontend_stats_bar_assets() {
+		// Only for admins on the frontend.
+		if ( is_admin() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		// Skip inside heatmap preview iframes.
+		if ( isset( $_GET['opti_heatmap_preview'] ) || isset( $_GET['opti_preview_as_guest'] ) || isset( $_GET['opti_preview_as_mobile'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview parameter, no action taken.
+			return;
+		}
+
+		$settings = $this->get_stats_bar_settings();
+
+		if ( empty( $settings['enabled'] ) ) {
+			return;
+		}
+
+		// Enqueue CSS (will be printed in wp_head).
+		wp_enqueue_style(
+			'opti-behavior-frontend-stats-bar',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/frontend-stats-bar.css',
+			array(),
+			OPTI_BEHAVIOR_HEATMAP_VERSION
+		);
+
+		// Lucide icons (only loaded on admin pages normally — need it on frontend for stat icons).
+		wp_enqueue_script(
+			'lucide-icons',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/lucide.min.js',
+			array(),
+			OPTI_BEHAVIOR_HEATMAP_VERSION,
+			true
+		);
+
+		wp_enqueue_script(
+			'opti-behavior-frontend-stats-bar',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/frontend-stats-bar.js',
+			array( 'lucide-icons' ),
+			OPTI_BEHAVIOR_HEATMAP_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'opti-behavior-frontend-stats-bar',
+			'optiBehaviorStatsBar',
+			array(
+				'ajax_url' => admin_url( 'admin-ajax.php' ),
+				'nonce'    => wp_create_nonce( 'opti_behavior_frontend_stats_nonce' ),
+				'settings' => $settings,
+			)
+		);
+	}
+
+	/**
+	 * Render the Frontend Stats Bar skeleton in wp_footer.
+	 *
+	 * Only outputs HTML when:
+	 * - Feature is enabled in settings
+	 * - Current user has manage_options capability
+	 * - Not inside an admin page or heatmap preview iframe
+	 *
+	 * @since 1.2.3
+	 */
+	public function render_frontend_stats_bar() {
+		// Only for admins on the frontend.
+		if ( is_admin() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		// Skip inside heatmap preview iframes.
+		if ( isset( $_GET['opti_heatmap_preview'] ) || isset( $_GET['opti_preview_as_guest'] ) || isset( $_GET['opti_preview_as_mobile'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview parameter, no action taken.
+			return;
+		}
+
+		$settings = $this->get_stats_bar_settings();
+
+		if ( empty( $settings['enabled'] ) ) {
+			return;
+		}
+
+		$theme = sanitize_html_class( $settings['color_theme'] );
+		$period_label = array(
+			'today'      => __( 'Today', 'opti-behavior' ),
+			'last7days'  => __( 'Last 7 Days', 'opti-behavior' ),
+			'last30days' => __( 'Last 30 Days', 'opti-behavior' ),
+		);
+		$period_text = isset( $period_label[ $settings['period'] ] ) ? $period_label[ $settings['period'] ] : $period_label['today'];
+
+		// Determine which stats to show.
+		$is_pro = defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+
+		// Build stat items array.
+		$stat_items = array();
+		if ( ! empty( $settings['show_visitors'] ) ) {
+			$stat_items[] = array( 'key' => 'visitors', 'icon' => 'users', 'label' => __( 'Visitors', 'opti-behavior' ) );
+		}
+		if ( ! empty( $settings['show_sessions'] ) ) {
+			$stat_items[] = array( 'key' => 'sessions', 'icon' => 'monitor', 'label' => __( 'Sessions', 'opti-behavior' ) );
+		}
+		if ( ! empty( $settings['show_pageviews'] ) ) {
+			$stat_items[] = array( 'key' => 'pageviews', 'icon' => 'eye', 'label' => __( 'Page Views', 'opti-behavior' ) );
+		}
+		if ( ! empty( $settings['show_avg_time'] ) ) {
+			$stat_items[] = array( 'key' => 'avg_time', 'icon' => 'clock', 'label' => __( 'Avg Time', 'opti-behavior' ) );
+		}
+		if ( ! empty( $settings['show_scroll_depth'] ) ) {
+			$stat_items[] = array( 'key' => 'scroll_depth', 'icon' => 'arrow-down', 'label' => __( 'Scroll', 'opti-behavior' ) );
+		}
+		if ( ! empty( $settings['show_bounce_rate'] ) ) {
+			$stat_items[] = array( 'key' => 'bounce_rate', 'icon' => 'log-out', 'label' => __( 'Bounce', 'opti-behavior' ) );
+		}
+
+		// PRO stat placeholders.
+		if ( $is_pro ) {
+			if ( ! empty( $settings['show_recordings'] ) ) {
+				$stat_items[] = array( 'key' => 'pro.recordings', 'icon' => 'video', 'label' => __( 'Recordings', 'opti-behavior' ) );
+			}
+			if ( ! empty( $settings['show_errors'] ) ) {
+				$stat_items[] = array( 'key' => 'pro.errors', 'icon' => 'alert-triangle', 'label' => __( 'Errors', 'opti-behavior' ) );
+			}
+			if ( ! empty( $settings['show_friction'] ) ) {
+				$stat_items[] = array( 'key' => 'pro.friction', 'icon' => 'zap', 'label' => __( 'Friction', 'opti-behavior' ) );
+			}
+			if ( ! empty( $settings['show_forms'] ) ) {
+				$stat_items[] = array( 'key' => 'pro.forms', 'icon' => 'file-text', 'label' => __( 'Forms', 'opti-behavior' ) );
+			}
+		}
+
+		?>
+		<!-- Opti-Behavior Frontend Stats Bar -->
+		<div id="opti-stats-bar" class="opti-stats-bar opti-stats-bar--<?php echo esc_attr( $theme ); ?>" role="banner" aria-label="<?php esc_attr_e( 'Analytics Stats Bar', 'opti-behavior' ); ?>">
+			<div class="opti-stats-bar__inner">
+				<span class="opti-stats-bar__period"><?php echo esc_html( $period_text ); ?></span>
+				<span class="opti-stats-bar__separator"></span>
+				<div class="opti-stats-bar__stats">
+					<?php foreach ( $stat_items as $item ) : ?>
+						<div class="opti-stats-bar__item" data-stat="<?php echo esc_attr( $item['key'] ); ?>">
+							<i data-lucide="<?php echo esc_attr( $item['icon'] ); ?>"></i>
+							<span class="opti-stats-bar__label"><?php echo esc_html( $item['label'] ); ?></span>
+							<span class="opti-stats-bar__value" data-key="<?php echo esc_attr( $item['key'] ); ?>">—</span>
+						</div>
+					<?php endforeach; ?>
+				</div>
+				<button class="opti-stats-bar__toggle" title="<?php esc_attr_e( 'Hide Stats Bar', 'opti-behavior' ); ?>">
+					<i data-lucide="eye-off"></i>
+				</button>
+			</div>
+		</div>
+		<!-- Collapsed pill (shown when bar is hidden) -->
+		<button id="opti-stats-bar-pill" class="opti-stats-bar-pill opti-stats-bar--<?php echo esc_attr( $theme ); ?>" style="display:none;" title="<?php esc_attr_e( 'Show Stats Bar', 'opti-behavior' ); ?>">
+			<i data-lucide="bar-chart-2"></i>
+		</button>
+		<?php
 	}
 }

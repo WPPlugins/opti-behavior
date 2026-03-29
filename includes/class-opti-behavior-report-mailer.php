@@ -66,7 +66,15 @@ class Opti_Behavior_Report_Mailer {
 		$html_body = $this->render_html( $report, $schedule );
 		$text_body = $this->render_text( $report, $schedule );
 
-		// Get from headers
+		// Determine email method
+		$options = $this->core->get_options();
+		$email_method = isset( $options['email_method'] ) ? $options['email_method'] : 'wp_mail';
+
+		// Get from info
+		$from_name = ! empty( $options['reports_from_name'] ) ? $options['reports_from_name'] : get_bloginfo( 'name' );
+		$from_email = ! empty( $options['reports_from_email'] ) ? $options['reports_from_email'] : get_option( 'admin_email' );
+
+		// Get headers for wp_mail
 		$headers = $this->get_headers();
 
 		$errors = array();
@@ -80,19 +88,30 @@ class Opti_Behavior_Report_Mailer {
 				continue;
 			}
 
-			// Set content type to HTML
-			add_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
+			$sent = false;
 
-			$sent = wp_mail( $email, $subject, $html_body, $headers );
+			if ( 'smtp' === $email_method ) {
+				// Send via custom SMTP
+				$smtp_result = self::send_via_smtp( $email, $subject, $html_body, $from_name, $from_email, $options, true );
+				$sent = ( true === $smtp_result );
+				if ( ! $sent ) {
+					/* translators: 1: email address, 2: error message */
+					$errors[] = sprintf( __( 'SMTP error for %1$s: %2$s', 'opti-behavior' ), $email, $smtp_result );
+				}
+			} else {
+				// Send via wp_mail
+				add_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
+				$sent = wp_mail( $email, $subject, $html_body, $headers );
+				remove_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
 
-			// Remove filter to avoid conflicts
-			remove_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
+				if ( ! $sent ) {
+					/* translators: %s: email address */
+					$errors[] = sprintf( __( 'Failed to send to: %s', 'opti-behavior' ), $email );
+				}
+			}
 
 			if ( $sent ) {
 				$sent_count++;
-			} else {
-				/* translators: %s: email address */
-			$errors[] = sprintf( __( 'Failed to send to: %s', 'opti-behavior' ), $email );
 			}
 		}
 
@@ -102,6 +121,63 @@ class Opti_Behavior_Report_Mailer {
 		$result['error']      = ! empty( $errors ) ? implode( '; ', $errors ) : null;
 
 		return $result;
+	}
+
+	/**
+	 * Send email via custom SMTP using WordPress bundled PHPMailer.
+	 *
+	 * @param string $to_email   Recipient email.
+	 * @param string $subject    Email subject.
+	 * @param string $body       Email body (HTML or plain text).
+	 * @param string $from_name  Sender name.
+	 * @param string $from_email Sender email.
+	 * @param array  $options    Plugin options containing SMTP config.
+	 * @param bool   $is_html    Whether body is HTML.
+	 * @return true|string True on success, error message on failure.
+	 */
+	public static function send_via_smtp( $to_email, $subject, $body, $from_name, $from_email, $options, $is_html = false ) {
+		// WordPress bundles PHPMailer since WP 5.5
+		require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
+		require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
+		require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
+
+		$phpmailer = new \PHPMailer\PHPMailer\PHPMailer( true );
+
+		try {
+			$phpmailer->isSMTP();
+			$phpmailer->Host       = ! empty( $options['smtp_host'] ) ? $options['smtp_host'] : 'localhost';
+			$phpmailer->Port       = ! empty( $options['smtp_port'] ) ? (int) $options['smtp_port'] : 587;
+			$phpmailer->SMTPAuth   = true;
+			$phpmailer->Username   = ! empty( $options['smtp_username'] ) ? $options['smtp_username'] : '';
+			$phpmailer->Password   = ! empty( $options['smtp_password'] ) ? $options['smtp_password'] : '';
+
+			$encryption = ! empty( $options['smtp_encryption'] ) ? $options['smtp_encryption'] : 'tls';
+			if ( 'tls' === $encryption ) {
+				$phpmailer->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+			} elseif ( 'ssl' === $encryption ) {
+				$phpmailer->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
+			} else {
+				$phpmailer->SMTPSecure = '';
+				$phpmailer->SMTPAutoTLS = false;
+			}
+
+			$phpmailer->setFrom( $from_email, $from_name );
+			$phpmailer->addAddress( $to_email );
+			$phpmailer->Subject = $subject;
+			$phpmailer->CharSet = 'UTF-8';
+
+			if ( $is_html ) {
+				$phpmailer->isHTML( true );
+				$phpmailer->Body = $body;
+			} else {
+				$phpmailer->Body = $body;
+			}
+
+			$phpmailer->send();
+			return true;
+		} catch ( \PHPMailer\PHPMailer\Exception $opti_behavior_err ) {
+			return $opti_behavior_err->getMessage();
+		}
 	}
 
 	/**

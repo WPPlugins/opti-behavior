@@ -74,6 +74,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 add_settings_error( 'opti_behavior_settings', 'range-deleted', esc_html__( 'Analytics data in the selected date range has been deleted.', 'opti-behavior' ), 'success' );
                 set_transient( 'settings_errors', get_settings_errors(), 30 );
             }
+            // Handle Frontend Stats Bar Settings Save
+            if (isset($_POST['opti_behavior_frontend_stats_bar_submit'])) {
+                $this->handle_frontend_stats_bar_save_impl();
+            }
             // Handle Traffic Classification Settings Save
             if (isset($_POST['opti_behavior_traffic_settings_submit'])) {
                 $this->handle_traffic_settings_save_impl();
@@ -160,6 +164,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-icon"><i data-lucide="bar-chart-3"></i></span>
                             <span class="tab-label"><?php esc_html_e( 'Dashboard Settings', 'opti-behavior' ); ?></span>
                         </a>
+                        <a href="?page=opti-behavior-settings&settings_tab=frontend-stats-bar"
+                           class="settings-tab-link <?php echo $active_tab === 'frontend-stats-bar' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="monitor"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Frontend Stats Bar', 'opti-behavior' ); ?></span>
+                        </a>
                         <a href="?page=opti-behavior-settings&settings_tab=data-collection"
                            class="settings-tab-link <?php echo $active_tab === 'data-collection' ? 'active' : ''; ?>">
                             <span class="tab-icon"><i data-lucide="flame"></i></span>
@@ -218,6 +227,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         switch ($active_tab) {
                             case 'dashboard-settings':
                                 $this->render_dashboard_settings_tab();
+                                break;
+                            case 'frontend-stats-bar':
+                                $this->render_frontend_stats_bar_tab();
                                 break;
                             case 'data-collection':
                                 $this->render_data_collection_tab($settings);
@@ -3341,6 +3353,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $options = $core->get_options();
             $from_name = isset( $options['reports_from_name'] ) ? $options['reports_from_name'] : get_bloginfo( 'name' );
             $from_email = isset( $options['reports_from_email'] ) ? $options['reports_from_email'] : '';
+            $email_method = isset( $options['email_method'] ) ? $options['email_method'] : 'wp_mail';
+            $smtp_host = isset( $options['smtp_host'] ) ? $options['smtp_host'] : '';
+            $smtp_port = isset( $options['smtp_port'] ) ? $options['smtp_port'] : '587';
+            $smtp_encryption = isset( $options['smtp_encryption'] ) ? $options['smtp_encryption'] : 'tls';
+            $smtp_username = isset( $options['smtp_username'] ) ? $options['smtp_username'] : '';
+            $smtp_password = isset( $options['smtp_password'] ) ? $options['smtp_password'] : '';
             ?>
             <div class="settings-section">
                 <div class="section-header">
@@ -3382,6 +3400,31 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     </h4>
                     <form method="post" action="" id="email-settings-form" class="opti-behavior-email-settings-form">
                         <?php wp_nonce_field( 'opti_behavior_report_email_settings', 'opti_behavior_report_email_nonce' ); ?>
+
+                        <!-- Email Method Selector -->
+                        <div style="margin-bottom: 16px;">
+                            <label style="display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: #52525b;">
+                                <?php esc_html_e( 'Email Delivery Method', 'opti-behavior' ); ?>
+                            </label>
+                            <div style="display: flex; gap: 16px;">
+                                <label style="display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 8px; border: 2px solid <?php echo $email_method === 'wp_mail' ? '#4f46e5' : '#e4e4e7'; ?>; cursor: pointer; background: <?php echo $email_method === 'wp_mail' ? '#eef2ff' : '#fff'; ?>; transition: all 0.2s;">
+                                    <input type="radio" name="email_method" value="wp_mail" <?php checked( $email_method, 'wp_mail' ); ?> style="accent-color: #4f46e5;">
+                                    <div>
+                                        <div style="font-weight: 600; font-size: 13px; color: #18181b;"><?php esc_html_e( 'WordPress Default', 'opti-behavior' ); ?></div>
+                                        <div style="font-size: 11px; color: #71717a;"><?php esc_html_e( 'Uses wp_mail() — works with most hosts', 'opti-behavior' ); ?></div>
+                                    </div>
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 8px; border: 2px solid <?php echo $email_method === 'smtp' ? '#4f46e5' : '#e4e4e7'; ?>; cursor: pointer; background: <?php echo $email_method === 'smtp' ? '#eef2ff' : '#fff'; ?>; transition: all 0.2s;">
+                                    <input type="radio" name="email_method" value="smtp" <?php checked( $email_method, 'smtp' ); ?> style="accent-color: #4f46e5;">
+                                    <div>
+                                        <div style="font-weight: 600; font-size: 13px; color: #18181b;"><?php esc_html_e( 'Custom SMTP', 'opti-behavior' ); ?></div>
+                                        <div style="font-size: 11px; color: #71717a;"><?php esc_html_e( 'Gmail, Outlook, SendGrid, etc.', 'opti-behavior' ); ?></div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- From Name & Email (always visible) -->
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
                             <div class="form-group">
                                 <label for="reports_from_name" style="display: block; margin-bottom: 4px; font-size: 13px; color: #52525b;">
@@ -3405,10 +3448,80 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 </p>
                             </div>
                         </div>
-                        <button type="submit" name="opti_behavior_save_report_email_settings" class="btn-save" style="margin-top: 12px;">
-                            <span class="btn-icon"><i data-lucide="save"></i></span>
-                            <?php esc_html_e( 'Save Email Settings', 'opti-behavior' ); ?>
-                        </button>
+
+                        <!-- SMTP Configuration (shown only when SMTP is selected) -->
+                        <div id="opti-behavior-smtp-config" style="margin-top: 16px; padding: 16px; background: #fff; border: 1px solid #e4e4e7; border-radius: 8px; display: <?php echo $email_method === 'smtp' ? 'block' : 'none'; ?>;">
+                            <h5 style="margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #18181b;">
+                                <i data-lucide="server" style="width: 14px; height: 14px; vertical-align: middle; margin-right: 6px;"></i>
+                                <?php esc_html_e( 'SMTP Configuration', 'opti-behavior' ); ?>
+                            </h5>
+                            <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                                <div class="form-group">
+                                    <label for="smtp_host" style="display: block; margin-bottom: 4px; font-size: 12px; color: #52525b;">
+                                        <?php esc_html_e( 'SMTP Host', 'opti-behavior' ); ?>
+                                    </label>
+                                    <input type="text" id="smtp_host" name="smtp_host"
+                                           value="<?php echo esc_attr( $smtp_host ); ?>"
+                                           class="regular-text" style="width: 100%;"
+                                           placeholder="smtp.gmail.com">
+                                </div>
+                                <div class="form-group">
+                                    <label for="smtp_port" style="display: block; margin-bottom: 4px; font-size: 12px; color: #52525b;">
+                                        <?php esc_html_e( 'Port', 'opti-behavior' ); ?>
+                                    </label>
+                                    <input type="number" id="smtp_port" name="smtp_port"
+                                           value="<?php echo esc_attr( $smtp_port ); ?>"
+                                           class="regular-text" style="width: 100%;"
+                                           placeholder="587">
+                                </div>
+                                <div class="form-group">
+                                    <label for="smtp_encryption" style="display: block; margin-bottom: 4px; font-size: 12px; color: #52525b;">
+                                        <?php esc_html_e( 'Encryption', 'opti-behavior' ); ?>
+                                    </label>
+                                    <select id="smtp_encryption" name="smtp_encryption" style="width: 100%; height: 32px; border-radius: 4px; border: 1px solid #d4d4d8;">
+                                        <option value="none" <?php selected( $smtp_encryption, 'none' ); ?>><?php esc_html_e( 'None', 'opti-behavior' ); ?></option>
+                                        <option value="ssl" <?php selected( $smtp_encryption, 'ssl' ); ?>>SSL</option>
+                                        <option value="tls" <?php selected( $smtp_encryption, 'tls' ); ?>>TLS</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                                <div class="form-group">
+                                    <label for="smtp_username" style="display: block; margin-bottom: 4px; font-size: 12px; color: #52525b;">
+                                        <?php esc_html_e( 'Username', 'opti-behavior' ); ?>
+                                    </label>
+                                    <input type="text" id="smtp_username" name="smtp_username"
+                                           value="<?php echo esc_attr( $smtp_username ); ?>"
+                                           class="regular-text" style="width: 100%;"
+                                           placeholder="your@email.com" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="smtp_password" style="display: block; margin-bottom: 4px; font-size: 12px; color: #52525b;">
+                                        <?php esc_html_e( 'Password', 'opti-behavior' ); ?>
+                                    </label>
+                                    <input type="password" id="smtp_password" name="smtp_password"
+                                           value="<?php echo esc_attr( $smtp_password ); ?>"
+                                           class="regular-text" style="width: 100%;"
+                                           placeholder="<?php echo $smtp_password ? '••••••••' : ''; ?>" autocomplete="new-password">
+                                    <p class="description" style="margin-top: 4px; font-size: 11px; color: #a1a1aa;">
+                                        <?php esc_html_e( 'For Gmail, use an App Password (not your regular password)', 'opti-behavior' ); ?>
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div style="display: flex; gap: 12px; margin-top: 16px; align-items: center;">
+                            <button type="submit" name="opti_behavior_save_report_email_settings" class="btn-save">
+                                <span class="btn-icon"><i data-lucide="save"></i></span>
+                                <?php esc_html_e( 'Save Email Settings', 'opti-behavior' ); ?>
+                            </button>
+                            <button type="button" id="opti-behavior-test-email-btn" class="button button-secondary" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px;">
+                                <i data-lucide="send" style="width: 14px; height: 14px;"></i>
+                                <?php esc_html_e( 'Send Test Email', 'opti-behavior' ); ?>
+                            </button>
+                            <span id="opti-behavior-test-email-result" style="font-size: 13px;"></span>
+                        </div>
                     </form>
                 </div>
 
@@ -3890,22 +4003,53 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     });
                 });
 
+                // Email method toggle - show/hide SMTP config
+                $('input[name="email_method"]').on('change', function() {
+                    var method = $(this).val();
+                    var $smtpConfig = $('#opti-behavior-smtp-config');
+                    if (method === 'smtp') {
+                        $smtpConfig.slideDown(200);
+                    } else {
+                        $smtpConfig.slideUp(200);
+                    }
+                    // Update radio label styling
+                    $('input[name="email_method"]').each(function() {
+                        var $label = $(this).closest('label');
+                        if ($(this).is(':checked')) {
+                            $label.css({'border-color': '#4f46e5', 'background': '#eef2ff'});
+                        } else {
+                            $label.css({'border-color': '#e4e4e7', 'background': '#fff'});
+                        }
+                    });
+                });
+
                 // Email settings form
                 $('#email-settings-form').on('submit', function(e) {
                     e.preventDefault();
                     var $btn = $(this).find('button[type="submit"]');
-                    var originalText = $btn.text();
+                    var originalText = $btn.html();
                     $btn.prop('disabled', true).text('<?php echo esc_js( __( 'Saving...', 'opti-behavior' ) ); ?>');
 
-                    $.post(ajaxurl, {
+                    var postData = {
                         action: 'optibehavior_save_email_settings',
                         from_name: $('#reports_from_name').val(),
                         from_email: $('#reports_from_email').val(),
+                        email_method: $('input[name="email_method"]:checked').val(),
                         nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
-                    }, function(response) {
-                        $btn.prop('disabled', false).text(originalText);
+                    };
+
+                    // Include SMTP fields if method is smtp
+                    if (postData.email_method === 'smtp') {
+                        postData.smtp_host = $('#smtp_host').val();
+                        postData.smtp_port = $('#smtp_port').val();
+                        postData.smtp_encryption = $('#smtp_encryption').val();
+                        postData.smtp_username = $('#smtp_username').val();
+                        postData.smtp_password = $('#smtp_password').val();
+                    }
+
+                    $.post(ajaxurl, postData, function(response) {
+                        $btn.prop('disabled', false).html(originalText);
                         if (response.success) {
-                            // Show success message
                             var $notice = $('<div class="notice notice-success is-dismissible" style="margin: 10px 0;"><p><?php echo esc_js( __( 'Email settings saved successfully!', 'opti-behavior' ) ); ?></p></div>');
                             $('#email-settings-form').prepend($notice);
                             setTimeout(function() { $notice.fadeOut(); }, 3000);
@@ -3914,9 +4058,296 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         }
                     });
                 });
+
+                // Test email button
+                $('#opti-behavior-test-email-btn').on('click', function() {
+                    var email = prompt('<?php echo esc_js( __( 'Enter email address to send test:', 'opti-behavior' ) ); ?>', '<?php echo esc_js( get_option( 'admin_email' ) ); ?>');
+                    if (!email) return;
+
+                    var $btn = $(this);
+                    var $result = $('#opti-behavior-test-email-result');
+                    $btn.prop('disabled', true);
+                    $result.html('<span style="color: #71717a;"><?php echo esc_js( __( 'Sending...', 'opti-behavior' ) ); ?></span>');
+
+                    $.post(ajaxurl, {
+                        action: 'optibehavior_test_email_connection',
+                        email: email,
+                        nonce: '<?php echo esc_js( wp_create_nonce( 'opti_behavior_schedule_action' ) ); ?>'
+                    }, function(response) {
+                        $btn.prop('disabled', false);
+                        if (response.success) {
+                            $result.html('<span style="color: #16a34a;">✓ <?php echo esc_js( __( 'Test email sent successfully!', 'opti-behavior' ) ); ?></span>');
+                        } else {
+                            $result.html('<span style="color: #dc2626;">✗ ' + (response.data || '<?php echo esc_js( __( 'Failed to send test email', 'opti-behavior' ) ); ?>') + '</span>');
+                        }
+                        setTimeout(function() { $result.fadeOut(500, function() { $(this).html('').show(); }); }, 5000);
+                    }).fail(function() {
+                        $btn.prop('disabled', false);
+                        $result.html('<span style="color: #dc2626;">✗ <?php echo esc_js( __( 'Server error', 'opti-behavior' ) ); ?></span>');
+                    });
+                });
             });
             </script>
             <?php
+        }
+
+
+        /**
+         * Render the Frontend Stats Bar settings tab.
+         *
+         * @since 1.1.0
+         */
+        private function render_frontend_stats_bar_tab() {
+            $defaults = array(
+                'enabled'           => true,
+                'period'            => 'last30days',
+                'color_theme'       => 'dark',
+                'show_visitors'     => true,
+                'show_sessions'     => true,
+                'show_pageviews'    => true,
+                'show_avg_time'     => true,
+                'show_scroll_depth' => true,
+                'show_bounce_rate'  => true,
+                'show_recordings'   => true,
+                'show_errors'       => true,
+                'show_friction'     => true,
+                'show_forms'        => true,
+            );
+            $settings = get_option( 'opti_behavior_frontend_stats_bar', array() );
+            if ( ! is_array( $settings ) ) {
+                $settings = array();
+            }
+            $settings = wp_parse_args( $settings, $defaults );
+
+            $opti_behavior_is_pro = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+
+            $color_themes = array(
+                'dark'   => array( 'label' => __( 'Dark', 'opti-behavior' ),   'bg' => '#1e1e2e', 'text' => '#ffffff' ),
+                'light'  => array( 'label' => __( 'Light', 'opti-behavior' ),  'bg' => '#ffffff', 'text' => '#1e1e2e' ),
+                'blue'   => array( 'label' => __( 'Blue', 'opti-behavior' ),   'bg' => '#1e3a5f', 'text' => '#e0f0ff' ),
+                'green'  => array( 'label' => __( 'Green', 'opti-behavior' ),  'bg' => '#1a3c2a', 'text' => '#d4edda' ),
+                'purple' => array( 'label' => __( 'Purple', 'opti-behavior' ), 'bg' => '#2d1b4e', 'text' => '#e8daff' ),
+                'orange' => array( 'label' => __( 'Orange', 'opti-behavior' ), 'bg' => '#4a2800', 'text' => '#ffe8cc' ),
+            );
+            ?>
+            <div class="opti-behavior-settings-form">
+                <?php if ( get_transient( 'opti_behavior_fsb_saved' ) ) : ?>
+                    <?php delete_transient( 'opti_behavior_fsb_saved' ); ?>
+                    <div style="background:#d1fae5;border:1px solid #6ee7b7;color:#065f46;padding:12px 16px;border-radius:8px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+                        <span style="font-size:16px;">✅</span>
+                        <strong><?php esc_html_e( 'Frontend Stats Bar settings saved successfully.', 'opti-behavior' ); ?></strong>
+                    </div>
+                <?php endif; ?>
+                <div class="settings-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon"><i data-lucide="monitor"></i></span>
+                            <?php esc_html_e( 'Frontend Stats Bar', 'opti-behavior' ); ?>
+                        </h2>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Display a compact analytics bar at the top of every frontend page. Visible only to administrators. Stats load asynchronously — zero impact on page speed.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+
+                    <form method="post" action="" class="opti-behavior-category-form">
+                        <?php wp_nonce_field( 'opti_behavior_frontend_stats_bar_save', 'opti_behavior_frontend_stats_bar_nonce' ); ?>
+
+                        <!-- Enable / Disable -->
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="toggle-left"></i></span>
+                                <?php esc_html_e( 'General', 'opti-behavior' ); ?>
+                            </h3>
+                            <table class="form-table">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Enable Stats Bar', 'opti-behavior' ); ?></th>
+                                    <td>
+                                        <label class="opti-toggle-switch">
+                                            <input type="checkbox" name="opti_fsb[enabled]" value="1" <?php checked( $settings['enabled'] ); ?> />
+                                            <span class="opti-toggle-slider"></span>
+                                        </label>
+                                        <p class="description"><?php esc_html_e( 'Show the analytics bar on all frontend pages for administrators.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Stats Period', 'opti-behavior' ); ?></th>
+                                    <td>
+                                        <select name="opti_fsb[period]">
+                                            <option value="today" <?php selected( $settings['period'], 'today' ); ?>><?php esc_html_e( 'Today', 'opti-behavior' ); ?></option>
+                                            <option value="last7days" <?php selected( $settings['period'], 'last7days' ); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+                                            <option value="last30days" <?php selected( $settings['period'], 'last30days' ); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
+                                        </select>
+                                        <p class="description"><?php esc_html_e( 'Time range for the statistics displayed in the bar.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <!-- Color Theme -->
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="palette"></i></span>
+                                <?php esc_html_e( 'Color Theme', 'opti-behavior' ); ?>
+                            </h3>
+                            <p class="category-description"><?php esc_html_e( 'Choose a color theme that matches your website design.', 'opti-behavior' ); ?></p>
+                            <div class="opti-fsb-theme-picker" style="display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;">
+                                <?php foreach ( $color_themes as $opti_behavior_theme_key => $opti_behavior_theme_data ) : ?>
+                                <label class="opti-fsb-theme-swatch" style="cursor:pointer;text-align:center;">
+                                    <input type="radio" name="opti_fsb[color_theme]" value="<?php echo esc_attr( $opti_behavior_theme_key ); ?>" <?php checked( $settings['color_theme'], $opti_behavior_theme_key ); ?> style="display:none;" />
+                                    <span style="display:block;width:80px;height:40px;border-radius:8px;background:<?php echo esc_attr( $opti_behavior_theme_data['bg'] ); ?>;border:3px solid <?php echo $settings['color_theme'] === $opti_behavior_theme_key ? '#3b82f6' : '#d1d5db'; ?>;color:<?php echo esc_attr( $opti_behavior_theme_data['text'] ); ?>;line-height:40px;font-size:11px;font-weight:600;transition:border-color .2s;"><?php echo esc_html( $opti_behavior_theme_data['label'] ); ?></span>
+                                </label>
+                                <?php endforeach; ?>
+                            </div>
+
+                            <!-- Live Preview -->
+                            <div class="opti-fsb-preview" style="margin:16px 0 !important;padding:10px 20px !important;border-radius:8px;display:flex !important;visibility:visible !important;opacity:1 !important;height:auto !important;overflow:visible !important;align-items:center;gap:20px;font-size:13px;background:<?php echo esc_attr( $color_themes[ $settings['color_theme'] ]['bg'] ); ?>;color:<?php echo esc_attr( $color_themes[ $settings['color_theme'] ]['text'] ); ?>;transition:all .3s;">
+                                <strong style="opacity:.7;">📊 Opti-Behavior</strong>
+                                <span>👥 142 <?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></span>
+                                <span>📄 1,283 <?php esc_html_e( 'Views', 'opti-behavior' ); ?></span>
+                                <span>⏱ 2m 34s</span>
+                                <span>📉 32%</span>
+                            </div>
+                        </div>
+
+                        <!-- Stat Toggles -->
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="sliders-horizontal"></i></span>
+                                <?php esc_html_e( 'Visible Stats', 'opti-behavior' ); ?>
+                            </h3>
+                            <p class="category-description"><?php esc_html_e( 'Select which statistics to display in the bar.', 'opti-behavior' ); ?></p>
+
+                            <h4 style="margin:20px 0 10px;padding:10px 0;border-bottom:1px solid #e5e7eb;color:#1d2327;">
+                                <?php esc_html_e( 'Free Stats', 'opti-behavior' ); ?>
+                            </h4>
+                            <table class="form-table" style="margin-top:0;">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_visitors]" value="1" <?php checked( $settings['show_visitors'] ); ?> /> <?php esc_html_e( 'Show unique visitor count', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_sessions]" value="1" <?php checked( $settings['show_sessions'] ); ?> /> <?php esc_html_e( 'Show total session count', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Page Views', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_pageviews]" value="1" <?php checked( $settings['show_pageviews'] ); ?> /> <?php esc_html_e( 'Show total page views', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Avg. Session Time', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_avg_time]" value="1" <?php checked( $settings['show_avg_time'] ); ?> /> <?php esc_html_e( 'Show average session duration', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Scroll Depth', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_scroll_depth]" value="1" <?php checked( $settings['show_scroll_depth'] ); ?> /> <?php esc_html_e( 'Show average scroll depth', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Bounce Rate', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_bounce_rate]" value="1" <?php checked( $settings['show_bounce_rate'] ); ?> /> <?php esc_html_e( 'Show bounce rate percentage', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                            </table>
+
+                            <h4 style="margin:30px 0 10px;padding:10px 0;border-bottom:1px solid #e5e7eb;color:#1d2327;">
+                                <?php esc_html_e( 'Pro Stats', 'opti-behavior' ); ?>
+                                <?php if ( ! $opti_behavior_is_pro ) : ?>
+                                    <span style="display:inline-block;margin-left:8px;padding:2px 8px;border-radius:4px;background:#f3e8ff;color:#7c3aed;font-size:11px;font-weight:600;"><?php esc_html_e( 'PRO Required', 'opti-behavior' ); ?></span>
+                                <?php endif; ?>
+                            </h4>
+                            <table class="form-table" style="margin-top:0;<?php echo ! $opti_behavior_is_pro ? 'opacity:.5;' : ''; ?>">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Recordings', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_recordings]" value="1" <?php checked( $settings['show_recordings'] ); ?> <?php disabled( ! $opti_behavior_is_pro ); ?> /> <?php esc_html_e( 'Show active recording count', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'JS Errors', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_errors]" value="1" <?php checked( $settings['show_errors'] ); ?> <?php disabled( ! $opti_behavior_is_pro ); ?> /> <?php esc_html_e( 'Show JavaScript error count', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Friction Events', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_friction]" value="1" <?php checked( $settings['show_friction'] ); ?> <?php disabled( ! $opti_behavior_is_pro ); ?> /> <?php esc_html_e( 'Show rage clicks and dead clicks', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Form Submissions', 'opti-behavior' ); ?></th>
+                                    <td><label><input type="checkbox" name="opti_fsb[show_forms]" value="1" <?php checked( $settings['show_forms'] ); ?> <?php disabled( ! $opti_behavior_is_pro ); ?> /> <?php esc_html_e( 'Show form submission count', 'opti-behavior' ); ?></label></td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <p class="submit">
+                            <button type="submit" name="opti_behavior_frontend_stats_bar_submit" class="button button-primary">
+                                <i data-lucide="save" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;"></i>
+                                <?php esc_html_e( 'Save Settings', 'opti-behavior' ); ?>
+                            </button>
+                        </p>
+                    </form>
+                </div>
+            </div>
+
+            <script>
+            (function(){
+                var swatches = document.querySelectorAll('.opti-fsb-theme-swatch input[type=radio]');
+                var preview = document.querySelector('.opti-fsb-preview');
+                var themes = <?php echo wp_json_encode( $color_themes ); ?>;
+                swatches.forEach(function(radio){
+                    radio.addEventListener('change', function(){
+                        var t = themes[this.value];
+                        if(!t) return;
+                        preview.style.background = t.bg;
+                        preview.style.color = t.text;
+                        document.querySelectorAll('.opti-fsb-theme-swatch span').forEach(function(s){
+                            s.style.borderColor = '#d1d5db';
+                        });
+                        this.parentElement.querySelector('span').style.borderColor = '#3b82f6';
+                    });
+                });
+            })();
+            </script>
+            <?php
+        }
+
+        /**
+         * Handle Frontend Stats Bar settings save.
+         *
+         * @since 1.1.0
+         */
+        private function handle_frontend_stats_bar_save_impl() {
+            if ( ! isset( $_POST['opti_behavior_frontend_stats_bar_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_frontend_stats_bar_nonce'] ) ), 'opti_behavior_frontend_stats_bar_save' ) ) {
+                wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) );
+            }
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) );
+            }
+
+            $input = isset( $_POST['opti_fsb'] ) && is_array( $_POST['opti_fsb'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['opti_fsb'] ) ) : array();
+
+            $allowed_periods = array( 'today', 'last7days', 'last30days' );
+            $allowed_themes  = array( 'dark', 'light', 'blue', 'green', 'purple', 'orange' );
+
+            $settings = array(
+                'enabled'           => ! empty( $input['enabled'] ),
+                'period'            => in_array( ( $input['period'] ?? 'today' ), $allowed_periods, true ) ? $input['period'] : 'today',
+                'color_theme'       => in_array( ( $input['color_theme'] ?? 'dark' ), $allowed_themes, true ) ? $input['color_theme'] : 'dark',
+                'show_visitors'     => ! empty( $input['show_visitors'] ),
+                'show_sessions'     => ! empty( $input['show_sessions'] ),
+                'show_pageviews'    => ! empty( $input['show_pageviews'] ),
+                'show_avg_time'     => ! empty( $input['show_avg_time'] ),
+                'show_scroll_depth' => ! empty( $input['show_scroll_depth'] ),
+                'show_bounce_rate'  => ! empty( $input['show_bounce_rate'] ),
+                'show_recordings'   => ! empty( $input['show_recordings'] ),
+                'show_errors'       => ! empty( $input['show_errors'] ),
+                'show_friction'     => ! empty( $input['show_friction'] ),
+                'show_forms'        => ! empty( $input['show_forms'] ),
+            );
+
+            update_option( 'opti_behavior_frontend_stats_bar', $settings );
+
+            // Clear cached stats so next load picks up new period
+            delete_transient( 'opti_behavior_frontend_stats_today' );
+            delete_transient( 'opti_behavior_frontend_stats_last7days' );
+            delete_transient( 'opti_behavior_frontend_stats_last30days' );
+
+            // Use transient for inline success message (admin notices are suppressed on plugin pages)
+            set_transient( 'opti_behavior_fsb_saved', true, 30 );
         }
 
 

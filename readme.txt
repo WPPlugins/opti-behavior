@@ -1,24 +1,24 @@
-=== Opti-Behavior – Analytics That Grows Your Business ===
+=== Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative) ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
-Tags: heatmap, session recording, funnel, cookieless analytics, hotjar alternative
+Tags: analytics, heatmap, click tracking, session recording, visitor tracking
 
 Requires at least: 5.8
-Tested up to: 6.9
+Tested up to: 6.9.4
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Ultra-fast self-hosted heatmaps, click tracking, funnel analytics & real-time visitor insights. Hybrid Storage engine. 100% local data.
+Free self-hosted heatmaps, click tracking, session recordings & conversion funnels. GDPR-ready, no session limits. Your data stays on YOUR server.
 
 == Description ==
 
-**Opti-Behavior** is the only WordPress analytics plugin that gives you **Hotjar-level behavior analytics** with **complete data privacy** and **zero performance impact** -- all from your own server.
+**Opti-Behavior** is the most complete self-hosted **WordPress analytics plugin** — delivering **heatmaps, session recordings, click tracking, visitor tracking, and conversion funnels** with **complete data privacy** and **zero performance impact**, all from your own server. The perfect **Hotjar alternative** and **Google Analytics alternative** for privacy-conscious WordPress sites.
 
-Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database with every pageview. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast -- even with millions of pageviews.
+Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database with every pageview. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast -- even with millions of pageviews. Track scroll depth, rage clicks, user journeys, and behavior analytics without any slowdown.
 
-See exactly how visitors interact with your website through powerful visual heatmaps, detailed click tracking, conversion funnels, and comprehensive real-time analytics. Unlike Hotjar, Microsoft Clarity, or Google Analytics, **all your data stays on YOUR WordPress server**. No cloud. No third-party access. No data sharing. No slowdown. Period.
+See exactly how visitors interact with your website through powerful visual heatmaps, detailed click tracking, conversion funnels, and comprehensive real-time analytics. Unlike Hotjar, Microsoft Clarity, or Google Analytics, **all your data stays on YOUR WordPress server**. No cloud. No third-party access. No data sharing. No slowdown. Period. This is **self-hosted analytics** the way it should be.
 
 = Your Data, Your Server =
 
@@ -33,13 +33,13 @@ Every other analytics tool sends your visitors' data to external servers:
 
 = Why Choose Opti-Behavior? =
 
-* **100% Self-Hosted** - All analytics data stored locally on your WordPress server
-* **GDPR Compliant by Design** - No cross-border data transfers, no third-party sharing
-* **No Cookie Consent Needed** - Session-based tracking without cookies
+* **100% Self-Hosted Analytics** - All analytics data stored locally on your WordPress server — no cloud, no SaaS dependency
+* **GDPR Compliant by Design** - No cross-border data transfers, no third-party sharing, no cookie consent needed
+* **Complete Visitor Tracking** - Session-based visitor tracking without cookies or privacy headaches
 * **No Session Limits** - Track every visitor, not just a sample (Hotjar free: 35/day, Mouseflow free: 500/month)
-* **No Monthly Bills** - One-time plugin, no per-session SaaS billing
+* **No Monthly Bills** - One-time WordPress analytics plugin, no per-session SaaS billing
 * **Beautiful Visualizations** - Modern UI with heatmaps, charts, and interactive maps
-* **Blazing Fast with Hybrid Storage** - Our Hybrid Storage engine writes events to optimized files on disk, not your database. Batch processing and pre-aggregated stats keep your site lightning-fast
+* **Blazing Fast with Hybrid Storage** - Our Hybrid Storage engine writes click tracking and scroll tracking events to optimized files on disk, not your database. Batch processing and pre-aggregated stats keep your site lightning-fast
 * **Lightweight** - ~15KB minified JavaScript, loads asynchronously (lighter than Hotjar). Zero impact on Core Web Vitals
 * **WordPress-Native** - Built for WordPress from the ground up, not a script injection wrapper
 
@@ -47,17 +47,18 @@ Every other analytics tool sends your visitors' data to external servers:
 
 **Visual Heatmaps**
 
-* Click heatmaps with color-coded intensity visualization
-* Separate Mobile & Desktop heatmap tracking
+* Click heatmaps with color-coded intensity visualization — see exactly where visitors click
+* Separate Mobile & Desktop heatmap tracking for device-specific behavior analytics
+* Scroll tracking heatmaps showing how far visitors read down your pages
 * Configurable tracking accuracy (High, Medium, Low)
 * Page-specific heatmap data with database or file-based storage
 
 **Real-Time Analytics Dashboard**
 
-* Live visitor monitoring with real-time updates
+* Live visitor monitoring with real-time updates — true website analytics at a glance
 * 6 key metrics: Visitors, Sessions, Page Views, Avg Session Time, Avg Scroll Depth, Bounce Rate
 * Interactive world map with visitor locations (Leaflet + OpenStreetMap)
-* Top Pages, Top Engaged Users, Traffic Sources
+* Top Pages, Top Engaged Users, Traffic Sources — full visitor analytics breakdown
 * New vs Returning Visitors breakdown
 * Device, Browser, OS, and Country analytics
 * Visited Directories with depth tracking
@@ -93,7 +94,7 @@ Every other analytics tool sends your visitors' data to external servers:
 * Report template selection
 * Test email functionality
 
-**AI-Powered Insights (Comming Soon)**
+**AI-Powered Insights (Coming Soon)**
 
 * AI analytics suggestions for optimization
 * Automated behavior pattern detection
@@ -183,6 +184,18 @@ Opti-Behavior: **None** | Hotjar: 35/day | MS Clarity: Unlimited* | Matomo: None
 Opti-Behavior: **$0** | Hotjar: $0-$213+ | MS Clarity: $0* | Matomo: $0 + paid plugins
 
 *Microsoft Clarity is free but Microsoft uses your visitors' data as an independent data controller, including for advertising purposes.
+
+= Best Hotjar Alternative for WordPress =
+
+Looking for the best **Hotjar alternative** for WordPress? Opti-Behavior delivers every feature Hotjar offers — heatmaps, session recordings, conversion funnels, and click tracking — but with 100% self-hosted data storage. Hotjar's equivalent plan costs $213+/month and sends all your visitor data to AWS Ireland. Opti-Behavior keeps everything on YOUR server, forever, with no monthly fees, no session caps (Hotjar free limits you to 35 sessions/day), and no data sharing. Switch to Opti-Behavior and stop paying for behavior analytics while keeping your data private.
+
+= Microsoft Clarity Alternative with Full Data Privacy =
+
+**Microsoft Clarity** is free, but there's a catch: Microsoft acts as an independent data controller and uses your visitors' behavioral data for advertising purposes — you have no control over how your data is used. Opti-Behavior is the ideal **Microsoft Clarity alternative** for any website that takes data privacy seriously. You get the same heatmaps, session recordings, and real-time visitor analytics, but your data stays exclusively on YOUR WordPress server. No Microsoft. No data sharing. No GDPR grey zones. Plus, Opti-Behavior adds conversion funnels, bot detection, scheduled reports, and AI insights that Clarity simply doesn't offer.
+
+= Google Analytics Alternative with Heatmaps =
+
+Need a **Google Analytics alternative** that also includes heatmaps, click tracking, and session recordings? Opti-Behavior is the only self-hosted WordPress analytics plugin that combines a full real-time analytics dashboard with visual behavior analytics in a single tool. Unlike Google Analytics, Opti-Behavior stores all data locally — no cross-border data transfers, no ad targeting, no cookie consent banners required. It's the complete **website analytics** solution: visitor tracking, scroll tracking, click heatmaps, conversion funnels, and session recordings, all in one privacy-first WordPress plugin.
 
 = Perfect For =
 
@@ -420,6 +433,13 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.3 - 2026-03-29 =
+* Feature: Frontend Stats Bar — admin-only analytics overlay on every frontend page with 6 color themes and per-stat visibility settings
+* Feature: Custom SMTP email configuration for scheduled reports with WP Mail fallback, and Cron Monitor for scheduled task health
+* Enhancement: Full cache plugin compatibility (Autoptimize, LiteSpeed, WP Rocket, SG Optimizer) — nonce refresh, client-side cookie IDs, script tag protection, and visibilitychange flush
+* Enhancement: Optimized live visitors query, esc_sql() hardening, admin submenu reorder, and PHPCS compliance fixes
+* Fix: 10 Smart Data Cleanup bugs (recording file deletion, cascade orphans, scheduling), debug log download fatal error, and auto-cleanup via daily cron
+
 = 1.2.2 - 2026-03-22 =
 * Feature: Rich banner styles — info, warning, success, promo, custom with configurable colors, images, and CTA buttons
 * Enhancement: Dismiss tracking stores timestamps for duration-based re-show logic with automatic migration from old format
@@ -601,6 +621,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+Major release with Frontend Stats Bar, SMTP email config, full cache plugin compatibility (LiteSpeed, WP Rocket, Autoptimize, SG Optimizer), 10 Smart Data Cleanup bug fixes, live visitors query optimization, and cron monitor. Recommended for all users.
 
 = 1.2.1 =
 Critical fix for heatmap iframe not loading on Hostinger and other CDN-hosted sites. Server-side proxy bypasses X-Frame-Options restrictions. Also fixes slider height issues and fatal error with older Pro versions. Recommended for all users.

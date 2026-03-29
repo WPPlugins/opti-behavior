@@ -450,7 +450,7 @@ trait Opti_Behavior_Assets_Trait {
      * @return string Modified script tag.
      */
     private function filter_script_loader_tag_impl( $tag, $handle, $src ) {
-        if ( $handle === 'leaflet' ) {
+        if ( $handle === 'leaflet' || $handle === 'opti-behavior-leaflet-config' ) {
             if ( strpos( $tag, 'data-cfasync' ) === false ) {
                 $tag = str_replace( '<script ', '<script data-cfasync="false" ', $tag );
             }
