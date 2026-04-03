@@ -73,6 +73,14 @@ class Opti_Behavior_Heatmap_Database {
 		$charset_collate  = $wpdb->get_charset_collate();
 		$max_index_length = 191;
 
+		// Capture whether the core tables already existed BEFORE this setup run.
+		// This flag is used by handle_migrations() to distinguish a genuine fresh install
+		// (tables were just created) from an old incomplete install (tables pre-existed).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time pre-setup check; caching inappropriate here.
+		$tables_preexisted = (bool) $wpdb->get_var(
+			$wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_events' )
+		);
+
 		// Create main events table
 		$debug_manager->log( 'Creating/updating events table', 'debug', 'database' );
 		$this->create_events_table( $charset_collate );
@@ -147,7 +155,7 @@ class Opti_Behavior_Heatmap_Database {
 
 		// Handle migrations from older versions (must run AFTER all tables are created)
 		$debug_manager->log( 'Checking for database migrations', 'debug', 'database' );
-		$this->handle_migrations();
+		$this->handle_migrations( $tables_preexisted );
 
 		// Create default report schedule if none exists
 		$debug_manager->log( 'Checking for default report schedule', 'debug', 'database' );
@@ -177,27 +185,36 @@ class Opti_Behavior_Heatmap_Database {
 	}
 
 	/**
-	 * Handle database migrations
+	 * Handle database migrations.
+	 *
+	 * @param bool $tables_preexisted Whether the core tables existed before this setup run.
+	 *                                Pass false (default) on a fresh install so the legacy
+	 *                                "drop empty tables" branch is never triggered for tables
+	 *                                that setup() itself just created.
 	 */
-	private function handle_migrations() {
+	private function handle_migrations( $tables_preexisted = false ) {
 		global $wpdb;
 		$options = $this->core->get_options();
 
-		// Migration from older versions
+		// Legacy migration: older installs (pre-1.0.0) could leave empty tables with no
+		// version record.  We drop them so dbDelta can recreate them correctly.
+		// IMPORTANT: only run this when the tables existed BEFORE this activation ($tables_preexisted).
+		// On a genuine fresh install the tables were just created by setup() and must NOT be dropped.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Migration: checking table existence.
-		if ( ! isset( $options['activated_ver'] ) &&
-			$wpdb->get_row( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . "optibehavior_events" ) ) &&
-			$wpdb->get_row( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . "optibehavior_pages" ) )
+		if ( $tables_preexisted &&
+			! isset( $options['activated_ver'] ) &&
+			$wpdb->get_row( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_events' ) ) &&
+			$wpdb->get_row( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_pages' ) )
 		) {
 			// Check if there's existing data
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Migration: checking for existing data.
-			if ( $wpdb->get_var( "SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_events" ) ||
-				$wpdb->get_var( "SELECT COUNT(*) FROM " . $wpdb->prefix . "optibehavior_pages" ) ) {
+			if ( $wpdb->get_var( 'SELECT COUNT(*) FROM ' . $wpdb->prefix . 'optibehavior_events' ) ||
+				$wpdb->get_var( 'SELECT COUNT(*) FROM ' . $wpdb->prefix . 'optibehavior_pages' ) ) {
 				$options['activated_ver'] = '1.0.0';
 			} else {
 				// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange -- Schema changes required for plugin cleanup during migration
-				$wpdb->query( "DROP TABLE " . $wpdb->prefix . "optibehavior_events" );
-				$wpdb->query( "DROP TABLE " . $wpdb->prefix . "optibehavior_pages" );
+				$wpdb->query( 'DROP TABLE ' . $wpdb->prefix . 'optibehavior_events' );
+				$wpdb->query( 'DROP TABLE ' . $wpdb->prefix . 'optibehavior_pages' );
 				// phpcs:enable WordPress.DB.DirectDatabaseQuery.SchemaChange
 			}
 		}
@@ -1693,9 +1710,16 @@ class Opti_Behavior_Heatmap_Database {
 	private function cleanup_invalid_data() {
 		global $wpdb;
 
+		// Guard: table may not exist on a fresh install where the legacy migration dropped it,
+		// or in error-recovery scenarios.  Skip silently rather than triggering a DB error.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Table existence check; caching not appropriate.
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_events' ) ) ) {
+			return;
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$wpdb->query( $wpdb->prepare(
-			"DELETE FROM " . $wpdb->prefix . "optibehavior_events WHERE event IN (%d, %d) AND ( x < 1 AND y < 1 )",
+			'DELETE FROM ' . $wpdb->prefix . 'optibehavior_events WHERE event IN (%d, %d) AND ( x < 1 AND y < 1 )',
 			Opti_Behavior_Heatmap_Core::CLICK_PC,
 			Opti_Behavior_Heatmap_Core::CLICK_MOBILE
 		) );
@@ -1843,12 +1867,18 @@ class Opti_Behavior_Heatmap_Database {
 	public function update_url2() {
 		global $wpdb;
 
+		// Guard: table may not exist on a fresh install; skip silently.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Table existence check; caching not appropriate.
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_pages' ) ) ) {
+			return;
+		}
+
 		$options = $this->core->get_options();
 		$query_filter = $this->make_url_filter( true );
 		$fragment_filter = $options['keep_url_hash'];
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$pages = $wpdb->get_results( "SELECT id, url FROM " . $wpdb->prefix . "optibehavior_pages WHERE url2 = ''" );
+		$pages = $wpdb->get_results( 'SELECT id, url FROM ' . $wpdb->prefix . 'optibehavior_pages WHERE url2 = \'\'' );
 
 		foreach ( $pages as $page ) {
 			$url2 = $this->rebuild_url( $page->url, $query_filter, $fragment_filter );

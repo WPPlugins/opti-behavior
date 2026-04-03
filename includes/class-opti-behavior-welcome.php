@@ -81,6 +81,41 @@ class Opti_Behavior_Welcome {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_welcome_styles' ) );
 		add_action( 'admin_post_opti_behavior_accept_consent', array( $this, 'handle_accept' ) );
 		add_action( 'admin_notices',         array( $this, 'render_trial_failed_notice' ) );
+		// Fix PHP 8.2 deprecation: pages registered with parent_slug=null are hidden pages that
+		// WordPress's get_admin_page_title() cannot find, leaving $title as null.
+		// admin-header.php then calls strip_tags(null) → deprecation warning.
+		// We hook into 'current_screen' (fires before admin-header.php) to set $title manually.
+		add_action( 'current_screen', array( $this, 'maybe_set_hidden_page_title' ) );
+	}
+
+	/**
+	 * Set the global $title for hidden admin pages (those registered with parent_slug = null).
+	 *
+	 * WordPress's get_admin_page_title() only scans $menu and $submenu[parent] — it cannot
+	 * resolve hidden pages, leaving the global $title as null. On PHP 8.2 the subsequent
+	 * strip_tags($title) in admin-header.php produces a deprecation warning. We set $title
+	 * here so WordPress finds it correctly.
+	 *
+	 * @return void
+	 */
+	public function maybe_set_hidden_page_title() {
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- Intentional: setting $title for hidden admin pages that WP cannot resolve automatically.
+		global $title;
+
+		if ( ! empty( $title ) ) {
+			return;
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only: GET param used for page identification only.
+		$current_page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( self::WELCOME_SLUG === $current_page ) {
+			$title = __( 'Welcome to Opti-Behavior', 'opti-behavior' );
+		} elseif ( 'opti-behavior-install-trial' === $current_page ) {
+			$title = __( 'Installing Opti-Behavior Pro', 'opti-behavior' );
+		}
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**
@@ -111,7 +146,7 @@ class Opti_Behavior_Welcome {
 	 */
 	public function register_welcome_page() {
 		add_submenu_page(
-			null, // hidden — not attached to any parent menu
+			'', // hidden — not attached to any parent menu (empty string avoids PHP 8.2 null deprecation)
 			__( 'Welcome to Opti-Behavior', 'opti-behavior' ),
 			__( 'Welcome', 'opti-behavior' ),
 			'manage_options',
@@ -121,7 +156,7 @@ class Opti_Behavior_Welcome {
 
 		// Hidden installer page — only reachable after trial activation flow.
 		add_submenu_page(
-			null,
+			'', // hidden — empty string avoids PHP 8.2 null deprecation
 			__( 'Installing Opti-Behavior Pro', 'opti-behavior' ),
 			__( 'Install Pro', 'opti-behavior' ),
 			'manage_options',

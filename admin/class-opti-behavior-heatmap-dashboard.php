@@ -3671,6 +3671,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// Get per-page session counts for current period (heatmap sessions per page).
 			$sessions_map = $this->batch_sessions_counts_by_page( $page_ids, $start_date, $end_date );
 
+			// Build placeholders once — used by both click-count and previous-period queries.
+			$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
+
 			if ( $use_file_storage ) {
 				// Get click data from file storage
 				$pages_with_data = $file_storage->get_pages_with_heatmap_data();
@@ -3687,8 +3690,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 					}
 				}
 			} else {
-				$placeholders = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
-
 				// Get click counts (events 16,17) for current and previous periods for the same pages.
 				// Try page_id2 first, then fall back to page_id for compatibility
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
@@ -3738,7 +3739,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$rows_prev = $wpdb->get_results( $wpdb->prepare( $sql_prev, $params_prev ) );
-			foreach ( $rows_prev as $row_prev ) {
+			foreach ( (array) $rows_prev as $row_prev ) {
 				$page_id_prev = intval( $row_prev->page_id );
 				$views_previous_stats[ $page_id_prev ] = intval( $row_prev->previous_views );
 			}

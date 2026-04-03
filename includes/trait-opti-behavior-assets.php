@@ -27,6 +27,10 @@ trait Opti_Behavior_Assets_Trait {
 	 * @param string $hook_suffix Current admin page hook suffix.
 	 */
 	private function enqueue_dashboard_assets_impl( $hook_suffix ) {
+        // Normalise $hook_suffix — on some edge-case admin page loads (activation screen,
+        // hidden pages, etc.) WordPress may pass null. PHP 8.2 deprecates strpos(null, …).
+        $hook_suffix = $hook_suffix ?? '';
+
         // Enqueue admin menu styles globally on all admin pages (includes menu icon sizing)
         wp_enqueue_style(
             'opti-behavior-admin-menu',

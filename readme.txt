@@ -6,7 +6,7 @@ Tags: heatmap, click tracking, session recording, visitor tracking, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.4
+Stable tag: 1.2.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -246,6 +246,8 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+= 1.2.4.1 - 2026-04-03 =
+* Fix: Resolve PHP 8.2 null deprecations + wpdb prepare mismatch	
 
 = 1.2.4 - 2026-04-03 =
 * Fix: Resolved all WordPress Plugin Check errors and warnings (escape output, nonce verification, readme compliance)
