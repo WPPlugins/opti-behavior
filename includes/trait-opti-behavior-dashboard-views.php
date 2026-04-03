@@ -234,7 +234,18 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                     <span class="visitor-datetime"><?php echo esc_html($visitor['visited_at'] ?? ''); ?><?php if(!empty($visitor['time_ago'])): ?> - <span class="ago"><?php echo esc_html($visitor['time_ago']); ?></span><?php endif; ?></span>
                                     <span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Flag emoji is safe, generated from validated ISO country code ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
                                     <span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
-                                    <span class="visitor-ip-col"><span class="visitor-ip-pill"><?php $ip_raw = isset($visitor['ip']) ? (string)$visitor['ip'] : ''; $ip_raw = trim($ip_raw); if ($ip_raw === '') { echo '-'; } else if (strpos($ip_raw, ':') !== false) { $start = substr($ip_raw, 0, 7); $end = substr($ip_raw, -7); echo esc_html($start . '…' . $end); } else { echo esc_html($ip_raw); } ?></span></span>
+                                    <span class="visitor-ip-col"><?php
+									$ip_raw = isset( $visitor['ip'] ) ? trim( (string) $visitor['ip'] ) : '';
+									if ( '' === $ip_raw ) {
+										echo '<span class="visitor-ip-pill">-</span>';
+									} elseif ( 'Anonymous' === $ip_raw ) {
+										echo '<span class="visitor-ip-pill visitor-ip-anon"><i data-lucide="shield-check" style="width:13px;height:13px;display:inline-block;vertical-align:-2px;margin-right:3px;"></i>' . esc_html__( 'Anonymous', 'opti-behavior' ) . '</span>';
+									} elseif ( false !== strpos( $ip_raw, ':' ) ) {
+										echo '<span class="visitor-ip-pill">' . esc_html( substr( $ip_raw, 0, 7 ) . "\xE2\x80\xA6" . substr( $ip_raw, -7 ) ) . '</span>';
+									} else {
+										echo '<span class="visitor-ip-pill">' . esc_html( $ip_raw ) . '</span>';
+									}
+								?></span>
                                 </div>
                                 <?php endforeach; ?>
 
@@ -259,8 +270,8 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                             <div id="realtime-map" class="realtime-map" aria-label="<?php esc_attr_e( 'Interactive world map of live visitors', 'opti-behavior' ); ?>"></div>
                         </div>
                     </div>
-                    <!-- Note: Realtime map tooltip styles are now properly enqueued via wp_add_inline_style() in get_dashboard_styles_impl() method -->
-                    <!-- Note: Realtime map initialization script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+                    <!-- Note: Realtime map tooltip styles are enqueued via wp_add_inline_style() in trait-opti-behavior-assets.php -->
+                    <!-- Note: Realtime map initialization script is enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
 
                     <!-- LEVEL 3: Traffic chart - full width -->
                     <!-- Traffic Overview Chart -->
@@ -584,27 +595,6 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 </div>
             </div>
             <?php
-        }
-
-        /**
-         * Get dashboard styles
-         *
-         * NOTE: CSS code has been moved to external file: assets/css/dashboard_styles.css
-         * The external file is enqueued in includes/trait-opti-behavior-assets.php (lines 193-200)
-         */
-        private function get_dashboard_styles_impl() {
-            // All CSS code has been moved to assets/css/dashboard_styles.css
-            // Returning empty string - the external file handles all dashboard styling
-            return '';
-        }
-
-
-        /**
-         * Temporary delegator for dashboard scripts; allows us to switch call sites to the trait
-         * before moving the full script implementation out of the main class.
-         */
-        private function get_dashboard_scripts_impl($dashboard_data) {
-            return $this->get_dashboard_scripts($dashboard_data);
         }
 
         /**

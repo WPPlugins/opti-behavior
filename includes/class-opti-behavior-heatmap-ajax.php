@@ -1991,6 +1991,23 @@ class Opti_Behavior_Heatmap_Ajax {
 			wp_send_json_error( array( 'message' => 'Empty page response' ) );
 		}
 
+		// Strip opti-behavior tracking scripts from the proxy HTML.
+		// These scripts run inside the srcdoc iframe where fetch() fails (null origin)
+		// causing an infinite reload loop that makes the heatmap blink continuously.
+		$html = preg_replace( '/<script[^>]*opti-behavi[^>]*><\/script>/i', '', $html );
+		$html = preg_replace( '/<script[^>]*opti-behavi[^>]*>.*?<\/script>/is', '', $html );
+		$html = preg_replace( '/<link[^>]*opti-behavi[^>]*>/i', '', $html );
+
+		// Also strip rrweb and session-recorder scripts (pro plugin tracking).
+		$html = preg_replace( '/<script[^>]*rrweb[^>]*><\/script>/i', '', $html );
+		$html = preg_replace( '/<script[^>]*session-recorder[^>]*><\/script>/i', '', $html );
+		$html = preg_replace( '/<script[^>]*errors-tracker[^>]*><\/script>/i', '', $html );
+		$html = preg_replace( '/<link[^>]*rrweb[^>]*>/i', '', $html );
+		$html = preg_replace( '/<link[^>]*session-recorder[^>]*>/i', '', $html );
+
+		// Strip any inline scripts that reference opti-behavior or OptiBehavior.
+		$html = preg_replace( '/<script\b[^>]*>(?=.*(?:optiBehavior|opti_behavior|OptiBehavior)).*?<\/script>/is', '', $html );
+
 		// Inject a <base> tag so relative URLs (CSS, images, JS) resolve correctly.
 		// Also inject CSS to hide admin bar and disable pointer events/scrolling.
 		$base_url    = trailingslashit( home_url() );

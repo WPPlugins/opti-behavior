@@ -34,6 +34,9 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 		 */
 		private function ajax_heatmaps_table_impl() {
             check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( esc_html__( 'Unauthorized', 'opti-behavior' ) );
+            }
             $orderby = isset($_POST['orderby']) ? sanitize_text_field( wp_unslash( $_POST['orderby'] ) ) : 'last_updated';
             $order   = isset($_POST['order']) ? strtolower( sanitize_text_field( wp_unslash( $_POST['order'] ) ) ) : 'desc';
             $page    = isset($_POST['paged']) ? max(1, intval( wp_unslash( $_POST['paged'] ) )) : 1;
@@ -67,6 +70,9 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
          */
         private function ajax_heatmaps_sessions_impl() {
             check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( esc_html__( 'Unauthorized', 'opti-behavior' ) );
+            }
             // Unslash first, then sanitize with intval
             $pageIds = isset($_POST['page_ids']) && is_array($_POST['page_ids']) ? array_map('intval', wp_unslash( $_POST['page_ids'] ) ) : array();
             $period  = isset($_POST['period']) ? sanitize_text_field( wp_unslash( $_POST['period'] ) ) : 'last30days';

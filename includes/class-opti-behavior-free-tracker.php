@@ -134,6 +134,11 @@ class Opti_Behavior_Free_Tracker {
 			return;
 		}
 
+		// Do not track until the admin has accepted the welcome/consent screen.
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+			return;
+		}
+
 		// Check if we need to send a heartbeat
 		$last_heartbeat = get_option( self::OPTION_LAST_HEARTBEAT, 0 );
 		$time_since_last = time() - (int) $last_heartbeat;
@@ -145,8 +150,11 @@ class Opti_Behavior_Free_Tracker {
 			$this->send_heartbeat();
 		}
 
-		// Ensure cron is scheduled
-		$this->schedule_heartbeat();
+		// Ensure cron is scheduled — guard with wp_next_scheduled() to avoid
+		// an unnecessary DB query on every admin page load.
+		if ( ! wp_next_scheduled( 'opti_behavior_daily_heartbeat' ) ) {
+			$this->schedule_heartbeat();
+		}
 	}
 
 	/**
@@ -159,6 +167,11 @@ class Opti_Behavior_Free_Tracker {
 	 * @return bool True if successful, false otherwise.
 	 */
 	public function send_heartbeat() {
+		// Respect admin consent — do not transmit any data until accepted.
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+			return false;
+		}
+
 		$api_url = $this->get_api_url();
 
 		// Detect plugin type: if Pro is active, report as 'pro'
@@ -246,6 +259,13 @@ class Opti_Behavior_Free_Tracker {
 	 * @return bool True if successful, false otherwise.
 	 */
 	public function send_deactivation() {
+		// Only notify the API if consent was given (i.e., we previously sent heartbeats).
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+			delete_option( self::OPTION_LAST_HEARTBEAT );
+			wp_clear_scheduled_hook( 'opti_behavior_daily_heartbeat' );
+			return false;
+		}
+
 		$api_url = $this->get_api_url();
 
 		$data = array(

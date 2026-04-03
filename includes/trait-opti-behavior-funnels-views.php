@@ -264,26 +264,4 @@ trait Opti_Behavior_Funnels_Views_Trait {
 		<?php
 	}
 
-	/**
-	 * Render no data message
-	 */
-	private function render_no_data_message() {
-		?>
-		<div class="wrap opti-behavior-funnels-page">
-			<div class="heatmaps-header">
-				<div class="heatmaps-title-section">
-					<h1 class="heatmaps-title"><i data-lucide="repeat"></i> <?php esc_html_e( 'Funnels', 'opti-behavior' ); ?></h1>
-					<div class="heatmaps-subtitle">
-						<span class="subtitle-text"><?php esc_html_e( 'Track user journeys and conversion paths', 'opti-behavior' ); ?></span>
-					</div>
-				</div>
-			</div>
-			<div class="opti-behavior-empty-state">
-				<span class="dashicons dashicons-chart-area" style="font-size: 64px; opacity: 0.3;"></span>
-				<h2><?php esc_html_e( 'No Funnel Data Available', 'opti-behavior' ); ?></h2>
-				<p><?php esc_html_e( 'Analytics tables are not set up yet. Please check your plugin installation.', 'opti-behavior' ); ?></p>
-			</div>
-		</div>
-		<?php
-	}
 }

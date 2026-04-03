@@ -23,6 +23,39 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Opti_Behavior_Heatmap_Options implements ArrayAccess {
 
 	/**
+	 * Return default option values for all known plugin option keys.
+	 *
+	 * New keys added here are automatically back-filled for existing installs
+	 * via wp_parse_args() inside check().
+	 *
+	 * @since 1.0.4
+	 * @return array Default option values.
+	 */
+	public static function get_defaults() {
+		return array(
+			// Privacy mode.
+			'privacy_mode'               => 'full',
+
+			// Consent banner preference: 'auto' = use third-party if detected, else built-in;
+			// 'builtin' = always use built-in; 'thirdparty' = always defer to third-party.
+			'consent_banner_prefer'      => 'auto',
+
+			// Built-in consent banner: toggle and position.
+			'consent_banner_enabled'     => true,
+			'consent_banner_position'    => 'bottom-bar',
+
+			// Built-in consent banner: colors.
+			'consent_banner_accent_color' => '#2e7d32',
+			'consent_banner_bg_color'    => '#ffffff',
+			'consent_banner_text_color'  => '#333333',
+
+			// Built-in consent banner: copy (empty = use translatable defaults).
+			'consent_banner_title'       => '',
+			'consent_banner_message'     => '',
+		);
+	}
+
+	/**
 	 * Options array.
 	 *
 	 * @since 1.0.0
@@ -80,20 +113,25 @@ class Opti_Behavior_Heatmap_Options implements ArrayAccess {
 	}
 
 	/**
-	 * Validate options using callback.
+	 * Validate options using callback and fill in any missing defaults.
+	 *
+	 * wp_parse_args() ensures that every key returned by get_defaults() is
+	 * present in the final array, so existing installs automatically receive
+	 * default values for newly introduced option keys on first load.
 	 *
 	 * @since 1.0.0
 	 * @param array      $new_options New options.
 	 * @param array|null $old         Old options, null to skip change trigger.
-	 * @return array Validated options.
+	 * @return array Validated options with defaults applied.
 	 */
 	private function check( $new_options, $old = null ) {
 		if ( is_callable( $this->checker ) ) {
-			$checker = $this->checker;
-			return $checker( $new_options, $old );
-		} else {
-			return $new_options;
+			$checker     = $this->checker;
+			$new_options = $checker( $new_options, $old );
 		}
+
+		// Back-fill defaults for any keys that are not yet present in the DB.
+		return wp_parse_args( $new_options, self::get_defaults() );
 	}
 
 	/**

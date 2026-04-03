@@ -25,10 +25,10 @@
 			'.notice-info',
 			'.wp-pointer',
 			'div[id^="message"]:not([id*="opti-behavior"])',
-			'div[class*="notice"]:not([class*="opti-behavior"])',
-			'div[class*="message"]:not([class*="opti-behavior"])',
-			'div[class*="notification"]:not([class*="opti-behavior"])',
-			'div[class*="alert"]:not([class*="opti-behavior"])',
+			'div[class*="notice"]:not([class*="opti-behavior"]):not([class^="ob-"])',
+			'div[class*="message"]:not([class*="opti-behavior"]):not([class^="ob-"])',
+			'div[class*="notification"]:not([class*="opti-behavior"]):not([class^="ob-"])',
+			'div[class*="alert"]:not([class*="opti-behavior"]):not([class^="ob-"])',
 			// Plugin-specific
 			'.jetpack-message',
 			'.rank-math-notice',
@@ -45,9 +45,11 @@
 			noticeSelectors.forEach(function(selector) {
 				const notices = wpbodyContent.querySelectorAll(selector);
 				notices.forEach(function(notice) {
-					// Double-check it's not an opti-behavior notice
+					// Double-check it's not an opti-behavior notice (full name or ob- prefix)
 					if (!notice.className.includes('opti-behavior') &&
-						!notice.id.includes('opti-behavior')) {
+						!notice.id.includes('opti-behavior') &&
+						!notice.className.startsWith('ob-') &&
+						!notice.className.includes(' ob-')) {
 						notice.remove();
 					}
 				});

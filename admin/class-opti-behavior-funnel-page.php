@@ -431,10 +431,15 @@ class Opti_Behavior_Funnel_Page {
 		$steps_definitions = json_decode( $funnel->steps, true );
 
 		// Build device and country filter clause.
-		// Always join to visitors table to ensure consistent counting
-		$filter_join = "INNER JOIN {$table_sessions} s ON t.session_id = s.id
-						INNER JOIN {$table_visitors} v ON s.visitor_id = v.id";
-		$filter_where = '';
+		// Only JOIN to sessions/visitors tables when device or country filtering is actually needed.
+		// An unconditional INNER JOIN would silently drop all funnel records whose session_id
+		// has no matching row in optibehavior_sessions (e.g. anonymous/pre-consent sessions).
+		$needs_join    = ( $filter !== 'all' || $country !== 'all' );
+		$filter_join   = $needs_join
+			? "INNER JOIN {$table_sessions} s ON t.session_id = s.id
+			   INNER JOIN {$table_visitors} v ON s.visitor_id = v.id"
+			: '';
+		$filter_where  = '';
 		$filters_applied = array();
 
 		if ( $filter !== 'all' ) {

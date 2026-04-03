@@ -216,68 +216,6 @@ class OptiBehavior_Performance_Optimizer {
 		}
 	}
 
-	/**
-	 * Get database statistics.
-	 *
-	 * @since 1.0.0
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 * @return array Database statistics with row counts and sizes.
-	 */
-	public static function get_stats() {
-		global $wpdb;
-
-		$stats = array();
-
-		// Get table sizes
-		$tables = array(
-			'recordings' => "{$wpdb->prefix}optibehavior_recordings",
-			'sessions'   => "{$wpdb->prefix}optibehavior_sessions",
-			'visitors'   => "{$wpdb->prefix}optibehavior_visitors",
-			'pages'      => "{$wpdb->prefix}optibehavior_pages",
-			'pageviews'  => "{$wpdb->prefix}optibehavior_pageviews",
-			'events'     => "{$wpdb->prefix}optibehavior_events",
-		);
-
-		foreach ( $tables as $key => $table ) {
-			$result = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT 
-						COUNT(*) as row_count,
-						ROUND(((data_length + index_length) / 1024 / 1024), 2) as size_mb
-					FROM information_schema.TABLES 
-					WHERE TABLE_SCHEMA = DATABASE() 
-					AND TABLE_NAME = %s",
-					$table
-				)
-			);
-
-			if ( $result ) {
-				$stats[ $key ] = array(
-					'rows'    => (int) $result->row_count,
-					'size_mb' => (float) $result->size_mb,
-				);
-			}
-		}
-
-		return $stats;
-	}
-
-	/**
-	 * Clear all caches.
-	 *
-	 * @since 1.0.0
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 */
-	public static function clear_all_caches() {
-		global $wpdb;
-
-		$wpdb->query(
-			"DELETE FROM {$wpdb->options}
-			WHERE option_name LIKE '_transient_opti_%'
-			OR option_name LIKE '_transient_timeout_opti_%'"
-		);
-
-	}
 }
 
 OptiBehavior_Performance_Optimizer::init();

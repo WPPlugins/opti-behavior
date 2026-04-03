@@ -564,6 +564,146 @@ function opti_behavior_get_settings_tooltips() {
 			'content' => __( 'Choose whether to keep or delete all plugin data when you uninstall the plugin. Keeping data lets you restore it if you reinstall later.', 'opti-behavior' ),
 			'simple'  => __( 'Should we delete everything when you remove the plugin?', 'opti-behavior' ),
 		),
+
+		// Privacy & GDPR Settings
+		'privacy_mode' => array(
+			'title'   => __( 'Privacy Mode', 'opti-behavior' ),
+			'content' => __( 'Privacy Mode controls how visitor data is collected, stored, and processed. Anonymous Mode is fully GDPR-compliant by default and requires no cookie consent banner. Full Tracking offers more detailed analytics but requires visitor consent under GDPR.', 'opti-behavior' ),
+			'simple'  => __( 'Choose between privacy-first (no cookies needed) or full tracking (cookies + consent required).', 'opti-behavior' ),
+		),
+		'anonymous_mode' => array(
+			'title'   => __( 'Anonymous Mode', 'opti-behavior' ),
+			'content' => __( 'In Anonymous Mode, no cookies are set and no IP addresses are stored. Visitors are identified using a daily rotating hash that cannot be linked back to an individual. No geolocation API calls are made. This mode is GDPR-compliant by default and does not require a cookie consent banner.', 'opti-behavior' ),
+			'simple'  => __( 'Tracks visitors without cookies or personal data. Safe by default — no consent popup needed.', 'opti-behavior' ),
+			'example' => __( 'Great for blogs, news sites, or any site that wants simple analytics without legal complexity.', 'opti-behavior' ),
+		),
+		'full_tracking' => array(
+			'title'   => __( 'Full Tracking Mode', 'opti-behavior' ),
+			'content' => __( 'Full Tracking mode sets persistent cookies to identify returning visitors, stores IP addresses, and may call external geolocation APIs to determine visitor location. This provides more accurate visitor counts and richer data, but requires a cookie consent banner under GDPR, ePrivacy, and similar regulations.', 'opti-behavior' ),
+			'simple'  => __( 'More detailed tracking using cookies and IP addresses. Requires a consent banner for GDPR compliance.', 'opti-behavior' ),
+			'example' => __( 'Best for e-commerce or membership sites that need accurate visitor identification.', 'opti-behavior' ),
+		),
+		'consent_banner' => array(
+			'title'   => __( 'Consent Banner', 'opti-behavior' ),
+			'content' => __( 'In Full Tracking mode, a cookie consent banner must be shown to visitors before any tracking cookies are set. Opti-Behavior includes a built-in banner, but will automatically defer to any of 8 supported third-party consent management plugins if one is detected active on your site.', 'opti-behavior' ),
+			'simple'  => __( 'A popup asking visitors if they allow cookies. Required by law in many countries when using Full Tracking.', 'opti-behavior' ),
+			'example' => __( 'Supported plugins: Cookiebot, GDPR Cookie Consent, CookieYes, Cookie Notice, Complianz, Borlabs Cookie, WP Cookie Notice, and GDPR Compliance.', 'opti-behavior' ),
+		),
+
+		// Privacy & GDPR - Consent Banner Settings
+		'consent_banner_source' => array(
+			'title'   => __( 'Consent Banner Source', 'opti-behavior' ),
+			'content' => __( 'Choose which consent banner to show visitors. Auto-detect will use a third-party consent plugin if one is active, otherwise falls back to the built-in Opti-Behavior banner. Choose "Always use built-in" to always show the Opti-Behavior banner.', 'opti-behavior' ),
+			'simple'  => __( 'Which cookie popup to show: auto-detect a plugin or always use our built-in one.', 'opti-behavior' ),
+		),
+		'banner_position' => array(
+			'title'   => __( 'Banner Position', 'opti-behavior' ),
+			'content' => __( 'Choose where the consent banner appears on the page. Bottom Bar shows a fixed bar at the bottom, Top Bar at the top, and Centered Popup shows a modal dialog in the center of the screen with a backdrop overlay.', 'opti-behavior' ),
+			'simple'  => __( 'Where the cookie popup appears: bottom, top, or center of the screen.', 'opti-behavior' ),
+		),
+		'banner_colors' => array(
+			'title'   => __( 'Banner Colors', 'opti-behavior' ),
+			'content' => __( 'Customize the consent banner appearance to match your site branding. Set the accent color (buttons and links), background color, and text color. Leave defaults for a neutral look that works with most designs.', 'opti-behavior' ),
+			'simple'  => __( 'Change the colors of the cookie popup to match your website design.', 'opti-behavior' ),
+		),
+		'banner_title' => array(
+			'title'   => __( 'Banner Title', 'opti-behavior' ),
+			'content' => __( 'The heading text shown on the consent banner. Leave empty to use the default translatable title. Custom titles override the translation system.', 'opti-behavior' ),
+			'simple'  => __( 'The big text at the top of the cookie popup. Leave blank for the default.', 'opti-behavior' ),
+		),
+		'banner_message' => array(
+			'title'   => __( 'Banner Message', 'opti-behavior' ),
+			'content' => __( 'The main message explaining why cookies are used. Leave empty to use the default translatable message. This text should clearly explain what data is collected and why.', 'opti-behavior' ),
+			'simple'  => __( 'The explanation text in the cookie popup. Leave blank for the default message.', 'opti-behavior' ),
+		),
+
+		// Frontend Stats Bar Settings
+		'enable_stats_bar' => array(
+			'title'   => __( 'Enable Stats Bar', 'opti-behavior' ),
+			'content' => __( 'Show a compact analytics bar at the top of every frontend page. This bar is only visible to logged-in administrators and loads asynchronously so it has zero impact on page speed for regular visitors.', 'opti-behavior' ),
+			'simple'  => __( 'Show a small stats bar at the top of your site. Only you (the admin) can see it.', 'opti-behavior' ),
+		),
+		'stats_period' => array(
+			'title'   => __( 'Stats Period', 'opti-behavior' ),
+			'content' => __( 'The time range for statistics displayed in the frontend bar. Choose from last 7, 14, or 30 days. Shorter periods show more recent trends, longer periods show broader patterns.', 'opti-behavior' ),
+			'simple'  => __( 'How far back to count the numbers shown in the stats bar.', 'opti-behavior' ),
+		),
+		'color_theme' => array(
+			'title'   => __( 'Color Theme', 'opti-behavior' ),
+			'content' => __( 'Choose a color theme for the frontend stats bar that matches your website design. Available themes: Dark, Light, Blue, Green, Purple, and Orange.', 'opti-behavior' ),
+			'simple'  => __( 'Pick a color style for the stats bar that looks good on your site.', 'opti-behavior' ),
+		),
+		'visible_stats' => array(
+			'title'   => __( 'Visible Stats', 'opti-behavior' ),
+			'content' => __( 'Select which statistics to display in the frontend bar. Free stats include Visitors, Sessions, Page Views, Avg. Session Time, Scroll Depth, and Bounce Rate. Pro stats add Recordings, JS Errors, Friction Events, and Form Submissions.', 'opti-behavior' ),
+			'simple'  => __( 'Choose which numbers to show in the stats bar.', 'opti-behavior' ),
+		),
+
+		// Scheduled Reports Settings
+		'email_delivery_method' => array(
+			'title'   => __( 'Email Delivery Method', 'opti-behavior' ),
+			'content' => __( 'Choose how report emails are sent. WordPress Default uses wp_mail() which works on most hosts. Custom SMTP lets you configure an external mail service like Gmail, Outlook, or SendGrid for more reliable delivery.', 'opti-behavior' ),
+			'simple'  => __( 'How to send report emails: built-in WordPress mail or an external email service.', 'opti-behavior' ),
+		),
+		'from_name_email' => array(
+			'title'   => __( 'Sender Name & Email', 'opti-behavior' ),
+			'content' => __( 'Set the sender name and email address for report emails. The From Name appears in the recipient inbox. The From Email should be a valid address on your domain. Leave blank to use the WordPress admin email.', 'opti-behavior' ),
+			'simple'  => __( 'Who the report emails appear to come from. Leave blank to use your admin email.', 'opti-behavior' ),
+		),
+		'report_schedules' => array(
+			'title'   => __( 'Report Schedules', 'opti-behavior' ),
+			'content' => __( 'Manage your automated report schedules. Each schedule defines when to send, what period to cover, and who receives the report. You can create multiple schedules with different frequencies and recipients.', 'opti-behavior' ),
+			'simple'  => __( 'Your list of automatic report email schedules. Click + New Schedule to add one.', 'opti-behavior' ),
+		),
+		'report_history' => array(
+			'title'   => __( 'Recent Report History', 'opti-behavior' ),
+			'content' => __( 'View the history of recently sent reports including delivery status (sent or failed), date, and recipient count. Failed reports may indicate email configuration issues.', 'opti-behavior' ),
+			'simple'  => __( 'A log of past report emails showing if they were sent successfully.', 'opti-behavior' ),
+		),
+
+		// License & Quota Settings (PRO)
+		'license_status' => array(
+			'title'   => __( 'License Status', 'opti-behavior' ),
+			'content' => __( 'Shows your Pro license details including the unique Installation ID, license type, registered domain, masked license key, and days remaining before expiration. Keep your license key private.', 'opti-behavior' ),
+			'simple'  => __( 'Your Pro license information and how many days are left.', 'opti-behavior' ),
+		),
+		'monthly_quota' => array(
+			'title'   => __( 'Monthly Quota Usage', 'opti-behavior' ),
+			'content' => __( 'Track your session recording usage for the current billing month. Shows how many recordings have been used, how many remain, and your plan limit. Quota resets at the start of each month.', 'opti-behavior' ),
+			'simple'  => __( 'How many session recordings you have used this month out of your plan limit.', 'opti-behavior' ),
+		),
+		'detailed_analytics' => array(
+			'title'   => __( 'Detailed Analytics', 'opti-behavior' ),
+			'content' => __( 'Breakdown of recording-related activity: Sessions Recorded (total recordings captured), Encryption Keys Generated (security keys for replay), and Sessions Viewed (how many recordings have been watched). Quota is based on Sessions Recorded only.', 'opti-behavior' ),
+			'simple'  => __( 'Detailed numbers about your session recordings, encryption, and playback activity.', 'opti-behavior' ),
+		),
+
+		// Debug & Logging - Log File Settings
+		'custom_log_path' => array(
+			'title'   => __( 'Custom Log Path', 'opti-behavior' ),
+			'content' => __( 'Set a custom directory path where log files will be stored. Must be an absolute server path. Leave empty to use the default WordPress uploads directory (wp-content/uploads).', 'opti-behavior' ),
+			'simple'  => __( 'Where to save log files on your server. Leave blank for the default location.', 'opti-behavior' ),
+		),
+		'log_folder_name' => array(
+			'title'   => __( 'Log Folder Name', 'opti-behavior' ),
+			'content' => __( 'The folder name within the log path where log files are stored. This folder is created automatically if it does not exist. Default: opti-behavior-logs.', 'opti-behavior' ),
+			'simple'  => __( 'Name of the folder where log files go.', 'opti-behavior' ),
+		),
+		'max_log_size' => array(
+			'title'   => __( 'Max Log File Size', 'opti-behavior' ),
+			'content' => __( 'Maximum size in megabytes for a single log file. When a log file exceeds this size, it is automatically rotated (renamed with a timestamp) and a new empty log file is started. Prevents log files from growing indefinitely.', 'opti-behavior' ),
+			'simple'  => __( 'How big a log file can get before starting a new one.', 'opti-behavior' ),
+		),
+		'auto_cleanup_logs' => array(
+			'title'   => __( 'Auto-Cleanup Old Logs', 'opti-behavior' ),
+			'content' => __( 'Automatically delete old rotated log files after a specified number of days. Keeps your server storage tidy by removing outdated debug information that is no longer useful.', 'opti-behavior' ),
+			'simple'  => __( 'Automatically delete old log files to save space.', 'opti-behavior' ),
+		),
+		'cleanup_after_days' => array(
+			'title'   => __( 'Cleanup After Days', 'opti-behavior' ),
+			'content' => __( 'Number of days to keep old log files before they are automatically deleted. Only applies when Auto-Cleanup is enabled. Lower values save more space, higher values keep more history for debugging.', 'opti-behavior' ),
+			'simple'  => __( 'How many days to keep old log files before deleting them.', 'opti-behavior' ),
+		),
 	);
 }
 

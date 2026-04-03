@@ -173,12 +173,6 @@ class Opti_Behavior_Heatmap_Post_Metabox {
 	 * NOTE: CSS code has been moved to external file: assets/css/metabox.css
 	 * The external file is enqueued in this class (lines 118-123)
 	 */
-	private function get_metabox_styles() {
-		// All CSS code has been moved to assets/css/metabox.css
-		// Returning empty string - the external file handles all metabox styling
-		return '';
-	}
-
 	/**
 	 * Render the meta box UI (loads data via AJAX)
 	 *

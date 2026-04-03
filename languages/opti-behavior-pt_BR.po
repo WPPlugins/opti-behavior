@@ -5659,3 +5659,1857 @@ msgstr "📊 Painel de Analytics"
 #: admin/class-opti-behavior-heatmap-post-metabox.php:72
 msgid "🔥 Heatmap Analytics"
 msgstr "🔥 Analytics de Mapa de Calor"
+
+# New translations added by i18n audit
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%"
+msgstr "%"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%1$s - %2$s"
+msgstr "%1$s - %2$s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%1$s of month at %2$s"
+msgstr "Dia %1$s do mês às %2$s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%d active"
+msgstr "%d ativo(s)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%d days ago"
+msgstr "há %d dias"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%d days left"
+msgstr "%d dias restantes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%d hours ago"
+msgstr "há %d horas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%d min ago"
+msgstr "há %d min"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "%s is available in the Pro version. Upgrade to unlock advanced heatmap features."
+msgstr "%s está disponível na versão Pro. Faça upgrade para desbloquear recursos avançados de heatmap."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "1 Page"
+msgstr "1 Página"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "2-3 Pages"
+msgstr "2-3 Páginas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "4+ Pages"
+msgstr "4+ Páginas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "404 Pages"
+msgstr "Páginas 404"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "6 Months"
+msgstr "6 Meses"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "6-Month Free Trial!"
+msgstr "Teste Gratuito de 6 Meses!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "A log of past report emails showing if they were sent successfully."
+msgstr "Um histórico de e-mails de relatórios enviados, indicando se foram entregues com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "A popup asking visitors if they allow cookies. Required by law in many countries when using Full Tracking."
+msgstr "Um pop-up perguntando aos visitantes se aceitam cookies. Exigido por lei em muitos países ao usar o Rastreamento Completo."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Accent Color"
+msgstr "Cor de Destaque"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "All Pro features are unlocked. Enjoy session recordings, error tracking, and more!"
+msgstr "Todos os recursos Pro estão desbloqueados. Aproveite gravações de sessão, rastreamento de erros e muito mais!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "All analytics data has been deleted!"
+msgstr "Todos os dados de análise foram excluídos!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "All analytics data has been permanently deleted."
+msgstr "Todos os dados de análise foram excluídos permanentemente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "All opti-behavior Analytics tables and files were emptied successfully."
+msgstr "Todas as tabelas e arquivos de análise do Opti-Behavior foram esvaziados com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Always defer consent handling to your third-party plugin and never show the built-in banner."
+msgstr "Sempre delegar o gerenciamento de consentimento ao plugin de terceiros e nunca exibir o banner integrado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Always show the Opti-Behavior consent banner, even if a third-party plugin is installed."
+msgstr "Sempre exibir o banner de consentimento do Opti-Behavior, mesmo que um plugin de terceiros esteja instalado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Always use %s"
+msgstr "Sempre usar %s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Always use built-in banner"
+msgstr "Sempre usar o banner integrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "An error occurred. Please try again."
+msgstr "Ocorreu um erro. Por favor, tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Analytics Stats Bar"
+msgstr "Barra de Estatísticas de Análise"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Analytics data in the selected date range has been deleted."
+msgstr "Os dados de análise no intervalo de datas selecionado foram excluídos."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Analytics tables are not set up yet. Please check your plugin installation."
+msgstr "As tabelas de análise ainda não foram configuradas. Por favor, verifique a instalação do plugin."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Anonymous"
+msgstr "Anônimo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Anonymous Mode"
+msgstr "Modo Anônimo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Archive Pages"
+msgstr "Páginas de Arquivo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Archives"
+msgstr "Arquivos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Are you sure you want to delete this schedule?"
+msgstr "Tem certeza de que deseja excluir este agendamento?"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Authors"
+msgstr "Autores"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Auto-cleanup settings saved successfully."
+msgstr "Configurações de limpeza automática salvas com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Auto-detect (recommended)"
+msgstr "Detecção automática (recomendado)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Automatically delete old log files to save space."
+msgstr "Excluir automaticamente arquivos de log antigos para economizar espaço."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Automatically delete old rotated log files after a specified number of days. Keeps your server storage tidy by removing outdated debug information that is no longer useful."
+msgstr "Excluir automaticamente arquivos de log rotacionados antigos após um número especificado de dias. Mantém o armazenamento do servidor organizado removendo informações de depuração desatualizadas."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Available in Pro version"
+msgstr "Disponível na versão Pro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Avg. Duration"
+msgstr "Duração Média"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Avg. Pages/Session"
+msgstr "Páginas Médias/Sessão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Avg. Time"
+msgstr "Tempo Médio"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Background Color"
+msgstr "Cor de Fundo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Banner Colors"
+msgstr "Cores do Banner"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Banner Message"
+msgstr "Mensagem do Banner"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Banner Position"
+msgstr "Posição do Banner"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Banner Title"
+msgstr "Título do Banner"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Basic"
+msgstr "Básico"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Best for e-commerce or membership sites that need accurate visitor identification."
+msgstr "Ideal para e-commerce ou sites de associação que precisam de identificação precisa de visitantes."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Beta"
+msgstr "Beta"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Blue"
+msgstr "Azul"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Bottom Bar"
+msgstr "Barra Inferior"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Bounce"
+msgstr "Rejeição"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Breakdown of recording-related activity: Sessions Recorded (total recordings captured), Encryption Keys Generated (security keys for replay), and Sessions Viewed (how many recordings have been watched). Quota is based on Sessions Recorded only."
+msgstr "Detalhamento da atividade de gravação: Sessões Gravadas (total de gravações capturadas), Chaves de Criptografia Geradas (chaves de segurança para reprodução) e Sessões Visualizadas (quantas gravações foram assistidas). A cota é baseada apenas em Sessões Gravadas."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "By default"
+msgstr "Por padrão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cache refreshed"
+msgstr "Cache atualizado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Canada"
+msgstr "Canadá"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Categories"
+msgstr "Categorias"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Category"
+msgstr "Categoria"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Centered Popup"
+msgstr "Pop-up Centralizado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Change the colors of the cookie popup to match your website design."
+msgstr "Altere as cores do pop-up de cookies para combinar com o design do seu site."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Checking..."
+msgstr "Verificando..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose a color theme for the frontend stats bar that matches your website design. Available themes: Dark, Light, Blue, Green, Purple, and Orange."
+msgstr "Escolha um tema de cores para a barra de estatísticas do frontend que combine com o design do seu site. Temas disponíveis: Escuro, Claro, Azul, Verde, Roxo e Laranja."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose a color theme that matches your website design."
+msgstr "Escolha um tema de cores que combine com o design do seu site."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose between privacy-first (no cookies needed) or full tracking (cookies + consent required)."
+msgstr "Escolha entre privacidade em primeiro lugar (sem cookies necessários) ou rastreamento completo (cookies + consentimento necessários)."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose how report emails are sent. WordPress Default uses wp_mail() which works on most hosts. Custom SMTP lets you configure an external mail service like Gmail, Outlook, or SendGrid for more reliable delivery."
+msgstr "Escolha como os e-mails de relatório são enviados. O padrão do WordPress usa wp_mail() que funciona na maioria dos servidores. SMTP Personalizado permite configurar um serviço de e-mail externo como Gmail, Outlook ou SendGrid para entrega mais confiável."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose how visitor data is collected and stored"
+msgstr "Escolha como os dados dos visitantes são coletados e armazenados"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose where the consent banner appears on the page. Bottom Bar shows a fixed bar at the bottom, Top Bar at the top, and Centered Popup shows a modal dialog in the center of the screen with a backdrop overlay."
+msgstr "Escolha onde o banner de consentimento aparece na página. Barra Inferior exibe uma barra fixa na parte inferior, Barra Superior no topo e Pop-up Centralizado exibe um diálogo modal no centro da tela com sobreposição."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose which consent banner to display to visitors"
+msgstr "Escolha qual banner de consentimento exibir aos visitantes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose which consent banner to show visitors. Auto-detect will use a third-party consent plugin if one is active, otherwise falls back to the built-in Opti-Behavior banner. Choose \"Always use built-in\" to always show the Opti-Behavior banner."
+msgstr "Escolha qual banner de consentimento exibir aos visitantes. A detecção automática usará um plugin de consentimento de terceiros se houver um ativo, caso contrário usará o banner integrado do Opti-Behavior. Escolha \"Sempre usar o integrado\" para sempre exibir o banner do Opti-Behavior."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Choose which numbers to show in the stats bar."
+msgstr "Escolha quais números exibir na barra de estatísticas."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Chrome"
+msgstr "Chrome"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cleaning bot sessions..."
+msgstr "Limpando sessões de bots..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cleanup After Days"
+msgstr "Limpeza Após Dias"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cleanup Complete!"
+msgstr "Limpeza Concluída!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Color Theme"
+msgstr "Tema de Cores"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Complete"
+msgstr "Completo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Completions"
+msgstr "Conclusões"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Configure the cookie consent banner displayed to visitors in Full Tracking mode. If a supported third-party consent plugin is detected, the built-in banner is bypassed automatically."
+msgstr "Configure o banner de consentimento de cookies exibido aos visitantes no modo de Rastreamento Completo. Se um plugin de consentimento de terceiros compatível for detectado, o banner integrado é ignorado automaticamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Configure traffic classification rules and user intent detection for accurate behavioral analytics."
+msgstr "Configure regras de classificação de tráfego e detecção de intenção do usuário para análises comportamentais precisas."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Confirm Data Deletion"
+msgstr "Confirmar Exclusão de Dados"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Consent Banner"
+msgstr "Banner de Consentimento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Consent Banner Configuration"
+msgstr "Configuração do Banner de Consentimento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Consent Banner Source"
+msgstr "Fonte do Banner de Consentimento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Consent banner required"
+msgstr "Banner de consentimento obrigatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Consent banner settings saved successfully."
+msgstr "Configurações do banner de consentimento salvas com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Control how visitor data is collected and stored to comply with GDPR and other privacy regulations."
+msgstr "Controle como os dados dos visitantes são coletados e armazenados para cumprir o GDPR e outras regulamentações de privacidade."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Controls whether the built-in banner is available. When \"Auto-detect\" is selected and a third-party plugin is active, this setting is ignored."
+msgstr "Controla se o banner integrado está disponível. Quando \"Detecção automática\" está selecionada e um plugin de terceiros está ativo, esta configuração é ignorada."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Conv."
+msgstr "Conv."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Conv. Rate"
+msgstr "Taxa de Conv."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cookies set"
+msgstr "Cookies definidos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Cookies, IP addresses, geolocation. More accurate tracking. Consent banner required."
+msgstr "Cookies, endereços IP, geolocalização. Rastreamento mais preciso. Banner de consentimento obrigatório."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Country & city level"
+msgstr "Nível de país e cidade"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Create First Schedule"
+msgstr "Criar Primeiro Agendamento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Create your first scheduled report to automatically receive analytics in your inbox."
+msgstr "Crie seu primeiro relatório agendado para receber análises automaticamente na sua caixa de entrada."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Custom SMTP"
+msgstr "SMTP Personalizado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Customize the banner appearance to match your site branding"
+msgstr "Personalize a aparência do banner para combinar com a identidade visual do seu site"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Customize the consent banner appearance to match your site branding. Set the accent color (buttons and links), background color, and text color. Leave defaults for a neutral look that works with most designs."
+msgstr "Personalize a aparência do banner de consentimento para combinar com a identidade visual do seu site. Defina a cor de destaque (botões e links), cor de fundo e cor do texto. Mantenha os padrões para um visual neutro que funciona com a maioria dos designs."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Daily hash (non-personal)"
+msgstr "Hash diário (não pessoal)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Dark"
+msgstr "Escuro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Data will appear once visitors access this page."
+msgstr "Os dados aparecerão assim que os visitantes acessarem esta página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Data will appear once visitors click links on this page."
+msgstr "Os dados aparecerão assim que os visitantes clicarem em links nesta página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Date Archives"
+msgstr "Arquivos por Data"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Day of Month"
+msgstr "Dia do Mês"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Dead Clicks"
+msgstr "Cliques Mortos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Deleted %1$d of %2$d bot sessions..."
+msgstr "Excluídas %1$d de %2$d sessões de bots..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Deleted %1$d of %2$d sessions..."
+msgstr "Excluídas %1$d de %2$d sessões..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Deleted Schedule"
+msgstr "Agendamento Excluído"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Deleting %s..."
+msgstr "Excluindo %s..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Deleting matching sessions..."
+msgstr "Excluindo sessões correspondentes..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Detailed Analytics"
+msgstr "Análises Detalhadas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Detailed numbers about your session recordings, encryption, and playback activity."
+msgstr "Números detalhados sobre suas gravações de sessão, criptografia e atividade de reprodução."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Detected: %s — consent will be handled by this plugin."
+msgstr "Detectado: %s — o consentimento será gerenciado por este plugin."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Direct"
+msgstr "Direto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Disabled"
+msgstr "Desativado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Display a compact analytics bar at the top of every frontend page. Visible only to administrators. Stats load asynchronously — zero impact on page speed."
+msgstr "Exibir uma barra de análises compacta no topo de cada página do frontend. Visível apenas para administradores. As estatísticas carregam de forma assíncrona — zero impacto na velocidade da página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download Pro Plugin"
+msgstr "Baixar Plugin Pro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download Pro — Free for 6 Months"
+msgstr "Baixar Pro — Gratuito por 6 Meses"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download heatmap as image"
+msgstr "Baixar heatmap como imagem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download the Pro version now and get access to Errors Tracking and all premium features for 6 months — completely free. No credit card, no commitment."
+msgstr "Baixe a versão Pro agora e tenha acesso ao Rastreamento de Erros e todos os recursos premium por 6 meses — completamente gratuito. Sem cartão de crédito, sem compromisso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download the Pro version now and get access to Form Analytics and all premium features for 6 months — completely free. No credit card, no commitment."
+msgstr "Baixe a versão Pro agora e tenha acesso à Análise de Formulários e todos os recursos premium por 6 meses — completamente gratuito. Sem cartão de crédito, sem compromisso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download the Pro version now and get access to Session Recordings and all premium features for 6 months — completely free. No credit card, no commitment."
+msgstr "Baixe a versão Pro agora e tenha acesso às Gravações de Sessão e todos os recursos premium por 6 meses — completamente gratuito. Sem cartão de crédito, sem compromisso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Download the Pro version now and get access to User Journeys and all premium features for 6 months — completely free. No credit card, no commitment."
+msgstr "Baixe a versão Pro agora e tenha acesso às Jornadas de Usuário e todos os recursos premium por 6 meses — completamente gratuito. Sem cartão de crédito, sem compromisso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Downloading..."
+msgstr "Baixando..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Drop-off Rate"
+msgstr "Taxa de Abandono"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Edit page"
+msgstr "Editar página"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Email Delivery Method"
+msgstr "Método de Envio de E-mail"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Email settings saved"
+msgstr "Configurações de e-mail salvas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Email settings saved successfully!"
+msgstr "Configurações de e-mail salvas com sucesso!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Email:"
+msgstr "E-mail:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Empty"
+msgstr "Vazio"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enable Stats Bar"
+msgstr "Ativar Barra de Estatísticas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enable built-in consent banner"
+msgstr "Ativar banner de consentimento integrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enabled"
+msgstr "Ativado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Encryption"
+msgstr "Criptografia"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enter email address for test:"
+msgstr "Digite o endereço de e-mail para teste:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enter email address to send test:"
+msgstr "Digite o endereço de e-mail para enviar o teste:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Enter email addresses, one per line"
+msgstr "Digite os endereços de e-mail, um por linha"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Entries"
+msgstr "Entradas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Error Data"
+msgstr "Dados de Erro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Error during deletion. Please try again."
+msgstr "Erro durante a exclusão. Por favor, tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Error during recalculation. Please try again."
+msgstr "Erro durante o recálculo. Por favor, tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Error saving schedule"
+msgstr "Erro ao salvar agendamento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Error saving settings"
+msgstr "Erro ao salvar configurações"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Errors"
+msgstr "Erros"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Estimated (daily hash)"
+msgstr "Estimado (hash diário)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Events & Interactions"
+msgstr "Eventos e Interações"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Every %1$s at %2$s"
+msgstr "A cada %1$s às %2$s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Exclude spam traffic from all statistics"
+msgstr "Excluir tráfego de spam de todas as estatísticas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Exit Rate"
+msgstr "Taxa de Saída"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to generate image"
+msgstr "Falha ao gerar imagem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to load heatmap data"
+msgstr "Falha ao carregar dados do heatmap"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to optimize database. Please try again."
+msgstr "Falha ao otimizar banco de dados. Por favor, tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to reset country data. Please try again."
+msgstr "Falha ao redefinir dados de país. Por favor, tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to send test email"
+msgstr "Falha ao enviar e-mail de teste"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Failed to send to: %s"
+msgstr "Falha ao enviar para: %s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Feature"
+msgstr "Recurso"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Field-by-field drop-off funnel visualization"
+msgstr "Visualização de funil de abandono campo a campo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "File storage folder will be created automatically when recordings or file-based storage is enabled."
+msgstr "A pasta de armazenamento de arquivos será criada automaticamente quando as gravações ou o armazenamento baseado em arquivos estiver ativado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Fixed"
+msgstr "Fixo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Fixed bar across the bottom of the page."
+msgstr "Barra fixa na parte inferior da página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Fixed bar across the top of the page."
+msgstr "Barra fixa na parte superior da página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "For Gmail, use an App Password (not your regular password)"
+msgstr "Para Gmail, use uma Senha de App (não sua senha regular)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Form"
+msgstr "Formulário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Form Analytics is a powerful premium module that reveals exactly how users interact with your forms — which fields cause confusion, where they drop off, and how to improve conversion rates."
+msgstr "O Análise de Formulários é um poderoso módulo premium que revela exatamente como os usuários interagem com seus formulários — quais campos causam confusão, onde abandonam e como melhorar as taxas de conversão."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Form Interactions"
+msgstr "Interações com Formulário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Form Submissions"
+msgstr "Envios de Formulário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Form conversion rate and abandonment tracking"
+msgstr "Rastreamento de taxa de conversão e abandono de formulário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Forms"
+msgstr "Formulários"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Found and recovered: %1$s events, %2$s accessible heatmaps."
+msgstr "Encontrados e recuperados: %1$s eventos, %2$s heatmaps acessíveis."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Free Stats"
+msgstr "Estatísticas Gratuitas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Friction"
+msgstr "Atrito"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Friction Data"
+msgstr "Dados de Atrito"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Frontend Stats Bar"
+msgstr "Barra de Estatísticas do Frontend"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Frontend Stats Bar settings saved successfully."
+msgstr "Configurações da Barra de Estatísticas do Frontend salvas com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Full Tracking"
+msgstr "Rastreamento Completo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Full Tracking Mode"
+msgstr "Modo de Rastreamento Completo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Full Tracking mode sets persistent cookies to identify returning visitors, stores IP addresses, and may call external geolocation APIs to determine visitor location. This provides more accurate visitor counts and richer data, but requires a cookie consent banner under GDPR, ePrivacy, and similar regulations."
+msgstr "O modo de Rastreamento Completo define cookies persistentes para identificar visitantes recorrentes, armazena endereços IP e pode chamar APIs de geolocalização externas para determinar a localização do visitante. Isso fornece contagens de visitantes mais precisas e dados mais ricos, mas requer um banner de consentimento de cookies sob o GDPR, ePrivacy e regulamentações similares."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Full cross-session journey"
+msgstr "Jornada completa entre sessões"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Funnel"
+msgstr "Funil"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Funnel Illustration"
+msgstr "Ilustração do Funil"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Funnel Tracking"
+msgstr "Rastreamento de Funil"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "GDPR compliant"
+msgstr "Conforme com o GDPR"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "GDPR-safe, recommended. No cookies, no IP storage, no geolocation. No consent banner needed."
+msgstr "Seguro para o GDPR, recomendado. Sem cookies, sem armazenamento de IP, sem geolocalização. Nenhum banner de consentimento necessário."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "General"
+msgstr "Geral"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Geolocation API calls"
+msgstr "Chamadas de API de geolocalização"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Get full access to all Pro features for 6 months — completely free, no credit card required. After the trial, you will continue to receive a free monthly quota."
+msgstr "Obtenha acesso completo a todos os recursos Pro por 6 meses — completamente gratuito, sem cartão de crédito necessário. Após o período de teste, você continuará recebendo uma cota mensal gratuita."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Get full access to all Pro features for 6 months — completely free, no credit card required. Catch JavaScript errors before your users report them."
+msgstr "Obtenha acesso completo a todos os recursos Pro por 6 meses — completamente gratuito, sem cartão de crédito necessário. Identifique erros JavaScript antes que seus usuários os reportem."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Get full access to all Pro features for 6 months — completely free, no credit card required. Optimize your site structure to improve conversions."
+msgstr "Obtenha acesso completo a todos os recursos Pro por 6 meses — completamente gratuito, sem cartão de crédito necessário. Otimize a estrutura do seu site para melhorar as conversões."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Get full access to all Pro features for 6 months — completely free, no credit card required. Privacy-first analytics for your WordPress forms."
+msgstr "Obtenha acesso completo a todos os recursos Pro por 6 meses — completamente gratuito, sem cartão de crédito necessário. Análises com privacidade em primeiro lugar para seus formulários WordPress."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Gmail, Outlook, SendGrid, etc."
+msgstr "Gmail, Outlook, SendGrid, etc."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Go to Plugins"
+msgstr "Ir para Plugins"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Great for blogs, news sites, or any site that wants simple analytics without legal complexity."
+msgstr "Ideal para blogs, sites de notícias ou qualquer site que queira análises simples sem complexidade legal."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Green"
+msgstr "Verde"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Heatmap Details"
+msgstr "Detalhes do Heatmap"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Heatmap Pages"
+msgstr "Páginas do Heatmap"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Heatmap storage not available"
+msgstr "Armazenamento de heatmap não disponível"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Heatmaps & Recordings"
+msgstr "Heatmaps e Gravações"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Hide Stats Bar"
+msgstr "Ocultar Barra de Estatísticas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Hook executed successfully."
+msgstr "Hook executado com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "How big a log file can get before starting a new one."
+msgstr "Qual o tamanho máximo de um arquivo de log antes de iniciar um novo."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "How far back to count the numbers shown in the stats bar."
+msgstr "Por quanto tempo retroativo contar os números exibidos na barra de estatísticas."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "How many days to keep old log files before deleting them."
+msgstr "Por quantos dias manter arquivos de log antigos antes de excluí-los."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "How many session recordings you have used this month out of your plan limit."
+msgstr "Quantas gravações de sessão você usou neste mês em relação ao limite do seu plano."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "How to send report emails: built-in WordPress mail or an external email service."
+msgstr "Como enviar e-mails de relatório: e-mail integrado do WordPress ou um serviço de e-mail externo."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "IP address stored"
+msgstr "Endereço IP armazenado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Identify problem fields that cause users to leave"
+msgstr "Identificar campos problemáticos que fazem os usuários abandonarem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "In Anonymous Mode, no cookies are set and no IP addresses are stored. Visitors are identified using a daily rotating hash that cannot be linked back to an individual. No geolocation API calls are made. This mode is GDPR-compliant by default and does not require a cookie consent banner."
+msgstr "No Modo Anônimo, nenhum cookie é definido e nenhum endereço IP é armazenado. Os visitantes são identificados usando um hash rotativo diário que não pode ser vinculado a um indivíduo. Nenhuma chamada de API de geolocalização é feita. Este modo é conforme com o GDPR por padrão e não requer um banner de consentimento de cookies."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "In Full Tracking mode, a cookie consent banner must be shown to visitors before any tracking cookies are set. Opti-Behavior includes a built-in banner, but will automatically defer to any of 8 supported third-party consent management plugins if one is detected active on your site."
+msgstr "No modo de Rastreamento Completo, um banner de consentimento de cookies deve ser exibido aos visitantes antes que qualquer cookie de rastreamento seja definido. O Opti-Behavior inclui um banner integrado, mas irá automaticamente deferir para qualquer um dos 8 plugins de gerenciamento de consentimento de terceiros suportados, se um estiver ativo no seu site."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Insufficient permissions."
+msgstr "Permissões insuficientes."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Invalid date range"
+msgstr "Intervalo de datas inválido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Invalid email address"
+msgstr "Endereço de e-mail inválido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Invalid email: %s"
+msgstr "E-mail inválido: %s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Invalid page ID"
+msgstr "ID de página inválido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Invalid session"
+msgstr "Sessão inválida"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "JS errors, broken links, performance"
+msgstr "Erros JS, links quebrados, desempenho"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "JavaScript Errors"
+msgstr "Erros JavaScript"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Journey Groups"
+msgstr "Grupos de Jornada"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Just now"
+msgstr "Agora mesmo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Key Performance Indicators"
+msgstr "Indicadores-Chave de Desempenho"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Leave empty to use the default translatable message"
+msgstr "Deixe vazio para usar a mensagem traduzível padrão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Leave empty to use the default translatable title"
+msgstr "Deixe vazio para usar o título traduzível padrão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Light"
+msgstr "Claro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Loading browsers..."
+msgstr "Carregando navegadores..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Loading countries..."
+msgstr "Carregando países..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Loading heatmap data..."
+msgstr "Carregando dados do heatmap..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Loading statistics..."
+msgstr "Carregando estatísticas..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Logs within the selected date range were deleted from database and files."
+msgstr "Os logs no intervalo de datas selecionado foram excluídos do banco de dados e dos arquivos."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Manage report settings"
+msgstr "Gerenciar configurações de relatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Manage your automated report schedules. Each schedule defines when to send, what period to cover, and who receives the report. You can create multiple schedules with different frequencies and recipients."
+msgstr "Gerencie seus agendamentos de relatórios automáticos. Cada agendamento define quando enviar, qual período cobrir e quem recebe o relatório. Você pode criar vários agendamentos com diferentes frequências e destinatários."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Max Log File Size"
+msgstr "Tamanho Máximo do Arquivo de Log"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Maximum size in megabytes for a single log file. When a log file exceeds this size, it is automatically rotated (renamed with a timestamp) and a new empty log file is started. Prevents log files from growing indefinitely."
+msgstr "Tamanho máximo em megabytes para um único arquivo de log. Quando um arquivo de log excede esse tamanho, ele é automaticamente rotacionado (renomeado com um timestamp) e um novo arquivo de log vazio é iniciado. Evita que os arquivos de log cresçam indefinidamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Message:"
+msgstr "Mensagem:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Modal dialog centered on the page with a backdrop overlay."
+msgstr "Diálogo modal centralizado na página com sobreposição de fundo."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "More detailed tracking using cookies and IP addresses. Requires a consent banner for GDPR compliance."
+msgstr "Rastreamento mais detalhado usando cookies e endereços IP. Requer um banner de consentimento para conformidade com o GDPR."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Move, Scroll and Attention heatmaps are available in Pro version only"
+msgstr "Heatmaps de Movimento, Rolagem e Atenção estão disponíveis apenas na versão Pro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "My Report"
+msgstr "Meu Relatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Name of the folder where log files go."
+msgstr "Nome da pasta onde os arquivos de log são armazenados."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Name:"
+msgstr "Nome:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "New Report Schedule"
+msgstr "Novo Agendamento de Relatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "New Support Message from Opti-Behavior Plugin"
+msgstr "Nova Mensagem de Suporte do Plugin Opti-Behavior"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No Funnel Data Available"
+msgstr "Nenhum Dado de Funil Disponível"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No conditions specified."
+msgstr "Nenhuma condição especificada."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No database tables found."
+msgstr "Nenhuma tabela de banco de dados encontrada."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No funnel activity in this period."
+msgstr "Nenhuma atividade de funil neste período."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No heatmap data found"
+msgstr "Nenhum dado de heatmap encontrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No outbound clicks recorded"
+msgstr "Nenhum clique externo registrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No permalink found"
+msgstr "Nenhum permalink encontrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No post_id provided"
+msgstr "Nenhum post_id fornecido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No recalculation in progress."
+msgstr "Nenhum recálculo em andamento."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No recipients specified"
+msgstr "Nenhum destinatário especificado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No recordings found for this page and device combination"
+msgstr "Nenhuma gravação encontrada para esta combinação de página e dispositivo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No scheduled reports yet"
+msgstr "Nenhum relatório agendado ainda"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No supported third-party consent plugin detected."
+msgstr "Nenhum plugin de consentimento de terceiros compatível detectado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "No third-party consent plugin detected — the built-in Opti-Behavior banner will be displayed."
+msgstr "Nenhum plugin de consentimento de terceiros detectado — o banner integrado do Opti-Behavior será exibido."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "None"
+msgstr "Nenhum"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Not available"
+msgstr "Não disponível"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Not identified"
+msgstr "Não identificado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Not required"
+msgstr "Não obrigatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Number of days to keep old log files before they are automatically deleted. Only applies when Auto-Cleanup is enabled. Lower values save more space, higher values keep more history for debugging."
+msgstr "Número de dias para manter arquivos de log antigos antes de serem excluídos automaticamente. Aplica-se apenas quando a Limpeza Automática está ativada. Valores menores economizam mais espaço, valores maiores mantêm mais histórico para depuração."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "OK"
+msgstr "OK"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Open"
+msgstr "Aberto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Orange"
+msgstr "Laranja"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Other"
+msgstr "Outro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "PRO Required"
+msgstr "PRO Necessário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Page not found"
+msgstr "Página não encontrada"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pages Tracked"
+msgstr "Páginas Rastreadas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pageviews"
+msgstr "Visualizações de Página"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Password"
+msgstr "Senha"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Per-field metrics: time spent, error rate, refill rate"
+msgstr "Métricas por campo: tempo gasto, taxa de erro, taxa de repreenchimento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Performance Data"
+msgstr "Dados de Desempenho"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Persistent cookie"
+msgstr "Cookie persistente"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pick a color style for the stats bar that looks good on your site."
+msgstr "Escolha um estilo de cores para a barra de estatísticas que fique bem no seu site."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Please ensure your site is registered and can reach the API server. Try refreshing the page or re-activating the Pro plugin."
+msgstr "Certifique-se de que seu site está registrado e consegue acessar o servidor de API. Tente atualizar a página ou reativar o plugin Pro."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Please enter a valid email address"
+msgstr "Por favor, insira um endereço de e-mail válido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Please fill in all fields"
+msgstr "Por favor, preencha todos os campos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Please select a valid date range."
+msgstr "Por favor, selecione um intervalo de datas válido."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Please select at least one condition."
+msgstr "Por favor, selecione pelo menos uma condição."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Port"
+msgstr "Porta"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Post"
+msgstr "Post"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Post Analytics"
+msgstr "Análises de Post"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Post not published yet"
+msgstr "Post ainda não publicado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Precise (cookie-based)"
+msgstr "Preciso (baseado em cookies)"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Privacy & GDPR"
+msgstr "Privacidade e GDPR"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Privacy & GDPR Settings"
+msgstr "Configurações de Privacidade e GDPR"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Privacy Mode"
+msgstr "Modo de Privacidade"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Privacy Mode controls how visitor data is collected, stored, and processed. Anonymous Mode is fully GDPR-compliant by default and requires no cookie consent banner. Full Tracking offers more detailed analytics but requires visitor consent under GDPR."
+msgstr "O Modo de Privacidade controla como os dados dos visitantes são coletados, armazenados e processados. O Modo Anônimo é totalmente conforme com o GDPR por padrão e não requer banner de consentimento de cookies. O Rastreamento Completo oferece análises mais detalhadas, mas requer o consentimento do visitante sob o GDPR."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Privacy-first: no form values are ever captured"
+msgstr "Privacidade em primeiro lugar: nenhum valor de formulário é capturado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pro Features Not Initialized"
+msgstr "Recursos Pro Não Inicializados"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pro Stats"
+msgstr "Estatísticas Pro"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pro Trial Activated!"
+msgstr "Teste Pro Ativado!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pro Trial Active"
+msgstr "Teste Pro Ativo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Pro trial activated! You have 6 months of free access to all Pro features."
+msgstr "Teste Pro ativado! Você tem 6 meses de acesso gratuito a todos os recursos Pro."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Processing %1$d of %2$d sessions..."
+msgstr "Processando %1$d de %2$d sessões..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Processing recordings..."
+msgstr "Processando gravações..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Processing sessions..."
+msgstr "Processando sessões..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Product"
+msgstr "Produto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Product Categories"
+msgstr "Categorias de Produto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Product Category"
+msgstr "Categoria de Produto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Product Tag"
+msgstr "Tag de Produto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Product Tags"
+msgstr "Tags de Produto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Products"
+msgstr "Produtos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Purple"
+msgstr "Roxo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Recalculating spam flags..."
+msgstr "Recalculando marcadores de spam..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Recent Report History"
+msgstr "Histórico Recente de Relatórios"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Recognized across visits"
+msgstr "Reconhecido entre visitas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Refresh heatmap data"
+msgstr "Atualizar dados do heatmap"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Required"
+msgstr "Obrigatório"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Reset all filters"
+msgstr "Redefinir todos os filtros"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Returning"
+msgstr "Recorrente"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Returning visitors"
+msgstr "Visitantes recorrentes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "SMTP Configuration"
+msgstr "Configuração SMTP"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "SMTP Host"
+msgstr "Host SMTP"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "SMTP error for %1$s: %2$s"
+msgstr "Erro SMTP para %1$s: %2$s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Scroll"
+msgstr "Rolagem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Search"
+msgstr "Pesquisar"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Search browsers..."
+msgstr "Pesquisar navegadores..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Security check failed. Please refresh the page and try again."
+msgstr "Verificação de segurança falhou. Por favor, atualize a página e tente novamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Select which statistics to display in the bar."
+msgstr "Selecione quais estatísticas exibir na barra."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Select which statistics to display in the frontend bar. Free stats include Visitors, Sessions, Page Views, Avg. Session Time, Scroll Depth, and Bounce Rate. Pro stats add Recordings, JS Errors, Friction Events, and Form Submissions."
+msgstr "Selecione quais estatísticas exibir na barra do frontend. As estatísticas gratuitas incluem Visitantes, Sessões, Visualizações de Página, Tempo Médio de Sessão, Profundidade de Rolagem e Taxa de Rejeição. As estatísticas Pro adicionam Gravações, Erros JS, Eventos de Atrito e Envios de Formulário."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Send Test Email"
+msgstr "Enviar E-mail de Teste"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Sender Name & Email"
+msgstr "Nome e E-mail do Remetente"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Sending..."
+msgstr "Enviando..."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Sent"
+msgstr "Enviado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Sent from:"
+msgstr "Enviado de:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Server error"
+msgstr "Erro do servidor"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Session accuracy"
+msgstr "Precisão da sessão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Sessions Analyzed"
+msgstr "Sessões Analisadas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Set a custom directory path where log files will be stored. Must be an absolute server path. Leave empty to use the default WordPress uploads directory (wp-content/uploads)."
+msgstr "Defina um caminho de diretório personalizado onde os arquivos de log serão armazenados. Deve ser um caminho absoluto do servidor. Deixe vazio para usar o diretório padrão de uploads do WordPress (wp-content/uploads)."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Set the sender name and email address for report emails. The From Name appears in the recipient inbox. The From Email should be a valid address on your domain. Leave blank to use the WordPress admin email."
+msgstr "Defina o nome e o endereço de e-mail do remetente para e-mails de relatório. O Nome do Remetente aparece na caixa de entrada do destinatário. O E-mail do Remetente deve ser um endereço válido no seu domínio. Deixe em branco para usar o e-mail do administrador do WordPress."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Settings saved successfully."
+msgstr "Configurações salvas com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show JavaScript error count"
+msgstr "Exibir contagem de erros JavaScript"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show Stats Bar"
+msgstr "Exibir Barra de Estatísticas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show a compact analytics bar at the top of every frontend page. This bar is only visible to logged-in administrators and loads asynchronously so it has zero impact on page speed for regular visitors."
+msgstr "Exibir uma barra de análises compacta no topo de cada página do frontend. Esta barra é visível apenas para administradores logados e carrega de forma assíncrona, sem impacto na velocidade da página para visitantes regulares."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show a small stats bar at the top of your site. Only you (the admin) can see it."
+msgstr "Exibir uma pequena barra de estatísticas no topo do seu site. Apenas você (o administrador) pode vê-la."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show active recording count"
+msgstr "Exibir contagem de gravações ativas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show average scroll depth"
+msgstr "Exibir profundidade média de rolagem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show average session duration"
+msgstr "Exibir duração média da sessão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show bounce rate percentage"
+msgstr "Exibir percentual de taxa de rejeição"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show form submission count"
+msgstr "Exibir contagem de envios de formulário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show rage clicks and dead clicks"
+msgstr "Exibir cliques de raiva e cliques mortos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show the analytics bar on all frontend pages for administrators."
+msgstr "Exibir a barra de análises em todas as páginas do frontend para administradores."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show total page views"
+msgstr "Exibir total de visualizações de página"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show total session count"
+msgstr "Exibir contagem total de sessões"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show unique visitor count"
+msgstr "Exibir contagem de visitantes únicos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Shows your Pro license details including the unique Installation ID, license type, registered domain, masked license key, and days remaining before expiration. Keep your license key private."
+msgstr "Exibe os detalhes da sua licença Pro, incluindo o ID de instalação único, tipo de licença, domínio registrado, chave de licença mascarada e dias restantes antes do vencimento. Mantenha sua chave de licença privada."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Single session only"
+msgstr "Apenas sessão única"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Source"
+msgstr "Fonte"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Spam recalculation completed successfully!"
+msgstr "Recálculo de spam concluído com sucesso!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Spam recalculation completed successfully."
+msgstr "Recálculo de spam concluído com sucesso."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Start Free Trial"
+msgstr "Iniciar Teste Gratuito"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Stats Period"
+msgstr "Período das Estatísticas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Step"
+msgstr "Etapa"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Subject:"
+msgstr "Assunto:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Submitted"
+msgstr "Enviado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Successfully deleted %1$d records and %2$d data files (heatmaps, recordings, events) between %3$s and %4$s."
+msgstr "Excluídos com sucesso %1$d registros e %2$d arquivos de dados (heatmaps, gravações, eventos) entre %3$s e %4$s."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Successfully deleted data from %1$d tables and %2$d recording files."
+msgstr "Dados excluídos com sucesso de %1$d tabelas e %2$d arquivos de gravação."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Successfully optimized %d records. Redundant metadata has been cleared."
+msgstr "%d registros otimizados com sucesso. Metadados redundantes foram removidos."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Successfully reset country data for %d visitors. Countries will be re-detected on their next visit."
+msgstr "Dados de país redefinidos com sucesso para %d visitantes. Os países serão detectados novamente na próxima visita."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Supported plugins: Cookiebot, GDPR Cookie Consent, CookieYes, Cookie Notice, Complianz, Borlabs Cookie, WP Cookie Notice, and GDPR Compliance."
+msgstr "Plugins compatíveis: Cookiebot, GDPR Cookie Consent, CookieYes, Cookie Notice, Complianz, Borlabs Cookie, WP Cookie Notice e GDPR Compliance."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Supported:"
+msgstr "Compatível:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Tag"
+msgstr "Tag"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Tags"
+msgstr "Tags"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Template file not found."
+msgstr "Arquivo de template não encontrado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Test Report"
+msgstr "Relatório de Teste"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Test email sent successfully!"
+msgstr "E-mail de teste enviado com sucesso!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Text Color"
+msgstr "Cor do Texto"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The Pro plugin is installed but could not fully initialize. This usually means the feature manifest has not been validated yet."
+msgstr "O plugin Pro está instalado, mas não foi possível inicializá-lo completamente. Isso geralmente significa que o manifesto de recursos ainda não foi validado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The big text at the top of the cookie popup. Leave blank for the default."
+msgstr "O texto grande no topo do pop-up de cookies. Deixe em branco para o padrão."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The explanation text in the cookie popup. Leave blank for the default message."
+msgstr "O texto explicativo no pop-up de cookies. Deixe em branco para a mensagem padrão."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The folder name within the log path where log files are stored. This folder is created automatically if it does not exist. Default: opti-behavior-logs."
+msgstr "O nome da pasta dentro do caminho de log onde os arquivos de log são armazenados. Esta pasta é criada automaticamente se não existir. Padrão: opti-behavior-logs."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The following data will be deleted:"
+msgstr "Os seguintes dados serão excluídos:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The heading text shown on the consent banner. Leave empty to use the default translatable title. Custom titles override the translation system."
+msgstr "O texto do cabeçalho exibido no banner de consentimento. Deixe vazio para usar o título traduzível padrão. Títulos personalizados substituem o sistema de tradução."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The main message explaining why cookies are used. Leave empty to use the default translatable message. This text should clearly explain what data is collected and why."
+msgstr "A mensagem principal explicando por que os cookies são usados. Deixe vazio para usar a mensagem traduzível padrão. Este texto deve explicar claramente quais dados são coletados e por quê."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "The time range for statistics displayed in the frontend bar. Choose from last 7, 14, or 30 days. Shorter periods show more recent trends, longer periods show broader patterns."
+msgstr "O intervalo de tempo para as estatísticas exibidas na barra do frontend. Escolha entre os últimos 7, 14 ou 30 dias. Períodos mais curtos mostram tendências mais recentes, períodos mais longos mostram padrões mais amplos."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Third-party consent plugin detected:"
+msgstr "Plugin de consentimento de terceiros detectado:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "This is a test email from %1$s sent via %2$s. If you received this, your email configuration is working correctly."
+msgstr "Este é um e-mail de teste de %1$s enviado via %2$s. Se você recebeu este e-mail, sua configuração de e-mail está funcionando corretamente."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "This report was automatically generated by"
+msgstr "Este relatório foi gerado automaticamente por"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "This report was automatically generated by Opti-Behavior"
+msgstr "Este relatório foi gerado automaticamente pelo Opti-Behavior"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "This will permanently delete ALL analytics data from your database. This action cannot be undone."
+msgstr "Isso excluirá PERMANENTEMENTE TODOS os dados de análise do seu banco de dados. Esta ação não pode ser desfeita."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "This will permanently delete all sessions matching your conditions and their related data. This action cannot be undone."
+msgstr "Isso excluirá permanentemente todas as sessões que correspondem às suas condições e seus dados relacionados. Esta ação não pode ser desfeita."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Time range for the statistics displayed in the bar."
+msgstr "Intervalo de tempo para as estatísticas exibidas na barra."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "To view heatmaps for any page, add \"?opti-behavior=click_pc\" or \"?opti-behavior=click_mobile\" to the page URL."
+msgstr "Para visualizar heatmaps de qualquer página, adicione \"?opti-behavior=click_pc\" ou \"?opti-behavior=click_mobile\" à URL da página."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Top Bar"
+msgstr "Barra Superior"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Top Entry Pages"
+msgstr "Principais Páginas de Entrada"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Top Exit Pages"
+msgstr "Principais Páginas de Saída"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Total Found"
+msgstr "Total Encontrado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Track form interactions, field drop-offs, and optimize conversion rates."
+msgstr "Rastreie interações com formulários, abandono de campos e otimize as taxas de conversão."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Track your session recording usage for the current billing month. Shows how many recordings have been used, how many remain, and your plan limit. Quota resets at the start of each month."
+msgstr "Acompanhe o uso das suas gravações de sessão no mês de faturamento atual. Mostra quantas gravações foram usadas, quantas restam e o limite do seu plano. A cota é redefinida no início de cada mês."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Tracking quality"
+msgstr "Qualidade do rastreamento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Tracks visitors without cookies or personal data. Safe by default — no consent popup needed."
+msgstr "Rastreia visitantes sem cookies ou dados pessoais. Seguro por padrão — nenhum pop-up de consentimento necessário."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Traffic & Behavior"
+msgstr "Tráfego e Comportamento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Traffic Sources"
+msgstr "Fontes de Tráfego"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Trial expired"
+msgstr "Teste expirado"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Try Pro FREE for %s — No Credit Card Needed!"
+msgstr "Experimente o Pro GRÁTIS por %s — Sem Cartão de Crédito!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Try Pro FREE for 6 Months!"
+msgstr "Experimente o Pro GRÁTIS por 6 Meses!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Uninstall"
+msgstr "Desinstalar"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "United States"
+msgstr "Estados Unidos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Unknown Page"
+msgstr "Página Desconhecida"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Unknown hook name."
+msgstr "Nome de hook desconhecido."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Unlock session recordings, error tracking, user journeys, form analytics & advanced heatmaps. One click to activate."
+msgstr "Desbloqueie gravações de sessão, rastreamento de erros, jornadas de usuário, análises de formulários e heatmaps avançados. Um clique para ativar."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Unresolved"
+msgstr "Não resolvido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Updated %1$d visitors. %2$d visitors still have unknown country."
+msgstr "Atualizados %1$d visitantes. %2$d visitantes ainda têm país desconhecido."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Upgrade to Opti-Behavior Pro to unlock Form Analytics."
+msgstr "Faça upgrade para o Opti-Behavior Pro para desbloquear a Análise de Formulários."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Upgrade to PRO"
+msgstr "Fazer Upgrade para PRO"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "User journey tracking"
+msgstr "Rastreamento de jornada do usuário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Username"
+msgstr "Nome de usuário"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Uses wp_mail() — works with most hosts"
+msgstr "Usa wp_mail() — funciona na maioria dos servidores"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "View Full Dashboard"
+msgstr "Ver Painel Completo"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "View click heatmap"
+msgstr "Ver heatmap de cliques"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "View the history of recently sent reports including delivery status (sent or failed), date, and recipient count. Failed reports may indicate email configuration issues."
+msgstr "Veja o histórico de relatórios enviados recentemente, incluindo status de entrega (enviado ou falhou), data e contagem de destinatários. Relatórios com falha podem indicar problemas de configuração de e-mail."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Visible Stats"
+msgstr "Estatísticas Visíveis"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Visitor Daily Stats"
+msgstr "Estatísticas Diárias de Visitantes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Visitor identification"
+msgstr "Identificação de visitantes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Visitor location"
+msgstr "Localização do visitante"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Visits"
+msgstr "Visitas"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Watch real user sessions to understand behavior patterns and identify UX issues."
+msgstr "Assista sessões de usuários reais para entender padrões de comportamento e identificar problemas de UX."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "We couldn't send your message automatically. Please email us directly at %s"
+msgstr "Não foi possível enviar sua mensagem automaticamente. Por favor, envie-nos um e-mail diretamente para %s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "We use analytics cookies to understand how visitors interact with our website. This helps us improve content and user experience."
+msgstr "Usamos cookies de análise para entender como os visitantes interagem com nosso site. Isso nos ajuda a melhorar o conteúdo e a experiência do usuário."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "We use analytics cookies to understand how you interact with our website, helping us improve your experience. You can choose to accept or decline analytics tracking below."
+msgstr "Usamos cookies de análise para entender como você interage com nosso site, ajudando-nos a melhorar sua experiência. Você pode escolher aceitar ou recusar o rastreamento de análises abaixo."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "We value your privacy"
+msgstr "Valorizamos sua privacidade"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Web Vitals"
+msgstr "Web Vitals"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "What you get with Form Analytics:"
+msgstr "O que você obtém com o Análise de Formulários:"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Where the consent banner appears on the page"
+msgstr "Onde o banner de consentimento aparece na página"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Where the cookie popup appears: bottom, top, or center of the screen."
+msgstr "Onde o pop-up de cookies aparece: inferior, superior ou centro da tela."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Where to save log files on your server. Leave blank for the default location."
+msgstr "Onde salvar os arquivos de log no seu servidor. Deixe em branco para o local padrão."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Which cookie popup to show: auto-detect a plugin or always use our built-in one."
+msgstr "Qual pop-up de cookies exibir: detectar automaticamente um plugin ou sempre usar o nosso integrado."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Which mode should I choose?"
+msgstr "Qual modo devo escolher?"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Who the report emails appear to come from. Leave blank to use your admin email."
+msgstr "De quem os e-mails de relatório parecem vir. Deixe em branco para usar seu e-mail de administrador."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Windows"
+msgstr "Windows"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "With consent"
+msgstr "Com consentimento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "WordPress Default"
+msgstr "Padrão do WordPress"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Works with WooCommerce, Contact Form 7, WPForms, and more"
+msgstr "Funciona com WooCommerce, Contact Form 7, WPForms e mais"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Yes, Clean Bot Sessions"
+msgstr "Sim, Limpar Sessões de Bots"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Yes, Delete All Data"
+msgstr "Sim, Excluir Todos os Dados"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Yes, Delete Matching"
+msgstr "Sim, Excluir Correspondentes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "You do not have permission to perform this action."
+msgstr "Você não tem permissão para realizar esta ação."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "You have 6 months of free access to all Pro features. Download the Pro plugin to get started!"
+msgstr "Você tem 6 meses de acesso gratuito a todos os recursos Pro. Baixe o plugin Pro para começar!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "You must be logged in to send a message"
+msgstr "Você deve estar logado para enviar uma mensagem"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your 6-month free trial has expired. Upgrade to continue using session recordings, error tracking, and all premium features."
+msgstr "Seu teste gratuito de 6 meses expirou. Faça upgrade para continuar usando gravações de sessão, rastreamento de erros e todos os recursos premium."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your Pro Trial Has Ended"
+msgstr "Seu Teste Pro Terminou"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your Pro license information and how many days are left."
+msgstr "As informações da sua licença Pro e quantos dias restam."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your Pro trial is already active!"
+msgstr "Seu teste Pro já está ativo!"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your list of automatic report email schedules. Click + New Schedule to add one."
+msgstr "Sua lista de agendamentos automáticos de e-mail de relatório. Clique em + Novo Agendamento para adicionar um."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your message has been sent successfully! We'll get back to you soon."
+msgstr "Sua mensagem foi enviada com sucesso! Entraremos em contato em breve."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Your trial is active! Download and install the Pro plugin to unlock all premium features."
+msgstr "Seu teste está ativo! Baixe e instale o plugin Pro para desbloquear todos os recursos premium."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "[%1$s] %2$s - %3$s"
+msgstr "[%1$s] %2$s - %3$s"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "[%s] Opti-Behavior Test Email"
+msgstr "[%s] E-mail de Teste do Opti-Behavior"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "clicks, scrolls, mouse movements"
+msgstr "cliques, rolagens, movimentos do mouse"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "days left"
+msgstr "dias restantes"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "e.g., Weekly Performance Report"
+msgstr "ex.: Relatório de Desempenho Semanal"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "heatmap data, session replays"
+msgstr "dados de heatmap, replays de sessão"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "indicates"
+msgstr "indica"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "opti-behavior Heatmap automatically starts collecting user interaction data once activated. No additional configuration is required for basic functionality."
+msgstr "O Heatmap do Opti-Behavior começa automaticamente a coletar dados de interação do usuário após a ativação. Nenhuma configuração adicional é necessária para a funcionalidade básica."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "referrers, UTM data, outbound clicks"
+msgstr "referenciadores, dados UTM, cliques externos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "unique visitors, devices, locations"
+msgstr "visitantes únicos, dispositivos, localizações"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "unknown"
+msgstr "desconhecido"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "user sessions, pageviews, bounce rates"
+msgstr "sessões de usuário, visualizações de página, taxas de rejeição"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "views"
+msgstr "visualizações"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "wp_mail() failed — check your server mail configuration"
+msgstr "wp_mail() falhou — verifique a configuração de e-mail do seu servidor"

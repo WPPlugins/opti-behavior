@@ -1,234 +1,48 @@
 === Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative) ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
-Tags: analytics, heatmap, click tracking, session recording, visitor tracking
+Tags: heatmap, click tracking, session recording, visitor tracking, funnel
 
 Requires at least: 5.8
-Tested up to: 6.9.4
+Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.3
+Stable tag: 1.2.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free self-hosted heatmaps, click tracking, session recordings & conversion funnels. GDPR-ready, no session limits. Your data stays on YOUR server.
+Free self-hosted heatmaps, click tracking, session recordings & funnels. GDPR-ready. No session limits. Your data stays on your server.
 
 == Description ==
 
 **Opti-Behavior** is the most complete self-hosted **WordPress analytics plugin** — delivering **heatmaps, session recordings, click tracking, visitor tracking, and conversion funnels** with **complete data privacy** and **zero performance impact**, all from your own server. The perfect **Hotjar alternative** and **Google Analytics alternative** for privacy-conscious WordPress sites.
 
-Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database with every pageview. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast -- even with millions of pageviews. Track scroll depth, rage clicks, user journeys, and behavior analytics without any slowdown.
-
-See exactly how visitors interact with your website through powerful visual heatmaps, detailed click tracking, conversion funnels, and comprehensive real-time analytics. Unlike Hotjar, Microsoft Clarity, or Google Analytics, **all your data stays on YOUR WordPress server**. No cloud. No third-party access. No data sharing. No slowdown. Period. This is **self-hosted analytics** the way it should be.
-
-= Your Data, Your Server =
-
-Every other analytics tool sends your visitors' data to external servers:
-
-* **Microsoft Clarity** is free, but Microsoft acts as an **independent data controller** and uses your visitors' behavioral data for advertising purposes.
-* **Hotjar** sends all data to AWS Ireland -- you have zero control over what happens with it.
-* **Google Analytics** uses your data for ad targeting across the web.
-* **Lucky Orange, Crazy Egg, Mouseflow** -- your data lives on THEIR servers.
-
-**Opti-Behavior is different.** Every click, scroll, and interaction is stored in YOUR WordPress database or file system. Your data never leaves your hosting. No DPA required. No cross-border transfer concerns. No cookie consent headaches.
-
-= Why Choose Opti-Behavior? =
-
-* **100% Self-Hosted Analytics** - All analytics data stored locally on your WordPress server — no cloud, no SaaS dependency
-* **GDPR Compliant by Design** - No cross-border data transfers, no third-party sharing, no cookie consent needed
-* **Complete Visitor Tracking** - Session-based visitor tracking without cookies or privacy headaches
-* **No Session Limits** - Track every visitor, not just a sample (Hotjar free: 35/day, Mouseflow free: 500/month)
-* **No Monthly Bills** - One-time WordPress analytics plugin, no per-session SaaS billing
-* **Beautiful Visualizations** - Modern UI with heatmaps, charts, and interactive maps
-* **Blazing Fast with Hybrid Storage** - Our Hybrid Storage engine writes click tracking and scroll tracking events to optimized files on disk, not your database. Batch processing and pre-aggregated stats keep your site lightning-fast
-* **Lightweight** - ~15KB minified JavaScript, loads asynchronously (lighter than Hotjar). Zero impact on Core Web Vitals
-* **WordPress-Native** - Built for WordPress from the ground up, not a script injection wrapper
+Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast — even with millions of pageviews. **All your data stays on YOUR WordPress server.** No cloud. No third-party access. No data sharing. No GDPR grey zones.
 
 = Core Features (Free) =
 
-**Visual Heatmaps**
-
-* Click heatmaps with color-coded intensity visualization — see exactly where visitors click
-* Separate Mobile & Desktop heatmap tracking for device-specific behavior analytics
-* Scroll tracking heatmaps showing how far visitors read down your pages
-* Configurable tracking accuracy (High, Medium, Low)
-* Page-specific heatmap data with database or file-based storage
-
-**Real-Time Analytics Dashboard**
-
-* Live visitor monitoring with real-time updates — true website analytics at a glance
-* 6 key metrics: Visitors, Sessions, Page Views, Avg Session Time, Avg Scroll Depth, Bounce Rate
-* Interactive world map with visitor locations (Leaflet + OpenStreetMap)
-* Top Pages, Top Engaged Users, Traffic Sources — full visitor analytics breakdown
-* New vs Returning Visitors breakdown
-* Device, Browser, OS, and Country analytics
-* Visited Directories with depth tracking
-* Flexible time periods: Today, Yesterday, 7 Days, 30 Days, Custom Range
-
-**Conversion Funnels**
-
-* Custom funnel builder with multi-step tracking
-* Step-by-step conversion analysis with dropout rates
-* Device-specific and country-specific funnel filtering
-* Funnel status management (active/inactive)
-* Visual dropout visualization
-
-**Session & Visitor Tracking**
-
-* Complete session tracking (duration, pages visited, entry/exit pages)
-* Visitor journey mapping across your site
-* Referrer and traffic source tracking
-* Outbound link click monitoring
-* Logged-in user identification
-
-**Bot Detection & Filtering**
-
-* Automatic server-side bot identification
-* Search engine crawler detection (Google, Bing, Yahoo, etc.)
-* Separate bot visit tracking for transparency
-* Configurable filtering options
-
-**Scheduled Email Reports**
-
-* Automated report delivery (Daily, Weekly, Monthly)
-* Configurable recipient lists
-* Report template selection
-* Test email functionality
-
-**AI-Powered Insights (Coming Soon)**
-
-* AI analytics suggestions for optimization
-* Automated behavior pattern detection
-
-**User Intent Rules**
-
-* Advanced behavior pattern analysis
-* Intent categorization system
-* Custom traffic classification rules
-
-**Data Export & Management**
-
-* CSV export of all analytics data
-* Data retention controls with auto-cleanup
-* Smart cleanup tools for database optimization
-* Complete data deletion on uninstall (optional)
-
-**Privacy & Security**
-
-* IP anonymization (optional)
-* No cookies required (session-based tracking)
-* No third-party data sharing
-* Consent management integration support
-* WordPress nonce verification on all forms
-* Prepared SQL statements throughout
-* WP_Filesystem API for file operations
-
-**Multilingual Admin**
-
-* English (default)
-* French (fr_FR)
-* German (de_DE)
-* Spanish (es_ES)
-* Portuguese (pt_BR)
-* Italian (it_IT)
+* Click & scroll heatmaps with color-coded intensity (Mobile & Desktop)
+* Real-time analytics dashboard — visitors, sessions, pageviews, bounce rate, scroll depth
+* Interactive world map with visitor locations, Top Pages, and Traffic Sources
+* Conversion funnels with multi-step dropout analysis and device filtering
+* Session & visitor tracking (duration, pages visited, referrers, outbound links)
+* Bot detection & filtering (Google, Bing, Yahoo, etc.)
+* Scheduled email reports (Daily, Weekly, Monthly)
+* IP anonymization, no cookies required, no third-party data sharing
+* Multilingual admin: English, French, German, Spanish, Portuguese, Italian
 
 = Pro Features (Upgrade) =
 
-Take your analytics further with Opti-Behavior Pro:
+* **Session Recordings** — full playback with privacy controls
+* **Error Tracking** — JS errors, network errors, Core Web Vitals
+* **Friction Detection** — rage clicks and dead clicks
+* **Form Analytics** — field-level interaction and abandonment tracking
+* **User Journey Analytics** — Sankey diagram visitor path visualization
+* **Advanced Heatmap Filtering** — country, browser, device, and date
+* **Priority Support**
 
-* **Session Recordings** - Watch real user sessions with full playback, encryption, and privacy controls
-* **Error Tracking** - Capture JavaScript errors, network errors, and Core Web Vitals (LCP, FID, CLS, INP, FCP)
-* **Friction Detection** - Automatic rage click and dead click identification
-* **Broken Link Detection** - Find and fix broken links across your site
-* **User Journey Analytics** - Beautiful Sankey diagram visualization of visitor paths
-* **Form Analytics** - Field-level interaction tracking (time spent, errors, refills, abandonment)
-* **Advanced Heatmap Filtering** - Filter by country, browser, device, and date range
-* **Priority Support** - Get help when you need it
-
-All Pro features are also 100% self-hosted with local data storage.
-
-**Try Pro FREE for 6 months** — no credit card required! Install this free plugin, then click "Try Pro Free" in your WordPress admin to get a 6-month Pro trial license automatically.
+**Try Pro FREE for 6 months** — no credit card required!
 
 [Learn more about Opti-Behavior Pro](https://optiuser.com/opti-behavior/)
-[Download Opti-Behavior Pro](https://optiuser.com/opti-behavior/ob-download-pro/)
-
-= How Opti-Behavior Compares =
-
-**Click Heatmaps**
-Opti-Behavior: Yes | Hotjar: Yes | MS Clarity: Yes | Matomo: EUR 199/yr plugin
-
-**Conversion Funnels**
-Opti-Behavior: Yes | Hotjar: No (Scale only) | MS Clarity: No | Matomo: EUR 99/yr plugin
-
-**Real-time Dashboard**
-Opti-Behavior: Yes | Hotjar: No | MS Clarity: Yes | Matomo: Yes
-
-**Bot Detection**
-Opti-Behavior: Yes | Hotjar: No | MS Clarity: No | Matomo: Partial
-
-**Scheduled Reports**
-Opti-Behavior: Yes | Hotjar: No | MS Clarity: No | Matomo: Yes
-
-**AI Insights**
-Opti-Behavior: Yes | Hotjar: $213+/mo | MS Clarity: Yes | Matomo: No
-
-**Self-Hosted Data**
-Opti-Behavior: **Yes** | Hotjar: No | MS Clarity: No | Matomo: **Yes**
-
-**No Data Sharing**
-Opti-Behavior: **Yes** | Hotjar: Yes | MS Clarity: **No (Microsoft)** | Matomo: **Yes**
-
-**Session Limits**
-Opti-Behavior: **None** | Hotjar: 35/day | MS Clarity: Unlimited* | Matomo: None
-
-**Monthly Cost**
-Opti-Behavior: **$0** | Hotjar: $0-$213+ | MS Clarity: $0* | Matomo: $0 + paid plugins
-
-*Microsoft Clarity is free but Microsoft uses your visitors' data as an independent data controller, including for advertising purposes.
-
-= Best Hotjar Alternative for WordPress =
-
-Looking for the best **Hotjar alternative** for WordPress? Opti-Behavior delivers every feature Hotjar offers — heatmaps, session recordings, conversion funnels, and click tracking — but with 100% self-hosted data storage. Hotjar's equivalent plan costs $213+/month and sends all your visitor data to AWS Ireland. Opti-Behavior keeps everything on YOUR server, forever, with no monthly fees, no session caps (Hotjar free limits you to 35 sessions/day), and no data sharing. Switch to Opti-Behavior and stop paying for behavior analytics while keeping your data private.
-
-= Microsoft Clarity Alternative with Full Data Privacy =
-
-**Microsoft Clarity** is free, but there's a catch: Microsoft acts as an independent data controller and uses your visitors' behavioral data for advertising purposes — you have no control over how your data is used. Opti-Behavior is the ideal **Microsoft Clarity alternative** for any website that takes data privacy seriously. You get the same heatmaps, session recordings, and real-time visitor analytics, but your data stays exclusively on YOUR WordPress server. No Microsoft. No data sharing. No GDPR grey zones. Plus, Opti-Behavior adds conversion funnels, bot detection, scheduled reports, and AI insights that Clarity simply doesn't offer.
-
-= Google Analytics Alternative with Heatmaps =
-
-Need a **Google Analytics alternative** that also includes heatmaps, click tracking, and session recordings? Opti-Behavior is the only self-hosted WordPress analytics plugin that combines a full real-time analytics dashboard with visual behavior analytics in a single tool. Unlike Google Analytics, Opti-Behavior stores all data locally — no cross-border data transfers, no ad targeting, no cookie consent banners required. It's the complete **website analytics** solution: visitor tracking, scroll tracking, click heatmaps, conversion funnels, and session recordings, all in one privacy-first WordPress plugin.
-
-= Perfect For =
-
-* **Privacy-Conscious Website Owners** - Keep all visitor data on your own server
-* **EU-Based Businesses** - Self-hosted means no cross-border data transfer concerns
-* **E-commerce Stores** - Optimize checkout flows and product pages without sharing customer data
-* **Agencies** - Provide clients with analytics without per-site SaaS subscriptions
-* **Healthcare, Finance & Legal Sites** - Meet strict data handling requirements with self-hosted analytics
-* **Content Publishers** - Understand reader engagement without third-party tracking
-* **WooCommerce Stores** - Track cart behavior, analyze product pages, optimize conversions
-* **Small Businesses** - Enterprise-grade analytics without enterprise pricing
-
-= How It Works =
-
-1. **Install & Activate** - One-click installation, starts tracking immediately
-2. **View Your Dashboard** - Real-time visitor activity with key metrics
-3. **Analyze Heatmaps** - See where visitors click on every page
-4. **Build Funnels** - Track conversion paths and find drop-off points
-5. **Export & Optimize** - Download reports and make data-driven improvements
-
-= Technical Highlights =
-
-* WordPress Coding Standards compliant
-* Secure by design: prepared SQL statements, nonce verification, capability checks
-* **Hybrid Storage engine** - analytics events stored in optimized JSON files on disk, not in your database
-* ~15KB minified JavaScript with async loading -- zero Core Web Vitals impact
-* Batch processing for efficient event handling -- events collected in memory and written in batches
-* Pre-aggregated daily statistics for instant dashboard loading
-* Smart database indexing for millisecond query responses
-* Multisite compatible
-* REST API ready with hooks and filters
-* Compatible with all major caching plugins (WP Super Cache, W3 Total Cache, WP Rocket)
-* Works with all page builders (Elementor, Divi, Beaver Builder, WPBakery, Gutenberg)
 
 == Installation ==
 
@@ -433,6 +247,13 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.4 - 2026-04-03 =
+* Fix: Resolved all WordPress Plugin Check errors and warnings (escape output, nonce verification, readme compliance)
+* Fix: GDPR consent banner not displaying — admin-notices CSS/JS no longer hides plugin's own ob-* elements
+* Enhancement: Default auto-cleanup on fresh install (weekly, 90-day retention, bot/bounce session removal)
+* Enhancement: Moved Pro trial offer above feature list on welcome page for better visibility
+* Fix: Consent banner logic simplified — removed obsolete checkbox, uses Consent Banner Source radios only
+
 = 1.2.3 - 2026-03-29 =
 * Feature: Frontend Stats Bar — admin-only analytics overlay on every frontend page with 6 color themes and per-stat visibility settings
 * Feature: Custom SMTP email configuration for scheduled reports with WP Mail fallback, and Cron Monitor for scheduled task health
@@ -622,6 +443,9 @@ Review and fix all the issues listed in the review email.
 
 == Upgrade Notice ==
 
+= 1.2.4 =
+Fixes all WordPress Plugin Check issues, GDPR consent banner visibility, and adds smart auto-cleanup defaults on fresh installs.
+
 = 1.2.3 =
 Major release with Frontend Stats Bar, SMTP email config, full cache plugin compatibility (LiteSpeed, WP Rocket, Autoptimize, SG Optimizer), 10 Smart Data Cleanup bug fixes, live visitors query optimization, and cron monitor. Recommended for all users.
 
@@ -672,6 +496,8 @@ Opti-Behavior collects user interaction data to provide analytics insights. This
 **Data Storage:** All analytics data is stored locally in your WordPress database or file system. No data is sent to external analytics servers.
 
 **External Services:** This plugin may make API calls to ip-api.com and ipwho.is for IP geolocation when CloudFlare headers are not available. ipwho.is is used as a secondary fallback when ip-api.com is rate-limited or unavailable. Only the visitor's IP address is sent to these services. See the "External Services" section above for complete details.
+
+**Usage Tracking:** With your explicit consent (granted via the first-run welcome screen), this plugin sends anonymous usage statistics to api.optiuser.com once every 24 hours. The data includes: site URL, plugin version, WordPress version, PHP version, and the site administrator email address. This data is used solely to understand plugin adoption and improve the product. Tracking only begins after you click "Accept & Continue" on the welcome page shown at first activation. You may review our full data practices at https://optiuser.com/privacy-policy/
 
 **No Third-Party Data Sharing:** Unlike cloud-based analytics tools, Opti-Behavior does not share, sell, or transfer your visitors' data to any third party. You are the sole data controller.
 

@@ -53,15 +53,15 @@ div[data-dismissible],
 .astra-notice,
 .ocean-notice,
 
-/* Generic message containers */
+/* Generic message containers (exclude ob-* prefixed classes — Opti-Behavior internal elements) */
 div[id^="message"]:not(#support-form-message),
 div[id*="notice"],
 div[id*="warning"],
 div[id*="error"],
-div[class*="notice"],
-div[class*="message"]:not(.form-message):not(#support-form-message),
-div[class*="notification"],
-div[class*="alert"],
+div[class*="notice"]:not([class^="ob-"]),
+div[class*="message"]:not(.form-message):not(#support-form-message):not([class^="ob-"]),
+div[class*="notification"]:not([class^="ob-"]),
+div[class*="alert"]:not([class^="ob-"]),
 
 /* Admin bar notices */
 #wpadminbar .notice,
@@ -108,12 +108,12 @@ div[class*="welcome"],
 div[class*="onboard"],
 div[class*="getting-started"],
 
-/* Specific plugin patterns */
-div[class*="-notice"],
-div[class*="-message"],
-div[class*="-notification"],
-div[class*="-alert"],
-div[class*="-banner"],
+/* Specific plugin patterns (exclude ob-* prefixed classes — those are Opti-Behavior internal elements) */
+div[class*="-notice"]:not([class^="ob-"]),
+div[class*="-message"]:not([class^="ob-"]),
+div[class*="-notification"]:not([class^="ob-"]),
+div[class*="-alert"]:not([class^="ob-"]),
+div[class*="-banner"]:not([class^="ob-"]),
 
 /* Catch-all for admin notices in content area */
 #wpbody-content > div[class*="notice"]:not([class*="opti-behavior"]),

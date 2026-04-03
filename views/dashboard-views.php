@@ -328,21 +328,21 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 								<span class="visitor-datetime"><?php echo esc_html( $visitor['visited_at'] ?? '' ); ?><?php if ( ! empty( $visitor['time_ago'] ) ) : ?> - <span class="ago"><?php echo esc_html( $visitor['time_ago'] ); ?></span><?php endif; ?></span>
 								<span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span> <span class="visitor-location"><?php echo esc_html( $visitor['country'] ); ?></span></span>
 								<span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html( $visitor['page_title'] ?? '' ); ?></span><a class="visitor-url" href="<?php echo esc_url( $visitor['current_url'] ?? '' ); ?>" target="_blank" rel="noopener"><?php echo esc_html( $visitor['current_url'] ?? '' ); ?></a></span>
-								<span class="visitor-ip-col"><span class="visitor-ip-pill">
-									<?php
+								<span class="visitor-ip-col"><?php
 									$ip_raw = isset( $visitor['ip'] ) ? (string) $visitor['ip'] : '';
 									$ip_raw = trim( $ip_raw );
 									if ( '' === $ip_raw ) {
-										echo esc_html__( '—', 'opti-behavior' );
+										echo '<span class="visitor-ip-pill">' . esc_html__( '—', 'opti-behavior' ) . '</span>';
+									} elseif ( 'Anonymous' === $ip_raw ) {
+										echo '<span class="visitor-ip-pill visitor-ip-anon"><i data-lucide="shield-check" style="width:13px;height:13px;display:inline-block;vertical-align:-2px;margin-right:3px;"></i>' . esc_html__( 'Anonymous', 'opti-behavior' ) . '</span>';
 									} elseif ( false !== strpos( $ip_raw, ':' ) ) {
 										$start = substr( $ip_raw, 0, 7 );
 										$end   = substr( $ip_raw, -7 );
-										echo esc_html( $start . '…' . $end );
+										echo '<span class="visitor-ip-pill">' . esc_html( $start . '…' . $end ) . '</span>';
 									} else {
-										echo esc_html( $ip_raw );
+										echo '<span class="visitor-ip-pill">' . esc_html( $ip_raw ) . '</span>';
 									}
-									?>
-								</span></span>
+									?></span>
 							</div>
 							<?php endforeach; ?>
 

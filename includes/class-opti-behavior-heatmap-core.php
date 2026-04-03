@@ -923,24 +923,6 @@ class Opti_Behavior_Heatmap_Core {
 	}
 
 	/**
-	 * Check if user can modify settings
-	 *
-	 * @return bool
-	 */
-	public function can_settings() {
-		return current_user_can( 'manage_options' );
-	}
-
-	/**
-	 * Check if user can report data
-	 *
-	 * @return bool
-	 */
-	public function can_report() {
-		return current_user_can( 'edit_posts' );
-	}
-
-	/**
 	 * Static activation hook
 	 */
 	public static function activation() {

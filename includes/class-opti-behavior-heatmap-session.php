@@ -84,29 +84,106 @@ class Opti_Behavior_Heatmap_Session {
 	}
 
 	/**
-	 * Get or create visitor ID from cookie or generate new one
-	 * This ensures consistency with client-side visitor tracking
+	 * Get or create visitor ID from cookie or generate new one.
+	 *
+	 * Behaviour depends on the current privacy mode:
+	 * - Logged-in WP user (any mode): returns 'wp_user_<id>' — no cookie needed.
+	 * - Guest + anonymous mode:       returns a daily rotating hash — no cookie set.
+	 * - Guest + full mode:            existing cookie behaviour (unchanged).
 	 *
 	 * @return string
 	 */
 	private function get_or_create_visitor_id() {
-		// First, check if visitor ID exists in cookie (set by JavaScript)
+		// Logged-in WordPress users are identified by their user ID in all modes.
+		$user_id = get_current_user_id();
+		if ( $user_id > 0 ) {
+			return 'wp_user_' . $user_id;
+		}
+
+		$privacy_mode = $this->get_privacy_mode();
+
+		// Anonymous mode: derive a daily rotating hash — no cookie ever written.
+		if ( 'anonymous' === $privacy_mode ) {
+			return $this->get_anonymous_daily_hash();
+		}
+
+		// Full mode: use the persistent cookie (existing behaviour).
+
+		// First, check if visitor ID exists in cookie (set by JavaScript).
 		if ( isset( $_COOKIE['optibehavior_vid'] ) && ! empty( $_COOKIE['optibehavior_vid'] ) ) {
 			return sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_vid'] ) );
 		}
 
-		// Fallback to old cookie name for backward compatibility
+		// Fallback to old cookie name for backward compatibility.
 		if ( isset( $_COOKIE['opti_behavior_visitor_id'] ) && ! empty( $_COOKIE['opti_behavior_visitor_id'] ) ) {
 			return sanitize_text_field( wp_unslash( $_COOKIE['opti_behavior_visitor_id'] ) );
 		}
 
-		// Generate new visitor ID using same format as JavaScript
+		// Generate new visitor ID using same format as JavaScript.
 		$visitor_id = 'visitor_' . time() . '_' . wp_generate_password( 12, false );
 
-		// Set cookie for 1 year (same as JavaScript)
+		// Set cookie for 1 year (same as JavaScript).
 		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, true );
 
 		return $visitor_id;
+	}
+
+	/**
+	 * Get the configured privacy mode.
+	 *
+	 * Falls back to 'anonymous' when the option is unset, ensuring GDPR-safe
+	 * behaviour on new installs and upgrades before the admin saves the setting.
+	 *
+	 * @since 1.0.4
+	 * @return string 'anonymous' or 'full'
+	 */
+	private function get_privacy_mode() {
+		$options = $this->core->get_options();
+		$mode    = isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous';
+		return ( 'full' === $mode ) ? 'full' : 'anonymous';
+	}
+
+	/**
+	 * Build an anonymous daily rotating visitor hash.
+	 *
+	 * The IP address is used only in memory to compute the hash and is never
+	 * stored in the database. The daily salt rotates at midnight (UTC) so the
+	 * same browser cannot be tracked across calendar days.
+	 *
+	 * @since 1.0.4
+	 * @return string Visitor ID in the form 'anon_<sha256-hex>'.
+	 */
+	private function get_anonymous_daily_hash() {
+		$ip         = $this->get_client_ip();
+		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+		$site_url   = get_site_url();
+		$daily_salt = $this->get_daily_salt();
+
+		// Truncate hash to 59 chars so the full ID fits within VARCHAR(64): 'anon_' (5) + 59 = 64.
+		return 'anon_' . substr( hash( 'sha256', $ip . $user_agent . $site_url . $daily_salt ), 0, 59 );
+	}
+
+	/**
+	 * Get (or regenerate) the daily salt used for anonymous visitor hashing.
+	 *
+	 * The salt is stored in wp_options and rotated once per UTC day.
+	 * This ensures anonymous hashes cannot be correlated across calendar days.
+	 *
+	 * @since 1.0.4
+	 * @return string 32-character random salt for today.
+	 */
+	private function get_daily_salt() {
+		$salt_option = get_option( 'opti_behavior_daily_salt', '' );
+		$salt_date   = get_option( 'opti_behavior_daily_salt_date', '' );
+		$today       = gmdate( 'Y-m-d' );
+
+		if ( $salt_date !== $today || empty( $salt_option ) ) {
+			$salt_option = wp_generate_password( 32, true, true );
+			update_option( 'opti_behavior_daily_salt', $salt_option, false );
+			update_option( 'opti_behavior_daily_salt_date', $today, false );
+		}
+
+		return $salt_option;
 	}
 
 	/**

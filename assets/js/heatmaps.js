@@ -24,33 +24,10 @@
 		var order = active ? (active.getAttribute('data-current') || 'desc') : 'desc';
 		if(wrap){ wrap.dataset.orderby = orderby; wrap.dataset.order = order; }
 		var oldShell = document.querySelector('.simplified-heatmap-table'); if(oldShell){ oldShell.style.display='none'; }
-		// Sessions are now included in main query, no need for lazy update
-		// if(window.optibehaviorUpdateSessionsCounts){ try{ window.optibehaviorUpdateSessionsCounts(container); }catch(e){ /* console.warn('[optibehavior] sessions update error', e); */ } }
 		// Initialize Lucide icons after rendering
 		if(typeof lucide !== 'undefined'){ lucide.createIcons(); }
 	}
 	function loading(on){ let w = document.querySelector('.heatmaps-panel'); if(!w) return; w.classList.toggle('is-loading', !!on); }
-	// Helper to update sessions counts after table render
-	window.optibehaviorUpdateSessionsCounts = function(scope){ try {
-		var root = scope || document;
-		var rows = Array.from(root.querySelectorAll('.heatmap-table tbody tr.heatmap-row'));
-		if(rows.length===0) return;
-		var ids = rows.map(function(tr){ return tr.getAttribute('data-page-id'); });
-		// console.log('[optibehavior] sessions lazy: sending page_ids', ids);
-		var form = new FormData();
-		form.append('action','optibehavior_heatmaps_sessions');
-		form.append('nonce', (opti_behaviorData && opti_behaviorData.nonce) || '');
-		var periodEl = document.getElementById('dashboard-period');
-		var sEl = document.getElementById('start-date');
-		var eEl = document.getElementById('end-date');
-		var per = periodEl ? (periodEl.value || 'last30days') : 'last30days';
-		form.append('period', per);
-		if(sEl && eEl && ((periodEl && periodEl.value==='custom') || (sEl.value && eEl.value))){ form.append('start_date', sEl.value || ''); form.append('end_date', eEl.value || ''); }
-		ids.forEach(id=>form.append('page_ids[]', id));
-		fetch(opti_behaviorData.ajaxUrl, {method:'POST', credentials:'same-origin', body:form})
-		.then(r=>r.json()).then(function(resp){ /* console.log('[optibehavior] sessions lazy: response', resp); */ if(!resp||!resp.success) return; var map = resp.data.sessions||{}; rows.forEach(function(tr){ var id = tr.getAttribute('data-page-id'); var c = map[id] || 0; var td = tr.querySelector('.sessions-count'); if(td) td.querySelector('strong').textContent = c; }); })
-		.catch(function(err){ /* console.warn('[optibehavior] sessions lazy load error', err); */ });
-	} catch(ex) { /* console.warn('[optibehavior] sessions lazy exception', ex); */ } }
 	function fetchTable(params){
 		loading(true);
 		var t0 = performance.now();

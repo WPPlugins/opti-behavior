@@ -47,7 +47,6 @@ class Opti_Behavior_Heatmap_Autoloader {
 		'Opti_Behavior_Heatmap_Dashboard'       => 'admin/class-opti-behavior-heatmap-dashboard.php',
 		'Opti_Behavior_Heatmap_List'            => 'admin/class-opti-behavior-heatmap-list.php',
 		'Opti_Behavior_Heatmap_Ajax_Handler'    => 'admin/class-opti-behavior-heatmap-ajax-handler.php',
-		'Opti_Behavior_Heatmap_Admin_Settings'  => 'admin/class-opti-behavior-heatmap-admin-settings.php',
 		'Opti_Behavior_Heatmap_Post_Metabox'    => 'admin/class-opti-behavior-heatmap-post-metabox.php',
 		'Opti_Behavior_Heatmap_Frontend'        => 'public/class-opti-behavior-heatmap-frontend.php',
 		// Report scheduling classes
@@ -77,8 +76,11 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 * @param string $class_name Class name to load.
 	 */
 	public static function autoload( $class_name ) {
-		// Handle both Opti_Behavior_Heatmap_* and Opti_Behavior_Report_* classes
-		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0 && strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0 ) {
+		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Report_*, and Opti_Behavior_Consent_* classes.
+		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0
+			&& strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0
+			&& strpos( $class_name, 'Opti_Behavior_Consent_' ) !== 0
+		) {
 			return;
 		}
 
@@ -122,13 +124,4 @@ class Opti_Behavior_Heatmap_Autoloader {
 		}
 	}
 
-	/**
-	 * Get plugin directory.
-	 *
-	 * @since 1.0.0
-	 * @return string Plugin directory path.
-	 */
-	public static function get_plugin_dir() {
-		return self::$plugin_dir;
-	}
 }

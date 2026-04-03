@@ -284,10 +284,10 @@ class Opti_Behavior_Heatmap_Data_Protection {
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti-behavior%'" );
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti-behavior%'" );
 		
-		// Clear object cache if available
-		if ( function_exists( 'wp_cache_flush' ) ) {
-			wp_cache_flush();
-		}
+		// Clear only plugin-specific object cache keys — never flush the entire cache
+		// (wp_cache_flush() would nuke Redis/Memcached data for all plugins site-wide).
+		wp_cache_delete( 'opti_behavior_heatmap_option', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
 	}
 
 	/**

@@ -478,7 +478,7 @@ trait Opti_Behavior_Assets_Trait {
         // Check if we're on an opti-behavior page by looking for opti-behavior in the screen ID
         // This covers all variations: toplevel_page_opti-behavior-*, opti-behavior_page_opti-behavior-*, etc.
         if ( strpos( $screen->id, 'opti-behavior' ) === false &&
-             strpos( $screen->id, 'opti-behavior' ) === false ) {
+             strpos( $screen->id, 'opti_behavior' ) === false ) {
             return;
         }
 
@@ -490,7 +490,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-admin-notices',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-notices.css',
             array(),
-            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v4'
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v5'
         );
 
         // TECHNIQUE 3: JavaScript cleanup for dynamically added notices
@@ -499,7 +499,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-notice-cleanup',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/notice-cleanup.js',
             array( 'jquery' ), // Depends on jQuery
-            OPTI_BEHAVIOR_HEATMAP_VERSION,
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-v2', // v2: exclude ob-* prefixed elements from removal
             true // Load in footer
         );
     }
@@ -561,36 +561,6 @@ trait Opti_Behavior_Assets_Trait {
                 }
             }
         }
-    }
-
-    /**
-     * Get comprehensive CSS to hide any notices that slip through.
-     *
-     * NOTE: CSS code has been moved to external file: assets/css/admin-notices.css
-     * The external file is enqueued in suppress_admin_notices_impl() method.
-     *
-     * @since 1.0.0
-     * @return string CSS code (empty - external file is used).
-     */
-    private function get_notice_hiding_css() {
-        // All CSS code has been moved to assets/css/admin-notices.css
-        // Returning empty string - the external file handles all notice hiding styles
-        return '';
-    }
-
-    /**
-     * Get JavaScript to clean up dynamically added notices.
-     *
-     * NOTE: JavaScript code has been moved to external file: assets/js/notice-cleanup.js
-     * The external file is enqueued in this file.
-     *
-     * @since 1.0.0
-     * @return string JavaScript code (empty - external file is used).
-     */
-    private function get_notice_cleanup_js() {
-        // All JavaScript code has been moved to assets/js/notice-cleanup.js
-        // Returning empty string - the external file handles all notice cleanup functionality
-        return '';
     }
 
     /**

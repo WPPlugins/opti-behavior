@@ -708,7 +708,18 @@ class Opti_Behavior_Heatmap_Dashboard {
 								<span class="visitor-datetime"><?php echo esc_html($visitor['visited_at'] ?? ''); ?><?php if(!empty($visitor['time_ago'])): ?> - <span class="ago"><?php echo esc_html($visitor['time_ago']); ?></span><?php endif; ?></span>
 								<span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
 								<span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
-								<span class="visitor-ip-col"><span class="visitor-ip-pill"><?php $ip_raw = isset($visitor['ip']) ? (string)$visitor['ip'] : ''; $ip_raw = trim($ip_raw); if ($ip_raw === '') { echo '-'; } else if (strpos($ip_raw, ':') !== false) { $start = substr($ip_raw, 0, 7); $end = substr($ip_raw, -7); echo esc_html($start . '…' . $end); } else { echo esc_html($ip_raw); } ?></span></span>
+								<span class="visitor-ip-col"><?php
+								$ip_raw = isset( $visitor['ip'] ) ? trim( (string) $visitor['ip'] ) : '';
+								if ( '' === $ip_raw ) {
+									echo '<span class="visitor-ip-pill">-</span>';
+								} elseif ( 'Anonymous' === $ip_raw ) {
+									echo '<span class="visitor-ip-pill visitor-ip-anon"><i data-lucide="shield-check" style="width:13px;height:13px;display:inline-block;vertical-align:-2px;margin-right:3px;"></i>' . esc_html__( 'Anonymous', 'opti-behavior' ) . '</span>';
+								} elseif ( false !== strpos( $ip_raw, ':' ) ) {
+									echo '<span class="visitor-ip-pill">' . esc_html( substr( $ip_raw, 0, 7 ) . '…' . substr( $ip_raw, -7 ) ) . '</span>';
+								} else {
+									echo '<span class="visitor-ip-pill">' . esc_html( $ip_raw ) . '</span>';
+								}
+								?></span>
 							</div>
 							<?php endforeach; ?>
 
@@ -802,136 +813,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 		</div>
 		<?php
 	}
-
-	/**
-	 * Render sessions page
-	 */
-	public function render_sessions() {
-		echo '<div class="wrap opti-behavior-sessions-modern">';
-		$this->render_sessions_header();
-		if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); }
-		$this->render_sessions_content();
-		echo '</div>';
-	}
-
-	/**
-	 * Render sessions page header
-	 */
-
-	/**
-	 * Render sessions page content
-	 */
-
-	/**
-	 * Render sessions table
-	 */
-	private function render_sessions_table() {
-		// Get sample session data (in a real implementation, this would come from the database)
-		$sessions = $this->get_sample_sessions_data();
-		?>
-		<div class="sessions-table-container">
-			<table class="sessions-table">
-				<thead>
-					<tr>
-						<th class="col-select">
-							<input type="checkbox" id="select-all-sessions">
-						</th>
-						<th class="col-recording"><?php esc_html_e('Recording ID & Date', 'opti-behavior'); ?></th>
-						<th class="col-duration"><?php esc_html_e('Duration (mm:ss)', 'opti-behavior'); ?></th>
-						<th class="col-alarming"><?php esc_html_e('Alarming Be...', 'opti-behavior'); ?></th>
-						<th class="col-pages"><?php esc_html_e('Visited Pages', 'opti-behavior'); ?></th>
-						<th class="col-visitor"><?php esc_html_e('Visitor Details', 'opti-behavior'); ?></th>
-						<th class="col-referrer"><?php esc_html_e('Referrer', 'opti-behavior'); ?></th>
-						<th class="col-details"><?php esc_html_e('Recording Details', 'opti-behavior'); ?></th>
-						<th class="col-actions"><?php esc_html_e('Actions', 'opti-behavior'); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php foreach ($sessions as $session): ?>
-					<tr class="session-row">
-						<td class="col-select">
-							<input type="checkbox" class="session-checkbox" value="<?php echo esc_attr($session['id']); ?>">
-						</td>
-						<td class="col-recording">
-							<div class="recording-info">
-								<span class="recording-icon">📹</span>
-								<div class="recording-details">
-									<div class="recording-id"><?php echo esc_html($session['id']); ?></div>
-									<div class="recording-date"><?php echo esc_html($session['date']); ?></div>
-								</div>
-							</div>
-						</td>
-						<td class="col-duration">
-							<span class="duration-time"><?php echo esc_html($session['duration']); ?></span>
-						</td>
-						<td class="col-alarming">
-							<div class="alarming-behavior">
-								<span class="alarming-icon">⚠️</span>
-								<span class="alarming-count"><?php echo esc_html($session['alarming_count']); ?></span>
-							</div>
-						</td>
-						<td class="col-pages">
-							<div class="visited-pages">
-								<span class="pages-icon">📄</span>
-								<span class="pages-count"><?php echo esc_html($session['pages_count']); ?></span>
-								<div class="pages-list">
-									<?php foreach ($session['pages'] as $page): ?>
-										<div class="page-item">
-											<span class="page-icon">🌐</span>
-											<span class="page-url"><?php echo esc_html($page); ?></span>
-										</div>
-									<?php endforeach; ?>
-								</div>
-							</div>
-						</td>
-						<td class="col-visitor">
-							<div class="visitor-info">
-								<div class="visitor-status">
-									<span class="visitor-type"><?php echo esc_html($session['visitor_type']); ?></span>
-									<span class="visitor-country"><?php echo esc_html($session['country']); ?></span>
-								</div>
-								<div class="visitor-flag">
-									<span class="flag-icon"><?php echo $session['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
-								</div>
-							</div>
-						</td>
-						<td class="col-referrer">
-							<div class="referrer-info">
-								<span class="referrer-icon">🔗</span>
-								<span class="referrer-text"><?php echo esc_html($session['referrer']); ?></span>
-							</div>
-						</td>
-						<td class="col-details">
-							<div class="recording-details-actions">
-								<button class="details-btn" title="<?php echo esc_attr__('View Details', 'opti-behavior'); ?>">
-									<span class="details-icon">📊</span>
-								</button>
-								<button class="download-btn" title="<?php echo esc_attr__('Download', 'opti-behavior'); ?>">
-									<span class="download-icon">💾</span>
-								</button>
-								<button class="share-btn" title="<?php echo esc_attr__('Share', 'opti-behavior'); ?>">
-									<span class="share-icon">🔗</span>
-								</button>
-							</div>
-						</td>
-						<td class="col-actions">
-							<div class="action-buttons">
-								<button class="play-btn" title="<?php echo esc_attr__('Play Recording', 'opti-behavior'); ?>">
-									<span class="play-icon">▶️</span>
-								</button>
-								<button class="more-btn" title="<?php echo esc_attr__('More Options', 'opti-behavior'); ?>">
-									<span class="more-icon">⋯</span>
-								</button>
-							</div>
-						</td>
-					</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
-		<?php
-	}
-
 
 	/**
 	 * Render modern heatmaps page
@@ -2984,41 +2865,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 
 	/**
-	 * Render heatmap list table
-	 */
-	private function render_heatmap_list() {
-		if ( ! class_exists( 'opti_behavior_Heatmap_List' ) ) {
-			require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-list.php';
-		}
-
-		$table = new Opti_Behavior_Heatmap_List( $this->heatmap );
-
-		// Handle bulk actions
-		if ( isset( $_POST['action'] ) && $_POST['action'] !== '-1' ) {
-			check_admin_referer( 'bulk-' . $table->_args['plural'] );
-			$action = sanitize_text_field( wp_unslash( $_POST['action'] ) );
-			// Unslash first, then sanitize with intval
-			$ids = isset( $_POST['id'] ) ? array_map( 'intval', wp_unslash( $_POST['id'] ) ) : array();
-
-			if ( $action === 'delete' && ! empty( $ids ) ) {
-				foreach ( $ids as $id ) {
-					$this->heatmap->get_database()->delete_data( array( $id ) );
-				}
-				echo '<div class="notice notice-success"><p>' . esc_html__( 'Selected heatmap data deleted.', 'opti-behavior' ) . '</p></div>';
-			}
-		}
-
-		echo '<form method="post">';
-		$table->prepare_items();
-		$table->search_box( __( 'Search page', 'opti-behavior' ), 'search_page' );
-		$table->display();
-		echo '</form>';
-
-		// Note: Mobile simulator script is now enqueued from external file assets/js/mobile-simulator.js
-		// Enqueuing is handled in includes/trait-opti-behavior-assets.php (lines 79-86)
-	}
-
-	/**
 	 * AJAX handler for dashboard data
 	 */
 	public function ajax_dashboard_data() {
@@ -4468,6 +4314,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 					FROM " . $wpdb->prefix . "optibehavior_pageviews
 					GROUP BY session_id
 				) pv2 ON pv1.session_id = pv2.session_id AND pv1.view_time = pv2.max_view_time
+				WHERE pv1.id = (
+					SELECT MAX(pv3.id) FROM " . $wpdb->prefix . "optibehavior_pageviews pv3
+					WHERE pv3.session_id = pv1.session_id AND pv3.view_time = pv2.max_view_time
+				)
 			) latest_pv ON ls.session_id = latest_pv.session_id
 			WHERE ls.rn = 1
 			ORDER BY last_activity DESC
@@ -4699,20 +4549,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 	}
 
 	/**
-	 * Get modern CSS styles for sessions page
-	 */
-	private function get_sessions_modern_css() {
-		return '';
-	}
-
-	/**
-	 * Get modern CSS styles for heatmaps page
-	 */
-	private function get_heatmaps_modern_css() {
-		return '';
-	}
-
-	/**
 	 * Render modern settings page
 	 */
 	public function render_settings() {
@@ -4761,66 +4597,6 @@ class Opti_Behavior_Heatmap_Dashboard {
 
 	private function handle_settings_save() {
 		return $this->handle_settings_save_impl();
-	}
-
-	/**
-	 * Get CSS styles for settings page
-	 */
-	private function get_settings_styles() {
-		return '';
-	}
-
-	/**
-	 * Get settings scripts
-	 *
-	 * NOTE: JavaScript code has been moved to external file: assets/js/settings.js
-	 * The external file is enqueued in includes/trait-opti-behavior-assets.php (lines 109-125)
-	 */
-	private function get_settings_scripts() {
-		// All JavaScript code has been moved to assets/js/settings.js
-
-		return "";
-	}
-
-	/**
-	 * Get dashboard styles
-	 */
-	private function get_dashboard_styles() {
-		return '';
-	}
-
-	/**
-	 * Get dashboard scripts
-	 *
-	 * NOTE: JavaScript code has been moved to external file: assets/js/dashboard.js
-	 * The external file is enqueued in includes/trait-opti-behavior-assets.php
-	 * Dashboard data is passed via wp_add_inline_script() at line 290-293
-	 */
-	private function get_dashboard_scripts($dashboard_data) {
-		// All JavaScript code has been moved to assets/js/dashboard.js
-		return "";
-	}
-
-	/**
-	 * Get heatmaps page scripts
-	 *
-	 * NOTE: JavaScript code has been moved to external file: assets/js/heatmaps.js
-	 * The external file is enqueued in includes/trait-opti-behavior-assets.php (lines 87-94)
-	 */
-	private function get_heatmaps_page_scripts() {
-		// All JavaScript code has been moved to assets/js/heatmaps.js
-		return "";
-	}
-
-	/**
-	 * Get mobile simulator script for heatmap viewer
-	 *
-	 * NOTE: JavaScript code has been moved to external file: assets/js/mobile-simulator.js
-	 * The external file is enqueued in includes/trait-opti-behavior-assets.php (lines 79-86)
-	 */
-	private function get_mobile_simulator_script() {
-		// All JavaScript code has been moved to assets/js/mobile-simulator.js
-		return "";
 	}
 
 		/**
@@ -5122,28 +4898,29 @@ class Opti_Behavior_Heatmap_Dashboard {
 				wp_send_json_error( __( 'Invalid email address', 'opti-behavior' ) );
 			}
 
-			// Save to options
-			$options = $this->heatmap->get_options();
-			$options['reports_from_name'] = $from_name;
-			$options['reports_from_email'] = $from_email;
-			$options['email_method'] = $email_method;
+			// Build a plain array of changed values to pass to save()
+			$new_options = array(
+				'reports_from_name'  => $from_name,
+				'reports_from_email' => $from_email,
+				'email_method'       => $email_method,
+			);
 
 			// Save SMTP settings if method is smtp
 			if ( 'smtp' === $email_method ) {
-				$options['smtp_host'] = isset( $_POST['smtp_host'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_host'] ) ) : '';
-				$options['smtp_port'] = isset( $_POST['smtp_port'] ) ? absint( $_POST['smtp_port'] ) : 587;
-				$options['smtp_encryption'] = isset( $_POST['smtp_encryption'] ) && in_array( $_POST['smtp_encryption'], array( 'none', 'ssl', 'tls' ), true )
+				$new_options['smtp_host']       = isset( $_POST['smtp_host'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_host'] ) ) : '';
+				$new_options['smtp_port']       = isset( $_POST['smtp_port'] ) ? absint( $_POST['smtp_port'] ) : 587;
+				$new_options['smtp_encryption'] = isset( $_POST['smtp_encryption'] ) && in_array( $_POST['smtp_encryption'], array( 'none', 'ssl', 'tls' ), true )
 					? sanitize_text_field( wp_unslash( $_POST['smtp_encryption'] ) )
 					: 'tls';
-				$options['smtp_username'] = isset( $_POST['smtp_username'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_username'] ) ) : '';
+				$new_options['smtp_username']   = isset( $_POST['smtp_username'] ) ? sanitize_text_field( wp_unslash( $_POST['smtp_username'] ) ) : '';
 				// Only update password if a new one was provided (not the placeholder)
 				$smtp_password = isset( $_POST['smtp_password'] ) ? wp_unslash( $_POST['smtp_password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 				if ( ! empty( $smtp_password ) ) {
-					$options['smtp_password'] = $smtp_password;
+					$new_options['smtp_password'] = $smtp_password;
 				}
 			}
 
-			$this->heatmap->save( $options );
+			$this->heatmap->get_options()->save( $new_options );
 
 			wp_send_json_success( array(
 				'message' => __( 'Email settings saved', 'opti-behavior' ),

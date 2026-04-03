@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative)
  * Plugin URI:  https://optiuser.com/
- * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR-ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
- * Version:     1.2.3
+ * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR & CCPA Ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
+ * Version:     1.2.4
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -13,7 +13,7 @@
  *
  * @package opti-behavior
  * @copyright 2025 OptiUser
- * @version 1.1.0
+ * @version 1.2.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -79,7 +79,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.3' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.4' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -99,148 +99,6 @@ if ( ! defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) ) {
 	define( 'OPTI_BEHAVIOR_ENVIRONMENT', 'live' ); // Options: 'local' or 'live'
 }
 
-if ( ! function_exists( 'opti_behavior_heatmap_uninstall' ) ) {
-	/**
-	 * Handle plugin uninstallation.
-	 *
-	 * Respects user preference for data deletion on uninstall.
-	 * Only deletes data if user explicitly opted in via settings.
-	 * Prevents data deletion if multiple instances of the plugin are installed.
-	 *
-	 * @since 1.0.0
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 */
-	function opti_behavior_heatmap_uninstall() {
-		$delete_on_uninstall = get_option( 'opti_behavior_delete_on_uninstall', false );
-
-		if ( ! $delete_on_uninstall ) {
-			return;
-		}
-
-		// Prevent data deletion if multiple plugin instances exist.
-		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		$installed = 0;
-		foreach ( array_keys( get_plugins() ) as $plugin ) {
-			if ( 'Opti-Behavior.php' !== basename( $plugin ) ) {
-				continue;
-			}
-			++$installed;
-			if ( 1 < $installed ) {
-				return;
-			}
-		}
-
-		global $wpdb;
-
-		// Delete all plugin options.
-		delete_option( 'opti_behavior_heatmap_option' );
-		delete_option( 'opti_behavior_delete_on_uninstall' );
-		delete_option( 'opti_behavior_heatmap_debug_settings' );
-		delete_option( 'opti_behavior_heatmap_data_protection' );
-		delete_option( 'opti_behavior_heatmap_last_integrity_check' );
-		delete_option( 'opti_behavior_db_version' );
-		delete_option( 'opti_behavior_db_optimization_status' );
-		delete_option( 'opti_behavior_file_storage_settings' );
-		delete_option( 'opti_behavior_heatmap_migration_status' );
-		delete_option( 'opti_behavior_heatmap_migration_complete' );
-		delete_option( 'opti_behavior_master_secret' );
-		delete_option( 'opti_behavior_auto_cleanup_settings' );
-		delete_option( 'opti_behavior_cleanup_logs' );
-		delete_option( 'opti_behavior_admin_language' );
-		delete_option( 'opti_behavior_traffic_settings' );
-		delete_option( 'opti_behavior_intent_rules' );
-		delete_option( 'opti_behavior_form_analytics_settings' );
-		// Free tracker options
-		delete_option( 'opti_behavior_tracker_last_heartbeat' );
-		delete_option( 'opti_behavior_tracked' );
-
-		// Clear all scheduled cron jobs.
-		wp_clear_scheduled_hook( 'opti_behavior_heatmap_cron_daily' );
-		wp_clear_scheduled_hook( 'opti_behavior_aggregate_daily_stats' );
-		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
-		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
-		wp_clear_scheduled_hook( 'opti_behavior_heatmap_migration_batch' );
-		wp_clear_scheduled_hook( 'opti_behavior_daily_heartbeat' );
-
-		// Drop all database tables.
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_events" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_pages" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_sessions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_visitors" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_pageviews" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_recordings" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_session_pages" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_referrers" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_outbound_clicks" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_bot_visits" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_report_schedules" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_report_logs" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_heatmap_pages" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_daily_stats" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_errors" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_error_types" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_friction" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_performance" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_broken_links" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_journey_groups" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}opti_behavior_funnels" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}opti_behavior_funnel_tracking" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_interactions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_submissions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-
-		// Delete file storage directory (heatmaps, session recordings, events, etc.)
-		$upload_dir = wp_upload_dir();
-		$opti_behavior_data_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
-		if ( file_exists( $opti_behavior_data_dir ) ) {
-			opti_behavior_delete_directory( $opti_behavior_data_dir );
-		}
-
-		// Delete legacy recordings directory.
-		$legacy_dir = WP_CONTENT_DIR . '/opti-behavior-recordings';
-		if ( file_exists( $legacy_dir ) ) {
-			opti_behavior_delete_directory( $legacy_dir );
-		}
-
-		// Clean up transients.
-		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%_transient_opti_behavior_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%_transient_timeout_opti_behavior_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-	}
-
-	/**
-	 * Recursively delete a directory and all its contents.
-	 *
-	 * @param string $dir Directory path to delete.
-	 * @return bool True on success, false on failure.
-	 */
-	function opti_behavior_delete_directory( $dir ) {
-		if ( ! file_exists( $dir ) ) {
-			return true;
-		}
-
-		if ( ! is_dir( $dir ) ) {
-			wp_delete_file( $dir );
-			return ! file_exists( $dir );
-		}
-
-		foreach ( scandir( $dir ) as $item ) {
-			if ( $item === '.' || $item === '..' ) {
-				continue;
-			}
-
-			if ( ! opti_behavior_delete_directory( $dir . DIRECTORY_SEPARATOR . $item ) ) {
-				return false;
-			}
-		}
-
-		global $wp_filesystem;
-		if ( empty( $wp_filesystem ) ) {
-			require_once ABSPATH . '/wp-admin/includes/file.php';
-			WP_Filesystem();
-		}
-		return $wp_filesystem->rmdir( $dir );
-	}
-}
-
 // Initialize autoloader.
 require_once __DIR__ . '/includes/class-autoloader.php';
 Opti_Behavior_Heatmap_Autoloader::init( __DIR__ );
@@ -248,10 +106,13 @@ Opti_Behavior_Heatmap_Autoloader::init( __DIR__ );
 // Load tooltip helper functions.
 require_once __DIR__ . '/includes/tooltip-helper.php';
 
+// Load welcome/consent class early so its activation hook fires on plugin activation.
+require_once __DIR__ . '/includes/class-opti-behavior-welcome.php';
+
 // Register plugin hooks.
 register_activation_hook( __FILE__, 'Opti_Behavior_Heatmap_Core::activation' );
+register_activation_hook( __FILE__, array( 'Opti_Behavior_Welcome', 'on_activation' ) );
 register_deactivation_hook( __FILE__, 'Opti_Behavior_Heatmap_Core::deactivation' );
-register_uninstall_hook( __FILE__, 'opti_behavior_heatmap_uninstall' );
 
 /**
  * Override text domain loading to use custom locale for Opti-Behavior pages.
@@ -380,24 +241,6 @@ add_filter(
 );
 
 /**
- * Load plugin text domain for translations.
- *
- * @since 2.3.5
- */
-/**
- * Note: load_plugin_textdomain() is no longer needed for plugins hosted on WordPress.org.
- * Since WordPress 4.6, translations are automatically loaded from translate.wordpress.org.
- * This hook is kept for backwards compatibility with older WordPress versions.
- */
-add_action(
-	'plugins_loaded',
-	function() {
-		// Translations are automatically loaded by WordPress for plugins on WordPress.org
-		// load_plugin_textdomain() call removed per WordPress coding standards
-	}
-);
-
-/**
  * Force reload translations BEFORE admin menus are registered.
  * This must run on admin_menu with priority 1 (before menus at priority 10+).
  *
@@ -468,6 +311,9 @@ add_action(
 
 		// Initialize file storage
 		require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-file-storage.php';
+
+		// Initialize welcome/consent flow (must run before tracker).
+		Opti_Behavior_Welcome::init();
 
 		// Initialize plugin tracker (works for both Free-only and Free+Pro setups)
 		// Sends installation data with 24h heartbeat, auto-detects plugin type

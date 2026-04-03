@@ -220,6 +220,15 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$session_id = $session_id_from_js ? $session_id_from_js : $this->get_or_create_session_id();
 		$visitor_id = $visitor_id_from_js ? $visitor_id_from_js : $this->get_or_create_visitor_id();
 
+		// In anonymous mode, override the JS-provided visitor_id with a stable server-side
+		// daily hash (IP + UA + daily salt). This ensures the same anonymous visitor is always
+		// identified consistently even if sessionStorage fails or across multiple tabs.
+		// The IP is used only in-memory for hash computation and is NEVER stored in the DB.
+		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+			$session_handler = $this->core->get_session();
+			$visitor_id      = $session_handler->get_visitor_id();
+		}
+
 		$this->ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width, $screen_height, $referrer, $utm_source, $utm_medium, $utm_campaign, $utm_term, $utm_content );
 		$this->ensure_pageview_exists( $session_id, $visitor_id, $page_id, $url, $title );
 
@@ -546,6 +555,17 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Capture WordPress user ID if user is logged in
 		$user_id = is_user_logged_in() ? get_current_user_id() : null;
 
+		// Determine if this visitor is effectively anonymous:
+		// - Always anonymous when the global setting is 'anonymous'.
+		// - In full mode: anonymous only when the visitor has NOT granted consent
+		//   (checked via the optibehavior_consent cookie). The visitor_id 'anon_' prefix
+		//   is NOT used here because it is also present when a visitor accepted consent
+		//   after a consent-transition (the pre-consent anonymous ID is promoted to full
+		//   mode, keeping its prefix).  Relying on the prefix would incorrectly mark
+		//   consented visitors as anonymous and hide their real IP.
+		$is_effectively_anonymous = ( 'anonymous' === $this->get_privacy_mode() )
+			|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() );
+
 		$session_data = array(
 			'id'           => $session_id,
 			'visitor_id'   => $visitor_id,
@@ -553,7 +573,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'start_time'   => current_time( 'mysql' ),
 			'end_time'     => current_time( 'mysql' ),
 			'entry_page'   => $url,
-			'ip'           => $this->get_client_ip(),
+			// In anonymous/non-consented mode, store 'Anonymous' instead of real IP.
+			'ip'           => $is_effectively_anonymous ? 'Anonymous' : $this->get_client_ip(),
 			'referrer'     => ! empty( $referrer ) ? $referrer : null,
 			'utm_source'   => ! empty( $utm_source ) ? $utm_source : null,
 			'utm_medium'   => ! empty( $utm_medium ) ? $utm_medium : null,
@@ -624,7 +645,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				}
 			}
 
-			// Update geolocation if country is missing or unknown
+			// Update geolocation if country is missing or unknown.
+			// GDPR: IP is used for geo lookup only, never stored (session stores 'Anonymous').
 			if ( $existing->country === null || $existing->country === 'UN' || $existing->country_name === 'Unknown' ) {
 				$ip = $this->get_client_ip();
 				// Use stored timezone as fallback hint for geolocation
@@ -659,17 +681,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 		$metadata = $this->parse_user_agent( $user_agent );
 
-		// Perform geolocation
+		// Perform geolocation — GDPR: IP is used for geo only, never stored.
 		$country = null;
 		$country_name = null;
 		$region = null;
 		$city = null;
 		$timezone = null;
 
-		// Get client IP
 		$ip = $this->get_client_ip();
-
-		// Try geolocation (no client timezone available in this code path)
 		$geo_data = $this->geolocate_ip( $ip, '' );
 
 		if ( ! empty( $geo_data['country'] ) && $geo_data['country'] !== 'UN' && $geo_data['country'] !== null ) {
@@ -719,7 +738,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Check if pageview already exists for this session and page
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$exists = $wpdb->get_var( $wpdb->prepare(
-			"SELECT id FROM {$wpdb->prefix}optibehavior_pageviews WHERE session_id = %s AND page_id = %d",
+			"SELECT id FROM {$wpdb->prefix}optibehavior_pageviews WHERE session_id = %s AND page_id = %d LIMIT 1",
 			$session_id,
 			$page_id
 		) );
@@ -751,10 +770,15 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			array( '%s', '%s', '%d', '%s', '%s', '%s', '%d' )
 		);
 
-		// Increment session page_views count
+		// Sync session page_views count from actual pageview records.
+		// Uses COUNT instead of +1 to prevent double-counting from concurrent AJAX calls
+		// (heatmap tracking + session recording can fire simultaneously for the same page).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$wpdb->query( $wpdb->prepare(
-			"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
+			"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = (
+				SELECT COUNT(DISTINCT page_id) FROM {$wpdb->prefix}optibehavior_pageviews WHERE session_id = %s
+			) WHERE id = %s",
+			$session_id,
 			$session_id
 		) );
 	}
@@ -1006,7 +1030,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// WordPress nonces work for both logged-in and anonymous users
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Frontend geolocation from anonymous visitors, no sensitive data exposed
 		$ip = $this->get_client_ip();
-		$geo_data = $this->geolocate_ip( $ip );
+
+		// Accept client timezone from POST data so that timezone-based geo works
+		// even in anonymous mode (where external API calls are disabled).
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Frontend geolocation from anonymous visitors, no sensitive data exposed
+		$client_timezone = isset( $_POST['timezone'] ) ? sanitize_text_field( wp_unslash( $_POST['timezone'] ) ) : '';
+
+		$geo_data = $this->geolocate_ip( $ip, $client_timezone );
 
 		wp_send_json_success( $geo_data );
 	}
@@ -1209,28 +1239,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	}
 
 	/**
-	 * Get date condition for SQL query based on period
-	 *
-	 * @param string $period Period string.
-	 * @return string SQL date condition (safe hardcoded SQL fragment).
-	 */
-	private function get_date_condition_for_period( $period ) {
-		// Whitelist of allowed periods - returns only hardcoded SQL fragments
-		$allowed_conditions = array(
-			'today'       => "s.start_time >= CURDATE()",
-			'yesterday'   => "s.start_time >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND s.start_time < CURDATE()",
-			'last7days'   => "s.start_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
-			'last30days'  => "s.start_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
-			'thismonth'   => "s.start_time >= DATE_FORMAT(NOW(), '%Y-%m-01')",
-		);
-
-		// Return whitelisted condition or default
-		return isset( $allowed_conditions[ $period ] ) ? $allowed_conditions[ $period ] : $allowed_conditions['last7days'];
-	}
-
-
-
-	/**
 	 * AJAX handler for backfilling pageview times
 	 */
 	public function ajax_backfill_pageview_times() {
@@ -1256,6 +1264,38 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		wp_send_json_success( array( 'updated_rows' => $affected_rows ) );
 	}
+
+	/**
+	 * Get the current privacy mode setting.
+	 *
+	 * Reads `privacy_mode` from the plugin options. Defaults to `'anonymous'`
+	 * so that new or upgraded installs are GDPR-safe by default.
+	 *
+	 * @since 1.0.4
+	 * @return string Either 'anonymous' or 'full'.
+	 */
+	private function get_privacy_mode() {
+		$options = $this->core->get_options();
+		return isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous';
+	}
+
+	/**
+	 * Check whether the current visitor has explicitly granted consent.
+	 *
+	 * Reads the `optibehavior_consent` cookie set by the frontend consent banner.
+	 * Returns true only when the value is exactly 'granted', so rejected/absent
+	 * consent always defaults to anonymous-safe behaviour.
+	 *
+	 * @since 1.0.5
+	 * @return bool True if visitor consented, false otherwise.
+	 */
+	private function visitor_has_consent() {
+		if ( ! isset( $_COOKIE['optibehavior_consent'] ) ) {
+			return false;
+		}
+		return 'granted' === sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_consent'] ) );
+	}
+
 
 	/**
 	 * Get client IP address
@@ -1288,6 +1328,11 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	 * @return array
 	 */
 	private function geolocate_ip( $ip, $client_timezone = '' ) {
+		// Determine privacy mode once up-front.
+		// In anonymous mode, Layers 3 and 3.5 (ip-api.com / ipwho.is) are skipped
+		// entirely so that no visitor IP is ever sent to a third-party service.
+		$is_anonymous_mode = ( 'anonymous' === $this->get_privacy_mode() );
+
 		// === Layer 1: CloudFlare CF-IPCountry header (instant, free) ===
 		if ( isset( $_SERVER['HTTP_CF_IPCOUNTRY'] ) && ! empty( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) {
 			$cf_country = strtoupper( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) );
@@ -1347,7 +1392,11 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Free for non-commercial use, no API key required
 		// IMPORTANT: Free tier only supports HTTP (not HTTPS)
 		// Server-side call so no mixed content issues
-		// Skip if a recent attempt already failed (error cached) to protect PHP workers
+		// Skip if a recent attempt already failed (error cached) to protect PHP workers.
+		// Also skip entirely in anonymous mode to avoid sending visitor IPs externally.
+		if ( $is_anonymous_mode ) {
+			$api_failed_recently = true;
+		}
 		if ( ! $api_failed_recently ) {
 			$api_url = 'http://ip-api.com/json/' . $ip . '?fields=status,message,countryCode,country,regionName,city,timezone';
 
@@ -1408,7 +1457,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Note: intentionally NOT guarded by $api_failed_recently — if ip-api.com
 		// cached a failure, ipwho.is (with no rate limit) may still resolve it.
 		// On success, the transient cache is updated with the correct country.
-		{
+		// Skipped entirely in anonymous mode (no visitor IP sent to third parties).
+		if ( ! $is_anonymous_mode ) {
 			$ipwho_url = 'https://ipwho.is/' . $ip;
 
 			$ipwho_response = wp_remote_get( $ipwho_url, array(
@@ -1664,186 +1714,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	}
 
 	/**
-	 * Get post analytics data
-	 *
-	 * @param string $post_url Post URL.
-	 * @param string $range Date range.
-	 * @return array
-	 */
-	private function get_post_analytics( $post_url, $range ) {
-		global $wpdb;
-
-		// Validate range parameter
-		$allowed_ranges = array( '7d', '30d', '90d' );
-		if ( ! in_array( $range, $allowed_ranges, true ) ) {
-			$range = '7d';
-		}
-
-		// Build complete SQL based on validated range to avoid NotPrepared warnings
-		switch ( $range ) {
-			case '30d':
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as total_pageviews,
-							AVG(pv.time_on_page) as avg_time_on_page,
-							AVG(pv.scroll_depth) as avg_scroll_depth
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-			case '90d':
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as total_pageviews,
-							AVG(pv.time_on_page) as avg_time_on_page,
-							AVG(pv.scroll_depth) as avg_scroll_depth
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-			case '7d':
-			default:
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as total_pageviews,
-							AVG(pv.time_on_page) as avg_time_on_page,
-							AVG(pv.scroll_depth) as avg_scroll_depth
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-		}
-
-		return $results[0];
-	}
-
-	/**
-	 * Get post timeseries data
-	 *
-	 * @param string $post_url Post URL.
-	 * @param string $range Date range.
-	 * @return array
-	 */
-	private function get_post_timeseries( $post_url, $range ) {
-		global $wpdb;
-
-		// Validate range parameter
-		$allowed_ranges = array( '7d', '30d', '90d' );
-		if ( ! in_array( $range, $allowed_ranges, true ) ) {
-			$range = '7d';
-		}
-
-		// Build complete SQL based on validated range to avoid NotPrepared warnings
-		switch ( $range ) {
-			case '30d':
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							DATE(pv.view_time) as period,
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as pageviews
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-						GROUP BY period ORDER BY period ASC",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-			case '90d':
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							WEEK(pv.view_time, 1) as period,
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as pageviews
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)
-						GROUP BY period ORDER BY period ASC",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-			case '7d':
-			default:
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT
-							DATE(pv.view_time) as period,
-							COUNT(DISTINCT pv.session_id) as unique_sessions,
-							COUNT(pv.id) as pageviews
-						FROM {$wpdb->prefix}optibehavior_pageviews pv
-						WHERE pv.url LIKE %s
-						AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-						GROUP BY period ORDER BY period ASC",
-						'%' . $post_url . '%'
-					)
-				);
-				break;
-		}
-
-		return $results;
-	}
-
-	/**
-	 * Get date condition for SQL queries
-	 *
-	 * @param string $range Date range.
-	 * @return string Safe hardcoded SQL fragment.
-	 */
-	private function get_date_condition( $range ) {
-		// Whitelist of allowed date conditions - returns only hardcoded SQL fragments
-		$allowed_conditions = array(
-			'7d'  => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)',
-			'30d' => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)',
-			'90d' => 'AND pv.view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)',
-		);
-
-		// Return whitelisted condition or default
-		return isset( $allowed_conditions[ $range ] ) ? $allowed_conditions[ $range ] : $allowed_conditions['7d'];
-	}
-
-	/**
-	 * Get GROUP BY period for SQL queries
-	 *
-	 * @param string $range Date range.
-	 * @return string Safe hardcoded SQL fragment.
-	 */
-	private function get_group_by_period( $range ) {
-		// Whitelist of allowed GROUP BY clauses - returns only hardcoded SQL fragments
-		$allowed_group_by = array(
-			'7d'  => 'DATE(pv.view_time)',
-			'30d' => 'DATE(pv.view_time)',
-			'90d' => 'WEEK(pv.view_time, 1)',
-		);
-
-		// Return whitelisted GROUP BY or default
-		return isset( $allowed_group_by[ $range ] ) ? $allowed_group_by[ $range ] : $allowed_group_by['7d'];
-	}
-
-	/**
 	 * Handle session start data from recorder
 	 */
 	private function handle_recorder_session_start( $data, $session_id ) {
@@ -1860,6 +1730,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			$debug_manager->log( 'No visitor ID found in session start data', 'warning', 'ajax' );
 			wp_send_json_error( __( 'No visitor ID', 'opti-behavior' ) );
 			return;
+		}
+
+		// In anonymous mode, override the JS-provided visitor_id with a stable server-side
+		// daily hash to ensure consistent visitor identification across page navigations.
+		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+			$session_handler = $this->core->get_session();
+			$visitor_id      = $session_handler->get_visitor_id();
 		}
 
 		// Extract location data from client
@@ -1880,8 +1757,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			$timezone = $client_timezone;
 		}
 
-		// Try server-side IP geolocation only if client didn't provide valid country data
-		// Now passes client_timezone as fallback hint for the multi-layer detection chain
+		// Try server-side IP geolocation only if client didn't provide valid country data.
+		// GDPR: IP is used for geolocation only, then discarded — never stored in anonymous mode.
+		// The IP itself is stored as 'Anonymous' in the session record (see ensure_session_exists).
 		if ( empty( $country ) || $country === 'UN' ) {
 			$ip = $this->get_client_ip();
 			$geo_data = $this->geolocate_ip( $ip, $client_timezone );
@@ -1935,16 +1813,29 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		if ( $existing_visitor ) {
 			// Update existing visitor with device and location data
+			// NOTE: visit_count is NOT incremented here — it is only incremented
+			// when a genuinely NEW session is created (see below after session existence check).
 			$update_data = array(
-				'last_visit'    => current_time( 'mysql' ),
-				'visit_count'   => $existing_visitor->visit_count + 1,
-				'device_type'   => isset( $data['device']['deviceType'] ) ? $data['device']['deviceType'] : 'unknown',
-				'browser'       => isset( $data['device']['browser'] ) ? $data['device']['browser'] : 'unknown',
-				'os'            => isset( $data['device']['os'] ) ? $data['device']['os'] : 'unknown',
-				'screen_width'  => isset( $data['screen_width'] ) ? intval( $data['screen_width'] ) : null,
-				'screen_height' => isset( $data['screen_height'] ) ? intval( $data['screen_height'] ) : null,
+				'last_visit'  => current_time( 'mysql' ),
+				'device_type' => isset( $data['device']['deviceType'] ) ? $data['device']['deviceType'] : 'unknown',
+				'browser'     => isset( $data['device']['browser'] ) ? $data['device']['browser'] : 'unknown',
+				'os'          => isset( $data['device']['os'] ) ? $data['device']['os'] : 'unknown',
 			);
-			$update_format = array( '%s', '%d', '%s', '%s', '%s', '%d', '%d' );
+			$update_format = array( '%s', '%s', '%s', '%s' );
+
+			// Only update screen resolution when a valid (non-zero) value is provided
+			// and the existing record does not already have one. This mirrors the guard in
+			// ensure_visitor_exists() and prevents a race condition where a late session_start
+			// with missing dimensions could zero-out a previously stored resolution.
+			$new_screen_width  = isset( $data['screen_width'] ) ? intval( $data['screen_width'] ) : 0;
+			$new_screen_height = isset( $data['screen_height'] ) ? intval( $data['screen_height'] ) : 0;
+			if ( $new_screen_width > 0 && $new_screen_height > 0 &&
+				( $existing_visitor->screen_width === null || $existing_visitor->screen_height === null ) ) {
+				$update_data['screen_width']  = $new_screen_width;
+				$update_data['screen_height'] = $new_screen_height;
+				$update_format[]              = '%d';
+				$update_format[]              = '%d';
+			}
 
 			// Add location data to update if available
 			if ( $country ) {
@@ -2000,6 +1891,15 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			// Capture WordPress user ID if user is logged in
 			$user_id = is_user_logged_in() ? get_current_user_id() : null;
 
+			// Determine if this visitor is effectively anonymous:
+			// Either the global setting is 'anonymous', OR we are in Full mode but the
+			// visitor has not granted consent yet.  Note: we intentionally do NOT use the
+			// visitor_id prefix (anon_) for this check — that prefix is preserved by the
+			// consent-transition migration and would incorrectly mark consented visitors
+			// as anonymous.
+			$is_effectively_anonymous = ( 'anonymous' === $this->get_privacy_mode() )
+				|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() );
+
 			$session_data = array(
 				'id'         => $session_id,
 				'visitor_id' => $visitor_id,
@@ -2007,7 +1907,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				'start_time' => current_time( 'mysql' ),
 				'referrer'   => isset( $data['referrer'] ) ? $data['referrer'] : '',
 				'entry_page' => $session_url,
-				'ip'         => $this->get_client_ip(),
+				// In anonymous mode, store 'Anonymous' instead of real IP for analytics counting.
+				'ip'         => $is_effectively_anonymous ? 'Anonymous' : $this->get_client_ip(),
 				'is_bounce'  => 1,
 			);
 
@@ -2017,6 +1918,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				array( '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d' )
 			);
 			$debug_manager->log( 'New session created: ' . $session_id, 'debug', 'ajax' );
+
+			// Increment visit_count only when a genuinely new session is created AND
+			// the visitor already existed before (not just created above with visit_count=1).
+			// This ensures a brand-new visitor's first session keeps visit_count=1 ("New"),
+			// while truly returning visitors (existing record) get incremented ("Returning").
+			if ( $existing_visitor ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$wpdb->query( $wpdb->prepare(
+					"UPDATE {$wpdb->prefix}optibehavior_visitors SET visit_count = visit_count + 1 WHERE id = %s",
+					$visitor_id
+				) );
+			}
 		}
 
 		// Create initial pageview record so real-time visitors always have a page title
@@ -2060,15 +1973,15 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$page_id = $analytics->get_or_create_page_id( $event['data']['url'], $event['data']['title'] ?? '' );
 				$visitor_id_for_pageview = isset( $data['visitorId'] ) ? $data['visitorId'] : '';
 
+				// In anonymous mode, override the JS-provided visitor_id with the stable server-side
+				// daily hash — keeps visitor identity consistent across all AJAX handlers.
+				if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+					$session_handler         = $this->core->get_session();
+					$visitor_id_for_pageview = $session_handler->get_visitor_id();
+				}
+
 				// Use ensure_pageview_exists to avoid duplicates
 				$this->ensure_pageview_exists( $session_id, $visitor_id_for_pageview, $page_id, $event['data']['url'], $event['data']['title'] ?? '' );
-
-				// Update session page_views count
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$wpdb->query( $wpdb->prepare(
-					"UPDATE {$wpdb->prefix}optibehavior_sessions SET page_views = page_views + 1 WHERE id = %s",
-					$session_id
-				) );
 
 				// Update bounce status: if page_views > 1, it's not a bounce
 				// This ensures bounce is correctly set to 0 when user views multiple pages
@@ -2374,9 +2287,17 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		$page_id = $analytics->get_or_create_page_id( $data['url'], $data['title'] ?? '' );
 
+		// In anonymous mode, override the JS-provided visitor_id with the stable server-side
+		// daily hash — keeps visitor identity consistent across all AJAX handlers.
+		$visitor_id_for_pageload = isset( $data['visitorId'] ) ? $data['visitorId'] : '';
+		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+			$session_handler         = $this->core->get_session();
+			$visitor_id_for_pageload = $session_handler->get_visitor_id();
+		}
+
 		$pageview_data = array(
 			'session_id' => $session_id,
-			'visitor_id' => isset( $data['visitorId'] ) ? $data['visitorId'] : '',
+			'visitor_id' => $visitor_id_for_pageload,
 			'page_id'    => $page_id,
 			'url'        => $data['url'],
 			'title'      => $data['title'] ?? '',
@@ -2508,13 +2429,6 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Fallback: if code not in map, show the code itself (never "Unknown")
 		return isset( $countries[ $country_code ] ) ? $countries[ $country_code ] : ( $country_code ?: 'Other' );
-	}
-
-	/**
-	 * Back-compat wrapper for older code paths
-	 */
-	private function get_country_name_from_code( $code ) {
-		return $this->get_country_name( $code );
 	}
 
 	/**
@@ -2695,6 +2609,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		if ( empty( $session_id ) || empty( $visitor_id ) ) {
 			$debug_manager->log( 'Heartbeat request failed: missing session_id or visitor_id', 'warning', 'ajax' );
 			wp_send_json_error( __( 'Invalid session', 'opti-behavior' ) );
+		}
+
+		// In anonymous mode, override the JS-provided visitor_id with the stable server-side
+		// daily hash — keeps visitor identity consistent across all AJAX handlers.
+		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+			$session_handler = $this->core->get_session();
+			$visitor_id      = $session_handler->get_visitor_id();
 		}
 
 		$debug_manager->log( "Heartbeat update - Session: $session_id, Duration: {$duration}s, Scroll: {$scroll_depth}%", 'info', 'ajax' );

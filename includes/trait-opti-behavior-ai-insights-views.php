@@ -282,17 +282,5 @@ trait Opti_Behavior_AI_Insights_Views_Trait {
 		<?php
 	}
 
-	/**
-	 * Get AI Insights styles.
-	 *
-	 * Note: CSS code has been moved to external file: assets/css/ai-insights-page.css
-	 * The external file is enqueued in includes/trait-opti-behavior-assets.php
-	 *
-	 * @since 1.0.0
-	 * @return string Empty string (styles loaded from external file).
-	 */
-	private function get_ai_insights_styles() {
-		return '';
-	}
 }
 

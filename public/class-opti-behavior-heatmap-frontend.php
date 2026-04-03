@@ -84,6 +84,11 @@ class Opti_Behavior_Heatmap_Frontend {
 
 		// SG Optimizer: exclude heatmap reporter from JS combine.
 		add_filter( 'sgo_javascript_combine_exclude', array( $this, 'sgo_js_excludes' ) );
+
+		// Add data-no-optimize to ALL Opti-Behavior tracking script tags.
+		// This tells LiteSpeed Cache, Autoptimize, and other optimizers to leave
+		// both the script file AND its inline wp_localize_script data in place.
+		add_filter( 'script_loader_tag', array( $this, 'protect_tracking_scripts' ), 10, 3 );
 	}
 
 	/**
@@ -96,7 +101,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 * @return string Updated exclusion list.
 	 */
 	public function exclude_from_autoptimize( $exclude ) {
-		$exclude .= ', opti-behavior-heatmap-simple.js';
+		$exclude .= ', opti-behavior-heatmap-simple.js, opti-behavior-consent.js';
 		return $exclude;
 	}
 
@@ -108,6 +113,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function litespeed_js_excludes( $excludes ) {
 		$excludes[] = 'opti-behavior-heatmap-simple.js';
+		$excludes[] = 'opti-behavior-consent.js';
 		return $excludes;
 	}
 
@@ -119,6 +125,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function wp_rocket_js_excludes( $excludes ) {
 		$excludes[] = '/opti-behavior(.*)opti-behavior-heatmap-simple\.js/';
+		$excludes[] = '/opti-behavior(.*)opti-behavior-consent\.js/';
 		return $excludes;
 	}
 
@@ -130,6 +137,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function wp_rocket_delay_exclusions( $exclusions ) {
 		$exclusions[] = 'opti-behavior-heatmap-simple.js';
+		$exclusions[] = 'opti-behavior-consent.js';
 		return $exclusions;
 	}
 
@@ -141,8 +149,44 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function sgo_js_excludes( $excludes ) {
 		$excludes[] = 'opti-behavior-heatmap-simple.js';
+		$excludes[] = 'opti-behavior-consent.js';
 		return $excludes;
 	}
+	/**
+	 * Add data-no-optimize="1" to all Opti-Behavior tracking scripts.
+	 *
+	 * Optimization plugins (LiteSpeed Cache, Autoptimize, WP Rocket) that combine
+	 * or move inline JS will displace wp_localize_script data away from its script.
+	 * data-no-optimize="1" tells these plugins to leave both the external script
+	 * AND its inline data block untouched.
+	 *
+	 * @param string $tag    Full script HTML tag.
+	 * @param string $handle Script handle.
+	 * @param string $src    Script source URL.
+	 * @return string Modified script tag.
+	 */
+	public function protect_tracking_scripts( $tag, $handle, $src ) {
+		$tracking_handles = array(
+			'opti-behavior-debug',
+			'opti-behavior-reporter',
+			'opti-behavior-consent',
+			'opti-behavior-frontend-page-title',
+			'opti-behavior-funnel-tracker',
+			'opti-behavior-errors-tracker',
+			'opti-behavior-form-analytics-tracker',
+		);
+
+		if ( ! in_array( $handle, $tracking_handles, true ) ) {
+			return $tag;
+		}
+
+		if ( strpos( $tag, 'data-no-optimize' ) === false ) {
+			$tag = str_replace( '<script ', '<script data-no-optimize="1" ', $tag );
+		}
+
+		return $tag;
+	}
+
 
 	/**
 	 * Remove X-Frame-Options header when page is loaded inside heatmap iframe.
@@ -407,6 +451,24 @@ class Opti_Behavior_Heatmap_Frontend {
 			array(),
 			$version
 		);
+
+		// Register consent manager script (enqueued only in full privacy mode).
+		// Depends on opti-behavior-reporter so consent fires before tracker init.
+		wp_register_script(
+			'opti-behavior-consent',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-consent.js',
+			array( 'opti-behavior-reporter' ),
+			$version,
+			true
+		);
+
+		// Register consent banner stylesheet (enqueued only in full privacy mode).
+		wp_register_style(
+			'opti-behavior-consent',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/opti-behavior-consent.css',
+			array(),
+			$version
+		);
 	}
 
 	/**
@@ -415,6 +477,12 @@ class Opti_Behavior_Heatmap_Frontend {
 	 * @since 1.0.0
 	 */
 	public function wp_enqueue_scripts() {
+		// Skip ALL tracking scripts inside heatmap preview iframes to prevent blink loop.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['opti_heatmap_preview'] ) || isset( $_GET['opti_preview_as_guest'] ) || isset( $_GET['opti_preview_as_mobile'] ) ) {
+			return;
+		}
+
 		// Check if this is a heatmap capture request (for downloading heatmap as image)
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET parameter used for capture mode (read-only check)
 		if ( isset( $_GET['opti_capture_mode'] ) && '1' === $_GET['opti_capture_mode'] ) {
@@ -683,6 +751,8 @@ class Opti_Behavior_Heatmap_Frontend {
 			'referrer'         => $this->get_filtered_referrer(),
 			'is_logged_in'     => is_user_logged_in() ? 1 : 0,
 			'user_id'          => get_current_user_id(),
+			'privacy_mode'     => isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous',
+			'wp_user_id'       => get_current_user_id() > 0 ? 'wp_user_' . get_current_user_id() : '',
 			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- UTM parameters for frontend tracking (no authentication required)
 			'utm_source'       => isset( $_GET['utm_source'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_source'] ) ) : '',
 			'utm_medium'       => isset( $_GET['utm_medium'] ) ? sanitize_text_field( wp_unslash( $_GET['utm_medium'] ) ) : '',
@@ -706,11 +776,116 @@ class Opti_Behavior_Heatmap_Frontend {
 			'ajax_bulk'       => intval( $options['ajax_bulk'] ),
 			'nonce'           => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
 			'is_pro_active'   => function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ? 1 : 0,
+			'privacy_mode'    => isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous',
 		);
 		wp_localize_script( 'opti-behavior-reporter', 'opti_behavior_heatmap', $opti_behavior_config );
 
 		// Enqueue page title override script (moved to external file: assets/js/frontend-page-title.js)
 		wp_enqueue_script( 'opti-behavior-frontend-page-title' );
+
+		// ----------------------------------------------------------------
+		// Consent manager: only enqueue when privacy_mode is 'full'.
+		// In anonymous mode the plugin is already GDPR-safe — no consent UI needed.
+		// ----------------------------------------------------------------
+		$privacy_mode = isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous';
+
+		if ( 'full' === $privacy_mode ) {
+			$this->enqueue_consent_assets( $options );
+		}
+	}
+
+	/**
+	 * Enqueue consent JS + CSS and pass configuration to the browser.
+	 *
+	 * Called from enqueue_report_scripts() only when privacy_mode is 'full'.
+	 * Builds the optiBehaviorConsentConfig object from the consent detector and
+	 * saved plugin options, then injects CSS custom properties as inline style.
+	 *
+	 * @since 1.0.3
+	 * @param array $options Plugin options array.
+	 * @return void
+	 */
+	private function enqueue_consent_assets( $options ) {
+		wp_enqueue_script( 'opti-behavior-consent' );
+		wp_enqueue_style( 'opti-behavior-consent' );
+
+		// Detect active third-party consent plugin.
+		$detector       = new Opti_Behavior_Consent_Detector();
+		$detected_slug  = $detector->get_detected_plugin();
+		$detected_label = $detector->get_detected_plugin_label();
+
+		// Banner preference: auto (default), builtin, thirdparty.
+		$banner_prefer = isset( $options['consent_banner_prefer'] ) ? $options['consent_banner_prefer'] : 'auto';
+
+		// Determine which consent system to use based on user preference.
+		if ( 'builtin' === $banner_prefer ) {
+			// User explicitly chose built-in: ignore third-party plugin.
+			$detected_slug  = null;
+			$detected_label = '';
+			$show_builtin   = true;
+		} elseif ( 'thirdparty' === $banner_prefer && null !== $detected_slug ) {
+			// User explicitly chose third-party: never show built-in.
+			$show_builtin = false;
+		} else {
+			// Auto-detect (default): use third-party if detected, else built-in.
+			$show_builtin = ( null === $detected_slug );
+		}
+
+		// Translatable default strings (used when site owner leaves them blank).
+		$default_title   = __( 'We value your privacy', 'opti-behavior' );
+		$default_message = __( 'We use analytics cookies to understand how you interact with our website, helping us improve your experience. You can choose to accept or decline analytics tracking below.', 'opti-behavior' );
+
+		$banner_title   = ! empty( $options['consent_banner_title'] )
+			? sanitize_text_field( $options['consent_banner_title'] )
+			: $default_title;
+
+		$banner_message = ! empty( $options['consent_banner_message'] )
+			? sanitize_textarea_field( $options['consent_banner_message'] )
+			: $default_message;
+
+		$banner_position     = isset( $options['consent_banner_position'] ) ? sanitize_text_field( $options['consent_banner_position'] ) : 'bottom-bar';
+		$banner_accent_color = isset( $options['consent_banner_accent_color'] ) ? sanitize_hex_color( $options['consent_banner_accent_color'] ) : '#2e7d32';
+		$banner_bg_color     = isset( $options['consent_banner_bg_color'] ) ? sanitize_hex_color( $options['consent_banner_bg_color'] ) : '#ffffff';
+		$banner_text_color   = isset( $options['consent_banner_text_color'] ) ? sanitize_hex_color( $options['consent_banner_text_color'] ) : '#333333';
+
+		// Build JS config object.
+		$consent_config = array(
+			'detected_plugin'       => $detected_slug,
+			'detected_plugin_label' => $detected_label,
+			'show_builtin_banner'   => $show_builtin,
+			'consent_cookie_name'   => 'optibehavior_consent',
+			'pending_timeout'       => 8000,
+			'is_admin_user'         => current_user_can( 'manage_options' ),
+			'banner_position'       => $banner_position,
+			'banner_accent_color'   => $banner_accent_color ? $banner_accent_color : '#2e7d32',
+			'banner_bg_color'       => $banner_bg_color ? $banner_bg_color : '#ffffff',
+			'banner_text_color'     => $banner_text_color ? $banner_text_color : '#333333',
+			'banner_title'          => $banner_title,
+			'banner_message'        => $banner_message,
+		);
+
+		wp_localize_script( 'opti-behavior-consent', 'optiBehaviorConsentConfig', $consent_config );
+
+		// Admin users: set consent state EARLY via inline script so the heatmap
+		// tracker (which runs before consent.js resolves) sees 'granted' immediately
+		// and does NOT register its reload-on-consent listener. Without this,
+		// admin page loads enter an infinite reload loop.
+		if ( current_user_can( 'manage_options' ) ) {
+			wp_add_inline_script(
+				'opti-behavior-consent',
+				'window.optiBehaviorConsentState="granted";',
+				'before'
+			);
+		}
+
+		// Inject CSS custom properties so banner colors are theme-independent.
+		$inline_css = sprintf(
+			':root { --ob-consent-accent: %s; --ob-consent-bg: %s; --ob-consent-text: %s; }',
+			esc_attr( $consent_config['banner_accent_color'] ),
+			esc_attr( $consent_config['banner_bg_color'] ),
+			esc_attr( $consent_config['banner_text_color'] )
+		);
+		wp_add_inline_style( 'opti-behavior-consent', $inline_css );
 	}
 
 	/**
@@ -1181,7 +1356,9 @@ class Opti_Behavior_Heatmap_Frontend {
 		}
 
 		// Skip inside heatmap preview iframes.
-		if ( isset( $_GET['opti_heatmap_preview'] ) || isset( $_GET['opti_preview_as_guest'] ) || isset( $_GET['opti_preview_as_mobile'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview parameter, no action taken.
+		if ( null !== filter_input( INPUT_GET, 'opti_heatmap_preview' ) ||
+			null !== filter_input( INPUT_GET, 'opti_preview_as_guest' ) ||
+			null !== filter_input( INPUT_GET, 'opti_preview_as_mobile' ) ) {
 			return;
 		}
 
@@ -1244,7 +1421,9 @@ class Opti_Behavior_Heatmap_Frontend {
 		}
 
 		// Skip inside heatmap preview iframes.
-		if ( isset( $_GET['opti_heatmap_preview'] ) || isset( $_GET['opti_preview_as_guest'] ) || isset( $_GET['opti_preview_as_mobile'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preview parameter, no action taken.
+		if ( null !== filter_input( INPUT_GET, 'opti_heatmap_preview' ) ||
+			null !== filter_input( INPUT_GET, 'opti_preview_as_guest' ) ||
+			null !== filter_input( INPUT_GET, 'opti_preview_as_mobile' ) ) {
 			return;
 		}
 

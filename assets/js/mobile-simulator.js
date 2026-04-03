@@ -175,11 +175,6 @@ function openMobileSimulator(url) {
 	}
 }
 
-// Regular heatmap viewer functionality
-function openHeatmapViewer(url) {
-	window.open(url, '_blank');
-}
-
 // Heatmap viewer click handlers
 document.addEventListener('DOMContentLoaded', function() {
 	let w;

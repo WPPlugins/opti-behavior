@@ -123,14 +123,4 @@ class Opti_Behavior_Heatmap_Cache {
 		);
 	}
 
-	/**
-	 * Clean up expired transients (handled automatically by WordPress).
-	 *
-	 * @return int Always returns 0 as WordPress handles transient cleanup.
-	 */
-	public function cleanup_expired() {
-		// WordPress automatically cleans up expired transients.
-		// This method is kept for backward compatibility.
-		return 0;
-	}
 }

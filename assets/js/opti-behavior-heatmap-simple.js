@@ -119,11 +119,82 @@
 
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Initializing tracker...', 'heatmap-simple');
 
-        // Initialize click tracking
-        const tracker = new HeatmapTracker(config);
-        tracker.start();
+        /**
+         * Start the tracker, optionally overriding privacy_mode to anonymous
+         * when full-mode consent has been rejected by the visitor.
+         *
+         * @param {string} consentStatus 'granted' | 'rejected' | 'anonymous'
+         */
+        function startTracker( consentStatus ) {
+            if ( consentStatus === 'rejected' ) {
+                // Visitor declined full tracking — fall back to anonymous behaviour.
+                config.privacy_mode = 'anonymous';
+                if ( window.optiBehaviorHeatmapConfig ) {
+                    window.optiBehaviorHeatmapConfig.privacy_mode = 'anonymous';
+                }
+                if ( window.OptiBehaviorDebug ) {
+                    window.OptiBehaviorDebug.debug( 'Consent rejected — switching to anonymous mode', 'heatmap-simple' );
+                }
+            }
+            var tracker = new HeatmapTracker( config );
+            tracker.start();
+            if ( window.OptiBehaviorDebug ) {
+                window.OptiBehaviorDebug.debug( 'Tracker initialized (consent: ' + consentStatus + ')', 'heatmap-simple', config );
+            }
+        }
 
-        if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Tracker initialized', 'heatmap-simple', config);
+        var privacyMode = config.privacy_mode || 'anonymous';
+
+        /**
+         * Read the raw optibehavior_consent cookie value.
+         * Used as a fallback when window.optiBehaviorConsentState is not yet set
+         * (e.g. the consent JS hasn't executed before this script on a reload).
+         *
+         * @return {string|null} 'granted', 'rejected', or null if cookie absent.
+         */
+        function getConsentCookie() {
+            var nameEQ = 'optibehavior_consent=';
+            var parts  = document.cookie.split( ';' );
+            for ( var i = 0; i < parts.length; i++ ) {
+                var part = parts[ i ];
+                while ( part.charAt( 0 ) === ' ' ) { part = part.substring( 1 ); }
+                if ( part.indexOf( nameEQ ) === 0 ) {
+                    return decodeURIComponent( part.substring( nameEQ.length ) );
+                }
+            }
+            return null;
+        }
+
+        // Resolve effective consent state: prefer the window global (set by
+        // consent.js when it executes first), fall back to the cookie directly
+        // (handles the reload case where this script runs before consent.js).
+        var effectiveConsent = window.optiBehaviorConsentState || getConsentCookie();
+
+        if ( privacyMode !== 'full' ) {
+            // Anonymous mode: start immediately — no consent required.
+            startTracker( 'anonymous' );
+        } else if ( effectiveConsent === 'granted' ) {
+            // Returning visitor with granted consent — full tracking immediately.
+            startTracker( 'granted' );
+        } else {
+            // Full mode: start anonymous tracking IMMEDIATELY (GDPR Recital 26).
+            // Anonymous data (no cookies, no IP) does not require consent.
+            startTracker( 'rejected' );
+
+            if ( window.OptiBehaviorDebug ) {
+                window.OptiBehaviorDebug.debug( 'Full mode: anonymous tracking started. Listening for consent upgrade...', 'heatmap-simple' );
+            }
+
+            // Listen for consent upgrade: if visitor accepts, reload page for full tracking.
+            document.addEventListener( 'optibehavior:consent_updated', function( e ) {
+                if ( e.detail && e.detail.status === 'granted' ) {
+                    if ( window.OptiBehaviorDebug ) {
+                        window.OptiBehaviorDebug.debug( 'Consent granted — reloading page for full tracking', 'heatmap-simple' );
+                    }
+                    window.location.reload();
+                }
+            } );
+        }
     }
     
     /**
@@ -131,6 +202,9 @@
      */
     function HeatmapTracker(config) {
         this.config = config;
+        // GDPR: flag anonymous mode so every method can gate individual-record creation.
+        // privacy_mode is forced to 'anonymous' by startTracker() when consent is absent.
+        this.isAnonymous = ( config.privacy_mode !== 'full' );
         this.eventQueue = [];
         this.isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         this.lastSendTime = Date.now();
@@ -253,7 +327,10 @@
         this.lastMoveY = y;
         this.lastActivityTime = now;
         try {
-            localStorage.setItem('optibehavior_last_activity', now.toString());
+            // Skip localStorage writes in anonymous mode (no storage persistence allowed)
+            if ( window.optiBehaviorHeatmapConfig && window.optiBehaviorHeatmapConfig.privacy_mode === 'full' ) {
+                localStorage.setItem('optibehavior_last_activity', now.toString());
+            }
         } catch (e) {}
 
         // Get page dimensions
@@ -286,10 +363,13 @@
     HeatmapTracker.prototype.handleClick = function(event) {
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Click detected!', 'heatmap-simple', event);
 
-        // Update activity timestamp (both in memory and localStorage for persistence)
+        // Update activity timestamp (in memory; localStorage only in full tracking mode)
         this.lastActivityTime = Date.now();
         try {
-            localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+            // Skip localStorage writes in anonymous mode (no storage persistence allowed)
+            if ( window.optiBehaviorHeatmapConfig && window.optiBehaviorHeatmapConfig.privacy_mode === 'full' ) {
+                localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+            }
         } catch (e) {}
 
         // Get click coordinates
@@ -390,9 +470,9 @@
     HeatmapTracker.prototype.sendOutboundClick = function(data) {
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Sending outbound click:', 'heatmap-simple', data);
 
-        // Get session and visitor IDs from cookies
-        const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id') || '';
-        const visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id') || '';
+        // Use in-memory IDs (set by sendPageView) — works in both anonymous and full modes.
+        const sessionId = this.sessionId || '';
+        const visitorId = this.visitorId || '';
 
         // Prepare JSON data for session recording endpoint
         const payload = {
@@ -456,10 +536,13 @@
     };
 
     HeatmapTracker.prototype.handleScroll = function() {
-        // Update activity timestamp on scroll (both in memory and localStorage for persistence)
+        // Update activity timestamp (in memory; localStorage only in full tracking mode)
         this.lastActivityTime = Date.now();
         try {
-            localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+            // Skip localStorage writes in anonymous mode (no storage persistence allowed)
+            if ( window.optiBehaviorHeatmapConfig && window.optiBehaviorHeatmapConfig.privacy_mode === 'full' ) {
+                localStorage.setItem('optibehavior_last_activity', this.lastActivityTime.toString());
+            }
         } catch (e) {}
         this.updateScrollDepth();
 
@@ -606,6 +689,7 @@
     };
 
     HeatmapTracker.prototype.sendSessionEnd = function() {
+
         const sessionDuration = Math.round((Date.now() - this.sessionStartTime) / 1000);
 
         // Use stored IDs instead of reading cookies
@@ -651,9 +735,9 @@
         // Update last send time
         this.lastSendTime = Date.now();
 
-        // Get session and visitor IDs from cookies
-        const sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
-        const visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+        // Use in-memory IDs (set by sendPageView) — works in both anonymous and full modes.
+        const sessionId = this.sessionId || null;
+        const visitorId = this.visitorId || null;
 
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Session ID:', 'heatmap-simple', sessionId);
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Visitor ID:', 'heatmap-simple', visitorId);
@@ -665,11 +749,11 @@
         formData.append('url', window.location.href);
         formData.append('title', document.title);
 
-        // Add session and visitor IDs if available
-        if (sessionId) {
+        // Add session and visitor IDs (sendData already returns early in anonymous mode).
+        if ( sessionId ) {
             formData.append('session_id', sessionId);
         }
-        if (visitorId) {
+        if ( visitorId ) {
             formData.append('visitor_id', visitorId);
         }
 
@@ -859,86 +943,162 @@
         const now = Date.now();
         const SESSION_TIMEOUT = 1800000; // 30 minutes in milliseconds
 
-        // Get session ID from cookie (short-lived, per session)
-        let sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
+        // Resolve privacy mode from the localized config object.
+        // Default to 'anonymous' (GDPR-safe) when the key is absent.
+        const trackingConfig = window.optiBehaviorHeatmapConfig || this.config;
+        const privacyMode = (trackingConfig && trackingConfig.privacy_mode) ? trackingConfig.privacy_mode : 'anonymous';
+        const isAnonymous = privacyMode !== 'full';
 
-        // CRITICAL FIX: Check session activity timeout from localStorage
-        // Cookie max-age alone doesn't track inactivity - need to validate against last activity
-        let lastActivityTime = null;
-        try {
-            lastActivityTime = parseInt(localStorage.getItem('optibehavior_last_activity') || '0');
-        } catch (e) {
-            lastActivityTime = 0;
-        }
+        let sessionId = null;
+        let visitorId = null;
 
-        // Also check Pro's session data for activity (unified activity tracking)
-        let proLastActivity = 0;
-        try {
-            const proSessionData = localStorage.getItem('opti_behavior_pro_session_data');
-            if (proSessionData) {
-                const parsed = JSON.parse(proSessionData);
-                proLastActivity = parsed.lastActivity || 0;
-                // If Pro has a session, use the same session ID for consistency
-                if (parsed.sessionId && !sessionId) {
-                    sessionId = parsed.sessionId;
-                    if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Using Pro session ID:', 'heatmap-simple', sessionId);
+        if (isAnonymous) {
+            // Anonymous mode: use sessionStorage to persist IDs within the same browser tab.
+            // sessionStorage is NOT a cookie (GDPR-safe, no consent needed).
+            // sessionStorage is cleared when the tab closes (no long-term tracking).
+            // sessionStorage persists across page navigations within the same tab (fixes visitor dedup).
+            const wpUserId = (trackingConfig && trackingConfig.wp_user_id) ? trackingConfig.wp_user_id : '';
+            if (wpUserId) {
+                visitorId = wpUserId;
+            } else {
+                // Try to retrieve existing anonymous visitor ID from sessionStorage
+                try { visitorId = sessionStorage.getItem('optibehavior_anon_vid'); } catch(e) {}
+                if (!visitorId) {
+                    visitorId = 'anon_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+                    try { sessionStorage.setItem('optibehavior_anon_vid', visitorId); } catch(e) {}
                 }
             }
-        } catch (e) {}
+            // Try to retrieve existing anonymous session ID from sessionStorage
+            try { sessionId = sessionStorage.getItem('optibehavior_anon_sid'); } catch(e) {}
+            if (!sessionId) {
+                sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+                try { sessionStorage.setItem('optibehavior_anon_sid', sessionId); } catch(e) {}
+            }
+            if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Anonymous mode — sessionStorage IDs (tab-scoped, GDPR-safe)', 'heatmap-simple', { sessionId: sessionId, visitorId: visitorId });
+        } else {
+            // Full tracking mode: existing cookie/localStorage behavior (unchanged).
 
-        // Use the most recent activity time from either source
-        lastActivityTime = Math.max(lastActivityTime, proLastActivity);
+            // -----------------------------------------------------------------------
+            // Consent-transition migration: anonymous → full
+            // When a visitor browsed in anonymous mode and then accepted consent, the
+            // page reloads in full mode.  The anonymous tracker stored IDs only in
+            // sessionStorage (GDPR-safe, no cookies).  Full mode normally reads from
+            // cookies / localStorage and finds nothing → creates brand-new IDs →
+            // duplicate visitor + session records in the dashboard.
+            //
+            // Fix: before touching cookies/localStorage, check sessionStorage for the
+            // anonymous IDs.  If found, migrate them into cookies/localStorage so that
+            // the existing code below picks them up, and clear the sessionStorage keys
+            // to avoid stale data on subsequent page loads.
+            // -----------------------------------------------------------------------
+            (function migrateAnonIds() {
+                var anonSid = null;
+                var anonVid = null;
+                try { anonSid = sessionStorage.getItem( 'optibehavior_anon_sid' ); } catch(e) {}
+                try { anonVid = sessionStorage.getItem( 'optibehavior_anon_vid' ); } catch(e) {}
 
-        // If session exists but last activity was more than 30 min ago, expire the session
-        if (sessionId && lastActivityTime > 0) {
-            const timeSinceLastActivity = now - lastActivityTime;
-            if (timeSinceLastActivity >= SESSION_TIMEOUT) {
-                if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Session timed out after 30 min inactivity, creating new session', 'heatmap-simple');
-                sessionId = null; // Force new session creation
-                // Clear old session data
+                if ( anonSid ) {
+                    // Migrate anonymous session ID → cookie (same format full mode uses).
+                    document.cookie = 'optibehavior_sid=' + anonSid + '; path=/; max-age=1800; SameSite=Lax';
+                    try { sessionStorage.removeItem( 'optibehavior_anon_sid' ); } catch(e) {}
+                    if ( window.OptiBehaviorDebug ) {
+                        window.OptiBehaviorDebug.debug( 'Consent transition: migrated anonymous session ID to cookie', 'heatmap-simple', anonSid );
+                    }
+                }
+
+                if ( anonVid ) {
+                    // Migrate anonymous visitor ID → localStorage (same location full mode uses).
+                    try {
+                        localStorage.setItem( 'optibehavior_vid', anonVid );
+                    } catch(e) {
+                        // localStorage unavailable — fall back to cookie.
+                        document.cookie = 'optibehavior_vid=' + anonVid + '; path=/; max-age=31536000; SameSite=Lax';
+                    }
+                    try { sessionStorage.removeItem( 'optibehavior_anon_vid' ); } catch(e) {}
+                    if ( window.OptiBehaviorDebug ) {
+                        window.OptiBehaviorDebug.debug( 'Consent transition: migrated anonymous visitor ID to localStorage', 'heatmap-simple', anonVid );
+                    }
+                }
+            }());
+
+            // Get session ID from cookie (short-lived, per session)
+            sessionId = this.getCookie('optibehavior_sid') || this.getCookie('opti_behavior_session_id');
+
+            // CRITICAL FIX: Check session activity timeout from localStorage
+            // Cookie max-age alone doesn't track inactivity - need to validate against last activity
+            let lastActivityTime = null;
+            try {
+                lastActivityTime = parseInt(localStorage.getItem('optibehavior_last_activity') || '0');
+            } catch (e) {
+                lastActivityTime = 0;
+            }
+
+            // Also check Pro's session data for activity (unified activity tracking)
+            let proLastActivity = 0;
+            try {
+                const proSessionData = localStorage.getItem('opti_behavior_pro_session_data');
+                if (proSessionData) {
+                    const parsed = JSON.parse(proSessionData);
+                    proLastActivity = parsed.lastActivity || 0;
+                    // If Pro has a session, use the same session ID for consistency
+                    if (parsed.sessionId && !sessionId) {
+                        sessionId = parsed.sessionId;
+                        if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Using Pro session ID:', 'heatmap-simple', sessionId);
+                    }
+                }
+            } catch (e) {}
+
+            // Use the most recent activity time from either source
+            lastActivityTime = Math.max(lastActivityTime, proLastActivity);
+
+            // If session exists but last activity was more than 30 min ago, expire the session
+            if (sessionId && lastActivityTime > 0) {
+                const timeSinceLastActivity = now - lastActivityTime;
+                if (timeSinceLastActivity >= SESSION_TIMEOUT) {
+                    if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Session timed out after 30 min inactivity, creating new session', 'heatmap-simple');
+                    sessionId = null; // Force new session creation
+                    // Clear old session data
+                    try {
+                        localStorage.removeItem('optibehavior_session_start');
+                        // Also clear Pro session data for consistency
+                        localStorage.removeItem('opti_behavior_pro_session_data');
+                    } catch (e) {}
+                }
+            }
+
+            // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
+            // Fallback to cookie for backwards compatibility
+            try {
+                visitorId = localStorage.getItem('optibehavior_vid') || this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+            } catch (e) {
+                // localStorage not available (privacy mode, old browsers), fallback to cookie
+                visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+            }
+
+            // Generate IDs if they don't exist
+            if (!sessionId) {
+                sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+                document.cookie = 'optibehavior_sid=' + sessionId + '; path=/; max-age=1800; SameSite=Lax'; // 30 min
+                // Store session start time for accurate duration calculation
                 try {
-                    localStorage.removeItem('optibehavior_session_start');
-                    // Also clear Pro session data for consistency
-                    localStorage.removeItem('opti_behavior_pro_session_data');
+                    localStorage.setItem('optibehavior_session_start', now.toString());
                 } catch (e) {}
             }
-        }
 
-        // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
-        // Fallback to cookie for backwards compatibility
-        let visitorId = null;
-        try {
-            visitorId = localStorage.getItem('optibehavior_vid') || this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
-        } catch (e) {
-            // localStorage not available (privacy mode, old browsers), fallback to cookie
-            visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
-        }
-
-        const trackingConfig = window.optiBehaviorHeatmapConfig || this.config;
-
-        // Generate IDs if they don't exist
-        if (!sessionId) {
-            sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
-            document.cookie = 'optibehavior_sid=' + sessionId + '; path=/; max-age=1800; SameSite=Lax'; // 30 min
-            // Store session start time for accurate duration calculation
+            // Update last activity timestamp (used by both Free and Pro trackers)
             try {
-                localStorage.setItem('optibehavior_session_start', now.toString());
+                localStorage.setItem('optibehavior_last_activity', now.toString());
             } catch (e) {}
-        }
 
-        // Update last activity timestamp (used by both Free and Pro trackers)
-        try {
-            localStorage.setItem('optibehavior_last_activity', now.toString());
-        } catch (e) {}
-
-        if (!visitorId) {
-            visitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substring(7);
-            // Store visitor ID in localStorage (immune to bounce tracker protection)
-            try {
-                localStorage.setItem('optibehavior_vid', visitorId);
-            } catch (e) {
-                // localStorage not available, fallback to cookie
-                document.cookie = 'optibehavior_vid=' + visitorId + '; path=/; max-age=31536000; SameSite=Lax'; // 1 year
+            if (!visitorId) {
+                visitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+                // Store visitor ID in localStorage (immune to bounce tracker protection)
+                try {
+                    localStorage.setItem('optibehavior_vid', visitorId);
+                } catch (e) {
+                    // localStorage not available, fallback to cookie
+                    document.cookie = 'optibehavior_vid=' + visitorId + '; path=/; max-age=31536000; SameSite=Lax'; // 1 year
+                }
             }
         }
 

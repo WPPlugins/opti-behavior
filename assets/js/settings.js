@@ -1032,5 +1032,32 @@
 		});
 
 	});
-})();
 
+	// Privacy mode toggle — show/hide Consent Banner Configuration card
+	(function() {
+		function obToggleConsentCard() {
+			var selected = document.querySelector('input[name="privacy_mode"]:checked');
+			var card = document.querySelector('.ob-consent-card');
+			if (!card) { return; }
+			if (selected && selected.value === 'full') {
+				card.classList.remove('ob-consent-card--hidden');
+			} else {
+				card.classList.add('ob-consent-card--hidden');
+			}
+		}
+		var privacyRadios = document.querySelectorAll('input[name="privacy_mode"]');
+		privacyRadios.forEach(function(r) {
+			r.addEventListener('change', obToggleConsentCard);
+		});
+
+		// Update hex label when color picker changes
+		var colorPickers = document.querySelectorAll('.ob-color-picker-item input[type="color"]');
+		colorPickers.forEach(function(picker) {
+			picker.addEventListener('input', function() {
+				var hexSpan = picker.parentElement.querySelector('.ob-color-hex');
+				if (hexSpan) { hexSpan.textContent = picker.value; }
+			});
+		});
+	}());
+
+})();

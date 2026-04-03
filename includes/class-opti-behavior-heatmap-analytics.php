@@ -162,81 +162,6 @@ class Opti_Behavior_Heatmap_Analytics {
 	}
 
 	/**
-	 * Get heatmap data for visualization.
-	 *
-	 * @since 1.0.0
-	 * @param int $page_id Page ID.
-	 * @param int $event_id Event ID.
-	 * @return array Heatmap data.
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 */
-	public function get_heatmap_data( $page_id, $event_id ) {
-		global $wpdb;
-
-		$options = $this->core->get_options();
-		// Ensure drawing_points is a safe integer
-		$drawing_points = isset( $options['drawing_points'] ) ? absint( $options['drawing_points'] ) : 0;
-
-		// Check storage mode
-		$file_storage = $this->core->get_file_storage();
-		$storage_settings = $file_storage ? $file_storage->get_settings() : array( 'storage_mode' => 'database' );
-
-		if ( $storage_settings['storage_mode'] === 'file' && $file_storage ) {
-			// Read from file storage
-			$limit = $drawing_points > 0 ? $drawing_points : 0;
-			$events = $file_storage->read_events( $page_id, $event_id, $limit );
-
-			// Convert to objects for compatibility with database results
-			$results = array();
-			foreach ( $events as $event ) {
-				$obj = new stdClass();
-				$obj->x = isset( $event['x'] ) ? $event['x'] : 0;
-				$obj->y = isset( $event['y'] ) ? $event['y'] : 0;
-				$obj->width = isset( $event['width'] ) ? $event['width'] : 0;
-				$obj->height = isset( $event['height'] ) ? $event['height'] : 0;
-				$obj->x_normalized = isset( $event['x_normalized'] ) ? $event['x_normalized'] : 0;
-				$obj->y_normalized = isset( $event['y_normalized'] ) ? $event['y_normalized'] : 0;
-				$obj->viewport_width = isset( $event['viewport_width'] ) ? $event['viewport_width'] : 0;
-				$obj->viewport_height = isset( $event['viewport_height'] ) ? $event['viewport_height'] : 0;
-				$results[] = $obj;
-			}
-
-			return $results;
-		} else {
-			// Read from database
-			// Build complete SQL to avoid NotPrepared warnings
-			if ( $drawing_points > 0 ) {
-				// With LIMIT clause
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT x, y, width, height, x_normalized, y_normalized, viewport_width, viewport_height
-						FROM {$wpdb->prefix}optibehavior_events
-						WHERE page_id2 = %d AND event = %d
-						ORDER BY insert_at DESC
-						LIMIT " . absint( $drawing_points ), // Safe: absint() ensures integer
-						$page_id,
-						$event_id
-					)
-				);
-			} else {
-				// Without LIMIT clause
-				$results = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT x, y, width, height, x_normalized, y_normalized, viewport_width, viewport_height
-						FROM {$wpdb->prefix}optibehavior_events
-						WHERE page_id2 = %d AND event = %d
-						ORDER BY insert_at DESC",
-						$page_id,
-						$event_id
-					)
-				);
-			}
-
-			return $results;
-		}
-	}
-
-	/**
 	 * Get click heatmap data.
 	 *
 	 * @since 1.0.0
@@ -382,86 +307,6 @@ class Opti_Behavior_Heatmap_Analytics {
 	}
 
 	/**
-	 * Get page height statistics.
-	 *
-	 * @since 1.0.0
-	 * @param int $page_id Page ID.
-	 * @param int $event_id Event ID.
-	 * @return array Page height statistics.
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 */
-	public function get_page_height( $page_id, $event_id ) {
-		global $wpdb;
-
-		$results = $wpdb->get_results( $wpdb->prepare(
-			"SELECT height, COUNT(*) as count
-			FROM {$wpdb->prefix}optibehavior_events 
-			WHERE page_id2 = %d AND event = %d 
-			GROUP BY height 
-			ORDER BY count DESC 
-			LIMIT 10",
-			$page_id,
-			$event_id
-		) );
-
-		$heights = array();
-		$total_count = 0;
-
-		foreach ( $results as $result ) {
-			$heights[] = array(
-				'height' => (int) $result->height,
-				'count'  => (int) $result->count,
-			);
-			$total_count += (int) $result->count;
-		}
-
-		return array(
-			'heights'     => $heights,
-			'total_count' => $total_count,
-		);
-	}
-
-	/**
-	 * Get vertical statistics for breakaway analysis.
-	 *
-	 * @since 1.0.0
-	 * @param int $page_id Page ID.
-	 * @param int $event_id Event ID.
-	 * @param int $bandwidth Bandwidth for grouping.
-	 * @return array Vertical statistics.
-	 * @global wpdb $wpdb WordPress database abstraction object.
-	 */
-	public function get_vertical_statistics( $page_id, $event_id, $bandwidth = 50 ) {
-		global $wpdb;
-
-		$results = $wpdb->get_results( $wpdb->prepare(
-			"SELECT 
-				FLOOR(y / %d) * %d as y_group,
-				COUNT(*) as count,
-				AVG(height) as avg_height
-			FROM {$wpdb->prefix}optibehavior_events 
-			WHERE page_id2 = %d AND event = %d 
-			GROUP BY y_group 
-			ORDER BY y_group ASC",
-			$bandwidth,
-			$bandwidth,
-			$page_id,
-			$event_id
-		) );
-
-		$statistics = array();
-		foreach ( $results as $result ) {
-			$statistics[] = array(
-				'y_position'  => (int) $result->y_group,
-				'count'       => (int) $result->count,
-				'avg_height'  => (float) $result->avg_height,
-			);
-		}
-
-		return $statistics;
-	}
-
-	/**
 	 * Get heatmap URL for specific item and event.
 	 *
 	 * @since 1.0.0
@@ -479,25 +324,6 @@ class Opti_Behavior_Heatmap_Analytics {
 		);
 
 		return add_query_arg( $params, $base_url );
-	}
-
-	/**
-	 * Check if width is within accuracy range.
-	 *
-	 * @since 1.0.0
-	 * @param int $width Screen width.
-	 * @param int $event_id Event ID.
-	 * @return bool True if within accuracy range.
-	 */
-	public function is_within_accuracy( $width, $event_id ) {
-		$options = $this->core->get_options();
-		$ar = $this->core->get_ar();
-		$accuracy = $options['accuracy'];
-		
-		$device_index = ( $event_id === Opti_Behavior_Heatmap_Core::CLICK_MOBILE ) ? Opti_Behavior_Heatmap_Core::FROM_MOBILE : Opti_Behavior_Heatmap_Core::FROM_PC;
-		$range = $ar[ $device_index ][ $accuracy ];
-
-		return $width >= $range[0] && $width <= $range[1];
 	}
 
 	/**
@@ -579,17 +405,6 @@ class Opti_Behavior_Heatmap_Analytics {
 		);
 
 		return (int) $wpdb->insert_id;
-	}
-
-	/**
-	 * Detect taxonomy information from URL (public wrapper)
-	 *
-	 * @since 3.0.8
-	 * @param string $url Page URL.
-	 * @return array Array with post_id, term_id, taxonomy, and object_type.
-	 */
-	public function detect_taxonomy_info_public( $url ) {
-		return $this->detect_taxonomy_info( $url );
 	}
 
 	/**

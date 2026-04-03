@@ -10,105 +10,6 @@
 			const widgetLoaders = [];
 			let loadingInProgress = false;
 
-			// ========================================
-			// PERFORMANCE BENCHMARK TRACKING
-			// ========================================
-			const performanceBenchmark = {
-				dashboardStartTime: performance.now(),
-				widgetTimings: {},
-				widgetsTotal: 0,
-				widgetsCompleted: 0,
-				allWidgetsLoadedTime: null
-			};
-
-			// Expose benchmark to window for console access
-			window.optiBenchmark = performanceBenchmark;
-
-			// Log widget timing
-			function logWidgetTiming(widgetName, startTime, endTime, success) {
-				const duration = (endTime - startTime).toFixed(0);
-				const status = success ? '✓' : '✗';
-				const color = success ? 'color: #10B981;' : 'color: #EF4444;';
-				console.log(
-					`%c[Widget ${status}] %c${widgetName}%c loaded in %c${duration}ms`,
-					color + 'font-weight: bold;',
-					'color: #3B82F6; font-weight: bold;',
-					'color: inherit;',
-					'color: #F59E0B; font-weight: bold;'
-				);
-
-				// Store timing
-				performanceBenchmark.widgetTimings[widgetName] = {
-					duration: parseFloat(duration),
-					success: success,
-					startTime: startTime,
-					endTime: endTime
-				};
-
-				// Check if all widgets completed
-				performanceBenchmark.widgetsCompleted++;
-				if (performanceBenchmark.widgetsCompleted >= performanceBenchmark.widgetsTotal) {
-					performanceBenchmark.allWidgetsLoadedTime = performance.now();
-					printFinalBenchmark();
-				}
-			}
-
-			// Print final benchmark summary
-			function printFinalBenchmark() {
-				const totalTime = (performanceBenchmark.allWidgetsLoadedTime - performanceBenchmark.dashboardStartTime).toFixed(0);
-
-				console.log('\n%c╔════════════════════════════════════════════════════════════╗', 'color: #10B981;');
-				console.log('%c║         OPTI-BEHAVIOR DASHBOARD BENCHMARK RESULTS          ║', 'color: #10B981; font-weight: bold;');
-				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
-				console.log(`%c║  Total Dashboard Load Time: %c${totalTime}ms`, 'color: #10B981;', 'color: #F59E0B; font-weight: bold;');
-				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
-				console.log('%c║  Widget Load Times (sorted by duration):                   ║', 'color: #10B981;');
-				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
-
-				// Sort widgets by duration (slowest first)
-				const sortedWidgets = Object.entries(performanceBenchmark.widgetTimings)
-					.sort((a, b) => b[1].duration - a[1].duration);
-
-				sortedWidgets.forEach(([name, data]) => {
-					const status = data.success ? '✓' : '✗';
-					const paddedName = name.padEnd(25);
-					const paddedDuration = String(data.duration.toFixed(0)).padStart(6);
-					const bar = '█'.repeat(Math.min(20, Math.ceil(data.duration / 500)));
-					console.log(`%c║  ${status} ${paddedName} ${paddedDuration}ms %c${bar}`,
-						data.success ? 'color: #10B981;' : 'color: #EF4444;',
-						'color: #3B82F6;');
-				});
-
-				console.log('%c╠════════════════════════════════════════════════════════════╣', 'color: #10B981;');
-
-				// Calculate stats
-				const durations = Object.values(performanceBenchmark.widgetTimings).map(w => w.duration);
-				const avgTime = (durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(0);
-				const maxTime = Math.max(...durations).toFixed(0);
-				const minTime = Math.min(...durations).toFixed(0);
-				const successCount = Object.values(performanceBenchmark.widgetTimings).filter(w => w.success).length;
-
-				console.log(`%c║  Average Widget Load: %c${avgTime}ms`, 'color: #10B981;', 'color: #F59E0B; font-weight: bold;');
-				console.log(`%c║  Slowest Widget:      %c${maxTime}ms`, 'color: #10B981;', 'color: #EF4444; font-weight: bold;');
-				console.log(`%c║  Fastest Widget:      %c${minTime}ms`, 'color: #10B981;', 'color: #10B981; font-weight: bold;');
-				console.log(`%c║  Success Rate:        %c${successCount}/${performanceBenchmark.widgetsTotal}`, 'color: #10B981;', 'color: #3B82F6; font-weight: bold;');
-				console.log('%c╚════════════════════════════════════════════════════════════╝', 'color: #10B981;');
-
-				// Also log as a simple object for easy copying
-				console.log('\n%cBenchmark Data (copy-friendly):', 'color: #6B7280; font-style: italic;');
-				console.log({
-					totalLoadTimeMs: parseFloat(totalTime),
-					widgetCount: performanceBenchmark.widgetsTotal,
-					avgWidgetTimeMs: parseFloat(avgTime),
-					slowestWidgetMs: parseFloat(maxTime),
-					fastestWidgetMs: parseFloat(minTime),
-					widgets: performanceBenchmark.widgetTimings
-				});
-			}
-
-			// Expose function to manually print benchmark
-			window.printOptiBenchmark = printFinalBenchmark;
-
 			/**
 			 * Show loading indicator for a widget
 			 */
@@ -140,104 +41,9 @@
 		window.hideWidgetLoading = hideWidgetLoading;
 
 			/**
-			 * Load a specific widget's data via AJAX
-			 */
-			function loadWidget(widgetName, callback, widgetId) {
-				// START TIMING IMMEDIATELY - first line to capture total time
-				const widgetStartTime = performance.now();
-
-				const ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || window.ajaxurl || '/wp-admin/admin-ajax.php';
-				const nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
-				const periodEl = document.getElementById('dashboard-period');
-				const startEl = document.getElementById('start-date');
-				const endEl = document.getElementById('end-date');
-				const period = periodEl ? (periodEl.value || 'last30days') : 'last30days';
-				const startDate = startEl ? startEl.value : '';
-				const endDate = endEl ? endEl.value : '';
-				// Check URL parameter directly instead of button class (avoids race condition)
-				const urlParams = new URLSearchParams(window.location.search);
-				const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
-
-				// Show loading indicator
-				if (widgetId) {
-					showWidgetLoading(widgetId);
-				}
-
-				let body = 'action=optibehavior_dashboard_data&widget=' + encodeURIComponent(widgetName) + '&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(nonce) + '&exclude_spam=' + excludeSpam;
-				if (period === 'custom' && startDate && endDate) {
-					body += '&start_date=' + encodeURIComponent(startDate) + '&end_date=' + encodeURIComponent(endDate);
-				}
-
-				fetch(ajaxUrl, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: body
-				})
-				.then(function(response) { return response.json(); })
-				.then(function(result) {
-					// Record end time
-					const widgetEndTime = performance.now();
-
-					if (result && result.success && result.data) {
-						// Log successful widget timing
-						logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, true);
-
-						// Merge widget data into global opti_behaviorData
-						window.opti_behaviorData = window.opti_behaviorData || {};
-						window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || { charts: {} };
-
-						// Merge the widget data
-						if (widgetName === 'realtime') {
-							window.opti_behaviorData.dashboard.realtime = result.data;
-						} else if (widgetName === 'user_intent') {
-							window.opti_behaviorData.dashboard.user_intent = result.data.user_intent;
-						} else if (widgetName === 'traffic_classification') {
-							window.opti_behaviorData.dashboard.traffic_classification = result.data.traffic_classification;
-						} else if (widgetName === 'bot_traffic') {
-							window.opti_behaviorData.dashboard.bot_traffic = result.data.bot_traffic;
-						} else {
-							// Chart data
-							Object.assign(window.opti_behaviorData.dashboard.charts, result.data);
-						}
-
-						// Call the callback to render the widget
-						if (callback) callback(result.data);
-
-						// Hide loading indicator
-						if (widgetId) {
-							hideWidgetLoading(widgetId);
-						}
-					} else {
-						// Log failed widget timing (no data)
-						logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, false);
-					}
-				})
-				.catch(function(error) {
-					// Record end time and log failed timing
-					const widgetEndTime = performance.now();
-					logWidgetTiming(widgetName, widgetStartTime, widgetEndTime, false);
-					console.error('Error loading widget ' + widgetName + ':', error);
-					// Hide loading indicator even on error
-					if (widgetId) {
-						hideWidgetLoading(widgetId);
-					}
-				});
-			}
-
-			/**
 			 * Initialize async widget loading on page load
 			 */
 			function initAsyncWidgets() {
-				// Reset benchmark for fresh load
-				performanceBenchmark.dashboardStartTime = performance.now();
-				performanceBenchmark.widgetTimings = {};
-				performanceBenchmark.widgetsCompleted = 0;
-				performanceBenchmark.allWidgetsLoadedTime = null;
-
-				// Log benchmark start
-				const urlParams = new URLSearchParams(window.location.search);
-				const spamFilterStatus = urlParams.get('exclude_spam') === '1' ? 'ON' : 'OFF';
-				console.log(`%c[Opti-Behavior] Dashboard loading started (Spam Filter: ${spamFilterStatus})`, 'color: #3B82F6; font-weight: bold;');
 
 				// Function to update stats cards with loaded data
 				function updateStatsCards(data) {
@@ -324,7 +130,6 @@
 						}
 					});
 
-					console.log('%c[Stats Cards] Updated with data', 'color: #10B981;');
 				}
 
 				// Load all widgets in parallel for maximum performance
@@ -428,8 +233,6 @@
 					// Note: top_users is handled by its own dedicated IIFE at the bottom of this file
 				];
 
-				// Set total widget count for benchmark tracking
-				performanceBenchmark.widgetsTotal = widgets.length;
 
 				// PERFORMANCE OPTIMIZATION: TRUE PARALLEL loading
 				// All widgets load simultaneously for fastest possible dashboard
@@ -467,7 +270,6 @@
 						clearTimeout(timeoutId);
 						hideWidgetLoading(widget.widgetId);
 						const widgetEndTime = performance.now();
-						logWidgetTiming(widget.name, widgetStartTime, widgetEndTime, result.success);
 
 						if (result.success && result.data) {
 							// Store data in global opti_behaviorData for widgets that read from it
@@ -497,7 +299,6 @@
 						hideWidgetLoading(widget.widgetId);
 						const widgetEndTime = performance.now();
 						const isTimeout = error.name === 'AbortError';
-						logWidgetTiming(widget.name, widgetStartTime, widgetEndTime, false);
 
 						if (isTimeout) {
 							console.warn(`[Widget TIMEOUT] ${widget.name} exceeded ${WIDGET_TIMEOUT/1000}s`);
@@ -510,12 +311,8 @@
 
 				// PARALLEL LOADING: All widgets load simultaneously for fastest total time
 				// Total time = slowest widget (not sum of all widgets)
-				console.log(`%c[Opti-Behavior] Loading ${widgets.length} widgets in PARALLEL`, 'color: #10B981; font-weight: bold;');
 
-				Promise.all(widgets.map(widget => loadWidgetWithTimeout(widget))).then(() => {
-					const totalTime = ((performance.now() - performanceBenchmark.dashboardStartTime) / 1000).toFixed(2);
-					console.log(`%c[Opti-Behavior] Dashboard loaded: ${widgets.length}/${widgets.length} widgets in ${totalTime}s`, 'color: #10B981; font-weight: bold;');
-				});
+				Promise.all(widgets.map(widget => loadWidgetWithTimeout(widget)));
 			}
 
 			// Initialize on DOM ready
@@ -525,8 +322,6 @@
 				initAsyncWidgets();
 			}
 
-			// Expose loadWidget for manual refresh
-			window.optiLoadWidget = loadWidget;
 		})();
 
 		// Global helper function to get trend HTML with chevron icons
@@ -3927,9 +3722,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 		function updateRealtimeVisitors(visitors) {
 			function shortIP(ip){
-				ip = (ip||'').toString().trim(); if(!ip) return '-';
-				if (ip.indexOf(':') !== -1) { return ip.slice(0,7) + '…' + ip.slice(-7); }
-				return ip;
+				ip = (ip||'').toString().trim();
+				if(!ip) return '<span class="visitor-ip-pill">-</span>';
+				if (ip === 'Anonymous') { return '<span class="visitor-ip-pill visitor-ip-anon"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;margin-right:3px;"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Anonymous</span>'; }
+				if (ip.indexOf(':') !== -1) { return '<span class="visitor-ip-pill">' + ip.slice(0,7) + '\u2026' + ip.slice(-7) + '</span>'; }
+				return '<span class="visitor-ip-pill">' + ip + '</span>';
 			}
 
 			const container = document.getElementById('realtime-visitors');
@@ -3968,7 +3765,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						<span class="visitor-datetime">${(visitor.visited_at || '') + (visitor.time_ago ? ' - <span class="ago">' + visitor.time_ago + '</span>' : '')}</span>
 						<span class="visitor-flag-country">${flagHtml} <span class="visitor-location">${visitor.country}</span></span>
 						<span class="visitor-pageblock"><span class="visitor-title">${visitor.page_title || ''}</span><a class="visitor-url" href="${visitor.current_url || '#'}" target="_blank" rel="noopener">${visitor.current_url || ''}</a></span>
-						<span class="visitor-ip-col"><span class="visitor-ip-pill">${shortIP(visitor.ip)}<\/span></span>
+						<span class="visitor-ip-col">${shortIP(visitor.ip)}<\/span>
 					</div>
 				`;
 			});

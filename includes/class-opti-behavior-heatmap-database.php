@@ -73,10 +73,6 @@ class Opti_Behavior_Heatmap_Database {
 		$charset_collate  = $wpdb->get_charset_collate();
 		$max_index_length = 191;
 
-		// Handle migrations from older versions
-		$debug_manager->log( 'Checking for database migrations', 'debug', 'database' );
-		$this->handle_migrations();
-
 		// Create main events table
 		$debug_manager->log( 'Creating/updating events table', 'debug', 'database' );
 		$this->create_events_table( $charset_collate );
@@ -149,6 +145,10 @@ class Opti_Behavior_Heatmap_Database {
 		$debug_manager->log( 'Creating/updating report schedules tables', 'debug', 'database' );
 		$this->create_report_schedules_tables( $charset_collate );
 
+		// Handle migrations from older versions (must run AFTER all tables are created)
+		$debug_manager->log( 'Checking for database migrations', 'debug', 'database' );
+		$this->handle_migrations();
+
 		// Create default report schedule if none exists
 		$debug_manager->log( 'Checking for default report schedule', 'debug', 'database' );
 		$this->maybe_create_default_schedule();
@@ -165,6 +165,9 @@ class Opti_Behavior_Heatmap_Database {
 		// Setup cron
 		$debug_manager->log( 'Setting up daily cron job', 'debug', 'database' );
 		$this->setup_daily_cron();
+
+		// Set default auto-cleanup settings on fresh install (do not overwrite existing settings).
+		$this->maybe_set_default_auto_cleanup();
 
 		// Update URL2 field
 		$debug_manager->log( 'Updating URL2 field', 'debug', 'database' );
@@ -512,6 +515,13 @@ class Opti_Behavior_Heatmap_Database {
 		$debug_manager = $this->core->get_debug_manager();
 		$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
 
+		// Guard: skip entirely if the sessions table does not exist yet
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Safety check before any ALTER TABLE
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $sessions_table ) ) ) {
+			$debug_manager->log( 'Sessions table does not exist yet, skipping performance index migration', 'debug', 'database' );
+			return;
+		}
+
 		// Check if the composite spam filter index already exists
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time migration check, caching not appropriate
 		$index_exists = $wpdb->get_var(
@@ -609,26 +619,32 @@ class Opti_Behavior_Heatmap_Database {
 		}
 
 		// Add index on visitors table for faster lookups
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time migration check
-		$visitor_country_idx = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
-				WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND INDEX_NAME = %s",
-				DB_NAME,
-				$visitors_table,
-				'idx_visitor_country'
-			)
-		);
-
-		if ( ! $visitor_country_idx ) {
-			$debug_manager->log( 'Adding visitor country composite index', 'info', 'database' );
-			// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange
-			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
-			$wpdb->query(
-				"ALTER TABLE " . $visitors_table . "
-				ADD KEY idx_visitor_country (id, country, country_name)"
+		// Guard: skip visitor index if visitors table does not exist
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Safety check before ALTER TABLE
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $visitors_table ) ) ) {
+			$debug_manager->log( 'Visitors table does not exist yet, skipping visitor index migration', 'debug', 'database' );
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time migration check
+			$visitor_country_idx = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+					WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND INDEX_NAME = %s",
+					DB_NAME,
+					$visitors_table,
+					'idx_visitor_country'
+				)
 			);
-			// phpcs:enable WordPress.DB.DirectDatabaseQuery.SchemaChange
+
+			if ( ! $visitor_country_idx ) {
+				$debug_manager->log( 'Adding visitor country composite index', 'info', 'database' );
+				// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange
+				// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$wpdb->query(
+					"ALTER TABLE " . $visitors_table . "
+					ADD KEY idx_visitor_country (id, country, country_name)"
+				);
+				// phpcs:enable WordPress.DB.DirectDatabaseQuery.SchemaChange
+			}
 		}
 
 		// Add additional performance indexes for large dataset optimization (1M+ rows)
@@ -685,6 +701,12 @@ class Opti_Behavior_Heatmap_Database {
 		foreach ( $indexes_to_add as $index_def ) {
 			list( $table_suffix, $index_name, $columns ) = $index_def;
 			$table = $wpdb->prefix . $table_suffix;
+
+			// Guard: skip if the table does not exist (e.g. called before table creation)
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Safety check before ALTER TABLE
+			if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+				continue;
+			}
 
 			// Check if index already exists
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time migration check
@@ -1725,6 +1747,52 @@ class Opti_Behavior_Heatmap_Database {
 	}
 
 	/**
+	 * Set sensible default auto-cleanup settings on first install.
+	 *
+	 * Only runs when the option does not yet exist (fresh install).
+	 * Existing users who update the plugin are never affected.
+	 *
+	 * Defaults:
+	 *  - Enabled, weekly frequency.
+	 *  - Remove sessions older than 90 days.
+	 *  - Remove bot/spam sessions (include_bots).
+	 *  - Remove bounce sessions (< 2s) older than 30 days.
+	 *  - Delete orphaned visitors without sessions.
+	 *
+	 * @since 1.2.5
+	 */
+	private function maybe_set_default_auto_cleanup() {
+		// Do not overwrite if the user already has settings.
+		if ( false !== get_option( 'opti_behavior_auto_cleanup_settings' ) ) {
+			return;
+		}
+
+		$defaults = array(
+			'enabled'                  => true,
+			'frequency'                => 'weekly',
+			'delete_orphaned_visitors' => true,
+			'conditions'               => array(
+				'older_than_days'      => 90,   // Remove sessions older than 90 days.
+				'include_bots'         => true,  // Remove bot/spam sessions.
+				'max_duration'         => 2,     // Remove sessions shorter than 2 seconds …
+				'max_duration_age_days' => 30,   // … only if older than 30 days.
+			),
+			'last_run'                 => null,
+		);
+
+		update_option( 'opti_behavior_auto_cleanup_settings', $defaults );
+
+		// Schedule the cron event for weekly cleanup.
+		$hook = 'opti_behavior_scheduled_smart_cleanup';
+		if ( ! wp_next_scheduled( $hook ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'weekly', $hook );
+		}
+
+		$debug_manager = $this->core->get_debug_manager();
+		$debug_manager->log( 'Default auto-cleanup settings applied (weekly, 90-day retention, bot + bounce cleanup)', 'info', 'database' );
+	}
+
+	/**
 	 * Add custom cron intervals.
 	 *
 	 * @param array $schedules Existing schedules.
@@ -2138,8 +2206,4 @@ class Opti_Behavior_Heatmap_Database {
 	 * @param array $old_options Old options.
 	 * @return array
 	 */
-	public function validate_options( $new_options, $old_options = null ) {
-		// Add validation logic here
-		return $new_options;
-	}
 }

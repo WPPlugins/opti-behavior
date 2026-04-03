@@ -1222,9 +1222,6 @@
 
 			// Create iframe for page background (if page URL available)
 			if (pageUrl) {
-				// Helper: create and configure the iframe, then load content.
-				// @param {string|null} proxyHtml - If provided, use srcdoc; else use direct src.
-				const createAndLoadIframe = function(proxyHtml) {
 				const iframe = document.createElement('iframe');
 
 				// Set onload handler BEFORE setting src to ensure we catch the load event
@@ -1401,7 +1398,6 @@
 										try {
 											var postSliderH = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
 											if (postSliderH > actualHeight + 50) {
-												console.log('[SLIDER-FIX] Post-slider re-measure: ' + postSliderH + ' vs ' + actualHeight);
 												actualHeight = postSliderH;
 												self.idealHeight = actualHeight;
 												var newScaledH = actualHeight * scale;
@@ -1450,7 +1446,6 @@
 												var rFinalH = Math.max(rBodyH, rFullH);
 												if (rFinalH > lastMeasuredH + 50) {
 													self.debug('debug', 'Re-measurement at ' + delay + 'ms: ' + rFinalH + ' vs ' + lastMeasuredH);
-													console.log('[REMEASURE] ' + delay + 'ms: ' + rFinalH + ' (content: ' + rBodyH + ', withSliders: ' + rFullH + ') vs ' + lastMeasuredH);
 													lastMeasuredH = rFinalH;
 													var nScale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
 													self.idealHeight = rFinalH;
@@ -1498,7 +1493,7 @@
 					waitForPageReady();
 				};
 
-				// Now set src/srcdoc and style AFTER onload handler is attached
+				// Set iframe styles and load directly via src
 				iframe.style.width = referenceWidth + 'px';
 				iframe.style.height = Math.max(window.innerHeight || 800, 800) + 'px';
 				iframe.style.border = 'none';
@@ -1511,43 +1506,14 @@
 				iframe.scrolling = 'no';
 				iframe.setAttribute('scrolling', 'no');
 
-				if (proxyHtml) {
-					self.debug('debug', 'Loading iframe via proxy srcdoc (' + proxyHtml.length + ' bytes)');
-					iframe.srcdoc = proxyHtml;
-				} else {
-					self.debug('debug', 'Loading iframe via direct src: ' + pageUrl);
-					iframe.src = pageUrl;
-				}
+				// Load the page directly via iframe.src for pixel-perfect rendering.
+				// The opti_heatmap_preview=1 parameter (already added to pageUrl)
+				// triggers PHP to remove X-Frame-Options headers and skip tracking
+				// scripts, so the page loads cleanly inside the iframe.
+				self.debug('debug', 'Loading iframe via direct src: ' + pageUrl);
+				iframe.src = pageUrl;
 
 				innerWrapper.appendChild(iframe);
-				}; // end createAndLoadIframe
-
-				// Try server-side proxy first (bypasses CDN X-Frame-Options: DENY).
-				// Falls back to direct src if proxy fails.
-				self.debug('debug', 'Fetching page via proxy...');
-				jQuery.ajax({
-					url: self.config.ajax_url,
-					type: 'POST',
-					data: {
-						action: 'opti_behavior_proxy_page',
-						nonce: self.config.nonce,
-						url: pageUrl
-					},
-					timeout: 35000,
-					success: function(response) {
-						if (response && response.success && response.data && response.data.html) {
-							self.debug('debug', 'Proxy fetch succeeded');
-							createAndLoadIframe(response.data.html);
-						} else {
-							self.debug('warn', 'Proxy response invalid, falling back to direct src');
-							createAndLoadIframe(null);
-						}
-					},
-					error: function(xhr, status, error) {
-						self.debug('warn', 'Proxy fetch failed (' + status + ': ' + error + '), falling back to direct src');
-						createAndLoadIframe(null);
-					}
-				});
 			}
 
 			// If there's no iframe, create overlay and render immediately
@@ -1804,7 +1770,6 @@
 
 					// MOVE HEATMAP: Draw actual trajectory lines using Canvas
 
-					console.log('Rendering move heatmap with', this.allTrajectories.length, 'trajectories');
 
 					this.renderMoveTrajectories(this.allTrajectories, heatmapOverlay, overlayWidth, overlayHeight, scaleFactor);
 
@@ -1815,7 +1780,6 @@
 					// Fallback: Show mouse movement as heatmap points if no trajectories
 					// NO Y scaling - coordinates are absolute page positions
 
-					console.log('Rendering move heatmap fallback with', data.coordinates.length, 'coordinates');
 
 					const scaledCoordinates = data.coordinates.map(coord => {
 						return {

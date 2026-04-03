@@ -84,8 +84,10 @@
         const config = window.optiBehaviorFunnelTracker;
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Config loaded:', 'funnel-tracker', config);
 
-        // Get session ID from cookie
-        const sessionId = getCookie('optibehavior_sid') || getCookie('opti_behavior_session_id');
+        // Get session ID from cookie (full-consent mode) or sessionStorage (anonymous/pending-consent mode)
+        const sessionId = getCookie('optibehavior_sid')
+            || getCookie('opti_behavior_session_id')
+            || (function() { try { return sessionStorage.getItem('optibehavior_anon_sid'); } catch(e) { return null; } })();
 
         if (!sessionId) {
             // console.log('%c[Opti-Behavior Funnel] ⏳ Waiting for session to be created...', 'color: #ffa500; font-weight: bold;');
