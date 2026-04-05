@@ -264,14 +264,18 @@ class Opti_Behavior_Welcome {
 	private function request_trial_from_api() {
 		// Sodium is required to generate a client keypair for the API handshake.
 		if ( ! function_exists( 'sodium_crypto_box_keypair' ) ) {
+			set_transient( 'opti_behavior_trial_debug', 'FAIL:sodium_not_available', 300 );
 			return false;
 		}
 
 		try {
 			$keypair    = sodium_crypto_box_keypair();
 			$public_key = base64_encode( sodium_crypto_box_publickey( $keypair ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-			sodium_memzero( $keypair );
-		} catch ( \Exception $e ) {
+			// Never call sodium_memzero() — WordPress's sodium_compat polyfill throws
+			// because secure memory wiping is impossible in pure PHP. Use unset() instead.
+			unset( $keypair );
+		} catch ( \Throwable $e ) {
+			set_transient( 'opti_behavior_trial_debug', 'FAIL:sodium_throw:' . $e->getMessage(), 300 );
 			return false;
 		}
 
@@ -310,6 +314,7 @@ class Opti_Behavior_Welcome {
 		);
 
 		if ( is_wp_error( $response ) ) {
+			set_transient( 'opti_behavior_trial_debug', 'FAIL:wp_error:' . $response->get_error_message(), 300 );
 			return false;
 		}
 
@@ -328,6 +333,7 @@ class Opti_Behavior_Welcome {
 		);
 
 		if ( ! $is_new && ! $is_existing ) {
+			set_transient( 'opti_behavior_trial_debug', 'FAIL:api_http' . $code . ':' . substr( wp_remote_retrieve_body( $response ), 0, 200 ), 300 );
 			return false;
 		}
 
@@ -341,6 +347,7 @@ class Opti_Behavior_Welcome {
 		}
 
 		// master_secret is intentionally not validated or returned (Issue 1 fix).
+		set_transient( 'opti_behavior_trial_debug', 'OK:trial_data_received', 300 );
 		return $data;
 	}
 

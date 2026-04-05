@@ -4350,6 +4350,10 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$page_title = $row->page_title;
 			$current_page = (string) $row->current_page;
 			$visitor_ip = (string) ($row->ip ?? '');
+			// Normalize empty/null IP to 'Anonymous' -- semantically equivalent: no IP was stored (GDPR-safe)
+			if ( '' === $visitor_ip ) {
+				$visitor_ip = 'Anonymous';
+			}
 
 			// Skip visitors without both a valid URL and IP address
 			if ( empty( $current_page ) && empty( $visitor_ip ) ) {

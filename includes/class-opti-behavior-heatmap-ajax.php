@@ -1991,24 +1991,18 @@ class Opti_Behavior_Heatmap_Ajax {
 			wp_send_json_error( array( 'message' => 'Empty page response' ) );
 		}
 
-		// Strip opti-behavior tracking scripts from the proxy HTML.
-		// These scripts run inside the srcdoc iframe where fetch() fails (null origin)
-		// causing an infinite reload loop that makes the heatmap blink continuously.
-		$html = preg_replace( '/<script[^>]*opti-behavi[^>]*><\/script>/i', '', $html );
-		$html = preg_replace( '/<script[^>]*opti-behavi[^>]*>.*?<\/script>/is', '', $html );
-		$html = preg_replace( '/<link[^>]*opti-behavi[^>]*>/i', '', $html );
+		// Strip ALL script tags from the proxy HTML.
+		// The proxy injects HTML via iframe.srcdoc which has a null origin.
+		// Scripts fail to execute properly in this context (jQuery not defined,
+		// Elementor errors, etc.), causing visual rendering differences.
+		// For a heatmap background we only need the CSS visual layout,
+		// not interactive JavaScript.
+		$html = preg_replace( '/<script[^>]*>.*?<\/script>/is', '', $html );
+		$html = preg_replace( '/<script[^>]*\/>/i', '', $html );
+		// Also strip noscript tags to avoid duplicate or misplaced elements.
+		$html = preg_replace( '/<noscript[^>]*>.*?<\/noscript>/is', '', $html );
 
-		// Also strip rrweb and session-recorder scripts (pro plugin tracking).
-		$html = preg_replace( '/<script[^>]*rrweb[^>]*><\/script>/i', '', $html );
-		$html = preg_replace( '/<script[^>]*session-recorder[^>]*><\/script>/i', '', $html );
-		$html = preg_replace( '/<script[^>]*errors-tracker[^>]*><\/script>/i', '', $html );
-		$html = preg_replace( '/<link[^>]*rrweb[^>]*>/i', '', $html );
-		$html = preg_replace( '/<link[^>]*session-recorder[^>]*>/i', '', $html );
-
-		// Strip any inline scripts that reference opti-behavior or OptiBehavior.
-		$html = preg_replace( '/<script\b[^>]*>(?=.*(?:optiBehavior|opti_behavior|OptiBehavior)).*?<\/script>/is', '', $html );
-
-		// Inject a <base> tag so relative URLs (CSS, images, JS) resolve correctly.
+		// Inject a <base> tag so relative URLs (CSS, images) resolve correctly.
 		// Also inject CSS to hide admin bar and disable pointer events/scrolling.
 		$base_url    = trailingslashit( home_url() );
 		$inject_head = '<base href="' . esc_url( $base_url ) . '">' . "\n"

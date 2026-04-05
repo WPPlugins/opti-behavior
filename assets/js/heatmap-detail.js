@@ -1219,6 +1219,7 @@
 
 			const self = this;
 			this.heatmapAlreadyRendered = false;
+			this._proxyAttempted = false; // Reset proxy fallback flag for each new render
 
 			// Create iframe for page background (if page URL available)
 			if (pageUrl) {
@@ -1245,6 +1246,18 @@
 							if (iframeDoc.readyState !== 'complete') {
 								self.debug('debug', 'Iframe readyState: ' + iframeDoc.readyState + ' - waiting for complete...');
 								setTimeout(waitForPageReady, 100);
+								return;
+							}
+
+							// Detect blank/blocked iframe caused by X-Frame-Options or CSP frame-ancestors
+							// headers set at the server/CDN level (PHP header_remove() cannot strip these).
+							// When blocked, the browser silently loads about:blank — body is empty.
+							if (!self._proxyAttempted &&
+								iframeDoc.body.children.length === 0 &&
+								iframeDoc.title === '' &&
+								iframeDoc.body.innerHTML.trim() === '') {
+								self.debug('warn', 'Iframe appears blank — X-Frame-Options/CSP blocked direct load. Falling back to server-side proxy...');
+								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight);
 								return;
 							}
 
@@ -1479,6 +1492,14 @@
 							}, 800);
 						} catch (e) {
 							self.debug('error', 'Error accessing iframe content:', e);
+							// SecurityError or cross-origin error — likely X-Frame-Options: DENY
+							// or CSP frame-ancestors blocking the iframe load.
+							// Try proxy fallback before rendering without page background.
+							if (!self._proxyAttempted && pageUrl) {
+								self.debug('warn', 'Iframe access blocked (SecurityError) — falling back to server-side proxy...');
+								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight);
+								return;
+							}
 							self.idealWidth = containerWidth;
 							self.idealHeight = referenceHeight;
 							self.canvasScaleFactor = 1;
@@ -1578,6 +1599,162 @@
 
 			// Render heatmap
 			this.createOverlayAndRenderHeatmap(data, viewport);
+		}
+
+		/**
+		 * Load the iframe background via server-side proxy (srcdoc fallback).
+		 *
+		 * Called automatically when the direct iframe.src load is blocked by
+		 * X-Frame-Options or CSP frame-ancestors headers added at the server/CDN
+		 * level (which PHP's header_remove() cannot strip). Using iframe.srcdoc
+		 * bypasses these restrictions because the browser treats the content as
+		 * same-origin inline HTML — no HTTP response headers apply.
+		 *
+		 * After setting srcdoc the existing iframe.onload fires again and handles
+		 * all measurement and rendering — no additional code is required here.
+		 *
+		 * @param {HTMLIFrameElement} iframe
+		 * @param {string}            pageUrl           URL originally loaded (includes opti_heatmap_preview=1)
+		 * @param {Object}            data              Heatmap data object
+		 * @param {Object}            viewport          Viewport dimensions
+		 * @param {HTMLElement}       container         Heatmap container element
+		 * @param {HTMLElement}       innerWrapper      Inner wrapper element
+		 * @param {number}            containerWidth    Available width in px
+		 * @param {number}            referenceWidth    Reference/capture width in px
+		 * @param {number}            referenceHeight   Reference/capture height in px
+		 */
+		_loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight) {
+			const self = this;
+			self._proxyAttempted = true; // Prevent recursive proxy attempts
+			self.debug('info', 'Loading iframe via server-side proxy (blob URL) — URL: ' + pageUrl);
+
+			$.ajax({
+				url:     self.config.ajax_url,
+				type:    'POST',
+				timeout: 30000,
+				data: {
+					action: 'opti_behavior_proxy_page',
+					nonce:  self.config.nonce,
+					url:    pageUrl
+				},
+				success: function(response) {
+					if (response.success && response.data && response.data.html) {
+						self.debug('info', 'Proxy returned HTML (' + response.data.html.length + ' bytes). Injecting via blob URL...');
+						// Use blob URL instead of srcdoc. srcdoc creates a null-origin document
+						// where jQuery, Elementor, and theme scripts fail with "jQuery is not defined".
+						// Blob URLs inherit the parent page's origin, so all scripts execute normally
+						// AND X-Frame-Options does not apply (blob: scheme, no HTTP response headers).
+						var blob = new Blob([response.data.html], { type: 'text/html' });
+						var blobUrl = URL.createObjectURL(blob);
+						// Set onload to handle measurement after blob page loads
+						iframe.onload = function() {
+							// Revoke blob URL to free memory (page is already loaded)
+							URL.revokeObjectURL(blobUrl);
+							// Re-run the page ready check (inline, since free plugin uses closures)
+							if (self.heatmapAlreadyRendered) {
+								self.debug('debug', 'Heatmap already rendered, skipping proxy onload');
+								return;
+							}
+							self.debug('debug', 'Proxy blob iframe onload fired!');
+							var waitForPageReady = function() {
+								try {
+									var iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+									if (!iframeDoc || !iframeDoc.body) {
+										setTimeout(waitForPageReady, 100);
+										return;
+									}
+									if (iframeDoc.readyState !== 'complete') {
+										setTimeout(waitForPageReady, 100);
+										return;
+									}
+									// Proceed with normal measurement — delegate to the same
+									// measurement logic by re-triggering the existing onload path.
+									// Since _proxyAttempted is true, blank detection is skipped.
+									self.debug('debug', 'Proxy blob page ready, measuring...');
+									var doc = iframeDoc;
+									setTimeout(function() {
+										try {
+											var origIframeH = iframe.style.height;
+											iframe.style.visibility = 'hidden';
+											iframe.style.height = '100px';
+											var measureStyle = doc.createElement('style');
+											measureStyle.textContent = 'html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; }';
+											doc.head.appendChild(measureStyle);
+											var bodyWidth = Math.max(doc.body.scrollWidth, doc.body.offsetWidth);
+											var bodyHeight = Math.max(doc.body.scrollHeight, doc.body.offsetHeight);
+											var docWidth = Math.max(doc.documentElement.scrollWidth, doc.documentElement.offsetWidth);
+											var docHeight = Math.max(doc.documentElement.scrollHeight, doc.documentElement.offsetHeight);
+											doc.head.removeChild(measureStyle);
+											iframe.style.height = origIframeH;
+											iframe.style.visibility = 'visible';
+											var actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
+											var measuredHeight = bodyHeight > 100 ? bodyHeight : Math.max(bodyHeight, docHeight);
+											var actualHeight = measuredHeight > 100 ? measuredHeight : referenceHeight;
+											var scale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
+											var scaledHeight = actualHeight * scale;
+											self.idealWidth = actualWidth;
+											self.idealHeight = actualHeight;
+											self.canvasScaleFactor = scale;
+											self.contentOffsetX = 0;
+											try {
+												var bodyStyle = iframe.contentWindow.getComputedStyle(doc.body);
+												var marginLeft = parseInt(bodyStyle.marginLeft) || 0;
+												var paddingLeft = parseInt(bodyStyle.paddingLeft) || 0;
+												self.contentOffsetX = marginLeft + paddingLeft;
+											} catch(oE) {}
+											iframe.style.width = actualWidth + 'px';
+											iframe.style.height = actualHeight + 'px';
+											if (scale < 1) {
+												iframe.style.transformOrigin = 'top left';
+												iframe.style.transform = 'scale(' + scale + ')';
+												container.style.width = containerWidth + 'px';
+												container.style.height = scaledHeight + 'px';
+											} else {
+												iframe.style.transform = 'none';
+												container.style.width = actualWidth + 'px';
+												container.style.height = actualHeight + 'px';
+											}
+											if (doc && doc.body) {
+												doc.documentElement.style.overflow = 'hidden';
+											}
+											self.createOverlayAndRenderHeatmap(data, viewport);
+										} catch(mErr) {
+											self.debug('error', 'Proxy measurement error:', mErr);
+											self.idealWidth = containerWidth;
+											self.idealHeight = referenceHeight;
+											self.canvasScaleFactor = 1;
+											self.createOverlayAndRenderHeatmap(data, viewport);
+										}
+									}, 800);
+								} catch(e) {
+									self.debug('error', 'Proxy iframe access error:', e);
+									self.idealWidth = containerWidth;
+									self.idealHeight = referenceHeight;
+									self.canvasScaleFactor = 1;
+									self.createOverlayAndRenderHeatmap(data, viewport);
+								}
+							};
+							waitForPageReady();
+						};
+						iframe.src = blobUrl;
+					} else {
+						self.debug('error', 'Proxy returned no usable HTML. Rendering heatmap without page background.', response);
+						// Last resort: render heatmap dots without a page background.
+						self.idealWidth  = referenceWidth;
+						self.idealHeight = referenceHeight;
+						self.canvasScaleFactor = 1;
+						self.createOverlayAndRenderHeatmap(data, viewport);
+					}
+				},
+				error: function(xhr, status, err) {
+					self.debug('error', 'Proxy AJAX request failed (status: ' + status + '). Rendering without page background.', err);
+					// Last resort: render heatmap dots without a page background.
+					self.idealWidth  = referenceWidth;
+					self.idealHeight = referenceHeight;
+					self.canvasScaleFactor = 1;
+					self.createOverlayAndRenderHeatmap(data, viewport);
+				}
+			});
 		}
 
 		/**

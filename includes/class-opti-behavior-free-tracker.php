@@ -174,9 +174,20 @@ class Opti_Behavior_Free_Tracker {
 
 		$api_url = $this->get_api_url();
 
-		// Detect plugin type: if Pro is active, report as 'pro'
+		// Detect plugin type: if Pro is active, report as 'pro'.
+		// Defensive guard: if Pro was active within the last 24 hours but is temporarily
+		// unavailable (e.g. cron context, memory limit), keep reporting 'pro' to prevent
+		// a transient free heartbeat from downgrading the API installation record and
+		// blocking recording encryption.
 		$is_pro_active = defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
-		$plugin_type   = $is_pro_active ? 'pro' : 'free';
+		if ( $is_pro_active ) {
+			$plugin_type = 'pro';
+		} else {
+			$pro_last_active = (int) get_option( 'opti_behavior_pro_last_active', 0 );
+			$plugin_type     = ( $pro_last_active > 0 && ( time() - $pro_last_active ) < DAY_IN_SECONDS )
+				? 'pro'
+				: 'free';
+		}
 
 		// Free version is always available (this IS the free plugin)
 		$free_version = defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '1.0.0';

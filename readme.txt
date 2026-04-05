@@ -6,7 +6,7 @@ Tags: heatmap, click tracking, session recording, visitor tracking, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.4.1
+Stable tag: 1.2.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -246,6 +246,15 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+= 1.2.5 - 2026-04-5 =
+* Fix: Session recording playback shows white empty page on live server — set inlineStylesheet:false to prevent oversized FullSnapshot payloads (3–7 MB) that Hostinger nginx rejects
+* Fix: Added oversized-payload guard in session-recorder.js — warns when non-beacon payload exceeds 1 MB
+* Fix: PHP empty-events guard — rejects AJAX saves with no events when no DB row exists yet
+* Enhancement: Comprehensive debug logging in JS (FullSnapshot detection, save batch type distribution, server response) and PHP (error_log for event types, FullSnapshot presence, file save confirmation)
+* Fix: Removed console plugin from rrweb config to eliminate type-6 events and extra payload bulk
+* Fix: Heatmap data protection improvements and welcome page refinements
+* Enhancement: Minor code quality improvements across core files
+
 = 1.2.4.1 - 2026-04-03 =
 * Fix: Resolve PHP 8.2 null deprecations + wpdb prepare mismatch	
 

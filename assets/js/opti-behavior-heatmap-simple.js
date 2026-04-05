@@ -953,28 +953,39 @@
         let visitorId = null;
 
         if (isAnonymous) {
-            // Anonymous mode: use sessionStorage to persist IDs within the same browser tab.
-            // sessionStorage is NOT a cookie (GDPR-safe, no consent needed).
-            // sessionStorage is cleared when the tab closes (no long-term tracking).
-            // sessionStorage persists across page navigations within the same tab (fixes visitor dedup).
+            // Anonymous mode: use SESSION COOKIES to share IDs across all open tabs.
+            // Session cookies (no max-age/expires) are auto-deleted when browser closes.
+            // No long-term tracking, no consent needed (strictly necessary like PHPSESSID).
+            // Cookies are shared across tabs: 1 visitor + 1 session = multiple page views.
             const wpUserId = (trackingConfig && trackingConfig.wp_user_id) ? trackingConfig.wp_user_id : '';
             if (wpUserId) {
                 visitorId = wpUserId;
             } else {
-                // Try to retrieve existing anonymous visitor ID from sessionStorage
-                try { visitorId = sessionStorage.getItem('optibehavior_anon_vid'); } catch(e) {}
+                // Check cookie first (shared across tabs), then sessionStorage (backward compat)
+                visitorId = this.getCookie('optibehavior_anon_vid');
+                if (!visitorId) { try { visitorId = sessionStorage.getItem('optibehavior_anon_vid'); } catch(e) {} }
                 if (!visitorId) {
                     visitorId = 'anon_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-                    try { sessionStorage.setItem('optibehavior_anon_vid', visitorId); } catch(e) {}
                 }
+                // Store in session cookie (cross-tab) + sessionStorage (backward compat)
+                document.cookie = 'optibehavior_anon_vid=' + visitorId + '; path=/; SameSite=Lax';
+                try { sessionStorage.setItem('optibehavior_anon_vid', visitorId); } catch(e) {}
             }
-            // Try to retrieve existing anonymous session ID from sessionStorage
-            try { sessionId = sessionStorage.getItem('optibehavior_anon_sid'); } catch(e) {}
+            // Check cookie first (shared across tabs), then sessionStorage (backward compat)
+            sessionId = this.getCookie('optibehavior_anon_sid');
+            if (!sessionId) { try { sessionId = sessionStorage.getItem('optibehavior_anon_sid'); } catch(e) {} }
             if (!sessionId) {
                 sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substring(7);
-                try { sessionStorage.setItem('optibehavior_anon_sid', sessionId); } catch(e) {}
             }
-            if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Anonymous mode — sessionStorage IDs (tab-scoped, GDPR-safe)', 'heatmap-simple', { sessionId: sessionId, visitorId: visitorId });
+            // Store in session cookie (cross-tab) + sessionStorage (backward compat)
+            document.cookie = 'optibehavior_anon_sid=' + sessionId + '; path=/; SameSite=Lax';
+            try { sessionStorage.setItem('optibehavior_anon_sid', sessionId); } catch(e) {}
+            // Also update last-activity timestamp in localStorage so the Pro recorder
+            // (which uses in-memory SafeStorage in anonymous mode) can read it from a
+            // NEW tab and avoid treating the shared session as timed-out.
+            try { localStorage.setItem('optibehavior_last_activity', Date.now().toString()); } catch(e) {}
+            try { localStorage.setItem('optibehavior_session_start', Date.now().toString()); } catch(e) {}
+            if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Anonymous mode — session cookies (cross-tab, GDPR-safe)', 'heatmap-simple', { sessionId: sessionId, visitorId: visitorId });
         } else {
             // Full tracking mode: existing cookie/localStorage behavior (unchanged).
 
@@ -1181,6 +1192,34 @@
         }).then(function(responseData) {
             if ( !responseData ) { return; }
             if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Session start response data:', 'heatmap-simple', responseData);
+            // Fix A: Use server-authoritative visitor_id to eliminate multi-tab race condition.
+            // The PHP backend computes a deterministic hash (IP + UA + daily salt) that is
+            // identical for every tab of the same browser — no race possible server-side.
+            // We overwrite the tentative JS-generated ID with the canonical server value so
+            // that all subsequent heartbeats, click events, and outbound-link beacons carry
+            // the correct, deduplicated visitor_id.
+            if ( responseData.success && responseData.data && responseData.data.visitor_id ) {
+                var serverVisitorId = responseData.data.visitor_id;
+                if ( serverVisitorId !== self.visitorId ) {
+                    if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Updating visitorId with server-authoritative value:', 'heatmap-simple', serverVisitorId);
+                    self.visitorId = serverVisitorId;
+                }
+                // Persist the authoritative ID back to the matching storage layer so that
+                // the next page load (and the Pro recorder) read the correct value without
+                // needing another server round-trip.
+                if ( isAnonymous ) {
+                    // Anonymous mode: session cookie (cross-tab) + sessionStorage (backward compat)
+                    document.cookie = 'optibehavior_anon_vid=' + serverVisitorId + '; path=/; SameSite=Lax';
+                    try { sessionStorage.setItem('optibehavior_anon_vid', serverVisitorId); } catch(e) {}
+                } else {
+                    // Full mode: localStorage preferred; cookie fallback (private browsing)
+                    try {
+                        localStorage.setItem('optibehavior_vid', serverVisitorId);
+                    } catch(e) {
+                        document.cookie = 'optibehavior_vid=' + serverVisitorId + '; path=/; max-age=31536000; SameSite=Lax';
+                    }
+                }
+            }
         }).catch(function(error) {
             if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('Session start error:', 'heatmap-simple', error);
         });

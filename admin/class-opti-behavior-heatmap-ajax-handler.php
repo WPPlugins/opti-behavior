@@ -220,13 +220,40 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$session_id = $session_id_from_js ? $session_id_from_js : $this->get_or_create_session_id();
 		$visitor_id = $visitor_id_from_js ? $visitor_id_from_js : $this->get_or_create_visitor_id();
 
-		// In anonymous mode, override the JS-provided visitor_id with a stable server-side
-		// daily hash (IP + UA + daily salt). This ensures the same anonymous visitor is always
-		// identified consistently even if sessionStorage fails or across multiple tabs.
-		// The IP is used only in-memory for hash computation and is NEVER stored in the DB.
-		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+		// Override the JS-provided visitor_id with a stable server-side daily hash whenever
+		// the visitor is "effectively anonymous": either the plugin is set to anonymous mode,
+		// OR it is set to full mode but the visitor has not yet granted consent (so the JS
+		// front-end is running in anonymous mode and generates random anon_ IDs).
+		// Using the same server hash for all tabs of the same browser eliminates the
+		// multi-tab race condition that inflates unique-visitor counts.
+		$is_effectively_anon = ! is_user_logged_in() && (
+			'anonymous' === $this->get_privacy_mode()
+			|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() )
+		);
+		if ( $is_effectively_anon ) {
 			$session_handler = $this->core->get_session();
-			$visitor_id      = $session_handler->get_visitor_id();
+			// get_anonymous_hash() always returns the daily IP+UA hash regardless of mode.
+			$visitor_id = method_exists( $session_handler, 'get_anonymous_hash' )
+				? $session_handler->get_anonymous_hash()
+				: $session_handler->get_visitor_id();
+		}
+
+		// Multi-tab session deduplication: use the earliest active session for this
+		// visitor (within 30 min) as the canonical one, so heatmap events from a
+		// second tab are recorded under the same session.
+		if ( ! empty( $visitor_id ) && ! empty( $session_id ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$canonical_sid = $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_sessions
+				 WHERE visitor_id = %s
+				 AND start_time >= DATE_SUB( NOW(), INTERVAL 30 MINUTE )
+				 ORDER BY start_time ASC, id ASC
+				 LIMIT 1",
+				$visitor_id
+			) );
+			if ( ! empty( $canonical_sid ) && $canonical_sid !== $session_id ) {
+				$session_id = $canonical_sid;
+			}
 		}
 
 		$this->ensure_session_exists( $session_id, $visitor_id, $url, $title, $screen_width, $screen_height, $referrer, $utm_source, $utm_medium, $utm_campaign, $utm_term, $utm_content );
@@ -901,11 +928,14 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$session = $this->core->get_session();
 
 		$session_data = $data['session_start'];
-		$session->track_session_start( $session_data );
+		// Returns true when a new session row was inserted, false when an existing one was updated.
+		$is_new_session = $session->track_session_start( $session_data );
 
-		// Also track visitor if provided
+		// Also track visitor if provided.
+		// Only pass $is_new_session = true on the first page load so that visit_count
+		// is not incremented on every subsequent page view within the same session.
 		if ( isset( $data['visitor'] ) ) {
-			$session->track_visitor( $data['visitor'] );
+			$session->track_visitor( $data['visitor'], $is_new_session );
 		}
 	}
 
@@ -1732,11 +1762,42 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return;
 		}
 
-		// In anonymous mode, override the JS-provided visitor_id with a stable server-side
-		// daily hash to ensure consistent visitor identification across page navigations.
-		if ( 'anonymous' === $this->get_privacy_mode() && ! is_user_logged_in() ) {
+		// Override the JS-provided visitor_id with a stable server-side daily hash whenever
+		// the visitor is "effectively anonymous": either anonymous mode, OR full mode without
+		// consent (JS runs in anonymous mode and generates a random anon_ ID each tab).
+		// The server hash (IP + UA + daily salt) is identical for all tabs of the same
+		// browser — eliminating the multi-tab race condition that inflates visitor counts.
+		$is_effectively_anon = ! is_user_logged_in() && (
+			'anonymous' === $this->get_privacy_mode()
+			|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() )
+		);
+		if ( $is_effectively_anon ) {
 			$session_handler = $this->core->get_session();
-			$visitor_id      = $session_handler->get_visitor_id();
+			$visitor_id      = method_exists( $session_handler, 'get_anonymous_hash' )
+				? $session_handler->get_anonymous_hash()
+				: $session_handler->get_visitor_id();
+		}
+
+		// -----------------------------------------------------------------------
+		// Multi-tab session deduplication: when two tabs open simultaneously and
+		// each generates a different session_id, select the earliest active session
+		// for this visitor (within 30 min) as the canonical one.  The "losing" tab
+		// is redirected to the canonical session so all tracking data (sessions,
+		// recordings, heatmap events) are consolidated under one session.
+		// -----------------------------------------------------------------------
+		if ( ! empty( $visitor_id ) && ! empty( $session_id ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$canonical_sid = $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM {$wpdb->prefix}optibehavior_sessions
+				 WHERE visitor_id = %s
+				 AND start_time >= DATE_SUB( NOW(), INTERVAL 30 MINUTE )
+				 ORDER BY start_time ASC, id ASC
+				 LIMIT 1",
+				$visitor_id
+			) );
+			if ( ! empty( $canonical_sid ) && $canonical_sid !== $session_id ) {
+				$session_id = $canonical_sid;
+			}
 		}
 
 		// Extract location data from client
@@ -1943,7 +2004,13 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		}
 
 		$debug_manager->log( 'Session start processed successfully', 'debug', 'ajax' );
-		wp_send_json_success( __( 'Session started', 'opti-behavior' ) );
+		wp_send_json_success(
+			array(
+				'message'    => __( 'Session started', 'opti-behavior' ),
+				'visitor_id' => $visitor_id,
+				'session_id' => $session_id,
+			)
+		);
 	}
 
 	/**

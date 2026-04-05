@@ -144,6 +144,24 @@ class Opti_Behavior_Heatmap_Session {
 	}
 
 	/**
+	 * Return the anonymous daily hash for the current request.
+	 *
+	 * Public wrapper around get_anonymous_daily_hash() so that AJAX handlers
+	 * in both the free and Pro plugins can force a server-authoritative hash
+	 * when the visitor is "effectively anonymous" (anonymous mode, or full
+	 * mode with no consent yet granted). Unlike get_visitor_id(), this method
+	 * always returns the hash regardless of the configured privacy mode, which
+	 * is required when the JS is running in anonymous mode but the PHP option
+	 * is set to full.
+	 *
+	 * @since 1.0.6
+	 * @return string Visitor ID in the form 'anon_<sha256-hex>'.
+	 */
+	public function get_anonymous_hash() {
+		return $this->get_anonymous_daily_hash();
+	}
+
+	/**
 	 * Build an anonymous daily rotating visitor hash.
 	 *
 	 * The IP address is used only in memory to compute the hash and is never
@@ -166,22 +184,45 @@ class Opti_Behavior_Heatmap_Session {
 	/**
 	 * Get (or regenerate) the daily salt used for anonymous visitor hashing.
 	 *
-	 * The salt is stored in wp_options and rotated once per UTC day.
-	 * This ensures anonymous hashes cannot be correlated across calendar days.
+	 * The salt rotates once per UTC day so anonymous hashes cannot be correlated
+	 * across calendar days.
 	 *
-	 * @since 1.0.4
-	 * @return string 32-character random salt for today.
+	 * Implementation note — race-free salt generation:
+	 * The previous implementation used wp_generate_password() (random) and then
+	 * persisted the result.  If two AJAX requests arrived simultaneously before
+	 * any salt was stored (fresh install or midnight rotation), each request
+	 * generated a DIFFERENT random salt → identical visitors received different
+	 * hashes → inflated unique-visitor counts for a brief window each day.
+	 *
+	 * Fix: derive the salt deterministically from (date + AUTH_KEY) via SHA-256.
+	 * AUTH_KEY is defined once in wp-config.php, is site-specific and secret, and
+	 * never changes, so all simultaneous requests compute exactly the same salt
+	 * for the same calendar day without any shared-state coordination.
+	 *
+	 * @since 1.0.4 (race-free since 1.0.6)
+	 * @return string 32-character deterministic salt for today.
 	 */
 	private function get_daily_salt() {
+		$today = gmdate( 'Y-m-d' );
+
+		// Check cached value in options table first — avoids recomputing on every call.
 		$salt_option = get_option( 'opti_behavior_daily_salt', '' );
 		$salt_date   = get_option( 'opti_behavior_daily_salt_date', '' );
-		$today       = gmdate( 'Y-m-d' );
 
-		if ( $salt_date !== $today || empty( $salt_option ) ) {
-			$salt_option = wp_generate_password( 32, true, true );
-			update_option( 'opti_behavior_daily_salt', $salt_option, false );
-			update_option( 'opti_behavior_daily_salt_date', $today, false );
+		if ( $salt_date === $today && ! empty( $salt_option ) ) {
+			return $salt_option;
 		}
+
+		// Derive a deterministic, site-secret-seeded salt for today.
+		// Using AUTH_KEY (unique per site, defined in wp-config.php) as the HMAC
+		// key ensures the salt cannot be guessed from public information (IP, UA, date)
+		// while guaranteeing every PHP process on the same host computes the same value.
+		$site_secret = defined( 'AUTH_KEY' ) ? AUTH_KEY : wp_salt( 'auth' );
+		$salt_option = substr( hash( 'sha256', $today . $site_secret . 'opti_behavior_anon_salt_v2' ), 0, 32 );
+
+		// Persist so it can be quickly read by subsequent AJAX calls without recomputing.
+		update_option( 'opti_behavior_daily_salt', $salt_option, false );
+		update_option( 'opti_behavior_daily_salt_date', $today, false );
 
 		return $salt_option;
 	}
@@ -221,6 +262,7 @@ class Opti_Behavior_Heatmap_Session {
 	 * Track session start
 	 *
 	 * @param array $data Session data.
+	 * @return bool True when a new session row was inserted, false when an existing session was updated.
 	 */
 	public function track_session_start( $data ) {
 		global $wpdb;
@@ -244,6 +286,7 @@ class Opti_Behavior_Heatmap_Session {
 				array( '%s' ),
 				array( '%s' )
 			);
+			return false; // Session already existed — not a new session.
 		} else {
 			// Insert new session
 			$session_data = array(
@@ -264,15 +307,21 @@ class Opti_Behavior_Heatmap_Session {
 				$session_data,
 				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 			);
+			return true; // Brand-new session row was inserted.
 		}
 	}
 
 	/**
 	 * Track visitor information
 	 *
-	 * @param array $data Visitor data.
+	 * @param array $data           Visitor data.
+	 * @param bool  $is_new_session True when this call originates from a brand-new session (first
+	 *                              page load). False when the session already existed in the DB
+	 *                              before this request (e.g. subsequent page loads reusing the
+	 *                              same session_id). Counters are only incremented for new sessions
+	 *                              to prevent visit_count being inflated by multi-page navigation.
 	 */
-	public function track_visitor( $data ) {
+	public function track_visitor( $data, $is_new_session = true ) {
 		global $wpdb;
 
 		$existing = $wpdb->get_row( $wpdb->prepare(
@@ -281,16 +330,27 @@ class Opti_Behavior_Heatmap_Session {
 		) );
 
 		if ( $existing ) {
-			// Update existing visitor
+			// Always update the last-seen timestamp.
+			$update = array( 'last_visit' => current_time( 'mysql' ) );
+
+			// Only bump counters when this is genuinely a new session; avoids
+			// incrementing visit_count 5× for a visitor who browses 5 pages.
+			if ( $is_new_session ) {
+				$update['visit_count']   = $existing->visit_count + 1;
+				$update['total_sessions'] = $existing->total_sessions + 1;
+			}
+
+			$formats = array( '%s' );
+			if ( $is_new_session ) {
+				$formats[] = '%d';
+				$formats[] = '%d';
+			}
+
 			$wpdb->update(
 				"{$wpdb->prefix}optibehavior_visitors",
-				array(
-					'last_visit'      => current_time( 'mysql' ),
-					'visit_count'     => $existing->visit_count + 1,
-					'total_sessions'  => $existing->total_sessions + 1,
-				),
+				$update,
 				array( 'id' => $data['visitor_id'] ),
-				array( '%s', '%d', '%d' ),
+				$formats,
 				array( '%s' )
 			);
 		} else {

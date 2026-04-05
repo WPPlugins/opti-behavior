@@ -2456,7 +2456,7 @@ x = Math.min(x, maxX);
 			}
 		})();
 
-		// Safe auto-refresh for real-time visitors every 30 seconds with guards
+		// Safe auto-refresh for real-time visitors every 5 seconds with guards
 		(function(){
 			let optibehaviorRefreshing = false;
 			setInterval(function(){
@@ -2479,7 +2479,7 @@ x = Math.min(x, maxX);
 				})
 				.catch(() => {})
 				.finally(() => { optibehaviorRefreshing = false; });
-			}, 30000);
+			}, 5000);
 		})();
 
 		function refreshDashboard(period) {
@@ -3723,8 +3723,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		function updateRealtimeVisitors(visitors) {
 			function shortIP(ip){
 				ip = (ip||'').toString().trim();
-				if(!ip) return '<span class="visitor-ip-pill">-</span>';
-				if (ip === 'Anonymous') { return '<span class="visitor-ip-pill visitor-ip-anon"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;margin-right:3px;"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Anonymous</span>'; }
+				// Treat empty/null IP as Anonymous — NULL ip means the ip was not stored (GDPR-safe fallback)
+				if(!ip || ip === 'Anonymous') { return '<span class="visitor-ip-pill visitor-ip-anon"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;margin-right:3px;"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Anonymous</span>'; }
 				if (ip.indexOf(':') !== -1) { return '<span class="visitor-ip-pill">' + ip.slice(0,7) + '\u2026' + ip.slice(-7) + '</span>'; }
 				return '<span class="visitor-ip-pill">' + ip + '</span>';
 			}

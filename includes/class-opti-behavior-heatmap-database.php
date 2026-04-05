@@ -230,6 +230,9 @@ class Opti_Behavior_Heatmap_Database {
 
 		// Always run performance index migration (checks internally if needed)
 		$this->migrate_performance_indexes();
+
+		// Always run NULL ip → Anonymous migration (checks internally if needed)
+		$this->migrate_null_ip_to_anonymous();
 	}
 
 	/**
@@ -666,6 +669,51 @@ class Opti_Behavior_Heatmap_Database {
 
 		// Add additional performance indexes for large dataset optimization (1M+ rows)
 		$this->add_large_dataset_indexes();
+	}
+
+	/**
+	 * Migrate sessions that have ip = NULL or ip = '' to ip = 'Anonymous'.
+	 *
+	 * These rows were caused by a race condition in ajax_save_recording() that could create
+	 * a session record before ajax_register_page_visit() had a chance to store the correct
+	 * ip value.  The fix stores 'Anonymous' in the fallback INSERT, but this one-time
+	 * migration cleans up any existing rows that already have a NULL/empty ip.
+	 *
+	 * Public so it can also be triggered from admin_init for already-active installs
+	 * that haven't gone through a fresh setup() cycle yet.
+	 */
+	public function migrate_null_ip_to_anonymous() {
+		global $wpdb;
+
+		$debug_manager  = $this->core->get_debug_manager();
+		$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+
+		// Guard: skip if table doesn't exist yet
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Safety check before migration
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $sessions_table ) ) ) {
+			return;
+		}
+
+		// Use a one-time option flag so we only run this expensive UPDATE once
+		if ( get_option( 'opti_behavior_null_ip_migrated' ) ) {
+			return;
+		}
+
+		$debug_manager->log( 'Running NULL ip → Anonymous migration for sessions table', 'info', 'database' );
+
+		$safe_table = sanitize_key( $sessions_table );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name sanitized above; no caching needed for one-time migration
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE `{$safe_table}` SET ip = %s WHERE ip IS NULL OR ip = %s",
+				'Anonymous',
+				''
+			)
+		);
+
+		$debug_manager->log( 'NULL ip migration complete: ' . (int) $updated . ' row(s) updated', 'info', 'database' );
+
+		update_option( 'opti_behavior_null_ip_migrated', '1', false );
 	}
 
 	/**

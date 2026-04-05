@@ -424,6 +424,10 @@ class Opti_Behavior_Heatmap_Core {
 				$this->database->setup();
 			}
 
+			// One-time data migration: fix sessions that have ip = NULL due to the
+			// ajax_save_recording() race-condition bug.  The migration is idempotent
+			// (guarded by an option flag) so it is safe to call on every admin_init.
+			$this->database->migrate_null_ip_to_anonymous();
 
 		// Register scripts and styles
 		$this->register_assets();
