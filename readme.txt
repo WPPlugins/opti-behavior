@@ -1,4 +1,4 @@
-=== Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative) ===
+=== Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative) ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
 Tags: heatmap, click tracking, session recording, visitor tracking, funnel
@@ -6,7 +6,7 @@ Tags: heatmap, click tracking, session recording, visitor tracking, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.5
+Stable tag: 1.2.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -82,9 +82,21 @@ Absolutely not! Opti-Behavior is built for speed from the ground up. Our **Hybri
 
 Yes, by design! Since all data is stored locally on your WordPress server, there are no cross-border data transfers to worry about. The plugin includes IP anonymization, data retention controls, and works without cookies. No DPA (Data Processing Agreement) with a third party is needed because YOU are the only data controller. However, you should still update your privacy policy to disclose your analytics practices.
 
+= Is this plugin CCPA compliant? =
+
+Yes! The California Consumer Privacy Act (CCPA) gives California residents the right to know what personal data is collected about them, the right to request deletion, and the right to opt out of the sale of their personal information. Opti-Behavior supports CCPA compliance in the following ways:
+
+* **No data selling:** Opti-Behavior never sells, shares, or transfers your visitors' data to any third party. You are the sole data controller.
+* **IP anonymization:** Enable IP anonymization in Settings to avoid storing full IP addresses.
+* **Data deletion:** Use the Danger Zone (Settings page) to delete all collected data at any time, or enable "Delete all data on uninstall" to purge everything when removing the plugin.
+* **No cross-context behavioral advertising:** All analytics data stays on your server. No data is used for advertising profiling.
+* **Opt-out support:** You can integrate Opti-Behavior with your existing GDPR/CCPA consent banner (Cookiebot, Complianz, CookieYes, etc.) to honor visitor opt-out requests before tracking begins.
+
+You should update your privacy policy to disclose that you collect behavioral analytics data, describe the data types collected, and explain how visitors can request data deletion.
+
 = How is this different from Microsoft Clarity? =
 
-Microsoft Clarity is free but Microsoft acts as an **independent data controller** -- they use your visitors' behavioral data for their own purposes, including advertising. With Opti-Behavior, all data stays on YOUR server. Additionally, Opti-Behavior offers conversion funnels, scheduled reports, bot detection, and AI insights that Clarity doesn't provide. The Pro version adds session recordings, error tracking, form analytics, and user journeys.
+Microsoft Clarity is free but Microsoft acts as an **independent data controller** -- they use your visitors' behavioral data for their own purposes, including advertising. With Opti-Behavior, all data stays on YOUR server. Additionally, Opti-Behavior offers conversion funnels, scheduled reports, and bot detection that Clarity doesn't provide. The Pro version adds session recordings, error tracking, form analytics, and user journeys. AI-powered insights are on the roadmap as an upcoming feature.
 
 = How is this different from Hotjar? =
 
@@ -242,16 +254,23 @@ This plugin may connect to external services in limited circumstances:
 6. Bot detection showing filtered crawler traffic vs real visitors
 7. Scheduled email reports configuration
 8. Mobile vs Desktop heatmap comparison view
-9. AI-powered insights and optimization suggestions
+9. AI Insights panel — coming soon feature preview
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.2.5.1 - 2026-04-5 =
+* Enhancement: Replace raw console.log/warn/info in session-recorder.js
+* Fix: All visitor-facing and admin console output now respects the debug logging settings in wp-admin
+
 = 1.2.5 - 2026-04-5 =
 * Fix: Session recording playback shows white empty page on live server — set inlineStylesheet:false to prevent oversized FullSnapshot payloads (3–7 MB) that Hostinger nginx rejects
 * Fix: Added oversized-payload guard in session-recorder.js — warns when non-beacon payload exceeds 1 MB
 * Fix: PHP empty-events guard — rejects AJAX saves with no events when no DB row exists yet
 * Enhancement: Comprehensive debug logging in JS (FullSnapshot detection, save batch type distribution, server response) and PHP (error_log for event types, FullSnapshot presence, file save confirmation)
 * Fix: Removed console plugin from rrweb config to eliminate type-6 events and extra payload bulk
+
+= 1.2.4.2 - 2026-04-04 =
 * Fix: Heatmap data protection improvements and welcome page refinements
 * Enhancement: Minor code quality improvements across core files
 

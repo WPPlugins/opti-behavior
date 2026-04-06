@@ -449,7 +449,7 @@ class Opti_Behavior_Heatmap_Core {
 		// Localize debug configuration
 		wp_localize_script(
 			'opti-behavior-debug',
-			'optiBehaviorDebugConfig',
+			'opti_behaviorDebugConfig',
 			$this->debug_manager->get_js_debug_config()
 		);
 

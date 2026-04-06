@@ -29,11 +29,11 @@
 			// Clean up
 			localStorage.removeItem(captureId);
 		} catch (e) {
-			console.warn('[Opti-Capture] Could not access localStorage:', e);
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.warning('[Opti-Capture] Could not access localStorage: ' + e, 'heatmap-capture');
 		}
 	}
 
-	console.log('[Opti-Capture] Starting capture mode', { width, height, scale, hasHeatmap: !!heatmapDataUrl });
+	if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Starting capture mode', 'heatmap-capture', { width, height, scale, hasHeatmap: !!heatmapDataUrl });
 
 	// Wait for page to fully load
 	window.addEventListener('load', function() {
@@ -43,18 +43,18 @@
 
 	async function startCapture() {
 		try {
-			console.log('[Opti-Capture] Loading html2canvas...');
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Loading html2canvas...', 'heatmap-capture');
 
 			// Load html2canvas if not already loaded
 			if (typeof html2canvas !== 'function') {
 				await loadScript(assetsUrl + 'js/html2canvas.min.js');
 			}
 
-			console.log('[Opti-Capture] html2canvas loaded');
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] html2canvas loaded', 'heatmap-capture');
 
 			// Add heatmap overlay if we have it
 			if (heatmapDataUrl) {
-				console.log('[Opti-Capture] Adding heatmap overlay...');
+				if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Adding heatmap overlay...', 'heatmap-capture');
 
 				const overlay = document.createElement('div');
 				overlay.id = 'opti-heatmap-capture-overlay';
@@ -87,13 +87,13 @@
 					}
 				});
 
-				console.log('[Opti-Capture] Heatmap overlay added');
+				if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Heatmap overlay added', 'heatmap-capture');
 			}
 
 			// Small delay for DOM to settle
 			await new Promise(resolve => setTimeout(resolve, 500));
 
-			console.log('[Opti-Capture] Starting html2canvas capture...');
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Starting html2canvas capture...', 'heatmap-capture');
 
 			// Capture with html2canvas
 			const canvas = await html2canvas(document.body, {
@@ -125,7 +125,7 @@
 			});
 
 			const dataUrl = canvas.toDataURL('image/png');
-			console.log('[Opti-Capture] Capture complete, sending result to opener...');
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('[Opti-Capture] Capture complete, sending result to opener...', 'heatmap-capture');
 
 			// Send result back to opener
 			if (window.opener) {
@@ -141,7 +141,7 @@
 			}, 500);
 
 		} catch (error) {
-			console.error('[Opti-Capture] Capture failed:', error);
+			if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('[Opti-Capture] Capture failed: ' + error, 'heatmap-capture');
 
 			// Send error back to opener
 			if (window.opener) {

@@ -701,14 +701,9 @@ class Opti_Behavior_Heatmap_Database {
 
 		$debug_manager->log( 'Running NULL ip → Anonymous migration for sessions table', 'info', 'database' );
 
-		$safe_table = sanitize_key( $sessions_table );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name sanitized above; no caching needed for one-time migration
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time data migration; no caching needed
 		$updated = $wpdb->query(
-			$wpdb->prepare(
-				"UPDATE `{$safe_table}` SET ip = %s WHERE ip IS NULL OR ip = %s",
-				'Anonymous',
-				''
-			)
+			$wpdb->prepare( 'UPDATE ' . $wpdb->prefix . 'optibehavior_sessions SET ip = %s WHERE ip IS NULL OR ip = %s', 'Anonymous', '' )
 		);
 
 		$debug_manager->log( 'NULL ip migration complete: ' . (int) $updated . ' row(s) updated', 'info', 'database' );

@@ -301,9 +301,9 @@
 						const isTimeout = error.name === 'AbortError';
 
 						if (isTimeout) {
-							console.warn(`[Widget TIMEOUT] ${widget.name} exceeded ${WIDGET_TIMEOUT/1000}s`);
+							if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.warning('[Widget TIMEOUT] ' + widget.name + ' exceeded ' + (WIDGET_TIMEOUT/1000) + 's', 'dashboard');
 						} else {
-							console.error('Widget load error:', widget.name, error);
+							if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('Widget load error: ' + widget.name, 'dashboard', error);
 						}
 						return { widget: widget.name, success: false, timeout: isTimeout };
 					});
