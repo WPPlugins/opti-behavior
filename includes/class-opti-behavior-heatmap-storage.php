@@ -1178,6 +1178,7 @@ class Opti_Behavior_Heatmap_Storage {
 				'viewport'        => array( 'width' => 1920, 'height' => 1080 ),
 				'reference_width' => 1920,
 				'reference_height' => 1080,
+				'window_height'   => 0,
 				'total_events'    => 0,
 			);
 		}
@@ -1186,6 +1187,7 @@ class Opti_Behavior_Heatmap_Storage {
 		$viewport_widths = array();
 		$viewport_heights = array();
 		$page_heights = array();
+		$window_heights = array();
 		$total_events = 0;
 		$max_y_coord = 0;
 
@@ -1218,6 +1220,11 @@ class Opti_Behavior_Heatmap_Storage {
 				if ( isset( $coord['vh'] ) && $coord['vh'] > 0 ) {
 					$page_heights[] = (int) $coord['vh'];
 				}
+
+				// Collect actual browser window heights (wh field) for attention heatmap
+				if ( isset( $coord['wh'] ) && $coord['wh'] > 0 ) {
+					$window_heights[] = (int) $coord['wh'];
+				}
 			}
 		}
 
@@ -1249,6 +1256,11 @@ class Opti_Behavior_Heatmap_Storage {
 		// Normalize coordinates to reference viewport if needed
 		$all_coordinates = $this->normalize_coordinates( $all_coordinates, $reference_width );
 
+		// Calculate average browser window height for attention heatmap rendering
+		$avg_window_height = ! empty( $window_heights )
+			? (int) round( array_sum( $window_heights ) / count( $window_heights ) )
+			: 0;
+
 		return array(
 			'coordinates'      => $all_coordinates,
 			'viewport'         => array(
@@ -1257,6 +1269,7 @@ class Opti_Behavior_Heatmap_Storage {
 			),
 			'reference_width'  => $reference_width,
 			'reference_height' => $reference_height,
+			'window_height'    => $avg_window_height,
 			'total_events'     => $total_events,
 		);
 	}
@@ -1278,11 +1291,18 @@ class Opti_Behavior_Heatmap_Storage {
 				$coord['x'] = round( $coord['x'] * $scale );
 			}
 
-			$normalized[] = array(
+			$norm = array(
 				'x'     => isset( $coord['x'] ) ? (int) $coord['x'] : 0,
 				'y'     => isset( $coord['y'] ) ? (int) $coord['y'] : 0,
 				'value' => isset( $coord['value'] ) ? (int) $coord['value'] : 1,
 			);
+
+			// Preserve browser window height for attention heatmap rendering
+			if ( isset( $coord['wh'] ) && $coord['wh'] > 0 ) {
+				$norm['wh'] = (int) $coord['wh'];
+			}
+
+			$normalized[] = $norm;
 		}
 
 		return $normalized;

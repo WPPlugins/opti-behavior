@@ -53,6 +53,7 @@ class Opti_Behavior_Heatmap_Ajax {
 		add_action( 'wp_ajax_opti_behavior_get_heatmap_stats', array( $this, 'ajax_get_heatmap_stats' ) );
 		add_action( 'wp_ajax_opti_behavior_refresh_heatmap_cache', array( $this, 'ajax_refresh_cache' ) );
 		add_action( 'wp_ajax_opti_behavior_get_device_counts', array( $this, 'ajax_get_device_counts' ) );
+		add_action( 'wp_ajax_opti_behavior_get_total_recordings', array( $this, 'ajax_get_total_recordings' ) );
 		add_action( 'wp_ajax_opti_behavior_get_heatmap_batch', array( $this, 'ajax_get_heatmap_batch' ) );
 		add_action( 'wp_ajax_opti_behavior_get_filter_options', array( $this, 'ajax_get_filter_options' ) );
 		add_action( 'wp_ajax_opti_behavior_get_dependent_filter_options', array( $this, 'ajax_get_dependent_filter_options' ) );
@@ -277,6 +278,33 @@ class Opti_Behavior_Heatmap_Ajax {
 		$counts = $this->get_recordings_by_device( $page_id, $type );
 
 		wp_send_json_success( $counts );
+	}
+
+	/**
+	 * Get total recordings count AJAX handler (unfiltered).
+	 * Returns the total number of sessions for a page WITHOUT any filters applied.
+	 * Used for the header "(X sessions)" display which should always show the total.
+	 */
+	public function ajax_get_total_recordings() {
+		// Verify nonce.
+		check_ajax_referer( 'opti_heatmap_detail', 'nonce' );
+
+		// Verify permissions.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions', 'opti-behavior' ) ) );
+		}
+
+		// Get parameters.
+		$page_id = isset( $_POST['page_id'] ) ? absint( $_POST['page_id'] ) : 0;
+
+		if ( ! $page_id ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid page ID', 'opti-behavior' ) ) );
+		}
+
+		// Get unfiltered counts (no type, no filters — all sessions for this page).
+		$counts = $this->get_recordings_by_device( $page_id, 'click' );
+
+		wp_send_json_success( array( 'total' => isset( $counts['total'] ) ? $counts['total'] : 0 ) );
 	}
 
 	/**
@@ -579,6 +607,7 @@ class Opti_Behavior_Heatmap_Ajax {
 			'viewport'             => $aggregated['viewport'],
 			'reference_width'      => $aggregated['reference_width'],
 			'reference_height'     => isset( $aggregated['reference_height'] ) ? $aggregated['reference_height'] : $aggregated['viewport']['height'],
+			'window_height'        => isset( $aggregated['window_height'] ) ? $aggregated['window_height'] : 0,
 			'recordings_processed' => count( $files_data ),
 			'fast_storage'         => true,
 			'batch'                => $batch,

@@ -7491,3 +7491,41 @@ msgstr "Aufrufe"
 #: includes/trait-opti-behavior-settings-views.php
 msgid "wp_mail() failed — check your server mail configuration"
 msgstr "wp_mail() fehlgeschlagen — überprüfen Sie Ihre Server-Mail-Konfiguration"
+
+# Admin Tracking feature
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Admin Tracking"
+msgstr "Admin-Tracking"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Control whether admin users are tracked. By default, admin visits are included in analytics data."
+msgstr "Legen Sie fest, ob Admin-Benutzer getrackt werden. Standardmäßig werden Admin-Besuche in die Analysedaten aufgenommen."
+
+#: includes/trait-opti-behavior-settings-views.php includes/tooltip-helper.php
+msgid "Track Admin Users"
+msgstr "Admin-Benutzer tracken"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Track admin users"
+msgstr "Admin-Benutzer tracken"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics."
+msgstr "Wenn aktiviert, werden Admin-Benutzer durch Heatmaps, Sitzungsaufzeichnungen, Fehlerverfolgung und Formularanalysen getrackt. Deaktivieren Sie diese Option, um Admin-Besuche aus Ihren Analysen auszuschließen."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Save Tracking Settings"
+msgstr "Tracking-Einstellungen speichern"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Admin tracking settings saved successfully."
+msgstr "Admin-Tracking-Einstellungen wurden erfolgreich gespeichert."
+
+#: includes/tooltip-helper.php
+msgid "When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics so only real visitor data is collected."
+msgstr "Wenn aktiviert, werden Admin-Benutzer durch Heatmaps, Sitzungsaufzeichnungen, Fehlerverfolgung und Formularanalysen getrackt. Deaktivieren, um Admin-Besuche auszuschließen, sodass nur echte Besucherdaten erfasst werden."
+
+#: includes/tooltip-helper.php
+msgid "Track admin visits or exclude them from analytics."
+msgstr "Admin-Besuche tracken oder aus den Analysen ausschließen."

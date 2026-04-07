@@ -151,6 +151,7 @@
 			// Thread 1 (Fast): Load filter options from filenames - populates dropdowns quickly
 			// Thread 2 (Slower): Load heatmap data and stats - renders heatmap progressively
 			this.loadFilterOptions();  // Fast - scans filenames only
+			this.loadTotalRecordingsCount(); // Unfiltered total for header - called once, never changes with filters
 			this.loadDeviceCounts();
 			this.loadHeatmap();        // Slower - reads file contents
 			this.loadStats();
@@ -160,7 +161,8 @@
 		 * Update stat items visibility and labels based on current type
 		 */
 		updateStatItemsVisibility() {
-			if (this.currentType === 'scroll') {
+			// Attention heatmap uses scroll data, so show scroll stats for both scroll and attention types
+			if (this.currentType === 'scroll' || this.currentType === 'attention') {
 				$('.stat-clicks-item').hide();
 				$('.stat-scroll-item').show();
 				$('.stat-move-item').hide();
@@ -609,9 +611,32 @@
 			$('.device-count[data-device="desktop"]').text(counts.desktop || 0);
 			$('.device-count[data-device="mobile"]').text(counts.mobile || 0);
 			$('.device-count[data-device="tablet"]').text(counts.tablet || 0);
-				// Update total recordings count (all types, all devices)
-			$(".recordings-count .count-num").text(counts.total || 0);
+			// Note: Header total recordings count is set by loadTotalRecordingsCount() (unfiltered, called once on init)
+		}
 
+		/**
+		 * Load total recordings count (unfiltered) for the header display.
+		 * Called once on init — NOT re-called when filters change.
+		 * This ensures the header always shows the true total sessions for the page.
+		 */
+		async loadTotalRecordingsCount() {
+			try {
+				const response = await $.ajax({
+					url: this.config.ajax_url,
+					type: 'POST',
+					data: {
+						action: 'opti_behavior_get_total_recordings',
+						nonce: this.config.nonce,
+						page_id: this.pageId
+					}
+				});
+
+				if (response.success && response.data) {
+					$(".recordings-count .count-num").text(response.data.total || 0);
+				}
+			} catch (error) {
+				this.debug('error', 'Failed to load total recordings count:', error);
+			}
 		}
 
 	/**
@@ -2461,10 +2486,20 @@
 			ctx.fillStyle = 'rgba(173, 216, 230, 0.25)'; // Light cold blue with low opacity
 			ctx.fillRect(0, 0, width, height);
 
-			// Get viewport height from viewport object (fallback to 1080 if not available)
-			const viewportHeight = (viewport && viewport.height) ? viewport.height : 1080;
+			// Get actual browser window height for attention heatmap rendering
+			// Priority: 1) wh from individual coordinates, 2) fallback to 900px for old data
+			// NOTE: viewport.height contains the full PAGE height (scrollHeight), NOT the browser window height
+			let attentionViewportHeight = 0;
+			const whValues = scrollCoordinates.filter(c => c.wh && c.wh > 0).map(c => c.wh);
+			if (whValues.length > 0) {
+				attentionViewportHeight = Math.round(whValues.reduce((a, b) => a + b, 0) / whValues.length);
+			}
+			if (!attentionViewportHeight) {
+				attentionViewportHeight = 900; // Reasonable default for old data without wh field
+			}
+			const viewportHeight = attentionViewportHeight;
 
-			this.debug('debug', 'Attention heatmap: Using viewport height ' + viewportHeight + 'px (NO Y scaling)');
+			this.debug('debug', 'Attention heatmap: Using browser window height ' + viewportHeight + 'px (from ' + whValues.length + ' wh values)');
 
 			// STEP 2: Create vertical density map (scroll positions are Y coordinates)
 			// Each row represents a horizontal band across the full page width
@@ -2476,14 +2511,14 @@
 			// Apply Gaussian distribution for smooth blending
 			// NO Y scaling - coordinates are absolute page positions
 			scrollCoordinates.forEach(coord => {
-				// coord.y is the scroll position (scrollY) in absolute page coordinates
-				// When scrolled to position Y, user views content from Y to Y + viewportHeight
+				// coord.y is the BOTTOM of the visible viewport (scrollTop + innerHeight)
+				// The viewing region extends from (y - windowHeight) to y
 				const scrollY = coord.y || 0; // NO scaling - absolute coords
 				const value = coord.value || 1;
 
 				// Calculate the viewing region - NO scaling needed
-				const viewingStartY = scrollY;
-				const viewingEndY = scrollY + viewportHeight;
+				const viewingStartY = Math.max(0, scrollY - viewportHeight);
+				const viewingEndY = scrollY;
 				const viewingCenterY = (viewingStartY + viewingEndY) / 2;
 
 				// Sigma for smooth gradients within the viewport
@@ -3161,7 +3196,8 @@
 			$("#stat-views").text(stats.total_views || 0);
 
 			// Show/hide appropriate stats based on heatmap type
-			if (this.currentType === 'scroll') {
+			// Attention heatmap uses scroll data, so show scroll stats for both scroll and attention types
+			if (this.currentType === 'scroll' || this.currentType === 'attention') {
 				$('.stat-clicks-item').hide();
 				$('.stat-scroll-item').show();
 				$('.stat-move-item').hide();

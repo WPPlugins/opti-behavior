@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (Hotjar Alternative)
+ * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative)
  * Plugin URI:  https://optiuser.com/
  * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR & CCPA Ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
- * Version:     1.2.5.1
+ * Version:     1.2.6
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -13,8 +13,8 @@
  * Requires PHP: 7.4
  *
  * @package opti-behavior
- * @copyright 2025 OptiUser
- * @version 1.2.5.1
+ * @copyright 2025-2026 OptiUser
+ * @version 1.2.6
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -80,7 +80,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.5.1' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.6' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -109,6 +109,9 @@ require_once __DIR__ . '/includes/tooltip-helper.php';
 
 // Load welcome/consent class early so its activation hook fires on plugin activation.
 require_once __DIR__ . '/includes/class-opti-behavior-welcome.php';
+
+// Load onboarding popup class (shown on dashboard after first activation with no data).
+require_once __DIR__ . '/includes/class-opti-behavior-onboarding.php';
 
 // Register plugin hooks.
 register_activation_hook( __FILE__, 'Opti_Behavior_Heatmap_Core::activation' );
@@ -315,6 +318,9 @@ add_action(
 
 		// Initialize welcome/consent flow (must run before tracker).
 		Opti_Behavior_Welcome::init();
+
+		// Initialize onboarding popup (shown on dashboard when no data exists).
+		Opti_Behavior_Onboarding::init();
 
 		// Initialize plugin tracker (works for both Free-only and Free+Pro setups)
 		// Sends installation data with 24h heartbeat, auto-detects plugin type

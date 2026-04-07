@@ -6,7 +6,7 @@ Tags: heatmap, click tracking, session recording, visitor tracking, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.5.1
+Stable tag: 1.2.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -258,6 +258,12 @@ This plugin may connect to external services in limited circumstances:
 10. Dark mode interface for comfortable nighttime administration
 
 == Changelog ==
+
+= 1.2.6 - 2026-04-7 =
+* Fix: Attention heatmap showing click stats instead of scroll stats
+* Enhancement: Admin tracking settings, admin bar offset, login detection
+* Enhancement: Translations updated (FR, DE, ES, IT, PT-BR)
+* Feature: Onboarding popup 
 
 = 1.2.5.1 - 2026-04-5 =
 * Enhancement: Replace raw console.log/warn/info in session-recorder.js

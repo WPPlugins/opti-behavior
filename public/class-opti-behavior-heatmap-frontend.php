@@ -231,6 +231,14 @@ class Opti_Behavior_Heatmap_Frontend {
 			'send_headers',
 			function () {
 				header_remove( 'X-Frame-Options' );
+
+				// CSP frame-ancestors overrides X-Frame-Options per W3C CSP spec.
+				// Some CDNs (e.g., Hostinger hcdn) inject X-Frame-Options: DENY at the
+				// infrastructure level after PHP finishes - header_remove() cannot strip it.
+				// When Content-Security-Policy: frame-ancestors is present, browsers MUST
+				// ignore X-Frame-Options entirely, allowing the iframe to load.
+				// Using false as second param to avoid replacing existing CSP headers.
+				header( "Content-Security-Policy: frame-ancestors 'self'", false );
 			},
 			999
 		);
@@ -565,10 +573,12 @@ class Opti_Behavior_Heatmap_Frontend {
 			}
 		}
 
-		// Check excluded user roles
-		if ( is_user_logged_in() && ! empty( $options['exclude_roles'] ) ) {
-			$user = wp_get_current_user();
-			if ( array_intersect( $user->roles, $options['exclude_roles'] ) ) {
+		// Skip tracking for admin users if disabled in Traffic & Behavior settings
+		// track_admin_users defaults to true (admins are tracked)
+		if ( current_user_can( 'manage_options' ) ) {
+			$traffic_settings = get_option( 'opti_behavior_traffic_settings', array() );
+			$track_admin      = isset( $traffic_settings['track_admin_users'] ) ? (bool) $traffic_settings['track_admin_users'] : true;
+			if ( ! $track_admin ) {
 				return false;
 			}
 		}
@@ -777,6 +787,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'nonce'           => wp_create_nonce( 'opti_behavior_heatmap_nonce' ),
 			'is_pro_active'   => function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ? 1 : 0,
 			'privacy_mode'    => isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous',
+			'is_logged_in'    => is_user_logged_in() ? 1 : 0,
 		);
 		wp_localize_script( 'opti-behavior-reporter', 'opti_behavior_heatmap', $opti_behavior_config );
 

@@ -59,6 +59,9 @@ delete_option( 'opti_behavior_tracked' );
 // Consent / welcome options
 delete_option( 'opti_behavior_consent_accepted' );
 delete_option( 'opti_behavior_activation_redirect' );
+// Onboarding popup options
+delete_option( 'opti_behavior_onboarding_dismissed' );
+delete_option( 'opti_behavior_onboarding_goal' );
 // Trial-related options.
 delete_option( 'opti_behavior_trial_license_key' );
 delete_option( 'opti_behavior_trial_expires_at' );

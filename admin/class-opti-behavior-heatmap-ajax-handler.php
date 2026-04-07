@@ -102,14 +102,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
 		}
 
-		// Don't track admin users (unless in test mode)
+		// Don't track admin users unless track_admin_users setting is enabled (or in test mode)
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
 		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
-			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
-			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
-			return;
+			$traffic_settings = get_option( 'opti_behavior_traffic_settings', array() );
+			$track_admin      = isset( $traffic_settings['track_admin_users'] ) ? (bool) $traffic_settings['track_admin_users'] : true;
+			if ( ! $track_admin ) {
+				$debug_manager->log( 'Session record skipped: Admin user tracking disabled in settings', 'info', 'ajax' );
+				wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+				return;
+			}
 		}
 
 		// Handle FormData format (data is sent as data[0][event], data[0][x], etc.)
@@ -193,9 +197,10 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$x          = isset( $event_data['x'] ) ? intval( $event_data['x'] ) : 0;
 		$y          = isset( $event_data['y'] ) ? intval( $event_data['y'] ) : 0;
 		$width      = isset( $event_data['width'] ) ? intval( $event_data['width'] ) : 0;
-		$height     = isset( $event_data['height'] ) ? intval( $event_data['height'] ) : 0;
-		$time       = isset( $event_data['time'] ) ? intval( $event_data['time'] ) : 0;
-		$device     = isset( $event_data['device'] ) ? sanitize_text_field( $event_data['device'] ) : 'pc';
+		$height        = isset( $event_data['height'] ) ? intval( $event_data['height'] ) : 0;
+		$window_height = isset( $event_data['windowHeight'] ) ? intval( $event_data['windowHeight'] ) : 0;
+		$time          = isset( $event_data['time'] ) ? intval( $event_data['time'] ) : 0;
+		$device        = isset( $event_data['device'] ) ? sanitize_text_field( $event_data['device'] ) : 'pc';
 
 		$analytics = $this->core->get_analytics();
 		$page_id   = $analytics->get_or_create_page_id( $url, $title );
@@ -296,7 +301,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		// Save to optimized heatmap storage (for fast heatmap retrieval)
-		$this->save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id );
+		$this->save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id, $window_height );
 	}
 
 	/**
@@ -318,7 +323,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	 * @param bool   $is_mobile  Whether device is mobile.
 	 * @param int    $page_id    Page ID.
 	 */
-	private function save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id ) {
+	private function save_to_heatmap_storage( $url, $session_id, $visitor_id, $event_type, $x, $y, $width, $height, $is_mobile, $page_id, $window_height = 0 ) {
 		$heatmap_storage = $this->core->get_heatmap_storage();
 		if ( ! $heatmap_storage ) {
 			return;
@@ -350,6 +355,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'y'     => $y,
 			'vw'    => $width,
 			'vh'    => $height,
+			'wh'    => $window_height, // Actual browser viewport height (window.innerHeight)
 			't'     => time() * 1000, // Timestamp in milliseconds
 			'value' => 1,
 		);
@@ -364,16 +370,28 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			)
 		);
 
-		// Get session info to determine if visitor is logged in
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$session = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT user_id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
-				$session_id
-			)
-		);
-		$session_user_id = $session && ! empty( $session->user_id ) ? (int) $session->user_id : 0;
-		$is_logged_in = $session_user_id > 0;
+		// Determine if visitor is logged in.
+		// Primary source: is_logged_in flag sent from JS (set at page-render time
+		// when WordPress auth is fully available — AJAX fetch() may not always
+		// send auth cookies reliably, making is_user_logged_in() return false).
+		// Secondary: WordPress auth check. Tertiary: session DB record.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Already verified above.
+		$js_logged_in       = isset( $_POST['is_logged_in'] ) ? absint( $_POST['is_logged_in'] ) : 0;
+		$current_wp_user_id = is_user_logged_in() ? get_current_user_id() : 0;
+		if ( $js_logged_in > 0 || $current_wp_user_id > 0 ) {
+			$is_logged_in    = true;
+			$session_user_id = $current_wp_user_id > 0 ? $current_wp_user_id : 0;
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$session = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT user_id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+					$session_id
+				)
+			);
+			$session_user_id = $session && ! empty( $session->user_id ) ? (int) $session->user_id : 0;
+			$is_logged_in    = $session_user_id > 0;
+		}
 
 		// Prepare metadata
 		$metadata = array(
@@ -955,14 +973,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
 		}
 
-		// Don't track admin users (unless in test mode)
+		// Don't track admin users unless track_admin_users setting is enabled (or in test mode)
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
 		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
-			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
-			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
-			return;
+			$traffic_settings = get_option( 'opti_behavior_traffic_settings', array() );
+			$track_admin      = isset( $traffic_settings['track_admin_users'] ) ? (bool) $traffic_settings['track_admin_users'] : true;
+			if ( ! $track_admin ) {
+				$debug_manager->log( 'Session record skipped: Admin user tracking disabled in settings', 'info', 'ajax' );
+				wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+				return;
+			}
 		}
 
 		if ( ! isset( $_POST['data'] ) ) {
@@ -2646,14 +2668,18 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			wp_send_json_error( __( 'Invalid nonce', 'opti-behavior' ) );
 		}
 
-		// Don't track admin users (unless in test mode)
+		// Don't track admin users unless track_admin_users setting is enabled (or in test mode)
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- GET/COOKIE check for test mode (permission check follows)
 		$is_test_mode = isset( $_GET['opti_behavior_test_tracking'] ) || isset( $_COOKIE['opti_behavior_test_tracking'] ) || isset( $_GET['opti_behavior_test_recording'] ) || isset( $_COOKIE['opti_behavior_test_recording'] );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( current_user_can( 'manage_options' ) && ! $is_test_mode ) {
-			$debug_manager->log( 'Session record skipped: Admin user (not in test mode)', 'info', 'ajax' );
-			wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
-			return;
+			$traffic_settings = get_option( 'opti_behavior_traffic_settings', array() );
+			$track_admin      = isset( $traffic_settings['track_admin_users'] ) ? (bool) $traffic_settings['track_admin_users'] : true;
+			if ( ! $track_admin ) {
+				$debug_manager->log( 'Session record skipped: Admin user tracking disabled in settings', 'info', 'ajax' );
+				wp_send_json_success( array( 'message' => 'Admin tracking disabled' ) );
+				return;
+			}
 		}
 
 		global $wpdb;

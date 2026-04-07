@@ -364,6 +364,13 @@ function opti_behavior_get_settings_tooltips() {
 			'simple'  => __( 'How quickly someone leaves before being counted as spam.', 'opti-behavior' ),
 		),
 
+		// Admin Tracking
+		'track_admin' => array(
+			'title'   => __( 'Track Admin Users', 'opti-behavior' ),
+			'content' => __( 'When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics so only real visitor data is collected.', 'opti-behavior' ),
+			'simple'  => __( 'Track admin visits or exclude them from analytics.', 'opti-behavior' ),
+		),
+
 		// User Intent Rules
 		'time_spent' => array(
 			'title'   => __( 'Time Spent Threshold', 'opti-behavior' ),

@@ -7513,3 +7513,41 @@ msgstr "vistas"
 #: includes/trait-opti-behavior-settings-views.php
 msgid "wp_mail() failed — check your server mail configuration"
 msgstr "wp_mail() falló — compruebe la configuración de correo de su servidor"
+
+# Admin Tracking feature
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Admin Tracking"
+msgstr "Seguimiento de Admin"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Control whether admin users are tracked. By default, admin visits are included in analytics data."
+msgstr "Controle si los usuarios admin son rastreados. Por defecto, las visitas de admin se incluyen en los datos analíticos."
+
+#: includes/trait-opti-behavior-settings-views.php includes/tooltip-helper.php
+msgid "Track Admin Users"
+msgstr "Rastrear usuarios admin"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Track admin users"
+msgstr "Rastrear usuarios admin"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics."
+msgstr "Cuando está marcado, los usuarios admin son rastreados por mapas de calor, grabaciones de sesión, seguimiento de errores y analítica de formularios. Desmarque para excluir las visitas de admin de sus análisis."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Save Tracking Settings"
+msgstr "Guardar configuración de seguimiento"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Admin tracking settings saved successfully."
+msgstr "La configuración de seguimiento de admin se ha guardado correctamente."
+
+#: includes/tooltip-helper.php
+msgid "When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics so only real visitor data is collected."
+msgstr "Cuando está marcado, los usuarios admin son rastreados por mapas de calor, grabaciones de sesión, seguimiento de errores y analítica de formularios. Desmarque para excluir las visitas de admin y recopilar solo datos de visitantes reales."
+
+#: includes/tooltip-helper.php
+msgid "Track admin visits or exclude them from analytics."
+msgstr "Rastree las visitas de admin o exclúyalas de los análisis."

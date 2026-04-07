@@ -440,6 +440,14 @@ trait Opti_Behavior_Assets_Trait {
             );
         }
 
+        // Enqueue onboarding popup assets on the dashboard page when conditions are met.
+        if ( strpos( $hook_suffix, 'opti-behavior-analytics' ) !== false ) {
+            $opti_behavior_onboarding = Opti_Behavior_Onboarding::init();
+            if ( $opti_behavior_onboarding->should_show() ) {
+                $opti_behavior_onboarding->enqueue_assets();
+            }
+        }
+
         // Note: Recordings page styles are now enqueued by the PRO plugin
         // See: opti-behavior-pro/includes/class-opti-behavior-pro-core.php
     }

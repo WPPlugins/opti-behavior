@@ -194,6 +194,9 @@ div.opti-behavior-trial-banner div {
 	overflow: visible !important;
 }
 
+/* NOTE: The onboarding popup is rendered via admin_footer hook (outside #wpbody-content)
+   so it is not affected by the wildcard hide rules above. No exception needed here. */
+
 /* EXCEPTION: Keep AI Insights support form visible */
 .ai-feedback-section,
 .ai-feedback-section *,

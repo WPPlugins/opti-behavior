@@ -82,6 +82,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             if (isset($_POST['opti_behavior_traffic_settings_submit'])) {
                 $this->handle_traffic_settings_save_impl();
             }
+            // Handle Admin Tracking Settings Save
+            if (isset($_POST['opti_behavior_logged_in_tracking_submit'])) {
+                $this->handle_logged_in_tracking_save_impl();
+            }
             // Handle User Intent Rules Settings Save
             if (isset($_POST['opti_behavior_intent_rules_submit'])) {
                 $this->handle_intent_rules_save_impl();
@@ -176,6 +180,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-icon"><i data-lucide="shield"></i></span>
                             <span class="tab-label"><?php esc_html_e( 'Privacy & GDPR', 'opti-behavior' ); ?></span>
                         </a>
+                        <a href="?page=opti-behavior-settings&settings_tab=traffic-behavior"
+                           class="settings-tab-link <?php echo $active_tab === 'traffic-behavior' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="bar-chart-3"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Traffic & Behavior', 'opti-behavior' ); ?></span>
+                        </a>
                         <a href="?page=opti-behavior-settings&settings_tab=data-collection"
                            class="settings-tab-link <?php echo $active_tab === 'data-collection' ? 'active' : ''; ?>">
                             <span class="tab-icon"><i data-lucide="flame"></i></span>
@@ -188,11 +197,6 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-label"><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></span>
                         </a>
                         <?php endif; ?>
-                        <a href="?page=opti-behavior-settings&settings_tab=traffic-behavior"
-                           class="settings-tab-link <?php echo $active_tab === 'traffic-behavior' ? 'active' : ''; ?>">
-                            <span class="tab-icon"><i data-lucide="bar-chart-3"></i></span>
-                            <span class="tab-label"><?php esc_html_e( 'Traffic & Behavior', 'opti-behavior' ); ?></span>
-                        </a>
                         <a href="?page=opti-behavior-settings&settings_tab=frontend-stats-bar"
                            class="settings-tab-link <?php echo $active_tab === 'frontend-stats-bar' ? 'active' : ''; ?>">
                             <span class="tab-icon"><i data-lucide="monitor"></i></span>
@@ -3205,6 +3209,43 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         }
 
         /**
+         * Handle logged-in user tracking settings save
+         *
+         * @since 1.0.5
+         */
+        private function handle_logged_in_tracking_save_impl() {
+            // Verify nonce
+            if ( ! isset( $_POST['_wpnonce_logged_in'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce_logged_in'] ) ), 'opti_behavior_logged_in_tracking_submit' ) ) {
+                wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) );
+            }
+
+            // Check user permissions
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) );
+            }
+
+            // Get submitted data
+            $logged_in_data = isset( $_POST['opti_behavior_logged_in'] ) ? map_deep( wp_unslash( $_POST['opti_behavior_logged_in'] ), 'sanitize_text_field' ) : array();
+
+            $track_admin = isset( $logged_in_data['track_admin'] ) ? true : false;
+
+            // Merge into existing traffic settings to preserve other fields
+            $settings = get_option( 'opti_behavior_traffic_settings', array() );
+            $settings['track_admin_users'] = $track_admin;
+            // Clean up old keys
+            unset( $settings['exclude_logged_in_users'], $settings['track_logged_in_users'], $settings['exclude_roles'] );
+
+            update_option( 'opti_behavior_traffic_settings', $settings );
+
+            add_settings_error(
+                'opti_behavior_traffic_settings',
+                'settings_updated',
+                __( 'Admin tracking settings saved successfully.', 'opti-behavior' ),
+                'updated'
+            );
+        }
+
+        /**
          * Handle user intent rules save
          */
         private function handle_intent_rules_save_impl() {
@@ -3304,7 +3345,16 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <?php $this->render_traffic_classification_category(); ?>
                     </div>
 
-                    <!-- Category 2: User Intent Rules -->
+                    <!-- Category 2: Admin Tracking -->
+                    <div class="settings-category">
+                        <h3 class="category-title">
+                            <span class="category-icon"><i data-lucide="user-x"></i></span>
+                            <?php esc_html_e( 'Admin Tracking', 'opti-behavior' ); ?>
+                        </h3>
+                        <?php $this->render_logged_in_tracking_category(); ?>
+                    </div>
+
+                    <!-- Category 3: User Intent Rules -->
                     <div class="settings-category">
                         <h3 class="category-title">
                             <span class="category-icon"><i data-lucide="target"></i></span>
@@ -3476,6 +3526,44 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     animation: spin 1s linear infinite;
                 }
             </style>
+            <?php
+        }
+
+        /**
+         * Render Admin Tracking category
+         *
+         * @since 1.0.5
+         */
+        private function render_logged_in_tracking_category() {
+            $tooltips = opti_behavior_get_settings_tooltips();
+            $settings = get_option( 'opti_behavior_traffic_settings', array() );
+
+            // track_admin_users: true by default (admins are tracked)
+            $track_admin = isset( $settings['track_admin_users'] ) ? (bool) $settings['track_admin_users'] : true;
+            ?>
+            <form method="post" action="" class="opti-behavior-category-form">
+                <?php wp_nonce_field( 'opti_behavior_logged_in_tracking_submit', '_wpnonce_logged_in' ); ?>
+
+                <p class="category-description"><?php esc_html_e( 'Control whether admin users are tracked. By default, admin visits are included in analytics data.', 'opti-behavior' ); ?></p>
+
+                <table class="form-table" style="margin-top: 0;">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Track Admin Users', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['track_admin']['title'], $tooltips['track_admin']['content'], $tooltips['track_admin']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="opti_behavior_logged_in[track_admin]" value="1" <?php checked( $track_admin ); ?> />
+                            <?php esc_html_e( 'Track admin users', 'opti-behavior' ); ?>
+                        </label>
+                        <p class="description"><?php esc_html_e( 'When checked, admin users are tracked by heatmaps, session recordings, error tracking, and form analytics. Uncheck to exclude admin visits from your analytics.', 'opti-behavior' ); ?></p>
+                    </td>
+                </tr>
+                </table>
+
+                <button type="submit" name="opti_behavior_logged_in_tracking_submit" class="btn-save">
+                    <span class="btn-icon"><i data-lucide="save"></i></span>
+                    <?php esc_html_e( 'Save Tracking Settings', 'opti-behavior' ); ?>
+                </button>
+            </form>
             <?php
         }
 

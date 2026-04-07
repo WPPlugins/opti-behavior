@@ -226,6 +226,11 @@
         this.lastMoveY = 0;
         this.moveThrottleMs = 300; // Throttle: record at most every 300ms
         this.moveMinDistance = 30;  // Minimum 30px movement to record
+        // Admin bar offset: when admin bar is present, it shifts the page content down.
+        // We subtract this offset from Y coordinates so heatmap clicks align with the
+        // page as rendered without the admin bar (which is how the heatmap iframe displays).
+        var adminBar = document.getElementById('wpadminbar');
+        this.adminBarOffset = adminBar ? adminBar.offsetHeight : 0;
     }
     
     /**
@@ -263,7 +268,8 @@
 
         // Record initial viewport position as first breakaway event
         // This captures the above-the-fold area even if user never scrolls
-        var initialWindowHeight = window.innerHeight;
+        // Subtract admin bar offset so coordinates match the page without admin bar
+        var initialWindowHeight = window.innerHeight - this.adminBarOffset;
         var initialWidth = Math.max(
             document.documentElement.scrollWidth,
             document.body.scrollWidth,
@@ -281,6 +287,7 @@
             y: Math.floor(initialWindowHeight),
             width: Math.floor(initialWidth),
             height: Math.floor(initialHeight),
+            windowHeight: Math.floor(initialWindowHeight),
             time: 0
         });
         if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('Initial breakaway event recorded at y=' + initialWindowHeight, 'heatmap-simple');
@@ -310,9 +317,9 @@
             return;
         }
 
-        // Get coordinates
+        // Get coordinates, adjusting for admin bar offset
         var x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
-        var y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
+        var y = (event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop))) - this.adminBarOffset;
 
         // Throttle by distance (minimum movement threshold)
         var dx = x - this.lastMoveX;
@@ -372,9 +379,10 @@
             }
         } catch (e) {}
 
-        // Get click coordinates
+        // Get click coordinates, adjusting for admin bar offset so heatmap
+        // clicks align with the page as viewed without the admin bar
         const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
-        const y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
+        const y = (event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop))) - this.adminBarOffset;
 
         // Get page dimensions
         const width = Math.max(
@@ -438,9 +446,9 @@
         const targetUrl = link.href;
         const sourceUrl = window.location.href;
 
-        // Get click coordinates
+        // Get click coordinates, adjusting for admin bar offset
         const x = event.pageX || (event.clientX + (document.documentElement.scrollLeft || document.body.scrollLeft));
-        const y = event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop));
+        const y = (event.pageY || (event.clientY + (document.documentElement.scrollTop || document.body.scrollTop))) - this.adminBarOffset;
 
         // Get element details
         const elementTag = link.tagName.toLowerCase();
@@ -569,7 +577,8 @@
 
         // Record the bottom of the visible viewport as the scroll position
         // This represents how far down the user has seen
-        var scrollY = Math.floor(scrollTop + windowHeight);
+        // Subtract admin bar offset so coordinates match the page without admin bar
+        var scrollY = Math.floor(scrollTop + windowHeight) - this.adminBarOffset;
 
         var eventData = {
             event: 'breakaway',
@@ -578,6 +587,7 @@
             y: scrollY,
             width: Math.floor(width),
             height: Math.floor(height),
+            windowHeight: Math.floor(windowHeight - this.adminBarOffset),
             time: 0
         };
 
@@ -769,6 +779,12 @@
         formData.append('screen_width', window.screen.width);
         formData.append('screen_height', window.screen.height);
 
+        // Pass logged-in state from page-render config (reliable)
+        // so the server can correctly mark heatmap files as L/G
+        if ( this.config.is_logged_in ) {
+            formData.append('is_logged_in', '1');
+        }
+
         // Add referrer information from config or document.referrer
         // Use optiBehaviorHeatmapConfig if available, otherwise use config
         const trackingConfig = window.optiBehaviorHeatmapConfig || this.config;
@@ -818,6 +834,9 @@
             formData.append('data[' + index + '][width]', event.width);
             formData.append('data[' + index + '][height]', event.height);
             formData.append('data[' + index + '][time]', event.time);
+            if (event.windowHeight) {
+                formData.append('data[' + index + '][windowHeight]', event.windowHeight);
+            }
         });
 
         // if (this.config.debug) {
