@@ -2545,12 +2545,52 @@ msgstr ""
 msgid "Sessions shorter than this duration may be classified as spam."
 msgstr ""
 
-#: includes/trait-opti-behavior-settings-views.php:1835
-msgid "Spam Bounce Threshold"
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum Scrolls"
 msgstr ""
 
-#: includes/trait-opti-behavior-settings-views.php:1839
-msgid "Bounce rate threshold for spam detection (100% = immediate exit)."
+#: includes/trait-opti-behavior-settings-views.php
+msgid "scrolls"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum scroll events required for a session to be considered legitimate. Sessions with fewer scrolls may be classified as spam."
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum Clicks"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "clicks"
+msgstr ""
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum click events required for a session to be considered legitimate. Sessions with fewer clicks may be classified as spam."
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "Minimum Scrolls for Legitimate Traffic"
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "Minimum number of scroll events required to consider a session as legitimate. Real visitors typically scroll through page content."
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "How many times a real visitor would scroll on your page."
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "Minimum Clicks for Legitimate Traffic"
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "Minimum number of click events required to consider a session as legitimate. Real visitors usually click on links, buttons, or other elements."
+msgstr ""
+
+#: includes/tooltip-helper.php
+msgid "How many times a real visitor would click on your page."
 msgstr ""
 
 #: includes/trait-opti-behavior-settings-views.php:1844

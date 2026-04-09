@@ -767,7 +767,7 @@
 			this.allTrajectories = []; // Reset accumulated trajectories (for move heatmaps)
 			this.allDwellSpots = []; // Reset accumulated dwell-time spots (for move heatmaps)
 			this.currentBatch = 1;
-			this.batchSize = 20; // Small batch size to prevent page freeze
+			this.batchSize = 100; // Batch size for progressive loading
 
 			// Reset render state flags for new load
 			this.heatmapAlreadyRendered = false;
@@ -860,7 +860,7 @@
 
 					// Accumulate coordinates from this batch
 					if (data.coordinates && data.coordinates.length > 0) {
-						this.allCoordinates = this.allCoordinates.concat(data.coordinates);
+						this.allCoordinates.push(...data.coordinates);
 							this.debug('debug', `Batch ${batchNumber}: Added ${data.coordinates.length} coordinates (total: ${this.allCoordinates.length})`);
 					}
 
@@ -869,7 +869,7 @@
 						if (!this.allTrajectories) {
 							this.allTrajectories = [];
 						}
-						this.allTrajectories = this.allTrajectories.concat(data.trajectories);
+						this.allTrajectories.push(...data.trajectories);
 							this.debug('debug', `Batch ${batchNumber}: Added ${data.trajectories.length} trajectories (total: ${this.allTrajectories.length})`);
 					}
 
@@ -878,7 +878,7 @@
 						if (!this.allDwellSpots) {
 							this.allDwellSpots = [];
 						}
-						this.allDwellSpots = this.allDwellSpots.concat(data.dwell_spots);
+						this.allDwellSpots.push(...data.dwell_spots);
 						this.debug('debug', `Batch ${batchNumber}: Added ${data.dwell_spots.length} dwell spots (total: ${this.allDwellSpots.length})`);
 					}
 

@@ -30,12 +30,13 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		/**
 		 * Get the SQL clause to exclude spam traffic.
 		 *
-		 * OPTIMIZED: Uses IN ('human', 'automated', 'bot') instead of != 'spam'
-		 * for better MySQL index utilization on idx_sessions_traffic_type.
+		 * THRESHOLD-BASED: In addition to checking traffic_type, also filters by
+		 * duration threshold so that unclassified sessions (heartbeat never fired for
+		 * short visits) are correctly excluded even when traffic_type = 'human' (default).
 		 *
 		 * @since 1.0.5
 		 * @param string $table_alias Optional table alias (e.g., 's' for sessions table).
-		 * @return string SQL clause like "AND s.traffic_type IN (...)" or empty string.
+		 * @return string SQL clause like "AND (...)" or empty string.
 		 */
 		private function get_spam_exclusion_clause( $table_alias = '' ) {
 			$exclude_spam = isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
@@ -43,8 +44,24 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				return '';
 			}
 			$prefix = $table_alias ? $table_alias . '.' : '';
-			// Use IN clause for better index usage instead of != 'spam'
-			return " AND " . $prefix . "traffic_type IN ('human', 'automated', 'bot')";
+
+			$traffic_settings = get_option( 'opti_behavior_traffic_settings', array(
+				'spam_detection_enabled'    => true,
+				'spam_duration_threshold'   => 10,
+				'spam_min_clicks_threshold' => 1,
+			) );
+			$spam_detection_enabled = ! empty( $traffic_settings['spam_detection_enabled'] );
+
+			if ( $spam_detection_enabled ) {
+				// Threshold-based: exclude sessions classified as spam OR with duration below
+				// the configured threshold (catches unclassified spam with default traffic_type).
+				// Note: click_count lives in the recordings table; only duration is checked here.
+				$spam_duration = intval( $traffic_settings['spam_duration_threshold'] ?? 10 );
+				return " AND (" . $prefix . "traffic_type IS NULL OR (" . $prefix . "traffic_type != 'spam' AND " . $prefix . "duration >= " . $spam_duration . "))";
+			}
+
+			// Spam detection disabled — only exclude sessions explicitly classified as spam.
+			return " AND (" . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type != 'spam')";
 		}
 
 		/**
@@ -304,8 +321,8 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			$prev_end   = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - 1 );
 			$prev_start = gmdate( 'Y-m-d H:i:s', strtotime( $start_date ) - $duration );
 
-			// Build spam exclusion clause
-			$spam_clause = $exclude_spam ? " AND traffic_type = 'human'" : '';
+			// Build spam exclusion clause using threshold-based helper for consistency.
+			$spam_clause = $this->get_spam_exclusion_clause();
 
 			$table = $wpdb->prefix . "optibehavior_sessions";
 

@@ -2741,22 +2741,25 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		// Spam traffic classification based on user-defined settings
 		$traffic_settings = get_option( 'opti_behavior_traffic_settings', array(
-			'spam_detection_enabled'    => true,
-			'spam_duration_threshold'   => 3,
-			'spam_min_events_threshold' => 2,
-			'spam_bounce_threshold'     => 100,
+			'spam_detection_enabled'      => true,
+			'spam_duration_threshold'     => 10,
+			'spam_min_scrolls_threshold'  => 1,
+			'spam_min_clicks_threshold'   => 1,
 		) );
 
 		$spam_enabled = isset( $traffic_settings['spam_detection_enabled'] ) && $traffic_settings['spam_detection_enabled'];
-		$spam_duration_threshold = isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 3;
-		$spam_min_events_threshold = isset( $traffic_settings['spam_min_events_threshold'] ) ? intval( $traffic_settings['spam_min_events_threshold'] ) : 2;
-		$spam_bounce_threshold = isset( $traffic_settings['spam_bounce_threshold'] ) ? intval( $traffic_settings['spam_bounce_threshold'] ) : 100;
+		$spam_duration_threshold = isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 10;
+		$spam_min_scrolls_threshold = isset( $traffic_settings['spam_min_scrolls_threshold'] ) ? intval( $traffic_settings['spam_min_scrolls_threshold'] ) : 1;
+		$spam_min_clicks_threshold = isset( $traffic_settings['spam_min_clicks_threshold'] ) ? intval( $traffic_settings['spam_min_clicks_threshold'] ) : 1;
 
 		if ( $spam_enabled ) {
-			// Get current session data to check bounce status and event count
+			// Get current session data: count scroll events (32=BREAKAWAY_PC, 33=BREAKAWAY_MOBILE)
+			// and click events (16=CLICK_PC, 17=CLICK_MOBILE) separately for spam classification
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 			$session_data = $wpdb->get_row( $wpdb->prepare(
-				"SELECT s.is_bounce, s.traffic_type, COUNT(e.id) as event_count
+				"SELECT s.traffic_type,
+				        SUM(CASE WHEN e.event IN (32,33) THEN 1 ELSE 0 END) AS scroll_count,
+				        SUM(CASE WHEN e.event IN (16,17) THEN 1 ELSE 0 END) AS click_count
 				 FROM {$wpdb->prefix}optibehavior_sessions s
 				 LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
 				 WHERE s.id = %s
@@ -2765,34 +2768,34 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			) );
 
 			// Check if session meets spam criteria
-			// Criteria: short duration AND low events AND high bounce rate
-			$is_short_duration = $duration <= $spam_duration_threshold;
-			$is_low_events = $session_data && intval( $session_data->event_count ) < $spam_min_events_threshold;
-			// is_bounce is boolean: 1 means bounced (100% bounce rate), 0 means did not bounce
-			// spam_bounce_threshold is a percentage (e.g., 100 means 100% = bounced)
-			$is_high_bounce = $session_data && intval( $session_data->is_bounce ) === 1 && $spam_bounce_threshold >= 100;
+			// A legitimate session must meet ALL: duration >= threshold AND scrolls >= min AND clicks >= min
+			// So spam = fails at least one criterion (OR logic)
+			$is_short_duration = $duration < $spam_duration_threshold;
+			$is_few_scrolls = $session_data && intval( $session_data->scroll_count ) < $spam_min_scrolls_threshold;
+			$is_few_clicks = $session_data && intval( $session_data->click_count ) < $spam_min_clicks_threshold;
 
-			if ( $is_short_duration && $is_low_events && $is_high_bounce ) {
+			if ( $is_short_duration || $is_few_scrolls || $is_few_clicks ) {
 				// Classify as spam
 				$update_data['traffic_type'] = 'spam';
 				$format_array[] = '%s';
 
-				// Determine spam reason
+				// Determine spam reason dynamically from matching criteria
 				$spam_reason = array();
 				if ( $is_short_duration ) {
 					$spam_reason[] = 'short_duration';
 				}
-				if ( $is_low_events ) {
-					$spam_reason[] = 'low_events';
+				if ( $is_few_scrolls ) {
+					$spam_reason[] = 'few_scrolls';
 				}
-				if ( $is_high_bounce ) {
-					$spam_reason[] = 'high_bounce';
+				if ( $is_few_clicks ) {
+					$spam_reason[] = 'few_clicks';
 				}
 				$update_data['spam_reason'] = implode( ',', $spam_reason );
 				$format_array[] = '%s';
 
-				$event_count = $session_data ? intval( $session_data->event_count ) : 0;
-				$debug_manager->log( "Session classified as spam - Duration: {$duration}s (<= {$spam_duration_threshold}s), Events: {$event_count} (< {$spam_min_events_threshold}), Bounce: " . ( $is_high_bounce ? 'high' : 'normal' ) . ", Session: {$session_id}", 'info', 'ajax' );
+				$scroll_count = $session_data ? intval( $session_data->scroll_count ) : 0;
+				$click_count  = $session_data ? intval( $session_data->click_count ) : 0;
+				$debug_manager->log( "Session classified as spam - Duration: {$duration}s (< {$spam_duration_threshold}s), Scrolls: {$scroll_count} (< {$spam_min_scrolls_threshold}), Clicks: {$click_count} (< {$spam_min_clicks_threshold}), Session: {$session_id}", 'info', 'ajax' );
 			} elseif ( $session_data && $session_data->traffic_type === 'spam' ) {
 				// Session was previously classified as spam but no longer meets criteria
 				// Reclassify as human traffic
@@ -2801,8 +2804,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				$update_data['spam_reason'] = null;
 				$format_array[] = '%s';
 
-				$event_count = $session_data ? intval( $session_data->event_count ) : 0;
-				$debug_manager->log( "Session reclassified from spam to human - Duration: {$duration}s, Events: {$event_count}, Scroll: {$scroll_depth}%, Session: {$session_id}", 'info', 'ajax' );
+				$scroll_count = $session_data ? intval( $session_data->scroll_count ) : 0;
+				$click_count  = $session_data ? intval( $session_data->click_count ) : 0;
+				$debug_manager->log( "Session reclassified from spam to human - Duration: {$duration}s, Scrolls: {$scroll_count}, Clicks: {$click_count}, Scroll depth: {$scroll_depth}%, Session: {$session_id}", 'info', 'ajax' );
 			}
 		}
 

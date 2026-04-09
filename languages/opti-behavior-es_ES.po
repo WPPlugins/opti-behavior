@@ -681,15 +681,8 @@ msgstr "Las visitas de bots aparecerán aquí cuando se detecten."
 msgid "Bounce Rate"
 msgstr "Tasa de rebote"
 
-msgid "Bounce rate percentage used for spam detection. A 100% bounce means the visitor left immediately without any engagement."
-msgstr "Porcentaje de tasa de rebote utilizado para la detección de spam. Un rebote del 100% significa que el visitante se fue inmediatamente sin ninguna interacción."
-
 msgid "Bounce rate shows the percentage of visitors who leave after viewing just one page. A lower bounce rate is usually better - it means people are exploring more of your site!"
 msgstr "La tasa de rebote muestra el porcentaje de visitantes que se van después de ver solo una página. Una tasa de rebote más baja suele ser mejor: ¡significa que las personas están explorando más su sitio!"
-
-#: includes/trait-opti-behavior-settings-views.php:1839
-msgid "Bounce rate threshold for spam detection (100% = immediate exit)."
-msgstr "Umbral de tasa de rebote para la detección de spam (100% = salida inmediata)."
 
 #: includes/tooltip-helper.php - Breakaway Heatmap
 msgid "Breakaway Heatmap"
@@ -2123,9 +2116,6 @@ msgstr "Cuántos errores o problemas ocurrieron en su sitio."
 msgid "How many clicks come from phones and tablets vs computers."
 msgstr "Cuántos clics provienen de teléfonos y tabletas frente a computadoras."
 
-msgid "How many clicks or scrolls a real visitor would make."
-msgstr "Cuántos clics o desplazamientos haría un visitante real."
-
 msgid "How many clicks to show on heatmaps. More = detailed but slower."
 msgstr "Cuántos clics mostrar en los mapas de calor. Más = detallado pero más lento."
 
@@ -2218,9 +2208,6 @@ msgstr "Cómo encontraron las personas esta página: a través de Google, redes 
 
 msgid "How people found your website."
 msgstr "Cómo encontraron las personas su sitio web."
-
-msgid "How quickly someone leaves before being counted as spam."
-msgstr "Qué tan rápido se va alguien antes de ser contado como spam."
 
 msgid "How smooth the mouse recording looks. Lower = smoother but more data."
 msgstr "Qué tan fluida se ve la grabación del ratón. Menor = más fluido pero más datos."
@@ -2810,9 +2797,6 @@ msgstr "Número mínimo de clics para la clasificación de intención alta."
 msgid "Minimum number of clicks for medium intent classification."
 msgstr "Número mínimo de clics para la clasificación de intención media."
 
-msgid "Minimum number of interactions (clicks, scrolls) required. Real visitors usually interact with the page in some way before leaving."
-msgstr "Número mínimo de interacciones (clics, desplazamientos) requeridas. Los visitantes reales generalmente interactúan con la página de alguna manera antes de irse."
-
 msgid "Minimum percentage of page scrolled. Higher scroll depths mean visitors are reading more of your content."
 msgstr "Porcentaje mínimo de página desplazada. Mayor profundidad de desplazamiento significa que los visitantes están leyendo más de su contenido."
 
@@ -2837,10 +2821,6 @@ msgstr "Tiempo mínimo en la página para la clasificación de intención alta."
 #: includes/trait-opti-behavior-settings-views.php:1938
 msgid "Minimum time spent on page for medium intent classification."
 msgstr "Tiempo mínimo en la página para la clasificación de intención media."
-
-#: includes/trait-opti-behavior-settings-views.php
-msgid "Minimum user interactions (scroll, click) required. Sessions with fewer events may be classified as spam."
-msgstr "Interacciones mínimas del usuario (desplazamiento, clic) requeridas. Las sesiones con menos eventos pueden clasificarse como spam."
 
 msgid "Mobile"
 msgstr "Móvil"
@@ -4315,10 +4295,6 @@ msgstr "Alguien que visita diariamente durante 10 minutos estaría altamente com
 msgid "Spam"
 msgstr "Spam"
 
-#: includes/tooltip-helper.php - Spam Bounce Threshold
-msgid "Spam Bounce Threshold"
-msgstr "Umbral de rebote de spam"
-
 #: includes/tooltip-helper.php - Spam Detection
 msgid "Spam Detection"
 msgstr "Detección de spam"
@@ -4326,10 +4302,6 @@ msgstr "Detección de spam"
 #: includes/tooltip-helper.php - Spam Duration Threshold
 msgid "Spam Duration Threshold"
 msgstr "Umbral de duración de spam"
-
-#: includes/tooltip-helper.php - Spam Minimum Events
-msgid "Spam Minimum Events"
-msgstr "Eventos mínimos de spam"
 
 #: includes/trait-opti-behavior-assets.php
 msgid "Spam Traffic"
@@ -7551,3 +7523,52 @@ msgstr "Cuando está marcado, los usuarios admin son rastreados por mapas de cal
 #: includes/tooltip-helper.php
 msgid "Track admin visits or exclude them from analytics."
 msgstr "Rastree las visitas de admin o exclúyalas de los análisis."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum Scrolls"
+msgstr "Desplazamientos Mínimos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "scrolls"
+msgstr "desplazamientos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum scroll events required for a session to be considered legitimate. Sessions with fewer scrolls may be classified as spam."
+msgstr "Número mínimo de desplazamientos requeridos para que una sesión sea considerada legítima. Las sesiones con menos desplazamientos pueden ser clasificadas como spam."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum Clicks"
+msgstr "Clics Mínimos"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "clicks"
+msgstr "clics"
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Minimum click events required for a session to be considered legitimate. Sessions with fewer clicks may be classified as spam."
+msgstr "Número mínimo de clics requeridos para que una sesión sea considerada legítima. Las sesiones con menos clics pueden ser clasificadas como spam."
+
+#: includes/tooltip-helper.php
+msgid "Minimum Scrolls for Legitimate Traffic"
+msgstr "Desplazamientos Mínimos para Tráfico Legítimo"
+
+#: includes/tooltip-helper.php
+msgid "Minimum number of scroll events required to consider a session as legitimate. Real visitors typically scroll through page content."
+msgstr "Número mínimo de desplazamientos requeridos para considerar una sesión como legítima. Los visitantes reales generalmente se desplazan por el contenido de la página."
+
+#: includes/tooltip-helper.php
+msgid "How many times a real visitor would scroll on your page."
+msgstr "Cuántas veces un visitante real se desplazaría en su página."
+
+#: includes/tooltip-helper.php
+msgid "Minimum Clicks for Legitimate Traffic"
+msgstr "Clics Mínimos para Tráfico Legítimo"
+
+#: includes/tooltip-helper.php
+msgid "Minimum number of click events required to consider a session as legitimate. Real visitors usually click on links, buttons, or other elements."
+msgstr "Número mínimo de clics requeridos para considerar una sesión como legítima. Los visitantes reales generalmente hacen clic en enlaces, botones u otros elementos."
+
+#: includes/tooltip-helper.php
+msgid "How many times a real visitor would click on your page."
+msgstr "Cuántas veces un visitante real haría clic en su página."
+

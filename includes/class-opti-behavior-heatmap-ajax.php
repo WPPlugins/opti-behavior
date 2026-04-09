@@ -540,14 +540,15 @@ class Opti_Behavior_Heatmap_Ajax {
 		$file_filters['batch'] = $batch;
 		$file_filters['batch_size'] = $batch_size;
 
-		// Get total file count first (for pagination info)
-		$total_files = $heatmap_storage->get_heatmap_file_count( $url_hash, $storage_type, $file_filters );
+		// Read pre-extracted heatmap files (FAST!) - with batching.
+		// read_heatmap_files() returns array('files' => ..., 'total_files' => ...) so we get
+		// the total count in the same scandir pass, avoiding a redundant get_heatmap_file_count() call.
+		$read_result   = $heatmap_storage->read_heatmap_files( $url_hash, $storage_type, $file_filters );
+		$files_data    = $read_result['files'];
+		$total_files   = $read_result['total_files'];
 		$total_batches = ceil( $total_files / $batch_size );
 
 		$this->debug_log( "[Opti-Behavior-Heatmap-Fast] Total files: $total_files, Batch: $batch/$total_batches, Batch size: $batch_size" );
-
-		// Read pre-extracted heatmap files (FAST!) - with batching
-		$files_data = $heatmap_storage->read_heatmap_files( $url_hash, $storage_type, $file_filters );
 
 		if ( empty( $files_data ) ) {
 			$this->debug_log( "[Opti-Behavior-Heatmap-Fast] No heatmap files found for $url_hash/$storage_type (batch $batch)" );

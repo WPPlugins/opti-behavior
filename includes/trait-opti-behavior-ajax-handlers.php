@@ -219,7 +219,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             }
 
             $page = isset( $_POST['page'] ) ? intval( wp_unslash( $_POST['page'] ) ) : 1;
-            $per_page = isset( $_POST['per_page'] ) ? intval( wp_unslash( $_POST['per_page'] ) ) : 20;
+            $per_page = isset( $_POST['per_page'] ) ? intval( wp_unslash( $_POST['per_page'] ) ) : 10;
             $filters = isset( $_POST['filters'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['filters'] ) ) : array();
 
             $data = $this->get_session_data( $page, $per_page, $filters );
@@ -883,8 +883,9 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 
             // Get spam settings
             $settings = get_option( 'opti_behavior_traffic_settings', array() );
-            $spam_duration_threshold = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 30;
-            $spam_min_events_threshold = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
+            $spam_duration_threshold = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 10;
+            $spam_min_scrolls_threshold = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 1;
+            $spam_min_clicks_threshold = isset( $settings['spam_min_clicks_threshold'] ) ? intval( $settings['spam_min_clicks_threshold'] ) : 1;
 
             // First call - get total count and reset spam flags
             if ( $offset === 0 && $action_type === 'start' ) {
@@ -952,31 +953,48 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Process this batch - mark sessions as spam based on criteria
             $session_ids_placeholder = implode( ',', array_fill( 0, count( $sessions ), '%s' ) );
 
-            // Update sessions that meet ALL spam criteria:
-            // 1. Duration <= threshold
-            // 2. Event count < minimum threshold
-            // 3. is_bounce = 1 (bounced)
+            // Update sessions that fail ANY of the spam criteria:
+            // A legitimate session must meet ALL: duration >= threshold AND scrolls >= min AND clicks >= min
+            // So spam = fails at least one criterion (OR logic)
             // phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             $query = $wpdb->prepare(
                 "UPDATE " . $sessions_table . " s
                  LEFT JOIN (
-                     SELECT session_id, COUNT(*) as event_count
+                     SELECT session_id, COUNT(*) as scroll_count
                      FROM " . $events_table . "
                      WHERE session_id IN (" . $session_ids_placeholder . ")
+                     AND event IN (32, 33)
                      GROUP BY session_id
-                 ) e ON s.id = e.session_id
+                 ) sc ON s.id = sc.session_id
+                 LEFT JOIN (
+                     SELECT session_id, COUNT(*) as click_count
+                     FROM " . $events_table . "
+                     WHERE session_id IN (" . $session_ids_placeholder . ")
+                     AND event IN (16, 17)
+                     GROUP BY session_id
+                 ) cc ON s.id = cc.session_id
                  SET s.traffic_type = 'spam',
-                     s.spam_reason = 'short_duration,low_events,high_bounce'
+                     s.spam_reason = CONCAT_WS(',',
+                         CASE WHEN (
+                             CASE WHEN s.duration > 0 THEN s.duration
+                                  ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                             END
+                         ) < %d THEN 'short_duration' ELSE NULL END,
+                         CASE WHEN COALESCE(sc.scroll_count, 0) < %d THEN 'few_scrolls' ELSE NULL END,
+                         CASE WHEN COALESCE(cc.click_count, 0) < %d THEN 'few_clicks' ELSE NULL END
+                     )
                  WHERE s.id IN (" . $session_ids_placeholder . ")
                  AND (
-                     CASE
-                         WHEN s.duration > 0 THEN s.duration
-                         ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
-                     END
-                 ) <= %d
-                 AND COALESCE(e.event_count, 0) < %d
-                 AND s.is_bounce = 1",
-                array_merge( $sessions, $sessions, array( $spam_duration_threshold, $spam_min_events_threshold ) )
+                     (
+                         CASE
+                             WHEN s.duration > 0 THEN s.duration
+                             ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                         END
+                     ) < %d
+                     OR COALESCE(sc.scroll_count, 0) < %d
+                     OR COALESCE(cc.click_count, 0) < %d
+                 )",
+                array_merge( $sessions, $sessions, array( $spam_duration_threshold, $spam_min_scrolls_threshold, $spam_min_clicks_threshold ), $sessions, array( $spam_duration_threshold, $spam_min_scrolls_threshold, $spam_min_clicks_threshold ) )
             );
             // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
             $wpdb->query( $query );
@@ -1048,63 +1066,155 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Get current step
             $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
 
-            // Define all tables to delete in order
-            $tables = array(
-                array( 'name' => 'optibehavior_events', 'label' => __( 'Events & Interactions', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_sessions', 'label' => __( 'Sessions', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_pageviews', 'label' => __( 'Pageviews', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_visitors', 'label' => __( 'Visitors', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_pages', 'label' => __( 'Pages', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_recordings', 'label' => __( 'Recordings', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_session_pages', 'label' => __( 'Session Pages', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_referrers', 'label' => __( 'Referrers', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_outbound_clicks', 'label' => __( 'Outbound Clicks', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_bot_visits', 'label' => __( 'Bot Visits', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_heatmap_pages', 'label' => __( 'Heatmap Pages', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_daily_stats', 'label' => __( 'Daily Stats', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_errors', 'label' => __( 'Errors', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_error_types', 'label' => __( 'Error Types', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_friction', 'label' => __( 'Friction Data', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_performance', 'label' => __( 'Performance Data', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_broken_links', 'label' => __( 'Broken Links', 'opti-behavior' ) ),
-                array( 'name' => 'opti_behavior_funnels', 'label' => __( 'Funnels', 'opti-behavior' ) ),
-                array( 'name' => 'opti_behavior_funnel_tracking', 'label' => __( 'Funnel Tracking', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_journey_groups', 'label' => __( 'Journey Groups', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_report_logs', 'label' => __( 'Report Logs', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_visitor_daily_stats', 'label' => __( 'Visitor Daily Stats', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_form_interactions', 'label' => __( 'Form Interactions', 'opti-behavior' ) ),
-                array( 'name' => 'optibehavior_form_submissions', 'label' => __( 'Form Submissions', 'opti-behavior' ) ),
+            // Define category-to-tables mapping (9 categories, 24 tables total).
+            // Category keys are the canonical identifiers sent from JS via the `categories` POST param.
+            $categories_map = array(
+                'sessions'   => array(
+                    array( 'name' => 'optibehavior_sessions',            'label' => __( 'Sessions', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_pageviews',           'label' => __( 'Pageviews', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_session_pages',       'label' => __( 'Session Pages', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_pages',               'label' => __( 'Pages', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_daily_stats',         'label' => __( 'Daily Stats', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_visitor_daily_stats', 'label' => __( 'Visitor Daily Stats', 'opti-behavior' ) ),
+                ),
+                'visitors'   => array(
+                    array( 'name' => 'optibehavior_visitors',            'label' => __( 'Visitors', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_bot_visits',          'label' => __( 'Bot Visits', 'opti-behavior' ) ),
+                ),
+                'events'     => array(
+                    array( 'name' => 'optibehavior_events',              'label' => __( 'Events & Interactions', 'opti-behavior' ) ),
+                ),
+                'heatmaps'   => array(
+                    array( 'name' => 'optibehavior_heatmap_pages',       'label' => __( 'Heatmap Pages', 'opti-behavior' ) ),
+                ),
+                'recordings' => array(
+                    array( 'name' => 'optibehavior_recordings',          'label' => __( 'Recordings', 'opti-behavior' ) ),
+                ),
+                'traffic'    => array(
+                    array( 'name' => 'optibehavior_referrers',           'label' => __( 'Referrers', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_outbound_clicks',     'label' => __( 'Outbound Clicks', 'opti-behavior' ) ),
+                ),
+                'errors'     => array(
+                    array( 'name' => 'optibehavior_errors',              'label' => __( 'Errors', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_error_types',         'label' => __( 'Error Types', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_broken_links',        'label' => __( 'Broken Links', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_friction',            'label' => __( 'Friction Data', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_performance',         'label' => __( 'Performance Data', 'opti-behavior' ) ),
+                ),
+                'funnels'    => array(
+                    array( 'name' => 'opti_behavior_funnels',            'label' => __( 'Funnels', 'opti-behavior' ) ),
+                    array( 'name' => 'opti_behavior_funnel_tracking',    'label' => __( 'Funnel Tracking', 'opti-behavior' ) ),
+                ),
+                'forms'      => array(
+                    array( 'name' => 'optibehavior_form_interactions',   'label' => __( 'Form Interactions', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_form_submissions',    'label' => __( 'Form Submissions', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_journey_groups',      'label' => __( 'Journey Groups', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_report_logs',         'label' => __( 'Report Logs', 'opti-behavior' ) ),
+                ),
             );
 
-            $total_tables = count( $tables );
+            $all_category_keys = array_keys( $categories_map );
 
-            // Check if we're done
+            // Resolve selected categories from POST.
+            // If the `categories` param is absent or empty, default to ALL categories
+            // so the handler remains fully backward-compatible.
+            if ( isset( $_POST['categories'] ) && is_array( $_POST['categories'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce already checked above
+                $raw_cats = array_map( 'sanitize_key', (array) $_POST['categories'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+                $selected_categories = array_values(
+                    array_filter( $raw_cats, function ( $cat ) use ( $all_category_keys ) {
+                        return in_array( $cat, $all_category_keys, true );
+                    } )
+                );
+            } else {
+                $selected_categories = array();
+            }
+
+            // Empty / missing categories list → delete everything (backward compatibility)
+            if ( empty( $selected_categories ) ) {
+                $selected_categories = $all_category_keys;
+            }
+
+            // Build the filtered table list from only the selected categories
+            $tables = array();
+            foreach ( $selected_categories as $cat_key ) {
+                if ( isset( $categories_map[ $cat_key ] ) ) {
+                    foreach ( $categories_map[ $cat_key ] as $tbl ) {
+                        $tables[] = $tbl;
+                    }
+                }
+            }
+
+            $total_tables     = count( $tables );
+            $is_full_deletion = ( count( $selected_categories ) === count( $all_category_keys ) );
+
+            // ---------------------------------------------------------------
+            // Final step: all table truncations are done — clean up files and
+            // finish. This block is reached when step == total_tables.
+            // ---------------------------------------------------------------
             if ( $step >= $total_tables ) {
-                // Delete all data files from uploads directory
-                $upload_dir = wp_upload_dir();
-                $data_dir = $upload_dir['basedir'] . '/opti-behavior-data';
+                $upload_dir    = wp_upload_dir();
+                $data_dir      = $upload_dir['basedir'] . '/opti-behavior-data';
                 $files_deleted = 0;
-                if ( is_dir( $data_dir ) ) {
-                    $iterator = new \RecursiveIteratorIterator(
-                        new \RecursiveDirectoryIterator( $data_dir, \RecursiveDirectoryIterator::SKIP_DOTS ),
-                        \RecursiveIteratorIterator::CHILD_FIRST
-                    );
-                    foreach ( $iterator as $item ) {
-                        if ( $item->isFile() ) {
-                            wp_delete_file( $item->getPathname() );
-                            $files_deleted++;
-                        } elseif ( $item->isDir() ) {
-                            global $wp_filesystem;
-                            if ( empty( $wp_filesystem ) ) {
-                                require_once ABSPATH . '/wp-admin/includes/file.php';
-                                WP_Filesystem();
+
+                global $wp_filesystem;
+                if ( empty( $wp_filesystem ) ) {
+                    require_once ABSPATH . '/wp-admin/includes/file.php';
+                    WP_Filesystem();
+                }
+
+                if ( $is_full_deletion ) {
+                    // Backward-compatible path: wipe everything inside opti-behavior-data/
+                    if ( is_dir( $data_dir ) ) {
+                        $iterator = new \RecursiveIteratorIterator(
+                            new \RecursiveDirectoryIterator( $data_dir, \RecursiveDirectoryIterator::SKIP_DOTS ),
+                            \RecursiveIteratorIterator::CHILD_FIRST
+                        );
+                        foreach ( $iterator as $item ) {
+                            if ( $item->isFile() ) {
+                                wp_delete_file( $item->getPathname() );
+                                $files_deleted++;
+                            } elseif ( $item->isDir() ) {
+                                $wp_filesystem->rmdir( $item->getPathname() );
                             }
-                            $wp_filesystem->rmdir( $item->getPathname() );
+                        }
+                    }
+                } else {
+                    // Selective path: only remove the file directories that belong
+                    // to the categories the user chose to delete.
+                    //   events     → opti-behavior-data/events/
+                    //   recordings → opti-behavior-data/recordings/
+                    //   heatmaps   → opti-behavior-data/heatmaps/
+                    $file_dirs = array();
+                    if ( in_array( 'events', $selected_categories, true ) ) {
+                        $file_dirs[] = $data_dir . '/events';
+                    }
+                    if ( in_array( 'recordings', $selected_categories, true ) ) {
+                        $file_dirs[] = $data_dir . '/recordings';
+                    }
+                    if ( in_array( 'heatmaps', $selected_categories, true ) ) {
+                        $file_dirs[] = $data_dir . '/heatmaps';
+                    }
+
+                    foreach ( $file_dirs as $dir ) {
+                        if ( ! is_dir( $dir ) ) {
+                            continue;
+                        }
+                        $iterator = new \RecursiveIteratorIterator(
+                            new \RecursiveDirectoryIterator( $dir, \RecursiveDirectoryIterator::SKIP_DOTS ),
+                            \RecursiveIteratorIterator::CHILD_FIRST
+                        );
+                        foreach ( $iterator as $item ) {
+                            if ( $item->isFile() ) {
+                                wp_delete_file( $item->getPathname() );
+                                $files_deleted++;
+                            } elseif ( $item->isDir() ) {
+                                $wp_filesystem->rmdir( $item->getPathname() );
+                            }
                         }
                     }
                 }
 
-                // Optimize tables to reclaim disk space after truncation
+                // Optimize only the tables that were actually truncated in this run
                 foreach ( $tables as $tbl ) {
                     $tbl_name = $wpdb->prefix . $tbl['name'];
                     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1117,7 +1227,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     }
                 }
 
-                // Clear any transient caches
+                // Clear transient caches (safe to wipe all — they will be regenerated)
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_optibehavior_%'" );
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1127,20 +1237,34 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_opti_behavior_%'" );
 
-                wp_send_json_success( array(
-                    'status' => 'completed',
-                    'message' => sprintf(
+                // Build a completion message that accurately reflects what was deleted
+                if ( $is_full_deletion ) {
+                    $completion_message = sprintf(
                         /* translators: 1: number of tables, 2: number of files */
                         __( 'Successfully deleted data from %1$d tables and %2$d recording files.', 'opti-behavior' ),
                         $total_tables,
                         $files_deleted
-                    )
+                    );
+                } else {
+                    $completion_message = sprintf(
+                        /* translators: 1: number of tables, 2: number of files */
+                        __( 'Successfully deleted selected data from %1$d tables and %2$d files.', 'opti-behavior' ),
+                        $total_tables,
+                        $files_deleted
+                    );
+                }
+
+                wp_send_json_success( array(
+                    'status'  => 'completed',
+                    'message' => $completion_message,
                 ) );
             }
 
-            // Delete current table
+            // ---------------------------------------------------------------
+            // Regular step: truncate the table for the current step index
+            // ---------------------------------------------------------------
             $current_table = $tables[ $step ];
-            $table_name = $wpdb->prefix . $current_table['name'];
+            $table_name    = $wpdb->prefix . $current_table['name'];
 
             // Check if table exists before truncating
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1155,16 +1279,16 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             $progress = round( ( ( $step + 1 ) / ( $total_tables + 1 ) ) * 100 );
 
             wp_send_json_success( array(
-                'status' => 'processing',
-                'step' => $step + 1,
-                'total' => $total_tables + 1, // +1 for file cleanup
-                'progress' => (int) $progress,
+                'status'        => 'processing',
+                'step'          => $step + 1,
+                'total'         => $total_tables + 1, // +1 for the file-cleanup step
+                'progress'      => (int) $progress,
                 'current_table' => $current_table['label'],
-                'message' => sprintf(
+                'message'       => sprintf(
                     /* translators: %s: table label */
                     __( 'Deleting %s...', 'opti-behavior' ),
                     $current_table['label']
-                )
+                ),
             ) );
         }
 

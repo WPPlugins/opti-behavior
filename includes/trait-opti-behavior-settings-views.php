@@ -661,16 +661,48 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     </div>
 
                     <div class="danger-warning-box">
-                        <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'This will permanently delete ALL analytics data from your database. This cannot be undone.', 'opti-behavior' ); ?></p>
-                        <ul class="danger-warning-list">
-                            <li><strong><?php esc_html_e( 'Click Events:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Clicks, scrolls, mouse movements, form interactions', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Sessions:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'User sessions, pageviews, bounce rates, time on site', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Visitors:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Unique visitors, devices, browsers, locations', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Heatmaps:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Click heatmaps, scroll maps, attention maps', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Recordings:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Session recordings and replay data', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Traffic Sources:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Referrers, UTM parameters, outbound clicks', 'opti-behavior' ); ?></li>
-                            <li><strong><?php esc_html_e( 'Error Tracking:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'JavaScript errors, broken links, performance metrics', 'opti-behavior' ); ?></li>
-                        </ul>
+                        <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Select the data categories you want to delete. All options are selected by default.', 'opti-behavior' ); ?></p>
+                        <div class="danger-categories-toggle">
+                            <a href="#" id="opti-behavior-toggle-all-categories"><?php esc_html_e( 'Deselect All', 'opti-behavior' ); ?></a>
+                        </div>
+                        <div class="danger-categories-list">
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="sessions" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Sessions & Pageviews', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Sessions, pageviews, daily stats', 'opti-behavior' ); ?> <span class="danger-category-count">(6 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="visitors" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Unique visitors, bot visits', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="events" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Events & Interactions', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Click events, scrolls, movements', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="heatmaps" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Heatmap Data', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Heatmap page snapshots', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="recordings" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Replay data and files', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="traffic" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Traffic Sources', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Referrers, UTM, outbound clicks', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="errors" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'JS errors, broken links, friction, performance', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="funnels" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Funnels', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Funnel definitions and tracking', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="forms" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report logs', 'opti-behavior' ); ?> <span class="danger-category-count">(4 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                        </div>
                     </div>
 
                     <div class="danger-action-group">
@@ -693,19 +725,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
                             <div class="opti-behavior-modal-body">
                                 <div id="opti-behavior-delete-confirm" class="opti-behavior-delete-step">
-                                    <p class="opti-behavior-modal-warning">
+                                    <p id="opti-behavior-modal-warning-text" class="opti-behavior-modal-warning">
                                         <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
-                                        <?php esc_html_e( 'This will permanently delete ALL analytics data from your database. This action cannot be undone.', 'opti-behavior' ); ?>
+                                        <span id="opti-behavior-modal-warning-body"><?php esc_html_e( 'This will permanently delete ALL analytics data from your database. This action cannot be undone.', 'opti-behavior' ); ?></span>
                                     </p>
                                     <p><?php esc_html_e( 'The following data will be deleted:', 'opti-behavior' ); ?></p>
-                                    <ul class="opti-behavior-delete-list">
-                                        <li><strong><?php esc_html_e( 'Click Events', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'clicks, scrolls, mouse movements', 'opti-behavior' ); ?></li>
-                                        <li><strong><?php esc_html_e( 'Sessions', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'user sessions, pageviews, bounce rates', 'opti-behavior' ); ?></li>
-                                        <li><strong><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'unique visitors, devices, locations', 'opti-behavior' ); ?></li>
-                                        <li><strong><?php esc_html_e( 'Heatmaps & Recordings', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'heatmap data, session replays', 'opti-behavior' ); ?></li>
-                                        <li><strong><?php esc_html_e( 'Traffic Sources', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'referrers, UTM data, outbound clicks', 'opti-behavior' ); ?></li>
-                                        <li><strong><?php esc_html_e( 'Error Data', 'opti-behavior' ); ?></strong> - <?php esc_html_e( 'JS errors, broken links, performance', 'opti-behavior' ); ?></li>
-                                    </ul>
+                                    <ul id="opti-behavior-delete-category-list" class="opti-behavior-delete-list"></ul>
                                     <div class="opti-behavior-modal-actions">
                                         <button type="button" class="btn-secondary opti-behavior-modal-cancel">
                                             <?php esc_html_e( 'Cancel', 'opti-behavior' ); ?>
@@ -3144,33 +3169,33 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $traffic_settings = isset( $_POST['opti_behavior_traffic'] ) ? map_deep( wp_unslash( $_POST['opti_behavior_traffic'] ), 'sanitize_text_field' ) : array();
 
             $settings = array(
-                'bot_detection_enabled'       => isset( $traffic_settings['bot_detection_enabled'] ) ? true : false,
-                'automated_detection_enabled' => isset( $traffic_settings['automated_detection_enabled'] ) ? true : false,
-                'spam_detection_enabled'      => isset( $traffic_settings['spam_detection_enabled'] ) ? true : false,
-                'spam_duration_threshold'     => isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 3,
-                'spam_min_events_threshold'   => isset( $traffic_settings['spam_min_events_threshold'] ) ? intval( $traffic_settings['spam_min_events_threshold'] ) : 2,
-                'spam_bounce_threshold'       => isset( $traffic_settings['spam_bounce_threshold'] ) ? intval( $traffic_settings['spam_bounce_threshold'] ) : 100,
-                'custom_bot_patterns'         => array(),
+                'bot_detection_enabled'        => isset( $traffic_settings['bot_detection_enabled'] ) ? true : false,
+                'automated_detection_enabled'  => isset( $traffic_settings['automated_detection_enabled'] ) ? true : false,
+                'spam_detection_enabled'       => isset( $traffic_settings['spam_detection_enabled'] ) ? true : false,
+                'spam_duration_threshold'      => isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 20,
+                'spam_min_scrolls_threshold'   => isset( $traffic_settings['spam_min_scrolls_threshold'] ) ? intval( $traffic_settings['spam_min_scrolls_threshold'] ) : 1,
+                'spam_min_clicks_threshold'    => isset( $traffic_settings['spam_min_clicks_threshold'] ) ? intval( $traffic_settings['spam_min_clicks_threshold'] ) : 1,
+                'custom_bot_patterns'          => array(),
             );
 
             // Validate thresholds
             if ( $settings['spam_duration_threshold'] < 1 ) {
                 $settings['spam_duration_threshold'] = 1;
             }
-            if ( $settings['spam_duration_threshold'] > 60 ) {
-                $settings['spam_duration_threshold'] = 60;
+            if ( $settings['spam_duration_threshold'] > 120 ) {
+                $settings['spam_duration_threshold'] = 120;
             }
-            if ( $settings['spam_min_events_threshold'] < 1 ) {
-                $settings['spam_min_events_threshold'] = 1;
+            if ( $settings['spam_min_scrolls_threshold'] < 0 ) {
+                $settings['spam_min_scrolls_threshold'] = 0;
             }
-            if ( $settings['spam_min_events_threshold'] > 100 ) {
-                $settings['spam_min_events_threshold'] = 100;
+            if ( $settings['spam_min_scrolls_threshold'] > 10 ) {
+                $settings['spam_min_scrolls_threshold'] = 10;
             }
-            if ( $settings['spam_bounce_threshold'] < 0 ) {
-                $settings['spam_bounce_threshold'] = 0;
+            if ( $settings['spam_min_clicks_threshold'] < 0 ) {
+                $settings['spam_min_clicks_threshold'] = 0;
             }
-            if ( $settings['spam_bounce_threshold'] > 100 ) {
-                $settings['spam_bounce_threshold'] = 100;
+            if ( $settings['spam_min_clicks_threshold'] > 10 ) {
+                $settings['spam_min_clicks_threshold'] = 10;
             }
 
             // Parse custom bot patterns (already unslashed and sanitized above)
@@ -3373,21 +3398,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         private function render_traffic_classification_category() {
             $tooltips = opti_behavior_get_settings_tooltips();
             $settings = get_option( 'opti_behavior_traffic_settings', array(
-                'bot_detection_enabled'       => true,
-                'automated_detection_enabled' => true,
-                'spam_detection_enabled'      => true,
-                'spam_duration_threshold'     => 3,
-                'spam_min_events_threshold'   => 2,
-                'spam_bounce_threshold'       => 100,
-                'custom_bot_patterns'         => array(),
+                'bot_detection_enabled'        => true,
+                'automated_detection_enabled'  => true,
+                'spam_detection_enabled'       => true,
+                'spam_duration_threshold'      => 10,
+                'spam_min_scrolls_threshold'   => 1,
+                'spam_min_clicks_threshold'    => 1,
+                'custom_bot_patterns'          => array(),
             ) );
 
             $bot_enabled = isset( $settings['bot_detection_enabled'] ) ? (bool) $settings['bot_detection_enabled'] : true;
             $automated_enabled = isset( $settings['automated_detection_enabled'] ) ? (bool) $settings['automated_detection_enabled'] : true;
             $spam_enabled = isset( $settings['spam_detection_enabled'] ) ? (bool) $settings['spam_detection_enabled'] : true;
-            $spam_duration = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 3;
-            $spam_min_events = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
-            $spam_bounce = isset( $settings['spam_bounce_threshold'] ) ? intval( $settings['spam_bounce_threshold'] ) : 100;
+            $spam_duration = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 10;
+            $spam_min_scrolls = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 1;
+            $spam_min_clicks = isset( $settings['spam_min_clicks_threshold'] ) ? intval( $settings['spam_min_clicks_threshold'] ) : 1;
             $custom_patterns = isset( $settings['custom_bot_patterns'] ) && is_array( $settings['custom_bot_patterns'] ) ? $settings['custom_bot_patterns'] : array();
             $custom_patterns_text = implode( "\n", $custom_patterns );
             ?>
@@ -3460,27 +3485,27 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 <tr>
                     <th scope="row"><?php esc_html_e( 'Spam Duration Threshold', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_duration']['title'], $tooltips['spam_duration']['content'], $tooltips['spam_duration']['simple'], $tooltips['spam_duration']['example'], array( 'position' => 'right' ) ); ?></th>
                     <td>
-                        <input type="number" name="opti_behavior_traffic[spam_duration_threshold]" value="<?php echo esc_attr( $spam_duration ); ?>" min="1" max="60" step="1" class="small-text" />
+                        <input type="number" name="opti_behavior_traffic[spam_duration_threshold]" value="<?php echo esc_attr( $spam_duration ); ?>" min="1" max="120" step="1" class="small-text" />
                         <span><?php esc_html_e( 'seconds', 'opti-behavior' ); ?></span>
                         <p class="description"><?php esc_html_e( 'Sessions shorter than this duration may be classified as spam.', 'opti-behavior' ); ?></p>
                     </td>
                 </tr>
 
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Minimum Events', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_events']['title'], $tooltips['spam_min_events']['content'], $tooltips['spam_min_events']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Minimum Scrolls', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_scrolls']['title'], $tooltips['spam_min_scrolls']['content'], $tooltips['spam_min_scrolls']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
-                        <input type="number" name="opti_behavior_traffic[spam_min_events_threshold]" value="<?php echo esc_attr( $spam_min_events ); ?>" min="1" max="100" step="1" class="small-text" />
-                        <span><?php esc_html_e( 'events', 'opti-behavior' ); ?></span>
-                        <p class="description"><?php esc_html_e( 'Minimum user interactions (scroll, click) required. Sessions with fewer events may be classified as spam.', 'opti-behavior' ); ?></p>
+                        <input type="number" name="opti_behavior_traffic[spam_min_scrolls_threshold]" value="<?php echo esc_attr( $spam_min_scrolls ); ?>" min="0" max="10" step="1" class="small-text" />
+                        <span><?php esc_html_e( 'scrolls', 'opti-behavior' ); ?></span>
+                        <p class="description"><?php esc_html_e( 'Minimum scroll events required for a session to be considered legitimate. Sessions with fewer scrolls may be classified as spam.', 'opti-behavior' ); ?></p>
                     </td>
                 </tr>
 
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Bounce Threshold', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_bounce']['title'], $tooltips['spam_bounce']['content'], $tooltips['spam_bounce']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Minimum Clicks', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_clicks']['title'], $tooltips['spam_min_clicks']['content'], $tooltips['spam_min_clicks']['simple'], '', array( 'position' => 'right' ) ); ?></th>
                     <td>
-                        <input type="number" name="opti_behavior_traffic[spam_bounce_threshold]" value="<?php echo esc_attr( $spam_bounce ); ?>" min="0" max="100" step="1" class="small-text" />
-                        <span>%</span>
-                        <p class="description"><?php esc_html_e( 'Bounce rate threshold for spam detection (100% = immediate exit).', 'opti-behavior' ); ?></p>
+                        <input type="number" name="opti_behavior_traffic[spam_min_clicks_threshold]" value="<?php echo esc_attr( $spam_min_clicks ); ?>" min="0" max="10" step="1" class="small-text" />
+                        <span><?php esc_html_e( 'clicks', 'opti-behavior' ); ?></span>
+                        <p class="description"><?php esc_html_e( 'Minimum click events required for a session to be considered legitimate. Sessions with fewer clicks may be classified as spam.', 'opti-behavior' ); ?></p>
                     </td>
                 </tr>
             </table>
@@ -3931,9 +3956,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         private function recalculate_session_spam_flags( $settings ) {
             global $wpdb;
 
-            $spam_duration_threshold = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 30;
-            $spam_min_events_threshold = isset( $settings['spam_min_events_threshold'] ) ? intval( $settings['spam_min_events_threshold'] ) : 2;
-            $spam_bounce_threshold = isset( $settings['spam_bounce_threshold'] ) ? intval( $settings['spam_bounce_threshold'] ) : 100;
+            $spam_duration_threshold      = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 10;
+            $spam_min_scrolls_threshold   = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 1;
+            $spam_min_clicks_threshold    = isset( $settings['spam_min_clicks_threshold'] ) ? intval( $settings['spam_min_clicks_threshold'] ) : 1;
 
             $sessions_table = $wpdb->prefix . 'optibehavior_sessions';
             $events_table = $wpdb->prefix . 'optibehavior_events';
@@ -3944,33 +3969,51 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 "UPDATE {$sessions_table} SET traffic_type = 'human', spam_reason = NULL WHERE traffic_type = 'spam' OR traffic_type IS NULL"
             );
 
-            // Now mark sessions as spam based on ALL THREE criteria being met:
-            // 1. Duration <= threshold (using duration column or calculated from start/end time)
-            // 2. Event count < minimum events threshold
-            // 3. is_bounce = 1 (bounced)
-            //
-            // A session is spam if: short_duration AND low_events AND bounced
+            // Mark sessions as spam if they fail ANY criterion (OR logic):
+            // A legitimate session must meet ALL: duration >= threshold AND scrolls >= min AND clicks >= min
+            // So spam = fails at least one criterion
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
             $wpdb->query( $wpdb->prepare(
                 "UPDATE {$sessions_table} s
                  LEFT JOIN (
-                     SELECT session_id, COUNT(*) as event_count
+                     SELECT session_id, COUNT(*) as scroll_count
                      FROM {$events_table}
+                     WHERE event IN (32,33)
                      GROUP BY session_id
-                 ) e ON s.id = e.session_id
+                 ) sc ON s.id = sc.session_id
+                 LEFT JOIN (
+                     SELECT session_id, COUNT(*) as click_count
+                     FROM {$events_table}
+                     WHERE event IN (16,17)
+                     GROUP BY session_id
+                 ) cc ON s.id = cc.session_id
                  SET s.traffic_type = 'spam',
-                     s.spam_reason = 'short_duration,low_events,high_bounce'
-                 WHERE (
-                     CASE
-                         WHEN s.duration > 0 THEN s.duration
-                         ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
-                     END
-                 ) <= %d
-                 AND COALESCE(e.event_count, 0) < %d
-                 AND s.is_bounce = 1
-                 AND (s.traffic_type IS NULL OR s.traffic_type = 'human')",
+                     s.spam_reason = CONCAT_WS(',',
+                         CASE WHEN (
+                             CASE WHEN s.duration > 0 THEN s.duration
+                                  ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                             END
+                         ) < %d THEN 'short_duration' ELSE NULL END,
+                         CASE WHEN COALESCE(sc.scroll_count, 0) < %d THEN 'few_scrolls' ELSE NULL END,
+                         CASE WHEN COALESCE(cc.click_count, 0) < %d THEN 'few_clicks' ELSE NULL END
+                     )
+                 WHERE (s.traffic_type IS NULL OR s.traffic_type = 'human')
+                 AND (
+                     (
+                         CASE
+                             WHEN s.duration > 0 THEN s.duration
+                             ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
+                         END
+                     ) < %d
+                     OR COALESCE(sc.scroll_count, 0) < %d
+                     OR COALESCE(cc.click_count, 0) < %d
+                 )",
                 $spam_duration_threshold,
-                $spam_min_events_threshold
+                $spam_min_scrolls_threshold,
+                $spam_min_clicks_threshold,
+                $spam_duration_threshold,
+                $spam_min_scrolls_threshold,
+                $spam_min_clicks_threshold
             ) );
 
             // Clear all related caches

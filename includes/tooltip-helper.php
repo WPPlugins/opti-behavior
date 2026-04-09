@@ -344,24 +344,24 @@ function opti_behavior_get_settings_tooltips() {
 		),
 		'spam_detection_setting' => array(
 			'title'   => __( 'Spam Traffic Detection', 'opti-behavior' ),
-			'content' => __( 'Identify low-quality visits that show spam-like behavior: very short visits, no interactions, immediate bounces. This helps keep your analytics accurate.', 'opti-behavior' ),
+			'content' => __( 'Identify low-quality visits that show spam-like behavior: very short visits, no scrolls, and no clicks. This helps keep your analytics accurate.', 'opti-behavior' ),
 			'simple'  => __( 'Find and flag suspicious or fake visits.', 'opti-behavior' ),
 		),
 		'spam_duration' => array(
 			'title'   => __( 'Spam Duration Threshold', 'opti-behavior' ),
 			'content' => __( 'Sessions shorter than this time may be flagged as spam. Real visitors typically stay at least a few seconds to read content.', 'opti-behavior' ),
 			'simple'  => __( 'Minimum time a real visitor would spend on your site.', 'opti-behavior' ),
-			'example' => __( '3 seconds means visits under 3 seconds might be spam.', 'opti-behavior' ),
+			'example' => __( '10 seconds means visits under 10 seconds might be spam.', 'opti-behavior' ),
 		),
-		'spam_min_events' => array(
-			'title'   => __( 'Spam Minimum Events', 'opti-behavior' ),
-			'content' => __( 'Minimum number of interactions (clicks, scrolls) required. Real visitors usually interact with the page in some way before leaving.', 'opti-behavior' ),
-			'simple'  => __( 'How many clicks or scrolls a real visitor would make.', 'opti-behavior' ),
+		'spam_min_scrolls' => array(
+			'title'   => __( 'Minimum Scrolls for Legitimate Traffic', 'opti-behavior' ),
+			'content' => __( 'Minimum number of scroll events required to consider a session as legitimate. Real visitors typically scroll through page content.', 'opti-behavior' ),
+			'simple'  => __( 'How many times a real visitor would scroll on your page.', 'opti-behavior' ),
 		),
-		'spam_bounce' => array(
-			'title'   => __( 'Spam Bounce Threshold', 'opti-behavior' ),
-			'content' => __( 'Bounce rate percentage used for spam detection. A 100% bounce means the visitor left immediately without any engagement.', 'opti-behavior' ),
-			'simple'  => __( 'How quickly someone leaves before being counted as spam.', 'opti-behavior' ),
+		'spam_min_clicks' => array(
+			'title'   => __( 'Minimum Clicks for Legitimate Traffic', 'opti-behavior' ),
+			'content' => __( 'Minimum number of click events required to consider a session as legitimate. Real visitors usually click on links, buttons, or other elements.', 'opti-behavior' ),
+			'simple'  => __( 'How many times a real visitor would click on your page.', 'opti-behavior' ),
 		),
 
 		// Admin Tracking

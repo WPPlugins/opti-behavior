@@ -202,8 +202,8 @@
 		// Store original spam settings values to detect changes
 		var originalSpamSettings = {
 			duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
-			minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
-			bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+			minScrolls: $('input[name="opti_behavior_traffic[spam_min_scrolls_threshold]"]').val(),
+			minClicks: $('input[name="opti_behavior_traffic[spam_min_clicks_threshold]"]').val(),
 			enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
 		};
 
@@ -212,16 +212,16 @@
 			// Get current values
 			var currentSettings = {
 				duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
-				minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
-				bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+				minScrolls: $('input[name="opti_behavior_traffic[spam_min_scrolls_threshold]"]').val(),
+				minClicks: $('input[name="opti_behavior_traffic[spam_min_clicks_threshold]"]').val(),
 				enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
 			};
 
 			// Check if spam settings changed
 			var spamSettingsChanged = (
 				currentSettings.duration !== originalSpamSettings.duration ||
-				currentSettings.minEvents !== originalSpamSettings.minEvents ||
-				currentSettings.bounce !== originalSpamSettings.bounce ||
+				currentSettings.minScrolls !== originalSpamSettings.minScrolls ||
+				currentSettings.minClicks !== originalSpamSettings.minClicks ||
 				currentSettings.enabled !== originalSpamSettings.enabled
 			);
 
@@ -353,8 +353,8 @@
 				// Update original settings to current values
 				originalSpamSettings = {
 					duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
-					minEvents: $('input[name="opti_behavior_traffic[spam_min_events_threshold]"]').val(),
-					bounce: $('input[name="opti_behavior_traffic[spam_bounce_threshold]"]').val(),
+					minScrolls: $('input[name="opti_behavior_traffic[spam_min_scrolls_threshold]"]').val(),
+					minClicks: $('input[name="opti_behavior_traffic[spam_min_clicks_threshold]"]').val(),
 					enabled: $('input[name="opti_behavior_traffic[spam_detection_enabled]"]').is(':checked')
 				};
 
@@ -382,6 +382,9 @@
 		var $confirmStep = $('#opti-behavior-delete-confirm');
 		var $progressStep = $('#opti-behavior-delete-progress');
 		var $completeStep = $('#opti-behavior-delete-complete');
+		var $toggleAllLink = $('#opti-behavior-toggle-all-categories');
+		var $categoryChecks = $('.danger-category-check');
+		var selectedCategories = [];
 
 		// Open modal when delete button is clicked
 		$deleteBtn.on('click', function() {
@@ -405,10 +408,68 @@
 			startDeletion();
 		});
 
+		// Select All / Deselect All toggle
+		$toggleAllLink.on('click', function(e) {
+			e.preventDefault();
+			var allChecked = $categoryChecks.filter(':checked').length === $categoryChecks.length;
+			$categoryChecks.prop('checked', !allChecked);
+			updateDeleteButtonState();
+		});
+
+		// Update state whenever a category checkbox changes
+		$categoryChecks.on('change', function() {
+			updateDeleteButtonState();
+		});
+
+		/**
+		 * Update delete button state based on checked categories
+		 */
+		function updateDeleteButtonState() {
+			var checkedCount = $categoryChecks.filter(':checked').length;
+			var allChecked = checkedCount === $categoryChecks.length;
+
+			// Update toggle link text
+			$toggleAllLink.text(allChecked ? 'Deselect All' : 'Select All');
+
+			// Disable button when nothing is checked
+			$deleteBtn.prop('disabled', checkedCount === 0);
+
+			// Update button label while preserving the icon element
+			if (checkedCount > 0) {
+				var btnText = allChecked ? 'Delete All Analytics Data' : 'Delete Selected Data';
+				$deleteBtn.contents().filter(function() {
+					return this.nodeType === 3; // text nodes only
+				}).last().replaceWith(document.createTextNode(' ' + btnText));
+			}
+		}
+
 		/**
 		 * Show the delete modal
 		 */
 		function showDeleteModal() {
+			var checkedCount = $categoryChecks.filter(':checked').length;
+			var allChecked = checkedCount === $categoryChecks.length;
+
+			// Populate modal category list with checked categories
+			var $categoryList = $('#opti-behavior-delete-category-list');
+			$categoryList.empty();
+			$categoryChecks.filter(':checked').each(function() {
+				var label = $(this).closest('label').find('.condition-label strong').text();
+				$categoryList.append('<li>' + label + '</li>');
+			});
+
+			// Update modal warning body text
+			var warningText = allChecked
+				? 'This will permanently delete ALL analytics data from your database. This action cannot be undone.'
+				: 'This will permanently delete the selected analytics data from your database. This action cannot be undone.';
+			$('#opti-behavior-modal-warning-body').text(warningText);
+
+			// Update confirm button text (preserve icon)
+			var confirmText = allChecked ? 'Yes, Delete All Data' : 'Yes, Delete Selected Data';
+			$confirmBtn.contents().filter(function() {
+				return this.nodeType === 3; // text nodes only
+			}).last().replaceWith(document.createTextNode(' ' + confirmText));
+
 			// Reset to confirm step
 			$confirmStep.show();
 			$progressStep.hide();
@@ -431,6 +492,12 @@
 		 * Start the deletion process
 		 */
 		function startDeletion() {
+			// Collect checked category keys before starting AJAX loop
+			selectedCategories = [];
+			$categoryChecks.filter(':checked').each(function() {
+				selectedCategories.push($(this).data('category'));
+			});
+
 			// Show progress step
 			$confirmStep.hide();
 			$progressStep.show();
@@ -455,7 +522,8 @@
 				data: {
 					action: 'optibehavior_delete_all_data',
 					nonce: opti_behaviorSettings.deleteAllNonce,
-					step: step
+					step: step,
+					categories: selectedCategories
 				},
 				success: function(response) {
 					if (response.success) {

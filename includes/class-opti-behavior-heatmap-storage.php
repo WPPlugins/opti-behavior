@@ -784,108 +784,134 @@ class Opti_Behavior_Heatmap_Storage {
 	 *                         - country: string or array of country codes (e.g., 'US' or ['US', 'FR', 'DE'])
 	 *                         - browser: string or array of browser names (e.g., 'Chrome' or ['Chrome', 'Firefox'])
 	 *                         - visitor_type: 'logged_in' or 'guest' to filter by login status
-	 * @return array Array of file data.
+	 * @return array Associative array with 'files' (array of file data) and 'total_files' (int total matching count).
 	 */
 	public function read_heatmap_files( $url_hash, $type, $filters = array() ) {
 		$dir = $this->get_heatmap_dir( $url_hash, $type );
 
+		$empty_result = array(
+			'files'       => array(),
+			'total_files' => 0,
+		);
+
 		if ( ! is_dir( $dir ) ) {
-			return array();
+			return $empty_result;
 		}
 
-		$files = scandir( $dir );
-		$matching_files = array();
+		// Build a cache key from filters excluding batch/batch_size (those just slice the same list)
+		$filter_for_cache = $filters;
+		unset( $filter_for_cache['batch'], $filter_for_cache['batch_size'] );
+		$list_cache_key = 'opti_hm_list_' . md5( $url_hash . $type . wp_json_encode( $filter_for_cache ) );
 
-		// Normalize multi-select filters to arrays
-		$country_filter = $this->normalize_filter_to_array( isset( $filters['country'] ) ? $filters['country'] : '' );
-		$browser_filter = $this->normalize_filter_to_array( isset( $filters['browser'] ) ? $filters['browser'] : '' );
+		// Try to get the sorted file path list from transient cache (avoids re-scanning directory for every batch)
+		$sorted_paths = get_transient( $list_cache_key );
 
-		foreach ( $files as $file ) {
-			if ( $file === '.' || $file === '..' || $file === 'index.php' ) {
-				continue;
-			}
+		if ( false === $sorted_paths ) {
+			// Cache miss — scan directory, filter, and sort
+			$files = scandir( $dir );
+			$matching_files = array();
 
-			// Parse metadata from filename (NO file read needed!)
-			$meta = $this->parse_filename_metadata( $file );
-			if ( ! $meta ) {
-				continue;
-			}
+			// Normalize multi-select filters to arrays
+			$country_filter = $this->normalize_filter_to_array( isset( $filters['country'] ) ? $filters['country'] : '' );
+			$browser_filter = $this->normalize_filter_to_array( isset( $filters['browser'] ) ? $filters['browser'] : '' );
 
-			// Apply filters based on filename metadata
-			// Normalize device type before comparison (unknown devices count as desktop)
-			if ( ! empty( $filters['device'] ) && $this->normalize_device( $meta['device'] ) !== strtolower( $filters['device'] ) ) {
-				continue;
-			}
+			foreach ( $files as $file ) {
+				if ( $file === '.' || $file === '..' || $file === 'index.php' ) {
+					continue;
+				}
 
-			// Country filter: match if ANY selected country matches (multi-select support)
-			if ( ! empty( $country_filter ) ) {
-				$file_country = strtoupper( $meta['country'] );
-				$country_match = false;
-				foreach ( $country_filter as $selected_country ) {
-					if ( strtoupper( $selected_country ) === $file_country ) {
-						$country_match = true;
-						break;
+				// Parse metadata from filename (NO file read needed!)
+				$meta = $this->parse_filename_metadata( $file );
+				if ( ! $meta ) {
+					continue;
+				}
+
+				// Apply filters based on filename metadata
+				// Normalize device type before comparison (unknown devices count as desktop)
+				if ( ! empty( $filters['device'] ) && $this->normalize_device( $meta['device'] ) !== strtolower( $filters['device'] ) ) {
+					continue;
+				}
+
+				// Country filter: match if ANY selected country matches (multi-select support)
+				if ( ! empty( $country_filter ) ) {
+					$file_country = strtoupper( $meta['country'] );
+					$country_match = false;
+					foreach ( $country_filter as $selected_country ) {
+						if ( strtoupper( $selected_country ) === $file_country ) {
+							$country_match = true;
+							break;
+						}
+					}
+					if ( ! $country_match ) {
+						continue;
 					}
 				}
-				if ( ! $country_match ) {
-					continue;
-				}
-			}
 
-			// Browser filter: match if ANY selected browser matches (multi-select support)
-			if ( ! empty( $browser_filter ) ) {
-				$file_browser = $meta['browser'];
-				$browser_match = false;
-				foreach ( $browser_filter as $selected_browser ) {
-					if ( $this->normalize_browser( $selected_browser ) === $file_browser ) {
-						$browser_match = true;
-						break;
+				// Browser filter: match if ANY selected browser matches (multi-select support)
+				if ( ! empty( $browser_filter ) ) {
+					$file_browser = $meta['browser'];
+					$browser_match = false;
+					foreach ( $browser_filter as $selected_browser ) {
+						if ( $this->normalize_browser( $selected_browser ) === $file_browser ) {
+							$browser_match = true;
+							break;
+						}
+					}
+					if ( ! $browser_match ) {
+						continue;
 					}
 				}
-				if ( ! $browser_match ) {
-					continue;
+
+				// Visitor type filter: 'logged_in' or 'guest'
+				if ( ! empty( $filters['visitor_type'] ) ) {
+					$want_logged_in = ( $filters['visitor_type'] === 'logged_in' );
+					$file_logged_in = isset( $meta['is_logged_in'] ) ? $meta['is_logged_in'] : false;
+					if ( $want_logged_in !== $file_logged_in ) {
+						continue;
+					}
 				}
+
+				if ( ! empty( $filters['date_range'] ) ) {
+					$start_date = isset( $filters['start_date'] ) ? $filters['start_date'] : '';
+					$end_date = isset( $filters['end_date'] ) ? $filters['end_date'] : '';
+					if ( ! $this->is_in_date_range( $meta['timestamp'], $filters['date_range'], $start_date, $end_date ) ) {
+						continue;
+					}
+				}
+
+				// Store file path with timestamp for sorting
+				$matching_files[] = array(
+					'path'      => $dir . $file,
+					'timestamp' => $meta['timestamp'],
+				);
 			}
 
-			// Visitor type filter: 'logged_in' or 'guest'
-			if ( ! empty( $filters['visitor_type'] ) ) {
-				$want_logged_in = ( $filters['visitor_type'] === 'logged_in' );
-				$file_logged_in = isset( $meta['is_logged_in'] ) ? $meta['is_logged_in'] : false;
-				if ( $want_logged_in !== $file_logged_in ) {
-					continue;
-				}
-			}
+			// Sort by timestamp descending (newest files first)
+			// This ensures most recent data is loaded in the first batches
+			usort( $matching_files, function( $a, $b ) {
+				return $b['timestamp'] - $a['timestamp']; // Descending order
+			});
 
-			if ( ! empty( $filters['date_range'] ) ) {
-				$start_date = isset( $filters['start_date'] ) ? $filters['start_date'] : '';
-				$end_date = isset( $filters['end_date'] ) ? $filters['end_date'] : '';
-				if ( ! $this->is_in_date_range( $meta['timestamp'], $filters['date_range'], $start_date, $end_date ) ) {
-					continue;
-				}
-			}
+			// Extract just the file paths after sorting
+			$sorted_paths = array_column( $matching_files, 'path' );
 
-			// Store file path with timestamp for sorting
-			$matching_files[] = array(
-				'path'      => $dir . $file,
-				'timestamp' => $meta['timestamp'],
-			);
+			// Cache the sorted list for 60 seconds — all subsequent batch requests reuse it
+			set_transient( $list_cache_key, $sorted_paths, 60 );
 		}
 
-		// Sort by timestamp descending (newest files first)
-		// This ensures most recent data is loaded in the first batches
-		usort( $matching_files, function( $a, $b ) {
-			return $b['timestamp'] - $a['timestamp']; // Descending order
-		});
-
-		// Extract just the file paths after sorting
-		$sorted_paths = array_column( $matching_files, 'path' );
+		$total_files = count( $sorted_paths );
 
 		// Apply batching if requested
 		$batch = isset( $filters['batch'] ) ? (int) $filters['batch'] : 0;
 		$batch_size = isset( $filters['batch_size'] ) ? (int) $filters['batch_size'] : 100;
 
 		// Read matching files (with optional batching)
-		return $this->read_files_batch( $sorted_paths, $batch, $batch_size );
+		$files_data = $this->read_files_batch( $sorted_paths, $batch, $batch_size );
+
+		return array(
+			'files'       => $files_data,
+			'total_files' => $total_files,
+		);
 	}
 
 	/**
@@ -1256,6 +1282,13 @@ class Opti_Behavior_Heatmap_Storage {
 		// Normalize coordinates to reference viewport if needed
 		$all_coordinates = $this->normalize_coordinates( $all_coordinates, $reference_width );
 
+		// Grid sampling: merge nearby coordinates into grid cells to reduce data volume.
+		// With thousands of sessions, raw coordinate count can exceed 100,000+ points.
+		// Sampling reduces this to a few thousand while preserving heatmap accuracy.
+		if ( count( $all_coordinates ) > 500 ) {
+			$all_coordinates = $this->sample_coordinates( $all_coordinates, 5 );
+		}
+
 		// Calculate average browser window height for attention heatmap rendering
 		$avg_window_height = ! empty( $window_heights )
 			? (int) round( array_sum( $window_heights ) / count( $window_heights ) )
@@ -1306,6 +1339,47 @@ class Opti_Behavior_Heatmap_Storage {
 		}
 
 		return $normalized;
+	}
+
+	/**
+	 * Merge nearby coordinates into a grid to reduce data volume.
+	 *
+	 * Points within the same grid cell are combined into a single point
+	 * at the cell center with accumulated values. This dramatically reduces
+	 * coordinate count (e.g., 100k → 3k) while preserving heatmap accuracy,
+	 * since heatmap.js uses a radius that easily covers a 5px grid.
+	 *
+	 * @param array $coordinates Array of coordinate arrays with x, y, value keys.
+	 * @param int   $grid_size   Grid cell size in pixels (default 5).
+	 * @return array Sampled coordinates with merged values.
+	 */
+	private function sample_coordinates( $coordinates, $grid_size = 5 ) {
+		$grid = array();
+
+		foreach ( $coordinates as $coord ) {
+			$x = isset( $coord['x'] ) ? (int) $coord['x'] : 0;
+			$y = isset( $coord['y'] ) ? (int) $coord['y'] : 0;
+
+			$cell_x = (int) ( $x / $grid_size );
+			$cell_y = (int) ( $y / $grid_size );
+			$key    = $cell_x . '_' . $cell_y;
+
+			if ( ! isset( $grid[ $key ] ) ) {
+				$grid[ $key ] = array(
+					'x'     => $cell_x * $grid_size + (int) ( $grid_size / 2 ),
+					'y'     => $cell_y * $grid_size + (int) ( $grid_size / 2 ),
+					'value' => 0,
+				);
+				// Preserve wh field from first coordinate in cell (for attention heatmap)
+				if ( isset( $coord['wh'] ) && $coord['wh'] > 0 ) {
+					$grid[ $key ]['wh'] = (int) $coord['wh'];
+				}
+			}
+
+			$grid[ $key ]['value'] += isset( $coord['value'] ) ? (int) $coord['value'] : 1;
+		}
+
+		return array_values( $grid );
 	}
 
 	/**
@@ -1392,6 +1466,14 @@ class Opti_Behavior_Heatmap_Storage {
 	public function get_url_hash_for_page( $page_id ) {
 		global $wpdb;
 
+		// Check in-process object cache first (avoids repeated DB queries within the same request
+		// and across batch requests when a persistent object cache like Redis/Memcached is available)
+		$cache_key = 'opti_url_hash_' . (int) $page_id;
+		$cached    = wp_cache_get( $cache_key, 'opti-behavior' );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
 		// First try the heatmap_pages mapping table
 		$table_name = $wpdb->prefix . 'optibehavior_heatmap_pages';
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
@@ -1407,6 +1489,7 @@ class Opti_Behavior_Heatmap_Storage {
 			);
 
 			if ( $url_hash ) {
+				wp_cache_set( $cache_key, $url_hash, 'opti-behavior', 3600 );
 				return $url_hash;
 			}
 		}
@@ -1421,7 +1504,9 @@ class Opti_Behavior_Heatmap_Storage {
 		);
 
 		if ( $url ) {
-			return $this->get_url_hash( $url );
+			$url_hash = $this->get_url_hash( $url );
+			wp_cache_set( $cache_key, $url_hash, 'opti-behavior', 3600 );
+			return $url_hash;
 		}
 
 		return false;
