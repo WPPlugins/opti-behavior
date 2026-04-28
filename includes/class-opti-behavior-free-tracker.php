@@ -135,7 +135,9 @@ class Opti_Behavior_Free_Tracker {
 		}
 
 		// Do not track until the admin has accepted the welcome/consent screen.
-		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+		// Local-debug bypass: skip consent gate when OPTI_BEHAVIOR_ENVIRONMENT === 'local'
+		// AND WP_DEBUG is on, so devs can exercise the heartbeat without clicking consent.
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) && ! $this->is_local_debug() ) {
 			return;
 		}
 
@@ -168,11 +170,14 @@ class Opti_Behavior_Free_Tracker {
 	 */
 	public function send_heartbeat() {
 		// Respect admin consent — do not transmit any data until accepted.
-		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+		// Local-debug bypass: when running against the local API with WP_DEBUG on,
+		// allow the heartbeat to fire without requiring the welcome-screen consent.
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) && ! $this->is_local_debug() ) {
 			return false;
 		}
 
-		$api_url = $this->get_api_url();
+		$api_url   = $this->get_api_url();
+		$sslverify = $this->should_verify_ssl( $api_url );
 
 		// Detect plugin type: if Pro is active, report as 'pro'.
 		// Defensive guard: if Pro was active within the last 24 hours but is temporarily
@@ -199,12 +204,17 @@ class Opti_Behavior_Free_Tracker {
 		$plugin_version = $is_pro_active ? OPTI_BEHAVIOR_PRO_VERSION : $free_version;
 
 		// Prepare tracking data
+		// `pro_runtime_active` is the REAL-TIME Pro state (no 24h sticky guard).
+		// The dashboard uses this to display the badge + quota cell, while the
+		// `plugin_type` field above remains sticky-upward so encryption tier
+		// doesn't downgrade on transient Pro-load failures (cron, memory limit).
 		$data = array(
 			'site_url'            => get_site_url(),
 			'plugin_type'         => $plugin_type,
 			'plugin_version'      => $plugin_version,
 			'free_plugin_version' => $free_version,
 			'pro_plugin_version'  => $pro_version,
+			'pro_runtime_active'  => $is_pro_active ? 1 : 0,
 			'wp_version'          => get_bloginfo( 'version' ),
 			'php_version'         => PHP_VERSION,
 			'admin_email'         => get_option( 'admin_email' ),
@@ -219,7 +229,7 @@ class Opti_Behavior_Free_Tracker {
 					'Content-Type' => 'application/json',
 				),
 				'timeout'     => 15,
-				'sslverify'   => true,
+				'sslverify'   => $sslverify,
 				'blocking'    => true,
 			)
 		);
@@ -271,13 +281,15 @@ class Opti_Behavior_Free_Tracker {
 	 */
 	public function send_deactivation() {
 		// Only notify the API if consent was given (i.e., we previously sent heartbeats).
-		if ( ! get_option( 'opti_behavior_consent_accepted' ) ) {
+		// Local-debug bypass: in dev we still want deactivation events to flow.
+		if ( ! get_option( 'opti_behavior_consent_accepted' ) && ! $this->is_local_debug() ) {
 			delete_option( self::OPTION_LAST_HEARTBEAT );
 			wp_clear_scheduled_hook( 'opti_behavior_daily_heartbeat' );
 			return false;
 		}
 
-		$api_url = $this->get_api_url();
+		$api_url   = $this->get_api_url();
+		$sslverify = $this->should_verify_ssl( $api_url );
 
 		$data = array(
 			'site_url' => get_site_url(),
@@ -291,7 +303,7 @@ class Opti_Behavior_Free_Tracker {
 					'Content-Type' => 'application/json',
 				),
 				'timeout'   => 10,
-				'sslverify' => true,
+				'sslverify' => $sslverify,
 				'blocking'  => true,
 			)
 		);
@@ -326,10 +338,44 @@ class Opti_Behavior_Free_Tracker {
 	/**
 	 * Get the API URL based on environment setting.
 	 *
+	 * Honors the OPTI_BEHAVIOR_ENVIRONMENT constant (defined in the main plugin
+	 * file) so local development hits the localhost API instead of production.
+	 * The local URL only activates when BOTH OPTI_BEHAVIOR_ENVIRONMENT === 'local'
+	 * AND WP_DEBUG === true, matching the pattern in class-opti-behavior-welcome.php
+	 * and the Pro license-manager. Production sites have neither defined.
+	 *
 	 * @return string API base URL with trailing slash.
 	 */
 	private function get_api_url() {
+		if ( $this->is_local_debug() ) {
+			return 'http://localhost/API/'; // phpcs:ignore PluginCheck.CodeAnalysis.Localhost.Found -- dev-only URL, only active when OPTI_BEHAVIOR_ENVIRONMENT=local and WP_DEBUG are set; never active in production.
+		}
 		return 'https://api.optiuser.com/';
+	}
+
+	/**
+	 * Whether the plugin is running in local-debug mode.
+	 *
+	 * True only when both OPTI_BEHAVIOR_ENVIRONMENT === 'local' and WP_DEBUG === true.
+	 *
+	 * @return bool
+	 */
+	private function is_local_debug() {
+		return ( defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) && 'local' === OPTI_BEHAVIOR_ENVIRONMENT
+			&& defined( 'WP_DEBUG' ) && WP_DEBUG );
+	}
+
+	/**
+	 * Whether wp_remote_* should verify SSL for the given URL.
+	 *
+	 * Disables verification only for plain-HTTP localhost URLs so local devs can
+	 * exercise the heartbeat without TLS. All other URLs keep verification on.
+	 *
+	 * @param string $url Target URL.
+	 * @return bool
+	 */
+	private function should_verify_ssl( $url ) {
+		return ( strpos( $url, 'http://localhost' ) !== 0 );
 	}
 
 	/**

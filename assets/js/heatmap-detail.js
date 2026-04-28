@@ -21,7 +21,13 @@
 			this.config = window.optiHeatmapDetail || {};
 			this.currentDevice = this.config.device || 'desktop';
 			this.currentType = this.config.type || 'click';
-			this.pageId = this.config.page_id || 0;
+			this.pageId = parseInt(this.config.page_id, 10) || 0;
+			// Coerce to integer — wp_localize_script emits integers as JS strings,
+			// and `"0"` is truthy, which previously caused the A/B-variant branch
+			// below to misfire on plain heatmap views and wrongly default the
+			// visitor_type filter to "All Visitors" instead of "Guest Visitors".
+			this.abTestId = parseInt(this.config.ab_test_id, 10) || 0;
+			this.variantId = parseInt(this.config.variant_id, 10) || 0;
 			this.heatmapInstance = null;
 			this.isLoading = false;
 			this.stopLoadingRequested = false; // Flag to stop batch loading on user request
@@ -42,6 +48,13 @@
 				browser: '',      // comma-separated browser names (e.g., "Chrome,Firefox")
 				visitor_type: 'guest'  // Default to Guest Visitors
 			};
+
+			// When viewing a per-variant heatmap from an A/B test, default to All Visitors
+			// so that admin/logged-in testing sessions (stored as "L") are not filtered out.
+			// Use strict > 0 checks to avoid string-"0" truthiness traps.
+			if (this.abTestId > 0 && this.variantId > 0) {
+				this.filters.visitor_type = '';
+			}
 
 			if (!this.pageId) {
 				this.debug('error', 'No page ID provided');
@@ -136,6 +149,11 @@
 			// Set initial filter values in UI
 			$('#filter-visitor-type').val(this.filters.visitor_type).addClass('has-value');
 
+			// Set initial A/B variant selector value if loaded from URL params
+			if (this.abTestId > 0 && this.variantId > 0) {
+				$('#filter-ab-variant').val(this.abTestId + ':' + this.variantId).addClass('has-value');
+			}
+
 			// Initialize Lucide icons
 			this.debug('debug', 'Initializing Lucide icons...');
 			this.debug('debug', 'typeof lucide:', typeof lucide);
@@ -224,6 +242,12 @@
 				const $select = $(e.currentTarget);
 				const filterName = $select.data('filter');
 				const filterValue = $select.val();
+
+				// A/B variant selector: parse "test_id:variant_id" and reload
+				if (filterName === 'ab_variant') {
+					this.switchVariant(filterValue);
+					return;
+				}
 
 				this.updateFilter(filterName, filterValue);
 			});
@@ -557,6 +581,17 @@
 				visitor_type: 'guest'  // Default to Guest Visitors
 			};
 
+			// Reset A/B variant filter
+			this.abTestId = 0;
+			this.variantId = 0;
+			$('#filter-ab-variant').val('').removeClass('has-value');
+
+			// Remove variant params from URL
+			const url = new URL(window.location.href);
+			url.searchParams.delete('ab_test_id');
+			url.searchParams.delete('variant_id');
+			window.history.pushState({}, '', url.toString());
+
 			// Reset single-select elements
 			$('#filter-date-range').val('all').removeClass('has-value');
 			$('#filter-visitor-type').val('guest').addClass('has-value');
@@ -593,6 +628,12 @@
 						nonce: this.config.nonce,
 						page_id: this.pageId,
 						type: this.currentType,  // Send current heatmap type filter
+						date_range: this.filters.date_range,
+						country: this.filters.country,
+						browser: this.filters.browser,
+						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId || '',
+						variant_id: this.variantId || ''
 					}
 				});
 
@@ -847,6 +888,8 @@
 						country: this.filters.country,
 						browser: this.filters.browser,
 						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId,
+						variant_id: this.variantId,
 						batch: batchNumber,
 						batch_size: this.batchSize
 					}
@@ -1136,7 +1179,9 @@
 						date_range: this.filters.date_range,
 						country: this.filters.country,
 						browser: this.filters.browser,
-						visitor_type: this.filters.visitor_type
+						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId,
+						variant_id: this.variantId
 					}
 				});
 
@@ -1240,6 +1285,12 @@
 			// If filtering by "guest" visitors, append parameter to show page as logged-out user
 			if (this.filters.visitor_type === 'guest' && pageUrl) {
 				pageUrl = pageUrl + '&opti_preview_as_guest=1';
+			}
+
+			// A/B test variant preview: apply variant changes in the iframe
+			// so the page looks exactly like what that variant's visitors saw.
+			if (this.abTestId && this.variantId && pageUrl) {
+				pageUrl = pageUrl + '&opti_ab_preview_variant=' + this.variantId + '&opti_ab_preview_test=' + this.abTestId;
 			}
 
 			const self = this;
@@ -3156,7 +3207,9 @@
 						date_range: this.filters.date_range,
 						country: this.filters.country,
 						browser: this.filters.browser,
-						visitor_type: this.filters.visitor_type
+						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId,
+						variant_id: this.variantId
 					}
 				});
 
@@ -3244,6 +3297,44 @@
 				`);
 				list.append(item);
 			});
+		}
+
+		/**
+		 * Switch A/B test variant filter
+		 * @param {string} value - Format "testId:variantId" or empty for all variants
+		 */
+		switchVariant(value) {
+			if (value && value.includes(':')) {
+				const parts = value.split(':');
+				this.abTestId = parseInt(parts[0], 10) || 0;
+				this.variantId = parseInt(parts[1], 10) || 0;
+			} else {
+				this.abTestId = 0;
+				this.variantId = 0;
+			}
+
+			// Update visual state of select
+			const $select = $('#filter-ab-variant');
+			if (this.variantId) {
+				$select.addClass('has-value');
+			} else {
+				$select.removeClass('has-value');
+			}
+
+			// Update URL with variant params
+			const url = new URL(window.location.href);
+			if (this.abTestId > 0 && this.variantId > 0) {
+				url.searchParams.set('ab_test_id', this.abTestId);
+				url.searchParams.set('variant_id', this.variantId);
+			} else {
+				url.searchParams.delete('ab_test_id');
+				url.searchParams.delete('variant_id');
+			}
+			window.history.pushState({}, '', url.toString());
+
+			// Reload heatmap (which rebuilds iframe with variant preview) and stats
+			this.loadHeatmap();
+			this.loadStats();
 		}
 
 		/**

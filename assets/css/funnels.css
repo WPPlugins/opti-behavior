@@ -1705,3 +1705,43 @@
 .country-apply-btn:hover {
 	background: #4f46e5;
 }
+
+/* =========================================================================
+   Toast Notifications (mirrors .opti-ab-toast from ab-testing.css)
+   ========================================================================= */
+
+.opti-funnel-toast {
+	position: fixed;
+	bottom: 24px;
+	right: 24px;
+	padding: 14px 24px;
+	background: #1e293b;
+	color: #fff;
+	border-radius: 12px;
+	font-size: 13px;
+	font-weight: 500;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+	z-index: 99999;
+	opacity: 0;
+	transform: translateY(10px);
+	transition: opacity 0.3s, transform 0.3s;
+	max-width: 420px;
+	line-height: 1.5;
+}
+
+.opti-funnel-toast.show {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+.opti-funnel-toast--success {
+	background: #16a34a;
+}
+
+.opti-funnel-toast--error {
+	background: #ef4444;
+}
+
+.opti-funnel-toast--info {
+	background: #2563eb;
+}

@@ -153,6 +153,19 @@ class Opti_Behavior_Heatmap_Database {
 		$debug_manager->log( 'Creating/updating report schedules tables', 'debug', 'database' );
 		$this->create_report_schedules_tables( $charset_collate );
 
+		// Create A/B testing tables and set default options
+		$debug_manager->log( 'Creating/updating A/B testing tables', 'debug', 'database' );
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			$ab_db_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-ab-test-database.php';
+			if ( file_exists( $ab_db_path ) ) {
+				require_once $ab_db_path;
+			}
+		}
+		if ( class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			Opti_Behavior_AB_Test_Database::create_tables();
+			Opti_Behavior_AB_Test_Database::maybe_set_default_options();
+		}
+
 		// Handle migrations from older versions (must run AFTER all tables are created)
 		$debug_manager->log( 'Checking for database migrations', 'debug', 'database' );
 		$this->handle_migrations( $tables_preexisted );
@@ -1810,6 +1823,29 @@ class Opti_Behavior_Heatmap_Database {
 			// Add custom interval if not exists
 			add_filter( 'cron_schedules', array( $this, 'add_cron_intervals' ) );
 			wp_schedule_event( time(), 'every_fifteen_minutes', 'opti_behavior_send_scheduled_reports' );
+		}
+
+		// A/B Testing cron: daily aggregation at 3:15 AM.
+		if ( ! wp_next_scheduled( 'opti_behavior_ab_aggregate_daily' ) ) {
+			$am315 = new DateTime( 'T0315', $tz );
+			if ( $am315 < $now ) {
+				$am315->add( new DateInterval( 'P1D' ) );
+			}
+			wp_schedule_event( $am315->getTimestamp(), 'daily', 'opti_behavior_ab_aggregate_daily' );
+		}
+
+		// A/B Testing cron: hourly auto-winner check.
+		if ( ! wp_next_scheduled( 'opti_behavior_ab_auto_winner_check' ) ) {
+			wp_schedule_event( time() + 600, 'hourly', 'opti_behavior_ab_auto_winner_check' );
+		}
+
+		// A/B Testing cron: daily cleanup of old raw data.
+		if ( ! wp_next_scheduled( 'opti_behavior_ab_cleanup' ) ) {
+			$am5 = new DateTime( 'T0500', $tz );
+			if ( $am5 < $now ) {
+				$am5->add( new DateInterval( 'P1D' ) );
+			}
+			wp_schedule_event( $am5->getTimestamp(), 'daily', 'opti_behavior_ab_cleanup' );
 		}
 	}
 

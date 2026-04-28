@@ -2456,6 +2456,11 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	white-space: nowrap;
 }
 
+/* Allow long category descriptions to wrap in the Full Reset panel */
+.danger-category-row .condition-label {
+	white-space: normal;
+}
+
 .condition-select {
 	padding: 6px 12px;
 	border: 1px solid #d1d5db;

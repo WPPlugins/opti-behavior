@@ -241,10 +241,14 @@ class Opti_Behavior_Funnel_Page {
 					'searchCountries' => __( 'Search countries...', 'opti-behavior' ),
 					'clear'          => __( 'Clear', 'opti-behavior' ),
 					'apply'          => __( 'Apply', 'opti-behavior' ),
-					'editFunnel'     => __( 'Edit Funnel', 'opti-behavior' ),
-					'duplicate'      => __( 'Duplicate', 'opti-behavior' ),
-					'resetData'      => __( 'Reset Data', 'opti-behavior' ),
-					'delete'         => __( 'Delete', 'opti-behavior' ),
+					'editFunnel'            => __( 'Edit Funnel', 'opti-behavior' ),
+					'duplicate'             => __( 'Duplicate', 'opti-behavior' ),
+					'resetData'             => __( 'Reset Data', 'opti-behavior' ),
+					'delete'                => __( 'Delete', 'opti-behavior' ),
+					'resetDataSuccess'      => __( 'Funnel data has been reset successfully. The funnel configuration (steps and URLs) has been preserved.', 'opti-behavior' ),
+					'resetDataError'        => __( 'Error resetting funnel data', 'opti-behavior' ),
+					'resetDataNetworkError' => __( 'Error resetting funnel data. Please try again.', 'opti-behavior' ),
+					'unknownError'          => __( 'Unknown error', 'opti-behavior' ),
 				),
 			)
 		);
@@ -1048,69 +1052,50 @@ class Opti_Behavior_Funnel_Page {
 		}
 
 		$steps = json_decode( $funnel->steps, true );
+		if ( empty( $steps ) || ! is_array( $steps ) ) {
+			wp_send_json_error( array( 'message' => 'Funnel has no steps' ) );
+		}
 
-		// Check which step matches current URL - find the highest matching step.
-		$matched_step = 0;
-		foreach ( $steps as $index => $step ) {
+		// Deduplication guard: if the server-side PHP tracker (track_all_requests)
+		// already claimed this session+funnel+url in the same request cycle, skip
+		// the AJAX advancement to prevent double-counting. Without this guard, a
+		// single page visit advances two steps when consecutive steps both match
+		// the same URL (e.g. back-to-back 'any'/'pageview' steps).
+		$php_tracker_url = get_transient( 'ob_srv_' . md5( $session_id . '_' . $funnel_id ) );
+		if ( false !== $php_tracker_url && $php_tracker_url === $current_url ) {
+			wp_send_json_success( array( 'message' => 'Server-side tracker handled this request' ) );
+			return;
+		}
+
+		// Fast-exit: if no step pattern matches this URL at all, skip the DB work.
+		$any_match = false;
+		foreach ( $steps as $step ) {
 			if ( $this->url_matches_pattern( $current_url, $step['url_pattern'], $step['match_type'] ) ) {
-				// Keep the highest matching step (more specific patterns should come later)
-				$matched_step = max( $matched_step, $index + 1 );
+				$any_match = true;
+				break;
 			}
 		}
 
-		if ( $matched_step === 0 ) {
+		if ( ! $any_match ) {
 			wp_send_json_success( array( 'message' => 'URL does not match any funnel step' ) );
 			return;
 		}
 
-		// Get or create tracking record.
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
-		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
-		$tracking = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM {$table_tracking}
-				WHERE session_id = %s AND funnel_id = %d",
-				$session_id,
-				$funnel_id
-			)
-		);
+		// Delegate to save_funnel_tracking — it is context-aware and will decide
+		// whether to enter the funnel at step 1 or advance the session by +1.
+		// We never pre-commit to a "matched step" here, because overlapping
+		// patterns (e.g. a step 1 with match_type='any') would hijack every
+		// advancement by matching the URL first.
+		$outcome = $this->save_funnel_tracking( $session_id, $funnel_id, 0, $current_url, $steps );
 
-		if ( $tracking ) {
-			// Update existing tracking.
-			$max_step = max( (int) $tracking->max_step_reached, $matched_step );
-			$completed = ( $matched_step === count( $steps ) ) ? 1 : 0;
-
-			$wpdb->update(
-				$table_tracking,
-				array(
-					'current_step'      => $matched_step,
-					'max_step_reached'  => $max_step,
-					'completed'         => $completed,
-					'completion_time'   => $completed ? current_time( 'mysql' ) : null,
-				),
-				array( 'id' => $tracking->id ),
-				array( '%d', '%d', '%d', '%s' ),
-				array( '%d' )
-			);
-		} else {
-			// Create new tracking record.
-			$completed = ( $matched_step === count( $steps ) ) ? 1 : 0;
-
-			$wpdb->insert(
-				$table_tracking,
-				array(
-					'session_id'        => $session_id,
-					'funnel_id'         => $funnel_id,
-					'current_step'      => $matched_step,
-					'max_step_reached'  => $matched_step,
-					'completed'         => $completed,
-					'completion_time'   => $completed ? current_time( 'mysql' ) : null,
-				),
-				array( '%s', '%d', '%d', '%d', '%d', '%s' )
-			);
+		if ( is_array( $outcome ) && ! empty( $outcome['advanced'] ) ) {
+			wp_send_json_success( array(
+				'step'      => (int) $outcome['step'],
+				'completed' => (int) $outcome['completed'],
+			) );
 		}
 
-		wp_send_json_success( array( 'step' => $matched_step, 'completed' => $completed ) );
+		wp_send_json_success( array( 'message' => 'URL is not the next sequential step for this session' ) );
 	}
 
 	/**
@@ -1169,16 +1154,31 @@ class Opti_Behavior_Funnel_Page {
 				continue;
 			}
 
-			$matched_step = 0;
-			foreach ( $steps as $index => $step ) {
+			// Fast-exit pre-filter: queue a DB write only if AT LEAST ONE step
+			// pattern matches this URL. The real step decision (which step to
+			// advance to, if any) is made in save_funnel_tracking() based on the
+			// session's current progress — we must not commit to a "matched step"
+			// here, because overlapping patterns (e.g. step 1 = 'any') would
+			// otherwise hijack every advancement.
+			$any_match = false;
+			foreach ( $steps as $step ) {
 				if ( $this->url_matches_pattern( $current_url, $step['url_pattern'], $step['match_type'] ) ) {
-					$matched_step = max( $matched_step, $index + 1 );
+					$any_match = true;
+					break;
 				}
 			}
 
-			if ( $matched_step > 0 ) {
-				// PERFORMANCE: Defer DB write to shutdown (non-blocking)
-				$this->queue_tracking( $session_id, (int) $funnel['id'], $matched_step, $current_url, $steps );
+			if ( $any_match ) {
+				// Mark this session+funnel+url as being handled by the server-side
+				// tracker. The JS AJAX tracker checks this flag and skips its AJAX
+				// call so that a single page visit never advances more than one step
+				// (double-advancement can happen when consecutive steps both match
+				// the same URL, e.g. two 'any'/'pageview' steps back-to-back).
+				// 10-second TTL — long enough for the JS AJAX call to arrive.
+				set_transient( 'ob_srv_' . md5( $session_id . '_' . $funnel['id'] ), $current_url, 10 );
+
+				// PERFORMANCE: Defer DB write to shutdown (non-blocking).
+				$this->queue_tracking( $session_id, (int) $funnel['id'], 0, $current_url, $steps );
 			}
 		}
 	}
@@ -1210,13 +1210,40 @@ class Opti_Behavior_Funnel_Page {
 	}
 
 	/**
-	 * Save funnel tracking data
+	 * Save funnel tracking data.
+	 *
+	 * Context-aware: the real step decision is made here based on the session's
+	 * current progress, NOT on the caller's `$matched_step`. That parameter is
+	 * retained only for backward compatibility with `queue_tracking()` and is
+	 * ignored — using it led to the "any-match hijack" bug where a step 1 with
+	 * `match_type = 'any'` matched every URL, causing callers to pass
+	 * `$matched_step = 1` for a visit to step 2's URL and the method to reject
+	 * the advancement as "not the next sequential step".
+	 *
+	 * The authoritative rule applied here:
+	 *   - New session:  URL must match step 1's pattern → insert with step=1.
+	 *   - Existing session: URL must match the next-expected step's pattern
+	 *     (steps[max_step_reached]) → advance by +1. Otherwise do nothing.
+	 *
+	 * @param string $session_id   Session identifier.
+	 * @param int    $funnel_id    Funnel row ID.
+	 * @param int    $matched_step IGNORED — kept for backward compatibility.
+	 * @param string $current_url  URL the visitor is on right now.
+	 * @param array  $steps        Decoded funnel step definitions.
+	 * @return array|null Outcome: ['advanced' => bool, 'step' => int, 'completed' => int]
+	 *                   when a decision was made, or null on invalid input.
 	 */
 	private function save_funnel_tracking( $session_id, $funnel_id, $matched_step, $current_url, $steps ) {
+		unset( $matched_step ); // Intentionally ignored — see docblock.
+
 		global $wpdb;
 		$table_tracking = $wpdb->prefix . 'opti_behavior_funnel_tracking';
 
-		// Check if tracking already exists for this session and funnel
+		if ( empty( $steps ) || ! is_array( $steps ) ) {
+			return null;
+		}
+
+		// Check if tracking already exists for this session and funnel.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
 		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$tracking = $wpdb->get_row(
@@ -1227,17 +1254,31 @@ class Opti_Behavior_Funnel_Page {
 			)
 		);
 
-		$is_completed = ( $matched_step === count( $steps ) ) ? 1 : 0;
-
 		if ( $tracking ) {
-			// Update existing tracking - only if we reached a higher step
-			$max_step = max( (int) $tracking->max_step_reached, $matched_step );
+			// The session is already in the funnel. Advance only if the CURRENT
+			// URL matches the NEXT expected step's pattern explicitly. Overlapping
+			// patterns (e.g. step 1 = 'any') would otherwise falsely block every
+			// advancement, because the caller's "first-match" hint points at
+			// step 1 even on a step-2 URL.
+			$next_index = (int) $tracking->max_step_reached; // 0-based index of the next step.
+
+			if ( $next_index >= count( $steps ) ) {
+				return array( 'advanced' => false, 'step' => (int) $tracking->max_step_reached, 'completed' => (int) $tracking->completed );
+			}
+
+			$next_step = $steps[ $next_index ];
+			if ( ! $this->url_matches_pattern( $current_url, $next_step['url_pattern'], $next_step['match_type'] ) ) {
+				return array( 'advanced' => false, 'step' => (int) $tracking->max_step_reached, 'completed' => (int) $tracking->completed );
+			}
+
+			$advanced_step = $next_index + 1;
+			$is_completed  = ( $advanced_step === count( $steps ) ) ? 1 : 0;
 
 			$wpdb->update(
 				$table_tracking,
 				array(
-					'current_step'      => $matched_step,
-					'max_step_reached'  => $max_step,
+					'current_step'      => $advanced_step,
+					'max_step_reached'  => $advanced_step,
 					'completed'         => $is_completed,
 					'completion_time'   => $is_completed ? current_time( 'mysql' ) : null,
 				),
@@ -1245,22 +1286,35 @@ class Opti_Behavior_Funnel_Page {
 				array( '%d', '%d', '%d', '%s' ),
 				array( '%d' )
 			);
-		} else {
-			// Create new tracking record
-			$wpdb->insert(
-				$table_tracking,
-				array(
-					'session_id'        => $session_id,
-					'funnel_id'         => $funnel_id,
-					'current_step'      => $matched_step,
-					'max_step_reached'  => $matched_step,
-					'completed'         => $is_completed,
-					'entry_time'        => current_time( 'mysql' ),
-					'completion_time'   => $is_completed ? current_time( 'mysql' ) : null,
-				),
-				array( '%s', '%d', '%d', '%d', '%d', '%s', '%s' )
-			);
+
+			return array( 'advanced' => true, 'step' => $advanced_step, 'completed' => $is_completed );
 		}
+
+		// New session: must explicitly match step 1 to enter the funnel. No
+		// mid-funnel entries allowed, so someone landing directly on the
+		// checkout page is never counted as having completed the funnel.
+		$first_step = $steps[0];
+		if ( ! $this->url_matches_pattern( $current_url, $first_step['url_pattern'], $first_step['match_type'] ) ) {
+			return array( 'advanced' => false, 'step' => 0, 'completed' => 0 );
+		}
+
+		$is_completed = ( 1 === count( $steps ) ) ? 1 : 0;
+
+		$wpdb->insert(
+			$table_tracking,
+			array(
+				'session_id'        => $session_id,
+				'funnel_id'         => $funnel_id,
+				'current_step'      => 1,
+				'max_step_reached'  => 1,
+				'completed'         => $is_completed,
+				'entry_time'        => current_time( 'mysql' ),
+				'completion_time'   => $is_completed ? current_time( 'mysql' ) : null,
+			),
+			array( '%s', '%d', '%d', '%d', '%d', '%s', '%s' )
+		);
+
+		return array( 'advanced' => true, 'step' => 1, 'completed' => $is_completed );
 	}
 
 	/**
@@ -1283,24 +1337,59 @@ class Opti_Behavior_Funnel_Page {
 	}
 
 	/**
-	 * Check if URL matches pattern
+	 * Check if URL matches pattern.
 	 *
-	 * @param string $url URL to check.
-	 * @param string $pattern Pattern to match.
+	 * Defensive normalization: if `match_type` is `any` or `pageview` BUT a
+	 * specific `url_pattern` is provided (non-empty and not the `*` wildcard),
+	 * interpret it as a `contains` match. Rationale: `any` / `pageview` return
+	 * true unconditionally, so any `url_pattern` set by the user is silently
+	 * ignored. In practice users configure a real URL pattern (e.g. for a
+	 * /checkout step) and forget to change the default match_type — this used
+	 * to cause every page visit to falsely "advance" past those steps because
+	 * the URL pattern was ignored. Respecting the pattern matches user intent
+	 * while remaining backwards-compatible: true entry triggers with an empty
+	 * pattern or `*` still behave as "match any URL".
+	 *
+	 * @param string $url        URL to check.
+	 * @param string $pattern    Pattern to match.
 	 * @param string $match_type Match type (any, exact, contains, starts_with, ends_with, regex, pageview).
 	 * @return bool True if matches.
 	 */
 	private function url_matches_pattern( $url, $pattern, $match_type ) {
+		// Defensive normalization — see docblock.
+		if ( ( 'any' === $match_type || 'pageview' === $match_type )
+			&& is_string( $pattern )
+			&& '' !== $pattern
+			&& '*' !== $pattern
+		) {
+			$match_type = 'contains';
+		}
+
 		switch ( $match_type ) {
 			case 'any':
 				return true;
 			case 'exact':
 				return $url === $pattern;
 			case 'contains':
+				// Guard: empty pattern matches everything (avoids ValueError on PHP 8.0+ where
+				// stripos() rejects an empty needle). Keeps parity with the JS implementation.
+				if ( ! is_string( $pattern ) || '' === $pattern ) {
+					return true;
+				}
 				return stripos( $url, $pattern ) !== false;
 			case 'starts_with':
+				// Guard: same PHP 8.0 empty-needle protection as 'contains'.
+				if ( ! is_string( $pattern ) || '' === $pattern ) {
+					return true;
+				}
 				return stripos( $url, $pattern ) === 0;
 			case 'ends_with':
+				// Guard: empty pattern matches everything. PHP's substr($url, -0) returns the
+				// full string and strcasecmp(full_url,'') is non-zero (returns false), while JS
+				// url.substring(len-0)='' and ''==='' is true. The guard aligns both sides.
+				if ( ! is_string( $pattern ) || '' === $pattern ) {
+					return true;
+				}
 				$pattern_len = strlen( $pattern );
 				return strcasecmp( substr( $url, -$pattern_len ), $pattern ) === 0;
 			case 'regex':

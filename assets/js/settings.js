@@ -6,6 +6,29 @@
  */
 
 (function() {
+	/**
+	 * Display a styled dismissible admin notice instead of native alert().
+	 *
+	 * @param {string} message  Text to show.
+	 * @param {string} type     'success' | 'error' | 'warning' | 'info'
+	 */
+	function showOptiNotice(message, type) {
+		var borderColors = { success: '#00a32a', error: '#d63638', warning: '#dba617', info: '#72aee6' };
+		var border = borderColors[type] || borderColors.info;
+		var notice = document.createElement('div');
+		notice.style.cssText = 'position:fixed;top:40px;right:20px;z-index:999999;padding:12px 20px;'
+			+ 'border-left:4px solid ' + border + ';background:#fff;'
+			+ 'box-shadow:0 2px 8px rgba(0,0,0,.18);max-width:400px;font-size:13px;line-height:1.5;'
+			+ 'border-radius:2px;word-wrap:break-word;';
+		notice.textContent = message;
+		document.body.appendChild(notice);
+		setTimeout(function() {
+			notice.style.transition = 'opacity .3s';
+			notice.style.opacity = '0';
+			setTimeout(function() { if (notice.parentNode) { notice.parentNode.removeChild(notice); } }, 350);
+		}, 5000);
+	}
+
 	// Debug Log Viewer Function
 	function viewDebugLog() {
 		var modal = document.getElementById("opti-behavior-log-viewer");
@@ -83,8 +106,8 @@
 		if(successMsg) {
 			// Remove from sessionStorage
 			sessionStorage.removeItem('opti_behavior_success_msg');
-			// Show alert
-			alert(successMsg);
+			// Show styled notice instead of native alert
+			showOptiNotice(successMsg, 'success');
 		}
 	});
 
@@ -94,7 +117,7 @@
 		$("#cleanup_by_date_btn").on("click", function() {
 			var date = $("#cleanup_before_date").val();
 			if (!date) {
-				alert("Please select a date");
+				showOptiNotice('Please select a date', 'warning');
 				return;
 			}
 			if (!confirm("Are you sure you want to delete all recordings before " + date + "?")) {
@@ -111,16 +134,16 @@
 				},
 				success: function(response) {
 					if (response.success) {
-						alert(response.data.message || "Recordings deleted successfully");
+						showOptiNotice(response.data.message || 'Recordings deleted successfully', 'success');
 						location.reload();
 					} else {
-						alert("Error: " + (response.data || "Unknown error"));
+						showOptiNotice('Error: ' + (response.data || 'Unknown error'), 'error');
 						$("#cleanup_by_date_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Old Recordings");
 						if (typeof lucide !== 'undefined') lucide.createIcons();
 					}
 				},
 				error: function() {
-					alert("Error deleting recordings");
+					showOptiNotice('Error deleting recordings', 'error');
 					$("#cleanup_by_date_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Old Recordings");
 					if (typeof lucide !== 'undefined') lucide.createIcons();
 				}
@@ -131,7 +154,7 @@
 		$("#cleanup_by_duration_btn").on("click", function() {
 			var duration = $("#min_duration_seconds").val();
 			if (!duration || duration < 1) {
-				alert("Please enter a valid duration");
+				showOptiNotice('Please enter a valid duration', 'warning');
 				return;
 			}
 			if (!confirm("Are you sure you want to delete all recordings shorter than " + duration + " seconds?")) {
@@ -148,16 +171,16 @@
 				},
 				success: function(response) {
 					if (response.success) {
-						alert(response.data.message || "Short recordings deleted successfully");
+						showOptiNotice(response.data.message || 'Short recordings deleted successfully', 'success');
 						location.reload();
 					} else {
-						alert("Error: " + (response.data || "Unknown error"));
+						showOptiNotice('Error: ' + (response.data || 'Unknown error'), 'error');
 						$("#cleanup_by_duration_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Short Recordings");
 						if (typeof lucide !== 'undefined') lucide.createIcons();
 					}
 				},
 				error: function() {
-					alert("Error deleting recordings");
+					showOptiNotice('Error deleting recordings', 'error');
 					$("#cleanup_by_duration_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Short Recordings");
 					if (typeof lucide !== 'undefined') lucide.createIcons();
 				}
@@ -179,16 +202,16 @@
 				},
 				success: function(response) {
 					if (response.success) {
-						alert(response.data.message || "Orphaned files deleted successfully");
+						showOptiNotice(response.data.message || 'Orphaned files deleted successfully', 'success');
 						location.reload();
 					} else {
-						alert("Error: " + (response.data || "Unknown error"));
+						showOptiNotice('Error: ' + (response.data || 'Unknown error'), 'error');
 						$("#cleanup_orphaned_files_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Orphaned Files");
 						if (typeof lucide !== 'undefined') lucide.createIcons();
 					}
 				},
 				error: function() {
-					alert("Error deleting orphaned files");
+					showOptiNotice('Error deleting orphaned files', 'error');
 					$("#cleanup_orphaned_files_btn").prop("disabled", false).html("<span class=\"btn-icon\"><i data-lucide=\"trash-2\"></i></span> Delete Orphaned Files");
 					if (typeof lucide !== 'undefined') lucide.createIcons();
 				}
@@ -208,7 +231,7 @@
 		};
 
 		// Handle traffic settings form submission
-		$('input[name="opti_behavior_traffic_settings_submit"]').closest('form').on('submit', function(e) {
+		$('button[name="opti_behavior_traffic_settings_submit"]').closest('form').on('submit', function(e) {
 			// Get current values
 			var currentSettings = {
 				duration: $('input[name="opti_behavior_traffic[spam_duration_threshold]"]').val(),
@@ -237,7 +260,7 @@
 				$('#spam-recalc-success').hide();
 
 				// Disable submit button
-				$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', true).val('Saving...');
+				$('button[name="opti_behavior_traffic_settings_submit"]').prop('disabled', true).text('Saving...');
 
 				// First save the settings
 				$.ajax({
@@ -249,8 +272,8 @@
 						startSpamRecalculation();
 					},
 					error: function() {
-						alert('Error saving settings. Please try again.');
-						$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+						showOptiNotice(opti_behaviorSettings.strings.error || 'Error saving settings. Please try again.', 'error');
+						$('button[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).text('Save Traffic Settings');
 						$('#spam-recalc-container').hide();
 					}
 				});
@@ -359,7 +382,7 @@
 				};
 
 				// Re-enable submit button
-				$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+				$('button[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).text('Save Traffic Settings');
 			}, 500);
 		}
 
@@ -368,8 +391,8 @@
 		 */
 		function spamRecalcError(message) {
 			$('#spam-recalc-container').hide();
-			alert(opti_behaviorSettings.strings.error + '\n\n' + message);
-			$('input[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).val('Save Traffic Settings');
+			showOptiNotice((opti_behaviorSettings.strings.error || 'Error') + ' ' + message, 'error');
+			$('button[name="opti_behavior_traffic_settings_submit"]').prop('disabled', false).text('Save Traffic Settings');
 		}
 
 		// =========================================================
@@ -573,7 +596,7 @@
 		 */
 		function deletionError(message) {
 			hideDeleteModal();
-			alert(opti_behaviorSettings.strings.deleteError + '\n\n' + message);
+			showOptiNotice((opti_behaviorSettings.strings.deleteError || 'Delete error') + ' ' + message, 'error');
 		}
 
 		// =========================================================
@@ -620,12 +643,12 @@
 
 			// Validate date range
 			if (!startDate || !endDate) {
-				alert(opti_behaviorSettings.strings.invalidDateRange);
+				showOptiNotice(opti_behaviorSettings.strings.invalidDateRange || 'Invalid date range', 'warning');
 				return;
 			}
 
 			if (new Date(startDate) > new Date(endDate)) {
-				alert(opti_behaviorSettings.strings.invalidDateRange);
+				showOptiNotice(opti_behaviorSettings.strings.invalidDateRange || 'Invalid date range', 'warning');
 				return;
 			}
 
@@ -747,7 +770,7 @@
 		 */
 		function rangeDeletionError(message) {
 			hideRangeModal();
-			alert(opti_behaviorSettings.strings.deleteError + '\n\n' + message);
+			showOptiNotice((opti_behaviorSettings.strings.deleteError || 'Delete error') + ' ' + message, 'error');
 		}
 
 		// =========================================================
@@ -865,13 +888,13 @@
 						$('body').append($notice);
 						setTimeout(function() { $notice.fadeOut(300, function() { $(this).remove(); }); }, 3000);
 					} else {
-						alert(response.data ? response.data.message : 'Error saving conditions');
+						showOptiNotice(response.data ? response.data.message : 'Error saving conditions', 'error');
 					}
 				},
 				error: function() {
 					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.saveConditions || 'Save Conditions');
 					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
-					alert('AJAX error');
+					showOptiNotice('AJAX error', 'error');
 				}
 			});
 		});
@@ -879,7 +902,7 @@
 		// ---- Preview ----
 		$smartPreviewBtn.on('click', function() {
 			if (!hasActiveConditions()) {
-				alert(opti_behaviorSettings.strings.noConditions || 'Please select at least one condition.');
+				showOptiNotice(opti_behaviorSettings.strings.noConditions || 'Please select at least one condition.', 'warning');
 				return;
 			}
 
@@ -901,12 +924,12 @@
 						$countSpan.text('(' + response.data.count + ' sessions)').show();
 						$smartDeleteBtn.prop('disabled', response.data.count === 0);
 					} else {
-						alert(response.data ? response.data.message : 'Error');
+						showOptiNotice(response.data ? response.data.message : 'Error', 'error');
 					}
 				},
 				error: function() {
 					$btn.prop('disabled', false).find('.btn-text').text(opti_behaviorSettings.strings.preview || 'Preview');
-					alert('AJAX error');
+					showOptiNotice('AJAX error', 'error');
 				}
 			});
 		});
@@ -972,12 +995,12 @@
 						}
 					} else {
 						$smartModal.fadeOut(200);
-						alert(response.data ? response.data.message : 'Error');
+						showOptiNotice(response.data ? response.data.message : 'Error', 'error');
 					}
 				},
 				error: function(xhr, status, error) {
 					$smartModal.fadeOut(200);
-					alert('AJAX error: ' + error);
+					showOptiNotice('AJAX error: ' + error, 'error');
 				}
 			});
 		}
@@ -1039,12 +1062,12 @@
 						}
 					} else {
 						$botModal.fadeOut(200);
-						alert(response.data ? response.data.message : 'Error');
+						showOptiNotice(response.data ? response.data.message : 'Error', 'error');
 					}
 				},
 				error: function(xhr, status, error) {
 					$botModal.fadeOut(200);
-					alert('AJAX error: ' + error);
+					showOptiNotice('AJAX error: ' + error, 'error');
 				}
 			});
 		}
@@ -1078,13 +1101,13 @@
 						$('body').append($notice);
 						setTimeout(function() { $notice.fadeOut(300, function() { $(this).remove(); }); }, 3000);
 					} else {
-						alert(response.data ? response.data.message : 'Error saving settings');
+						showOptiNotice(response.data ? response.data.message : 'Error saving settings', 'error');
 					}
 				},
 				error: function() {
 					$btn.prop('disabled', false).html('<span class="btn-icon"><i data-lucide="save"></i></span> ' + (opti_behaviorSettings.strings.saveSchedule || 'Save Schedule'));
 					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
-					alert('AJAX error');
+					showOptiNotice('AJAX error', 'error');
 				}
 			});
 		});

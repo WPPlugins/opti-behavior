@@ -825,6 +825,13 @@
             formData.append('utm_content', trackingConfig.utm_content);
         }
 
+        // Include A/B test variant info if visitor is in an active test.
+        // window.optiBehaviorAB is set by the A/B test renderer on the frontend.
+        if ( typeof window.optiBehaviorAB !== 'undefined' && window.optiBehaviorAB.length > 0 ) {
+            formData.append('ab_test_id', window.optiBehaviorAB[0].test_id);
+            formData.append('variant_id', window.optiBehaviorAB[0].variant_id);
+        }
+
         // Add event data
         eventsToSend.forEach(function(event, index) {
             formData.append('data[' + index + '][event]', event.event);
@@ -1096,13 +1103,24 @@
                 }
             }
 
-            // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
-            // Fallback to cookie for backwards compatibility
-            try {
-                visitorId = localStorage.getItem('optibehavior_vid') || this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
-            } catch (e) {
-                // localStorage not available (privacy mode, old browsers), fallback to cookie
-                visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+            // Logged-in WP user: canonical visitor id is always wp_user_<id>.
+            // Mirror the anonymous-mode block so the AB tracker (which reads
+            // localStorage first) ships the same stable id regardless of privacy mode.
+            // This prevents Cause A (JS full-mode race) from inflating visitor counts.
+            const wpUserIdFull = (trackingConfig && trackingConfig.wp_user_id) ? trackingConfig.wp_user_id : '';
+            if (wpUserIdFull) {
+                visitorId = wpUserIdFull;
+                // Write canonical id to localStorage so ab-test-tracker.js reads it too.
+                try { localStorage.setItem('optibehavior_vid', visitorId); } catch (e) {}
+            } else {
+                // Get visitor ID from localStorage (persistent, survives bounce tracker protection)
+                // Fallback to cookie for backwards compatibility
+                try {
+                    visitorId = localStorage.getItem('optibehavior_vid') || this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+                } catch (e) {
+                    // localStorage not available (privacy mode, old browsers), fallback to cookie
+                    visitorId = this.getCookie('optibehavior_vid') || this.getCookie('opti_behavior_visitor_id');
+                }
             }
 
             // Generate IDs if they don't exist

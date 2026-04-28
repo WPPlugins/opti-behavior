@@ -205,6 +205,17 @@ class Opti_Behavior_Heatmap_Core {
 	 * @since 1.0.0
 	 */
 	private function __construct() {
+		// Make the singleton visible immediately during construction.
+		//
+		// WordPress can load text domains while this constructor is still running;
+		// our text-domain override calls get_instance() for logging. Without this
+		// early assignment, that re-entrant call creates a second core instance,
+		// registering admin_menu callbacks twice and rendering pages such as
+		// Funnels twice.
+		if ( null === self::$instance ) {
+			self::$instance = $this;
+		}
+
 		$this->init_debug();
 		$this->init_options();
 		$this->init_components();
@@ -231,6 +242,49 @@ class Opti_Behavior_Heatmap_Core {
 	}
 
 	/**
+	 * Check whether a Pro runtime is already loaded in this request.
+	 *
+	 * Free and Pro intentionally share a small set of heatmap class names. Older
+	 * Pro builds include some of those files unconditionally, so Free must not
+	 * pre-load its copies while an old Pro runtime is active.
+	 *
+	 * @return bool
+	 */
+	private function is_pro_runtime_loaded() {
+		return function_exists( 'opti_behavior_pro_active' )
+			|| defined( 'OptiBehavior_PRO_VERSION' )
+			|| defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+	}
+
+	/**
+	 * Get the loaded Pro version constant, if available.
+	 *
+	 * @return string
+	 */
+	private function get_loaded_pro_version() {
+		if ( defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) ) {
+			return OPTI_BEHAVIOR_PRO_VERSION;
+		}
+
+		if ( defined( 'OptiBehavior_PRO_VERSION' ) ) {
+			return OptiBehavior_PRO_VERSION;
+		}
+
+		return '';
+	}
+
+	/**
+	 * Check whether the loaded Pro version has shared-class include guards.
+	 *
+	 * @return bool
+	 */
+	private function pro_runtime_has_shared_class_guards() {
+		$pro_version = $this->get_loaded_pro_version();
+
+		return '' !== $pro_version && version_compare( $pro_version, '1.5.30', '>=' );
+	}
+
+	/**
 	 * Initialize components.
 	 *
 	 * @since 1.0.0
@@ -254,8 +308,17 @@ class Opti_Behavior_Heatmap_Core {
 		$this->debug_manager->log( 'Initializing data protection system', 'debug', 'core' );
 		$this->data_protection = new Opti_Behavior_Heatmap_Data_Protection( $this );
 
-		// File storage system (now available in free version too)
-		if ( class_exists( 'Opti_Behavior_Heatmap_File_Storage' ) ) {
+		// File storage system (now available in free version too).
+		// Do not autoload Free's copy while Pro is active: old Pro builds can
+		// later load their own same-named class and fatal on redeclaration.
+		if ( ! $this->is_pro_runtime_loaded()
+			&& ! class_exists( 'Opti_Behavior_Heatmap_File_Storage', false )
+			&& file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-file-storage.php' )
+		) {
+			require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-file-storage.php';
+		}
+
+		if ( class_exists( 'Opti_Behavior_Heatmap_File_Storage', false ) ) {
 			$this->debug_manager->log( 'Initializing file storage', 'info', 'core' );
 			$this->file_storage = new Opti_Behavior_Heatmap_File_Storage( $this->debug_manager );
 
@@ -265,6 +328,8 @@ class Opti_Behavior_Heatmap_Core {
 				$this->data_archiver = new Opti_Behavior_Heatmap_Data_Archiver( $this->file_storage );
 				$this->data_archiver->init();
 			}
+		} elseif ( $this->is_pro_runtime_loaded() ) {
+			$this->debug_manager->log( 'Skipping Free file storage preload because Pro runtime is loaded', 'debug', 'core' );
 		} else {
 			$this->debug_manager->log( 'File storage class not found', 'warning', 'core' );
 		}
@@ -288,6 +353,10 @@ class Opti_Behavior_Heatmap_Core {
 		$this->debug_manager->log( 'Initializing bot tracker', 'debug', 'core' );
 		$this->bot_tracker = new Opti_Behavior_Heatmap_Bot_Tracker( $this );
 
+		// A/B Testing components (loaded on both frontend and admin).
+		$this->debug_manager->log( 'Initializing A/B testing components', 'debug', 'core' );
+		$this->init_ab_testing();
+
 		// Funnel tracking (needs to be initialized on both frontend and backend)
 		$this->debug_manager->log( 'Initializing funnel tracking', 'debug', 'core' );
 		require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-funnel-page.php';
@@ -300,25 +369,40 @@ class Opti_Behavior_Heatmap_Core {
 			$this->post_metabox = new Opti_Behavior_Heatmap_Post_Metabox( $this );
 
 			// Initialize heatmap utilities (from Pro, now in Free)
-			// Only load if Pro plugin is not active to avoid duplicate class declarations
-			$pro_active = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
-			$this->debug_manager->log( 'Pro plugin active status: ' . ( $pro_active ? 'YES' : 'NO' ), 'debug', 'core' );
+			// Only load if Pro plugin is not active to avoid duplicate class declarations.
+			//
+			// FREE-feature recovery: when Pro plugin file is loaded but the license is
+			// invalid (suspended / disabled / expired / chargebacked / blacklisted /
+			// missing manifest), Pro's init_modules() early-returns and does NOT load
+			// the heatmap detail page / parser / cache / AJAX classes. In that case
+			// $pro_active is still true (the helper is hardcoded), but the FREE plugin
+			// must take over so FREE-tier features (click heatmap detail page) keep
+			// working. We detect this by also checking opti_behavior_pro_validate_env(),
+			// which returns false when the manifest does not grant Pro access.
+			$pro_runtime_loaded = $this->is_pro_runtime_loaded();
+			$pro_active         = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+			$pro_modules_loaded = $pro_active
+				&& function_exists( 'opti_behavior_pro_validate_env' )
+				&& opti_behavior_pro_validate_env();
+			$can_load_free_heatmap_components = ! $pro_modules_loaded
+				&& ( ! $pro_runtime_loaded || $this->pro_runtime_has_shared_class_guards() );
+			$this->debug_manager->log( 'Pro plugin active status: ' . ( $pro_active ? 'YES' : 'NO' ) . '; Pro runtime loaded: ' . ( $pro_runtime_loaded ? 'YES' : 'NO' ) . '; Pro modules loaded: ' . ( $pro_modules_loaded ? 'YES' : 'NO' ), 'debug', 'core' );
 
-			if ( ! $pro_active ) {
-				$this->debug_manager->log( 'Loading FREE version heatmap components (Pro is inactive)', 'info', 'core' );
+			if ( $can_load_free_heatmap_components ) {
+				$this->debug_manager->log( 'Loading FREE version heatmap components (Pro modules unavailable)', 'info', 'core' );
 
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Parser' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php' ) ) {
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Parser', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php' ) ) {
 					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php';
 					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Parser class', 'debug', 'core' );
 				}
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
 					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php';
 					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Cache class', 'debug', 'core' );
 				}
 
 				// Initialize heatmap detail page (from Pro, now in Free)
 				// Already checked $pro_active above - this code only runs if Pro is NOT active
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Detail_Page' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php' ) ) {
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Detail_Page', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php' ) ) {
 					require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php';
 					new Opti_Behavior_Heatmap_Detail_Page();
 					$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Detail_Page', 'info', 'core' );
@@ -326,14 +410,14 @@ class Opti_Behavior_Heatmap_Core {
 
 				// Initialize heatmap AJAX handlers (from Pro, now in Free)
 				$ajax_file_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-ajax.php';
-				$ajax_class_exists = class_exists( 'Opti_Behavior_Heatmap_Ajax' );
+				$ajax_class_exists = class_exists( 'Opti_Behavior_Heatmap_Ajax', false );
 				$ajax_file_exists = file_exists( $ajax_file_path );
 
 				$this->debug_manager->log( 'AJAX class check: class_exists=' . ( $ajax_class_exists ? 'YES' : 'NO' ) . ', file_exists=' . ( $ajax_file_exists ? 'YES' : 'NO' ) . ', path=' . $ajax_file_path, 'debug', 'core' );
 
 			// Already checked $pro_active above - this code only runs if Pro is NOT active
 				if ( file_exists( $ajax_file_path ) ) {
-					if ( ! class_exists( 'Opti_Behavior_Heatmap_Ajax' ) ) {
+					if ( ! class_exists( 'Opti_Behavior_Heatmap_Ajax', false ) ) {
 						require_once $ajax_file_path;
 					}
 					// Always instantiate when Pro is inactive
@@ -343,11 +427,53 @@ class Opti_Behavior_Heatmap_Core {
 					$this->debug_manager->log( 'ERROR: Cannot load Opti_Behavior_Heatmap_Ajax - file does not exist', 'error', 'core' );
 				}
 			} else {
-				$this->debug_manager->log( 'Pro plugin is active - skipping FREE version heatmap components', 'info', 'core' );
+				$this->debug_manager->log( 'Pro runtime owns heatmap components - skipping FREE version heatmap components', 'info', 'core' );
 			}
 		}
 
 		$this->debug_manager->log( 'All components initialized successfully', 'info', 'core' );
+	}
+
+	/**
+	 * Initialize A/B testing components.
+	 *
+	 * Loads the database layer, bucketer, statistical engine, manager,
+	 * renderer (frontend only), and registers the AJAX trait actions.
+	 *
+	 * @since 1.3.0
+	 */
+	private function init_ab_testing() {
+		// All A/B classes are autoloaded via class-autoloader.php class map.
+		// Renderer (frontend only — hooks into template_redirect, the_title, etc.).
+		if ( ! is_admin() ) {
+			if ( class_exists( 'Opti_Behavior_AB_Test_Renderer' ) ) {
+				$renderer = Opti_Behavior_AB_Test_Renderer::get_instance();
+				$renderer->init();
+				$this->debug_manager->log( 'A/B test renderer initialized', 'debug', 'core' );
+			}
+		}
+
+		// Admin page (registers menu, enqueues assets).
+		if ( is_admin() && class_exists( 'Opti_Behavior_AB_Test_Page' ) ) {
+			new Opti_Behavior_AB_Test_Page( $this );
+			$this->debug_manager->log( 'A/B test admin page initialized', 'debug', 'core' );
+		}
+
+		// Visual Editor — hooks admin_menu, admin_enqueue_scripts, wp_ajax_*, and
+		// wp_enqueue_scripts (frontend helper injection), so instantiated unconditionally.
+		if ( class_exists( 'Opti_Behavior_AB_Test_Visual_Editor' ) ) {
+			new Opti_Behavior_AB_Test_Visual_Editor();
+			$this->debug_manager->log( 'A/B test visual editor initialized', 'debug', 'core' );
+		}
+
+		// Register AJAX actions via the trait on the existing AJAX handler.
+		// The trait Opti_Behavior_AB_Tests_Ajax is `use`d by Opti_Behavior_Heatmap_Ajax_Handler.
+		if ( isset( $this->ajax ) && method_exists( $this->ajax, 'register_ab_test_ajax_actions' ) ) {
+			$this->ajax->register_ab_test_ajax_actions();
+			$this->debug_manager->log( 'A/B test AJAX actions registered', 'debug', 'core' );
+		}
+
+		$this->debug_manager->log( 'A/B testing components loaded', 'info', 'core' );
 	}
 
 	/**
@@ -360,6 +486,37 @@ class Opti_Behavior_Heatmap_Core {
 		add_action( 'opti_behavior_send_scheduled_reports', array( $this, 'process_scheduled_reports' ) );
 		add_action( 'opti_behavior_scheduled_smart_cleanup', array( $this, 'run_scheduled_smart_cleanup' ) );
 		add_filter( 'wp_is_mobile', array( $this, 'wp_is_mobile' ) );
+
+		// A/B testing cron hooks.
+		add_action( 'opti_behavior_ab_aggregate_daily', array( $this, 'ab_aggregate_daily_stats' ) );
+		add_action( 'opti_behavior_ab_auto_winner_check', array( $this, 'ab_auto_winner_check' ) );
+		add_action( 'opti_behavior_ab_cleanup', array( $this, 'ab_cleanup_old_data' ) );
+
+		// DEF-AB-003 fix: wire up the Pro scheduler so tests with a
+		// start_date/end_date actually auto-start and auto-stop. The Pro
+		// class `Opti_Behavior_AB_Test_Scheduler` defines the static methods
+		// but nothing was invoking them, leaving the whole schedule feature
+		// dormant. Hooking onto the existing hourly auto-winner cron keeps
+		// the cron-table footprint small.
+		add_action( 'opti_behavior_ab_auto_winner_check', array( __CLASS__, 'ab_run_scheduler_pro' ), 20 );
+	}
+
+	/**
+	 * DEF-AB-003 fix helper — invoked from the hourly `opti_behavior_ab_auto_winner_check`
+	 * cron tick. No-ops safely when the Pro plugin is inactive or the class is missing.
+	 *
+	 * @since 1.2.8
+	 */
+	public static function ab_run_scheduler_pro() {
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Scheduler' ) ) {
+			return;
+		}
+		if ( method_exists( 'Opti_Behavior_AB_Test_Scheduler', 'auto_start_scheduled_tests' ) ) {
+			Opti_Behavior_AB_Test_Scheduler::auto_start_scheduled_tests();
+		}
+		if ( method_exists( 'Opti_Behavior_AB_Test_Scheduler', 'auto_stop_expired_tests' ) ) {
+			Opti_Behavior_AB_Test_Scheduler::auto_stop_expired_tests();
+		}
 	}
 
 	/**
@@ -405,13 +562,40 @@ class Opti_Behavior_Heatmap_Core {
 			$this->database->setup();
 		}
 
-			// Safety check: ensure new analytics tables exist (self-healing on admin)
+			// Safety check: ensure analytics tables exist (self-healing on admin).
+			// This intentionally covers every table created by database setup, not just
+			// the newest tables, so interrupted upgrades and partial uploads can recover
+			// by re-running dbDelta without deleting existing data.
 			global $wpdb;
 			$need_setup = false;
 			$tables = array(
+				"{$wpdb->prefix}optibehavior_events",
+				"{$wpdb->prefix}optibehavior_pages",
+				"{$wpdb->prefix}optibehavior_sessions",
+				"{$wpdb->prefix}optibehavior_visitors",
+				"{$wpdb->prefix}optibehavior_pageviews",
+				"{$wpdb->prefix}optibehavior_recordings",
+				"{$wpdb->prefix}optibehavior_session_pages",
 				"{$wpdb->prefix}optibehavior_referrers",
 				"{$wpdb->prefix}optibehavior_outbound_clicks",
+				"{$wpdb->prefix}optibehavior_bot_visits",
+				"{$wpdb->prefix}optibehavior_heatmap_pages",
+				"{$wpdb->prefix}optibehavior_daily_stats",
+				"{$wpdb->prefix}optibehavior_errors",
+				"{$wpdb->prefix}optibehavior_error_types",
+				"{$wpdb->prefix}optibehavior_friction",
+				"{$wpdb->prefix}optibehavior_performance",
+				"{$wpdb->prefix}optibehavior_broken_links",
+				"{$wpdb->prefix}optibehavior_journey_groups",
 				"{$wpdb->prefix}optibehavior_report_schedules",
+				"{$wpdb->prefix}optibehavior_report_logs",
+				"{$wpdb->prefix}optibehavior_ab_tests",
+				"{$wpdb->prefix}optibehavior_ab_variants",
+				"{$wpdb->prefix}optibehavior_ab_goals",
+				"{$wpdb->prefix}optibehavior_ab_impressions",
+				"{$wpdb->prefix}optibehavior_ab_conversions",
+				"{$wpdb->prefix}optibehavior_ab_daily_stats",
+				"{$wpdb->prefix}optibehavior_ab_decision_log",
 			);
 			foreach ( $tables as $t ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
@@ -645,6 +829,100 @@ class Opti_Behavior_Heatmap_Core {
 	 *
 	 * @since 1.1.0
 	 */
+	/**
+	 * Cron callback: aggregate A/B testing daily stats.
+	 *
+	 * Rolls up raw impression and conversion rows from yesterday into the
+	 * daily_stats table for faster reporting.
+	 *
+	 * @since 1.3.0
+	 */
+	public function ab_aggregate_daily_stats() {
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			return;
+		}
+		$this->debug_manager->log( 'Running A/B daily stats aggregation', 'info', 'ab-cron' );
+		Opti_Behavior_AB_Test_Database::aggregate_daily_stats(); // Defaults to yesterday.
+	}
+
+	/**
+	 * Cron callback: check running A/B tests for auto-winner declaration.
+	 *
+	 * For each running test, evaluates statistical significance and, if
+	 * the result is conclusive and the minimum duration has elapsed,
+	 * automatically stops the test and declares a winner.
+	 *
+	 * @since 1.3.0
+	 */
+	public function ab_auto_winner_check() {
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) || ! class_exists( 'Opti_Behavior_AB_Test_Engine' ) || ! class_exists( 'Opti_Behavior_AB_Test_Manager' ) ) {
+			return;
+		}
+
+		$this->debug_manager->log( 'Running A/B auto-winner check', 'info', 'ab-cron' );
+
+		// Pro: Auto-start/stop scheduled tests.
+		if ( class_exists( 'Opti_Behavior_AB_Test_Scheduler' ) ) {
+			$started = Opti_Behavior_AB_Test_Scheduler::auto_start_scheduled_tests();
+			$stopped = Opti_Behavior_AB_Test_Scheduler::auto_stop_expired_tests();
+			if ( $started || $stopped ) {
+				$this->debug_manager->log(
+					sprintf( 'Scheduler: auto-started %d, auto-stopped %d tests', $started, $stopped ),
+					'info',
+					'ab-cron'
+				);
+			}
+		}
+
+		$running_tests = Opti_Behavior_AB_Test_Database::get_tests( array( 'status' => 'running', 'per_page' => 100 ) );
+		$manager       = Opti_Behavior_AB_Test_Manager::get_instance();
+
+		foreach ( $running_tests as $opti_ab_test ) {
+			$opti_ab_stats = Opti_Behavior_AB_Test_Database::get_test_stats( (int) $opti_ab_test->id );
+			if ( empty( $opti_ab_stats ) ) {
+				continue;
+			}
+
+			$opti_ab_sig = Opti_Behavior_AB_Test_Engine::check_significance(
+				$opti_ab_stats,
+				floatval( $opti_ab_test->confidence_level ),
+				(int) $opti_ab_test->min_sample_size,
+				(int) $opti_ab_test->min_duration_hours,
+				$opti_ab_test->started_at
+			);
+
+			if ( ! empty( $opti_ab_sig['is_significant'] ) && ! empty( $opti_ab_sig['winner_variant_id'] ) ) {
+				$this->debug_manager->log(
+					sprintf( 'Auto-declaring winner for test #%d: variant #%d', $opti_ab_test->id, $opti_ab_sig['winner_variant_id'] ),
+					'info',
+					'ab-cron'
+				);
+				$manager->declare_winner( (int) $opti_ab_test->id, (int) $opti_ab_sig['winner_variant_id'] );
+			}
+		}
+	}
+
+	/**
+	 * Cron callback: clean up old A/B testing raw data.
+	 *
+	 * Deletes raw impression and conversion rows older than the configured
+	 * retention period (default 90 days). Aggregated daily stats are kept.
+	 *
+	 * @since 1.3.0
+	 */
+	public function ab_cleanup_old_data() {
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			return;
+		}
+
+		$settings       = get_option( 'opti_behavior_ab_settings', array() );
+		$retention_days = isset( $settings['data_retention_days'] ) ? (int) $settings['data_retention_days'] : 90;
+
+		$this->debug_manager->log( sprintf( 'Running A/B data cleanup (retention: %d days)', $retention_days ), 'info', 'ab-cron' );
+		$deleted = Opti_Behavior_AB_Test_Database::cleanup_old_data( $retention_days );
+		$this->debug_manager->log( sprintf( 'A/B cleanup deleted %d rows', $deleted ), 'info', 'ab-cron' );
+	}
+
 	public function process_scheduled_reports() {
 		$debug_manager = $this->get_debug_manager();
 		$debug_manager->log( 'Starting scheduled reports processing', 'info', 'reports' );

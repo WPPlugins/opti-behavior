@@ -308,12 +308,20 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		private function get_summary_stats_data( $start_date, $end_date ) {
 			global $wpdb;
 
-			// Check cache first (15-minute TTL for better performance)
+			// Check cache first (short TTL; filterable via opti_behavior_dashboard_cache_ttl).
+			// Before 1.2.9 this was 15 minutes with no invalidation, causing stat cards
+			// to stay stale for up to 15 min after new visitor activity.
 			$exclude_spam = $this->is_spam_excluded();
 			$cache_key = 'opti_behavior_summary_stats_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
-			$cached = get_transient( $cache_key );
-			if ( false !== $cached ) {
-				return $cached;
+
+			// Honour a force-refresh request (Refresh button) by bypassing the cache.
+			if ( function_exists( 'opti_behavior_is_force_refresh_requested' ) && opti_behavior_is_force_refresh_requested() ) {
+				delete_transient( $cache_key );
+			} else {
+				$cached = get_transient( $cache_key );
+				if ( false !== $cached ) {
+					return $cached;
+				}
 			}
 
 			// Calculate previous period dates
@@ -421,8 +429,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				'daily_history' => $daily_history,
 			);
 
-			// Cache for 15 minutes (increased from 5 minutes for better performance)
-			set_transient( $cache_key, $result, 900 );
+			// Cache for a short TTL (default 30 s, filterable). Invalidated on session insert/update.
+			$ttl = function_exists( 'opti_behavior_dashboard_cache_ttl' ) ? opti_behavior_dashboard_cache_ttl() : 30;
+			set_transient( $cache_key, $result, $ttl );
 
 			return $result;
 		}
@@ -438,12 +447,18 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		private function get_top_engaged_users_data( $start_date, $end_date ) {
 			global $wpdb;
 
-			// Check cache first (15-minute TTL for dashboard performance)
+			// Check cache first (short TTL; filterable via opti_behavior_dashboard_cache_ttl).
 			$exclude_spam = $this->is_spam_excluded();
 			$cache_key = 'opti_behavior_top_users_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
-			$cached = get_transient( $cache_key );
-			if ( false !== $cached ) {
-				return $cached;
+
+			// Honour a force-refresh request (Refresh button) by bypassing the cache.
+			if ( function_exists( 'opti_behavior_is_force_refresh_requested' ) && opti_behavior_is_force_refresh_requested() ) {
+				delete_transient( $cache_key );
+			} else {
+				$cached = get_transient( $cache_key );
+				if ( false !== $cached ) {
+					return $cached;
+				}
 			}
 
 			$spam_clause = $this->get_spam_exclusion_clause( 's' );
@@ -483,8 +498,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				);
 			}
 
-			// Cache for 5 minutes
-			set_transient( $cache_key, $data, 300 ); // 5 minutes
+			// Cache for a short TTL (default 30 s, filterable). Invalidated on session insert/update.
+			$ttl = function_exists( 'opti_behavior_dashboard_cache_ttl' ) ? opti_behavior_dashboard_cache_ttl() : 30;
+			set_transient( $cache_key, $data, $ttl );
 
 			return $data;
 		}
@@ -635,7 +651,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 			switch ( $period ) {
 				case 'today':
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( $now ) );
-					$end   = $now;
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 					break;
 
 				case 'yesterday':
@@ -645,17 +661,17 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 				case 'last7days':
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-7 days', strtotime( $now ) ) );
-					$end   = $now;
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 					break;
 
 				case 'last30days':
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-30 days', strtotime( $now ) ) );
-					$end   = $now;
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 					break;
 
 				case 'thismonth':
 					$start = gmdate( 'Y-m-01 00:00:00', strtotime( $now ) );
-					$end   = $now;
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 					break;
 
 				case 'lastmonth':
@@ -665,7 +681,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 				default:
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-7 days', strtotime( $now ) ) );
-					$end   = $now;
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 			}
 
 			// Check if the requested start date is before the first available data

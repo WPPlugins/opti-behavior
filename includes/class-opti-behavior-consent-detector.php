@@ -159,50 +159,78 @@ class Opti_Behavior_Consent_Detector {
 	/**
 	 * Detect CookieBot (Usercentrics Cookiebot).
 	 *
-	 * Checks for the main plugin class introduced in CookieBot v3+.
+	 * CookieBot versions differ:
+	 *  - Legacy: class `CYBOT_A_Cookiebot` (no longer present in current releases)
+	 *  - v4+: class `\Cookiebot_WP` (deprecated global) or `\cybot\cookiebot\lib\Cookiebot_WP` (current namespaced)
+	 *  - Stable marker: constant `CYBOT_COOKIEBOT_PLUGIN_URL` — defined unconditionally by the main plugin file at load time.
+	 *
+	 * The constant check is the most reliable across all versions.
 	 *
 	 * @since 1.0.3
 	 * @return bool
 	 */
 	private function is_cookiebot_active() {
-		return class_exists( 'CYBOT_A_Cookiebot' );
+		return defined( 'CYBOT_COOKIEBOT_PLUGIN_URL' )
+			|| class_exists( 'Cookiebot_WP' )
+			|| class_exists( '\\cybot\\cookiebot\\lib\\Cookiebot_WP' )
+			|| class_exists( 'CYBOT_A_Cookiebot' );
 	}
 
 	/**
 	 * Detect Complianz GDPR/CCPA Cookie Consent.
 	 *
-	 * The plugin registers a helper function used throughout its codebase.
+	 * Reliable signatures across versions:
+	 *  - constant `cmplz_free` (free edition marker, defined at main-file load)
+	 *  - constant `cmplz_premium` (premium marker, defined at main-file load)
+	 *  - class `COMPLIANZ` (main plugin class, present in 7.x)
+	 *
+	 * Legacy signature `cmplz_get_cookie_category()` is kept as a fallback.
 	 *
 	 * @since 1.0.3
 	 * @return bool
 	 */
 	private function is_complianz_active() {
-		return function_exists( 'cmplz_get_cookie_category' );
+		return defined( 'cmplz_free' )
+			|| defined( 'cmplz_premium' )
+			|| class_exists( 'COMPLIANZ' )
+			|| function_exists( 'cmplz_get_cookie_category' );
 	}
 
 	/**
 	 * Detect CookieYes / Cookie Law Info.
 	 *
-	 * The plugin may be active under either of two class names depending on the
-	 * version installed, and may also define a plugin name constant.
+	 * Reliable signatures across versions:
+	 *  - constant `CLI_VERSION` (current, 3.x+)
+	 *  - constant `CLI_PLUGIN_BASENAME` / `CLI_SETTINGS_FIELD` (defined at main-file load)
+	 *  - class `Cookie_Law_Info` (legacy)
+	 *  - namespaced `CookieYes\Lite\App` (some intermediate versions)
+	 *  - legacy constant `CLI_PLUGIN_NAME` (pre-3.x)
 	 *
 	 * @since 1.0.3
 	 * @return bool
 	 */
 	private function is_cookieyes_active() {
-		return class_exists( 'Cookie_Law_Info' )
-			|| class_exists( 'CookieYes\Lite\App' )
-			|| defined( 'CLI_PLUGIN_NAME' );
+		return defined( 'CLI_VERSION' )
+			|| defined( 'CLI_PLUGIN_BASENAME' )
+			|| defined( 'CLI_SETTINGS_FIELD' )
+			|| defined( 'CLI_PLUGIN_NAME' )
+			|| class_exists( 'Cookie_Law_Info' )
+			|| class_exists( 'CookieYes\Lite\App' );
 	}
 
 	/**
 	 * Detect GDPR Cookie Compliance by Moove Agency.
 	 *
+	 * Reliable signatures across versions:
+	 *  - constant `MOOVE_GDPR_VERSION` (defined at main-file load, current 5.x+)
+	 *  - class `Moove_GDPR_Cookie_Compliance` (legacy)
+	 *
 	 * @since 1.0.3
 	 * @return bool
 	 */
 	private function is_moove_active() {
-		return class_exists( 'Moove_GDPR_Cookie_Compliance' );
+		return defined( 'MOOVE_GDPR_VERSION' )
+			|| class_exists( 'Moove_GDPR_Cookie_Compliance' );
 	}
 
 	/**

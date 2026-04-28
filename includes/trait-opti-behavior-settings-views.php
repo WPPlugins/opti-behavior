@@ -155,6 +155,58 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="settings-subtitle"><?php esc_html_e( 'Configure opti-behavior: Heatmap, tracking, Data and display options', 'opti-behavior' ); ?></div>
                         </div>
                     </div>
+                    <?php if ( class_exists( 'Opti_Behavior_Gate' ) ) :
+                        // Show badge whenever Pro plugin is installed (Gate class loaded), regardless of bucket.
+                        // Surfaces PRO / FREE / BLOCKED so user always sees current license status.
+                        $ob_bucket = Opti_Behavior_Gate::bucket();
+                        $ob_state  = Opti_Behavior_Gate::state();
+
+                        // Bucket pill color (high-contrast on purple gradient header)
+                        if ( 'pro' === $ob_bucket ) {
+                            $ob_pill_bg    = '#10b981'; // emerald-500
+                            $ob_pill_label = 'PRO';
+                            $ob_pill_dot   = '#34d399';
+                        } elseif ( 'absent' === $ob_bucket || 'free' === $ob_bucket ) {
+                            $ob_pill_bg    = '#f59e0b'; // amber-500
+                            $ob_pill_label = 'FREE';
+                            $ob_pill_dot   = '#fbbf24';
+                        } else {
+                            $ob_pill_bg    = '#ef4444'; // red-500
+                            $ob_pill_label = 'BLOCKED';
+                            $ob_pill_dot   = '#f87171';
+                        }
+
+                        // State human label
+                        $ob_state_labels = array(
+                            'active'       => 'Active',
+                            'grace_period' => 'Grace Period',
+                            'expired'      => 'Expired',
+                            'none'         => 'No License',
+                            'unknown'      => 'Not Verified',
+                        );
+                        $ob_state_label = isset( $ob_state_labels[ $ob_state ] )
+                            ? $ob_state_labels[ $ob_state ]
+                            : ucwords( str_replace( '_', ' ', $ob_state ) );
+
+                        $ob_license_url = admin_url( 'admin.php?page=opti-behavior-settings&settings_tab=license' );
+                    ?>
+                    <div class="settings-license-badge" style="display:flex;align-items:center;gap:8px;margin-left:auto;padding:6px 8px 6px 14px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:999px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 1px 2px rgba(0,0,0,0.08);">
+                        <span style="display:inline-flex;align-items:center;gap:6px;">
+                            <span aria-hidden="true" style="width:8px;height:8px;border-radius:50%;background:<?php echo esc_attr( $ob_pill_dot ); ?>;box-shadow:0 0 0 3px rgba(255,255,255,0.18);"></span>
+                            <span style="font-size:12px;font-weight:700;letter-spacing:.6px;color:#ffffff;text-transform:uppercase;line-height:1;">
+                                <?php echo esc_html( $ob_pill_label ); ?>
+                            </span>
+                            <span aria-hidden="true" style="width:1px;height:14px;background:rgba(255,255,255,0.28);"></span>
+                            <span style="font-size:13px;font-weight:500;color:rgba(255,255,255,0.92);line-height:1;">
+                                <?php echo esc_html( $ob_state_label ); ?>
+                            </span>
+                        </span>
+                        <a href="<?php echo esc_url( $ob_license_url ); ?>" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:#ffffff;text-decoration:none;background:<?php echo esc_attr( $ob_pill_bg ); ?>;padding:5px 10px;border-radius:999px;white-space:nowrap;line-height:1;transition:transform .12s ease,box-shadow .12s ease;box-shadow:0 1px 2px rgba(0,0,0,0.18);" onmouseover="this.style.transform='translateY(-1px)';this.style.boxShadow='0 3px 8px rgba(0,0,0,0.22)';" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 2px rgba(0,0,0,0.18)';">
+                            <?php esc_html_e( 'View License', 'opti-behavior' ); ?>
+                            <span aria-hidden="true" style="font-size:13px;line-height:1;">&rarr;</span>
+                        </a>
+                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php
@@ -270,9 +322,13 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 $this->render_scheduled_reports_tab();
                                 break;
                             case 'license':
-                                if ( opti_behavior_pro_active() && has_action( 'opti_behavior_render_license_quota_tab' ) ) {
+                                if ( has_action( 'opti_behavior_render_license_quota_tab' ) ) {
                                     /**
                                      * Allow Pro plugin to render the License & Quota settings tab.
+                                     *
+                                     * Keep this recovery UI available even when the Pro feature
+                                     * gate is currently closed, because this tab validates the
+                                     * key/API state and refreshes the signed feature manifest.
                                      *
                                      * @since 1.0.0
                                      */
@@ -701,6 +757,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <label class="condition-row danger-category-row">
                                 <input type="checkbox" class="condition-check danger-category-check" data-category="forms" checked>
                                 <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report logs', 'opti-behavior' ); ?> <span class="danger-category-count">(4 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="ab_testing" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Tests, variants, goals, impressions, conversions, stats', 'opti-behavior' ); ?> <span class="danger-category-count">(6 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
                             </label>
                         </div>
                     </div>
@@ -1701,7 +1761,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                             </span>
                                             <?php else : ?>
                                             <span class="radio-description" style="color:#b26200;">
-                                                &#9888; <?php esc_html_e( 'No third-party consent plugin detected — the built-in Opti-Behavior banner will be displayed.', 'opti-behavior' ); ?>
+                                                &#9888; <?php esc_html_e( 'No third-party consent plugin detected — the built-in Opti-Behavior banner will be displayed. To disable the banner, switch to Anonymous Mode.', 'opti-behavior' ); ?>
                                             </span>
                                             <?php endif; ?>
                                         </div>
@@ -3226,11 +3286,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Show success message
             add_settings_error(
-                'opti_behavior_traffic_settings',
+                'opti_behavior_settings',
                 'settings_updated',
                 __( 'Traffic classification settings saved successfully.', 'opti-behavior' ),
                 'updated'
             );
+            set_transient( 'settings_errors', get_settings_errors(), 30 );
         }
 
         /**
@@ -3263,11 +3324,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             update_option( 'opti_behavior_traffic_settings', $settings );
 
             add_settings_error(
-                'opti_behavior_traffic_settings',
+                'opti_behavior_settings',
                 'settings_updated',
                 __( 'Admin tracking settings saved successfully.', 'opti-behavior' ),
                 'updated'
             );
+            set_transient( 'settings_errors', get_settings_errors(), 30 );
         }
 
         /**
@@ -3342,6 +3404,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 __( 'User intent rules saved successfully.', 'opti-behavior' ),
                 'updated'
             );
+            set_transient( 'settings_errors', get_settings_errors(), 30 );
         }
 
         /**

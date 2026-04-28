@@ -122,8 +122,13 @@ class Opti_Behavior_Heatmap_Session {
 		// Generate new visitor ID using same format as JavaScript.
 		$visitor_id = 'visitor_' . time() . '_' . wp_generate_password( 12, false );
 
-		// Set cookie for 1 year (same as JavaScript).
-		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, true );
+		// Set cookie for 1 year.
+		// httponly=false: the session-recorder.js reads this cookie via document.cookie
+		// to reuse the same visitor_id instead of generating a competing JS-side ID.
+		// Keeping httponly=true would make the cookie invisible to JS, causing a format
+		// mismatch between wp_optibehavior_ab_impressions.visitor_id (PHP-set cookie)
+		// and wp_optibehavior_sessions.visitor_id (JS-generated ID stored via AJAX).
+		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, false );
 
 		return $visitor_id;
 	}
@@ -286,6 +291,10 @@ class Opti_Behavior_Heatmap_Session {
 				array( '%s' ),
 				array( '%s' )
 			);
+			// Invalidate dashboard caches so activity shows up on the next load.
+			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches' ) ) {
+				opti_behavior_invalidate_dashboard_caches();
+			}
 			return false; // Session already existed — not a new session.
 		} else {
 			// Insert new session
@@ -307,6 +316,11 @@ class Opti_Behavior_Heatmap_Session {
 				$session_data,
 				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 			);
+			// New session: invalidate dashboard caches so the stat cards reflect
+			// the new visitor within the next 1-second AJAX tick instead of 15 min.
+			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches' ) ) {
+				opti_behavior_invalidate_dashboard_caches();
+			}
 			return true; // Brand-new session row was inserted.
 		}
 	}

@@ -39,6 +39,22 @@ class Opti_Behavior_Heatmap_Frontend {
 	protected $user = null;
 
 	/**
+	 * A/B tracker config queued for inline emit in wp_head.
+	 *
+	 * Bug #3 fix: when LiteSpeed Cache's JS-Combine is active, the inline
+	 * block emitted by wp_localize_script does NOT carry data-no-optimize="1"
+	 * (the script_loader_tag filter only covers the external <script src=…>).
+	 * The combined bundle runs AFTER the external tracker, so the IIFE bails
+	 * because optiBehaviorABConfig is undefined at its load time. We work
+	 * around this by echoing a protected <script data-no-optimize="1"> in
+	 * wp_head BEFORE any script runs.
+	 *
+	 * @since 1.3.1
+	 * @var array|null
+	 */
+	private $ab_tracker_config = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -101,7 +117,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	 * @return string Updated exclusion list.
 	 */
 	public function exclude_from_autoptimize( $exclude ) {
-		$exclude .= ', opti-behavior-heatmap-simple.js, opti-behavior-consent.js';
+		$exclude .= ', opti-behavior-heatmap-simple.js, opti-behavior-consent.js, ab-test-tracker.js';
 		return $exclude;
 	}
 
@@ -114,6 +130,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	public function litespeed_js_excludes( $excludes ) {
 		$excludes[] = 'opti-behavior-heatmap-simple.js';
 		$excludes[] = 'opti-behavior-consent.js';
+		$excludes[] = 'ab-test-tracker.js';
 		return $excludes;
 	}
 
@@ -126,6 +143,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	public function wp_rocket_js_excludes( $excludes ) {
 		$excludes[] = '/opti-behavior(.*)opti-behavior-heatmap-simple\.js/';
 		$excludes[] = '/opti-behavior(.*)opti-behavior-consent\.js/';
+		$excludes[] = '/opti-behavior(.*)ab-test-tracker\.js/';
 		return $excludes;
 	}
 
@@ -138,6 +156,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	public function wp_rocket_delay_exclusions( $exclusions ) {
 		$exclusions[] = 'opti-behavior-heatmap-simple.js';
 		$exclusions[] = 'opti-behavior-consent.js';
+		$exclusions[] = 'ab-test-tracker.js';
 		return $exclusions;
 	}
 
@@ -150,6 +169,7 @@ class Opti_Behavior_Heatmap_Frontend {
 	public function sgo_js_excludes( $excludes ) {
 		$excludes[] = 'opti-behavior-heatmap-simple.js';
 		$excludes[] = 'opti-behavior-consent.js';
+		$excludes[] = 'ab-test-tracker.js';
 		return $excludes;
 	}
 	/**
@@ -174,6 +194,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'opti-behavior-funnel-tracker',
 			'opti-behavior-errors-tracker',
 			'opti-behavior-form-analytics-tracker',
+			'opti-behavior-ab-tracker',
 		);
 
 		if ( ! in_array( $handle, $tracking_handles, true ) ) {
@@ -474,6 +495,23 @@ class Opti_Behavior_Heatmap_Frontend {
 		wp_register_style(
 			'opti-behavior-consent',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/opti-behavior-consent.css',
+			array(),
+			$version
+		);
+
+		// Register A/B test tracker script (lightweight, no dependencies).
+		wp_register_script(
+			'opti-behavior-ab-tracker',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/ab-test-tracker.js',
+			array(),
+			$version,
+			true
+		);
+
+		// Register A/B test anti-flicker stylesheet.
+		wp_register_style(
+			'opti-behavior-ab-anti-flicker',
+			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/ab-test-anti-flicker.css',
 			array(),
 			$version
 		);
@@ -803,6 +841,9 @@ class Opti_Behavior_Heatmap_Frontend {
 		if ( 'full' === $privacy_mode ) {
 			$this->enqueue_consent_assets( $options );
 		}
+
+		// Enqueue A/B test tracker when there are active tests.
+		$this->maybe_enqueue_ab_tracker();
 	}
 
 	/**
@@ -897,6 +938,96 @@ class Opti_Behavior_Heatmap_Frontend {
 			esc_attr( $consent_config['banner_text_color'] )
 		);
 		wp_add_inline_style( 'opti-behavior-consent', $inline_css );
+	}
+
+	/**
+	 * Enqueue A/B test tracker script when there are active tests on the current page.
+	 *
+	 * Checks the transient-cached active tests list, and if any match the current
+	 * URL or post, enqueues the lightweight tracker with its config (ajax_url,
+	 * nonce, goals). The variant data itself is output by the Renderer via wp_footer.
+	 *
+	 * @since 1.3.0
+	 * @return void
+	 */
+	private function maybe_enqueue_ab_tracker() {
+		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			return;
+		}
+
+		// Get active tests from cache.
+		$active_tests = Opti_Behavior_AB_Test_Database::get_active_tests();
+		if ( empty( $active_tests ) ) {
+			return;
+		}
+
+		// Collect goals for all active tests.
+		$all_goals = array();
+		foreach ( $active_tests as $test ) {
+			$goals = Opti_Behavior_AB_Test_Database::get_goals( (int) $test->id );
+			if ( ! empty( $goals ) ) {
+				foreach ( $goals as $goal ) {
+					$all_goals[] = array(
+						'id'          => (int) $goal->id,
+						'test_id'     => (int) $goal->test_id,
+						'goal_type'   => $goal->goal_type,
+						'goal_config' => $goal->goal_config,
+					);
+				}
+			}
+		}
+
+		// Enqueue the tracker.
+		wp_enqueue_script( 'opti-behavior-ab-tracker' );
+
+		// Build the config for the tracker.
+		// DEF-AB-013 fix: expose `home_url` so `trackPageVisitGoal` can resolve
+		// path-only goal URLs (e.g. "/shop/") against the WP home URL on
+		// subdirectory installs (http://host/wordpress/) instead of incorrectly
+		// resolving against window.location.origin alone.
+		$ab_config = array(
+			'ajax_url' => admin_url( 'admin-ajax.php' ),
+			'nonce'    => wp_create_nonce( 'opti_behavior_ab_frontend_nonce' ),
+			'home_url' => home_url( '/' ),
+			'goals'    => $all_goals,
+		);
+
+		// Bug #3 fix: do NOT use wp_localize_script — the inline block it emits
+		// does not carry data-no-optimize="1" (script_loader_tag only reaches
+		// the external <script src=…> tag), so LiteSpeed Cache combines it into
+		// a deferred bundle that runs AFTER ab-test-tracker.js. Instead, stash
+		// the config on the instance and echo a protected inline block in
+		// wp_head, guaranteeing the global is set before ANY script executes.
+		$this->ab_tracker_config = $ab_config;
+		// Priority 2: run AFTER all wp_enqueue_scripts callbacks (which fire at
+		// wp_head priority 1) but BEFORE wp_print_head_scripts (priority 9)
+		// and long before any footer scripts. This guarantees the global is
+		// defined in the <head> before ab-test-tracker.js ever executes.
+		if ( ! has_action( 'wp_head', array( $this, 'print_ab_tracker_config_inline' ) ) ) {
+			add_action( 'wp_head', array( $this, 'print_ab_tracker_config_inline' ), 2 );
+		}
+	}
+
+	/**
+	 * Echo the A/B tracker config as a protected inline <script> in wp_head.
+	 *
+	 * Called at wp_head priority 1 so the global is available before ANY
+	 * footer script (including ab-test-tracker.js) runs. The
+	 * data-no-optimize="1" attribute prevents LiteSpeed Cache, Autoptimize,
+	 * WP Rocket, and SG Optimizer from moving the block into a deferred
+	 * bundle. Kept the same element id as WordPress would have used
+	 * (`opti-behavior-ab-tracker-js-extra`) for backwards-compat / debugging.
+	 *
+	 * @since 1.3.1
+	 * @return void
+	 */
+	public function print_ab_tracker_config_inline() {
+		if ( empty( $this->ab_tracker_config ) ) {
+			return;
+		}
+		echo '<script id="opti-behavior-ab-tracker-js-extra" data-no-optimize="1">'
+			. 'window.optiBehaviorABConfig=' . wp_json_encode( $this->ab_tracker_config ) . ';'
+			. '</script>' . "\n";
 	}
 
 	/**

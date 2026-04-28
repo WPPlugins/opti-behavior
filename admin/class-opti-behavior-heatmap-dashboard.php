@@ -356,6 +356,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			'opti-behavior-heatmaps',        // Heatmaps
 			'opti-behavior-recordings',      // Recordings
 			'opti-behavior-funnels',         // Funnels
+			'opti-behavior-ab-testing',      // A/B Testing
 			'opti-behavior-user-journey',    // User Journeys
 			'opti-behavior-errors',          // Errors Tracking
 			'opti-behavior-form-analytics',  // Forms
@@ -1004,6 +1005,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 							<th><?php esc_html_e('Device Split', 'opti-behavior'); ?></th>
 							<th><a href="#" data-sort="last_updated" data-order="<?php echo esc_attr($toggle('last_updated')); ?>" data-current="<?php echo esc_attr($current('last_updated')); ?>" data-active="<?php echo ($orderby==='last_updated')?'1':'0'; ?>"><?php esc_html_e('Last Updated', 'opti-behavior'); ?> <?php echo esc_html($arrow('last_updated')); ?></a></th>
 							<th><?php esc_html_e('Actions', 'opti-behavior'); ?></th>
+							<?php echo apply_filters( 'opti_behavior_heatmap_list_columns_after', '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Output escaped by the filter callback ?>
 						</tr>
 					</thead>
 					<tbody>
@@ -1028,6 +1030,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 									// translators: %s: number of mobile sessions
 									printf( esc_html__('Mobile (%s)', 'opti-behavior'), esc_html(number_format($heatmap['sessions_mobile'])) ); ?></a>
 							</td>
+							<?php echo apply_filters( 'opti_behavior_heatmap_list_row_after', '', $heatmap ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Output escaped by the filter callback ?>
 						</tr>
 						<?php endforeach; ?>
 					</tbody>
@@ -1395,39 +1398,46 @@ class Opti_Behavior_Heatmap_Dashboard {
 		}
 
 		// Click-through Rate (CTR) - all time
-		// CTR = (total clicks / total pageviews) * 100
-		// This shows what % of pageviews resulted in a click
-
-		// Use already calculated total_clicks value (which handles both storage modes)
-		$total_ctr_clicks = $total_clicks;
+		// Correct semantics: % of pageviews that resulted in at least one click.
+		//   numerator   = number of unique (session, page) pairs that recorded
+		//                 a click event (event IN 16,17).
+		//   denominator = total pageview rows.
+		//
+		// The earlier formula divided TOTAL click events by pageviews, which
+		// produced nonsensical values (e.g. 1166.7 %) whenever the average
+		// clicks-per-pageview exceeded 1. CTR is by definition a ratio in
+		// [0 %, 100 %]; the new formula guarantees that.
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
-		$total_pageviews = $wpdb->get_var(
+		$pageviews_with_click = (int) $wpdb->get_var(
+			"SELECT COUNT(DISTINCT CONCAT_WS('|', session_id, page_id2))
+			FROM " . $wpdb->prefix . "optibehavior_events
+			WHERE event IN (16, 17)"
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		$total_pageviews = (int) $wpdb->get_var(
 			"SELECT COUNT(*)
 			FROM " . $wpdb->prefix . "optibehavior_pageviews"
 		);
 
 		$conversion_rate = $total_pageviews > 0 ?
-			round(($total_ctr_clicks / $total_pageviews) * 100, 1) : 0;
+			min( 100.0, round( ( $pageviews_with_click / $total_pageviews ) * 100, 1 ) ) : 0;
 
-		// CTR improvement (this week vs all time)
-		if ( $use_file_storage ) {
-			// Get this week's clicks from file storage
-			$this_week_ctr_clicks = $file_storage->get_total_clicks( $week_ago, gmdate('Y-m-d') );
-		} else {
-			// Get this week's clicks from database
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
-			$this_week_ctr_clicks = $wpdb->get_var( $wpdb->prepare(
-				"SELECT COUNT(*)
-				FROM " . $wpdb->prefix . "optibehavior_events
-				WHERE event IN (16, 17)
-				AND insert_at >= %s",
-				$week_ago
-			));
-		}
+		// CTR improvement (this week vs all time) — same reconciled semantics:
+		// numerator is unique (session, page) pairs with clicks in the window,
+		// denominator is pageview rows in the window. Result always ≤ 100 %.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
+		$this_week_pageviews_with_click = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(DISTINCT CONCAT_WS('|', session_id, page_id2))
+			FROM " . $wpdb->prefix . "optibehavior_events
+			WHERE event IN (16, 17)
+			AND insert_at >= %s",
+			$week_ago
+		));
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
-		$this_week_views = $wpdb->get_var( $wpdb->prepare(
+		$this_week_views = (int) $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*)
 			FROM " . $wpdb->prefix . "optibehavior_pageviews
 			WHERE view_time >= %s",
@@ -1435,7 +1445,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		));
 
 		$this_week_ctr = $this_week_views > 0 ?
-			round(($this_week_ctr_clicks / $this_week_views) * 100, 1) : 0;
+			min( 100.0, round( ( $this_week_pageviews_with_click / $this_week_views ) * 100, 1 ) ) : 0;
 
 		// Compare this week's CTR to all-time CTR
 		$ctr_improvement = $conversion_rate > 0 ?
@@ -1730,12 +1740,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 			$offset = absint($offset);
 			$per_page = absint($per_page);
 
-			// Build search filter for title matching
+			// Build search filter — matches page title OR URL so users can find
+			// a page by either (the search input placeholder "Search heatmaps..."
+			// implies both; previously URL-only searches returned zero rows).
 			$search_filter = '';
 			$search_params = array();
 			if (!empty($search)) {
 				$search_like = '%' . $wpdb->esc_like($search) . '%';
-				$search_filter = " AND p.title LIKE %s";
+				$search_filter = " AND (p.title LIKE %s OR p.url LIKE %s)";
+				$search_params[] = $search_like;
 				$search_params[] = $search_like;
 			}
 
@@ -1746,14 +1759,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 					$count_params = array_merge(array($start_date, $end_date), $search_params);
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 					$total = (int) $wpdb->get_var( $wpdb->prepare(
-						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND e.insert_at BETWEEN %s AND %s AND p.title LIKE %s",
+						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND e.insert_at BETWEEN %s AND %s AND (p.title LIKE %s OR p.url LIKE %s)",
 						$count_params
 					));
 				} else {
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB queries; table name from $wpdb->prefix.
 					$total = (int) $wpdb->get_var( $wpdb->prepare(
-						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND p.title LIKE %s",
-						$search_like
+						"SELECT COUNT(DISTINCT e.page_id2) FROM " . $wpdb->prefix . "optibehavior_events e INNER JOIN " . $wpdb->prefix . "optibehavior_pages p ON e.page_id2 = p.id WHERE e.event IN (16,17,32,33,48,49) AND (p.title LIKE %s OR p.url LIKE %s)",
+						$search_params
 					));
 				}
 			} else {
@@ -1981,6 +1994,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 						'sessions_desktop' => $desktop_sessions,
 						'sessions_mobile' => $mobile_sessions,
 						'thumbnail' => $thumbnail_placeholder,
+						// Pro breakaway/attention event counts (event 32/33/48/49)
+						'breakaway_pc'     => (int)$break_pc,
+						'breakaway_mobile' => (int)$break_mobile,
+						'attention_pc'     => (int)$att_pc,
+						'attention_mobile' => (int)$att_mobile,
 					);
 				}
 				return array($rows, $total);
@@ -2026,25 +2044,26 @@ class Opti_Behavior_Heatmap_Dashboard {
 				});
 			}
 
-			// Filter by search term if provided (search by page title)
+			// Filter by search term if provided — matches title OR URL so
+			// users can search by either (matches the placeholder "Search heatmaps...").
 			if ( ! empty( $search ) ) {
 				$pages_table = $wpdb->prefix . 'optibehavior_pages';
 				$all_page_ids = array_map( function( $page ) {
 					return $page['page_id'];
 				}, $pages_data );
-				
+
 				if ( ! empty( $all_page_ids ) ) {
 					$placeholders = implode( ',', array_fill( 0, count( $all_page_ids ), '%d' ) );
 					$search_like = '%' . $wpdb->esc_like( $search ) . '%';
-					
-					// Build query to get page IDs that match the search term
-					$query_string = "SELECT id FROM " . $pages_table . " WHERE id IN (" . $placeholders . ") AND title LIKE %s";
-					$query_params = array_merge( $all_page_ids, array( $search_like ) );
-					
+
+					// Build query to get page IDs that match the search term in title OR url.
+					$query_string = "SELECT id FROM " . $pages_table . " WHERE id IN (" . $placeholders . ") AND (title LIKE %s OR url LIKE %s)";
+					$query_params = array_merge( $all_page_ids, array( $search_like, $search_like ) );
+
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query string built with table prefix and placeholders
 					$matching_ids = $wpdb->get_col( $wpdb->prepare( $query_string, $query_params ) );
 					$matching_ids = array_map( 'intval', $matching_ids );
-					
+
 					// Filter pages_data to only include matching pages
 					$pages_data = array_filter( $pages_data, function( $page ) use ( $matching_ids ) {
 						return in_array( (int) $page['page_id'], $matching_ids, true );
@@ -2320,6 +2339,11 @@ class Opti_Behavior_Heatmap_Dashboard {
 					'view_pc_url' => $view_pc_url,
 					'view_mobile_url' => $view_mobile_url,
 					'thumbnail' => $thumbnail_placeholder,
+					// Pro breakaway/attention event counts (event 32/33/48/49)
+					'breakaway_pc'     => $breakaway_pc,
+					'breakaway_mobile' => $breakaway_mobile,
+					'attention_pc'     => $attention_pc,
+					'attention_mobile' => $attention_mobile,
 				);
 			}
 
@@ -3275,7 +3299,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 					"SELECT AVG(scroll_depth) FROM (
 						SELECT pv.scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews pv
 						INNER JOIN " . $wpdb->prefix . "optibehavior_sessions s ON pv.session_id = s.id
-						WHERE pv.view_time BETWEEN %s AND %s AND s.traffic_type IN ('human', 'automated', 'bot')
+						WHERE pv.view_time BETWEEN %s AND %s AND pv.scroll_depth > 0 AND s.traffic_type IN ('human', 'automated', 'bot')
 						LIMIT 10000
 					) sampled",
 					$start_date,
@@ -3288,7 +3312,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$avg = $wpdb->get_var( $wpdb->prepare(
 				"SELECT AVG(scroll_depth) FROM (
-					SELECT scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews WHERE view_time BETWEEN %s AND %s LIMIT 10000
+					SELECT scroll_depth FROM " . $wpdb->prefix . "optibehavior_pageviews WHERE view_time BETWEEN %s AND %s AND scroll_depth > 0 LIMIT 10000
 				) sampled",
 				$start_date,
 				$end_date

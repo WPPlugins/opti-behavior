@@ -71,7 +71,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <i data-lucide="refresh-cw"></i>
                         <?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
                     </button>
-                    <button class="filter-btn" id="exclude-spam-toggle" title="<?php esc_attr_e( 'Exclude spam traffic from all statistics', 'opti-behavior' ); ?>">
+                    <button class="filter-btn" id="exclude-spam-toggle" aria-pressed="false" aria-label="<?php esc_attr_e( 'Exclude spam traffic', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Exclude spam traffic from all statistics', 'opti-behavior' ); ?>">
                         <span class="filter-icon"><i data-lucide="shield-off"></i></span>
                         <span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>
                     </button>

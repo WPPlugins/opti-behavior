@@ -1467,19 +1467,53 @@
 					funnelCard.find('.funnel-more-btn').prop('disabled', false);
 
 					// Show success message
-					alert('Funnel data has been reset successfully. The funnel configuration (steps and URLs) has been preserved.');
+					showFunnelToast(
+						optiBehaviorFunnels.strings.resetDataSuccess ||
+						'Funnel data has been reset successfully. The funnel configuration (steps and URLs) has been preserved.',
+						'success'
+					);
 				} else {
-					alert('Error resetting funnel data: ' + (response.data.message || 'Unknown error'));
+					showFunnelToast(
+						( optiBehaviorFunnels.strings.resetDataError || 'Error resetting funnel data' ) +
+						': ' + ( response.data.message || optiBehaviorFunnels.strings.unknownError || 'Unknown error' ),
+						'error'
+					);
 					funnelCard.css('opacity', '1');
 					funnelCard.find('.funnel-more-btn').prop('disabled', false);
 				}
 			},
 			error: function() {
-				alert('Error resetting funnel data. Please try again.');
+				showFunnelToast(
+					optiBehaviorFunnels.strings.resetDataNetworkError ||
+					'Error resetting funnel data. Please try again.',
+					'error'
+				);
 				funnelCard.css('opacity', '1');
 				funnelCard.find('.funnel-more-btn').prop('disabled', false);
 			}
 		});
+	}
+
+	// =========================================================================
+	// Toast Notifications
+	// =========================================================================
+
+	/**
+	 * Show a brief, non-blocking toast notification.
+	 *
+	 * @param {string} message - Message to display.
+	 * @param {string} type    - 'success' | 'error' | 'info'
+	 */
+	function showFunnelToast( message, type ) {
+		type = type || 'success';
+		var $toast = $( '<div class="opti-funnel-toast opti-funnel-toast--' + type + '"></div>' )
+			.text( message ); // .text() auto-escapes HTML
+		$( 'body' ).append( $toast );
+		setTimeout( function() { $toast.addClass( 'show' ); }, 10 );
+		setTimeout( function() {
+			$toast.removeClass( 'show' );
+			setTimeout( function() { $toast.remove(); }, 300 );
+		}, 4000 );
 	}
 
 	// Initialize on document ready

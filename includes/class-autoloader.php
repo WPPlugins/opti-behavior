@@ -53,6 +53,15 @@ class Opti_Behavior_Heatmap_Autoloader {
 		'Opti_Behavior_Report_Scheduler'        => 'includes/class-opti-behavior-report-scheduler.php',
 		'Opti_Behavior_Report_Generator'        => 'includes/class-opti-behavior-report-generator.php',
 		'Opti_Behavior_Report_Mailer'           => 'includes/class-opti-behavior-report-mailer.php',
+		// A/B Testing classes and traits.
+		'Opti_Behavior_AB_Tests_Ajax'           => 'includes/trait-opti-behavior-ab-tests-ajax.php',
+		'Opti_Behavior_AB_Test_Database'        => 'includes/class-opti-behavior-ab-test-database.php',
+		'Opti_Behavior_AB_Test_Bucketer'        => 'includes/class-opti-behavior-ab-test-bucketer.php',
+		'Opti_Behavior_AB_Test_Engine'          => 'includes/class-opti-behavior-ab-test-engine.php',
+		'Opti_Behavior_AB_Test_Manager'         => 'includes/class-opti-behavior-ab-test-manager.php',
+		'Opti_Behavior_AB_Test_Renderer'        => 'includes/class-opti-behavior-ab-test-renderer.php',
+		'Opti_Behavior_AB_Test_Page'            => 'admin/class-opti-behavior-ab-test-page.php',
+		'Opti_Behavior_AB_Test_Visual_Editor'   => 'admin/class-opti-behavior-ab-test-visual-editor.php',
 	);
 
 	/**
@@ -76,10 +85,11 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 * @param string $class_name Class name to load.
 	 */
 	public static function autoload( $class_name ) {
-		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Report_*, and Opti_Behavior_Consent_* classes.
+		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Report_*, Opti_Behavior_Consent_*, and Opti_Behavior_AB_* classes/traits.
 		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Consent_' ) !== 0
+			&& strpos( $class_name, 'Opti_Behavior_AB_' ) !== 0
 		) {
 			return;
 		}
@@ -94,6 +104,7 @@ class Opti_Behavior_Heatmap_Autoloader {
 			'Opti_Behavior_Heatmap_Detail_Page',
 			'Opti_Behavior_Heatmap_Parser',
 			'Opti_Behavior_Heatmap_Cache',
+			'Opti_Behavior_Heatmap_File_Storage',
 		);
 		if ( in_array( $class_name, $shared_classes, true ) ) {
 			return;

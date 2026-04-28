@@ -2392,8 +2392,12 @@ x = Math.min(x, maxX);
 
 		// Refresh button functionality
 		document.getElementById('refresh-dashboard')?.addEventListener('click', function() {
-			// Full page reload to ensure all widgets reflect server-rendered data
-			window.location.reload();
+			// Full page reload with force_refresh=1 so the server bypasses the
+			// dashboard transient cache and re-aggregates fresh numbers.
+			const params = new URLSearchParams(window.location.search);
+			params.set('force_refresh', '1');
+			const newUrl = window.location.pathname + '?' + params.toString();
+			window.location.href = newUrl;
 		});
 
 		// Period selector change handler
@@ -2423,6 +2427,7 @@ x = Math.min(x, maxX);
 			const params = new URLSearchParams(window.location.search);
 			if (params.get('exclude_spam') === '1') {
 				excludeSpamBtn.classList.add('active');
+				excludeSpamBtn.setAttribute('aria-pressed', 'true');
 				// Update icon to shield-check when active
 				const iconEl = excludeSpamBtn.querySelector('.filter-icon i');
 				if (iconEl) iconEl.setAttribute('data-lucide', 'shield-check');
@@ -2431,6 +2436,7 @@ x = Math.min(x, maxX);
 			// Toggle handler
 			excludeSpamBtn.addEventListener('click', function() {
 				const isActive = this.classList.toggle('active');
+				this.setAttribute('aria-pressed', isActive ? 'true' : 'false');
 				const params = new URLSearchParams(window.location.search);
 
 				if (isActive) {

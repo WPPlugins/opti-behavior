@@ -106,9 +106,16 @@ class Opti_Behavior_Broadcast {
 	/**
 	 * Get the API base URL.
 	 *
+	 * Honors OPTI_BEHAVIOR_ENVIRONMENT === 'local' + WP_DEBUG so local dev
+	 * targets the localhost API (matches free-tracker / welcome / license-manager).
+	 *
 	 * @return string API base URL with trailing slash.
 	 */
 	private function get_api_url() {
+		if ( defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) && 'local' === OPTI_BEHAVIOR_ENVIRONMENT
+			&& defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			return 'http://localhost/API/'; // phpcs:ignore PluginCheck.CodeAnalysis.Localhost.Found -- dev-only URL, only active when OPTI_BEHAVIOR_ENVIRONMENT=local and WP_DEBUG are set; never active in production.
+		}
 		return 'https://api.optiuser.com/';
 	}
 

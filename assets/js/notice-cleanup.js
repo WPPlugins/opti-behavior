@@ -46,8 +46,11 @@
 				const notices = wpbodyContent.querySelectorAll(selector);
 				notices.forEach(function(notice) {
 					// Double-check it's not an opti-behavior notice (full name or ob- prefix)
+					// Also preserve WordPress settings_errors() output — it always carries the
+					// 'settings-error' class and no third-party plugin uses that class.
 					if (!notice.className.includes('opti-behavior') &&
 						!notice.id.includes('opti-behavior') &&
+						!notice.className.includes('settings-error') &&
 						!notice.className.startsWith('ob-') &&
 						!notice.className.includes(' ob-')) {
 						notice.remove();

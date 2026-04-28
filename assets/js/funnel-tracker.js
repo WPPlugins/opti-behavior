@@ -129,8 +129,10 @@
         let matchedStep = null;
         let matchedStepName = null;
 
-        // Check each step to see if URL matches
-        funnel.steps.forEach(function(step, index) {
+        // Check each step to see if URL matches — take the FIRST match only.
+        // Sequential enforcement runs on the server; the client just reports the first hit.
+        for (let index = 0; index < funnel.steps.length; index++) {
+            const step = funnel.steps[index];
             const stepNumber = index + 1;
             // console.log('%c  Step ' + stepNumber + ':', 'color: #666;', step.name, '| Match Type:', step.match_type, '| Pattern:', step.url_pattern || 'N/A');
 
@@ -139,10 +141,11 @@
                 matchedStepName = step.name;
                 // console.log('%c  ✅ MATCH!', 'color: #4CAF50; font-weight: bold;', 'Step ' + stepNumber + ': ' + step.name);
                 if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.debug('URL matches step ' + stepNumber + ': ' + step.name, 'funnel-tracker');
+                break; // Take the first match; sequential enforcement on the server handles the rest.
             } else {
                 // console.log('%c  ❌ No match', 'color: #999;');
             }
-        });
+        }
 
         if (matchedStep) {
             // console.log('%c[Opti-Behavior Funnel] ✨ Tracking step ' + matchedStep + ' in funnel "' + funnel.name + '"', 'color: #4CAF50; font-weight: bold; font-size: 12px;');
@@ -154,9 +157,21 @@
     }
 
     /**
-     * Check if URL matches the given pattern
+     * Check if URL matches the given pattern.
+     *
+     * Must stay in sync with the PHP `url_matches_pattern()`. Defensive
+     * normalization: if matchType is 'any'/'pageview' but a real pattern is
+     * provided (non-empty, not '*'), treat it as 'contains'. See the PHP
+     * method's docblock for the full rationale.
      */
     function urlMatchesPattern(url, pattern, matchType) {
+        if ((matchType === 'any' || matchType === 'pageview')
+            && typeof pattern === 'string'
+            && pattern !== ''
+            && pattern !== '*') {
+            matchType = 'contains';
+        }
+
         switch (matchType) {
             case 'any':
                 return true;

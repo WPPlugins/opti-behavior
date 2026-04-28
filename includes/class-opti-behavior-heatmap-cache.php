@@ -13,6 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( class_exists( 'Opti_Behavior_Heatmap_Cache', false ) ) {
+	return;
+}
+
 /**
  * Class Opti_Behavior_Heatmap_Cache
  *

@@ -29,6 +29,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Opti_Behavior_Heatmap_Ajax_Handler {
 
+	// A/B Testing AJAX endpoints.
+	use Opti_Behavior_AB_Tests_Ajax;
+
 	/**
 	 * Core instance.
 	 *
@@ -47,6 +50,61 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 	public function __construct( $core ) {
 		$this->core = $core;
 		$this->init_hooks();
+	}
+
+
+	/**
+	 * Resolve the WordPress user ID for the current heatmap / session-tracking request.
+	 *
+	 * The JS `is_logged_in` flag is the primary authority for the L/G (Logged-in /
+	 * Guest) classification. It is set at PHP page-render time when WordPress auth
+	 * is fully available and is the most reliable signal — `is_user_logged_in()`
+	 * inside admin-ajax.php can be unreliable because the browser `fetch()` call
+	 * may not always send auth cookies, and it can flap between requests for the
+	 * same visitor.
+	 *
+	 * Keeping the DB `user_id` column in lock-step with the JS flag ensures the
+	 * UI "Logged-in Users" / "Guest Visitors" / "All Visitors" segments produce
+	 * consistent counts regardless of whether the filter implementation reads
+	 * the file-system L/G marker or the DB `user_id` column.
+	 *
+	 * @since 1.0.5
+	 *
+	 * @return int|null WordPress user ID when the visitor is logged in and can be
+	 *                  identified; null when the visitor is a guest (or the auth
+	 *                  context cannot resolve an ID even though the JS flag says
+	 *                  logged-in — treated conservatively as guest for DB).
+	 */
+	private function resolve_request_user_id() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Caller verifies nonce upstream.
+		$js_logged_in = isset( $_POST['is_logged_in'] ) ? absint( wp_unslash( $_POST['is_logged_in'] ) ) : 0;
+
+		// JS says guest — honour it even if is_user_logged_in() is stale.
+		// This is the "logout-between-render-and-AJAX" case: JS saw the user
+		// log out and sends is_logged_in=0, so we must not record a user ID.
+		if ( $js_logged_in === 0 ) {
+			return null;
+		}
+
+		// JS says logged-in. Prefer the WP-API user ID.
+		$wp_user_id = get_current_user_id();
+		if ( $wp_user_id > 0 ) {
+			return $wp_user_id;
+		}
+
+		// Secondary check — sometimes get_current_user_id() returns 0 even though
+		// the session cookie is valid; is_user_logged_in() is a safer predicate.
+		if ( is_user_logged_in() ) {
+			$wp_user_id = get_current_user_id();
+			if ( $wp_user_id > 0 ) {
+				return $wp_user_id;
+			}
+		}
+
+		// JS says logged-in but server auth cannot identify the user (race or
+		// cookie issue). File marker will still be `_L_` from the JS flag; the
+		// DB row stays NULL — best effort until we add a dedicated boolean column.
+		return null;
 	}
 
 
@@ -225,22 +283,24 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		$session_id = $session_id_from_js ? $session_id_from_js : $this->get_or_create_session_id();
 		$visitor_id = $visitor_id_from_js ? $visitor_id_from_js : $this->get_or_create_visitor_id();
 
-		// Override the JS-provided visitor_id with a stable server-side daily hash whenever
-		// the visitor is "effectively anonymous": either the plugin is set to anonymous mode,
-		// OR it is set to full mode but the visitor has not yet granted consent (so the JS
-		// front-end is running in anonymous mode and generates random anon_ IDs).
-		// Using the same server hash for all tabs of the same browser eliminates the
-		// multi-tab race condition that inflates unique-visitor counts.
+		// In "effectively anonymous" mode (anonymous PHP mode, OR full mode without consent —
+		// JS front-end runs in anonymous mode and generates random anon_<ts>_<rand> IDs),
+		// prefer the client-supplied id when one is present. The session cookie
+		// optibehavior_anon_vid is set synchronously by heatmap-simple.js BEFORE any AJAX
+		// fires and is auto-shared across tabs of the same browser session — multi-tab
+		// dedup is preserved without a server override. Different private-browser sessions
+		// have independent cookie stores, so each gets its own visitor row instead of
+		// collapsing into the daily IP+UA hash. Bug #R4 — fixes "Total Visitors stuck"
+		// where two private-browser sessions on the same machine produced one row because
+		// the daily hash (sha256 of IP + UA + site_url + daily_salt) is identical for both.
+		// Server falls back to the daily hash only when the client supplied nothing
+		// (curl, ancient browser, blocked storage).
 		$is_effectively_anon = ! is_user_logged_in() && (
 			'anonymous' === $this->get_privacy_mode()
 			|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() )
 		);
 		if ( $is_effectively_anon ) {
-			$session_handler = $this->core->get_session();
-			// get_anonymous_hash() always returns the daily IP+UA hash regardless of mode.
-			$visitor_id = method_exists( $session_handler, 'get_anonymous_hash' )
-				? $session_handler->get_anonymous_hash()
-				: $session_handler->get_visitor_id();
+			$visitor_id = $this->resolve_anon_visitor_id( $visitor_id );
 		}
 
 		// Multi-tab session deduplication: use the earliest active session for this
@@ -371,17 +431,34 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		// Determine if visitor is logged in.
-		// Primary source: is_logged_in flag sent from JS (set at page-render time
-		// when WordPress auth is fully available — AJAX fetch() may not always
-		// send auth cookies reliably, making is_user_logged_in() return false).
-		// Secondary: WordPress auth check. Tertiary: session DB record.
+		// Reconciled L/G classification:
+		// The file-system L/G marker and the DB `user_id` column MUST agree so the
+		// UI's file-based and DB-based visitor-type filters return consistent counts.
+		//
+		// Rule: mark the file `_L_` (and record the user_id) only when BOTH
+		//  (a) the JS page-render flag says logged-in, AND
+		//  (b) the AJAX context can identify a real WP user (via session cookie or
+		//      a pre-existing session row that already resolved user_id).
+		//
+		// Rationale: a private-browser visitor sometimes reaches a page whose PHP
+		// render inherited an `is_logged_in=1` flag (e.g. stale admin cookie on the
+		// same IP). Without this reconciliation the click would be stored as _L_
+		// while the DB session row stayed user_id=NULL — precisely the Session
+		// Ghost inconsistency that hides the click from the Guest filter while
+		// showing it in All Visitors. Treating the classification as Guest whenever
+		// we cannot confirm the user identity is the safe default.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Already verified above.
 		$js_logged_in       = isset( $_POST['is_logged_in'] ) ? absint( $_POST['is_logged_in'] ) : 0;
 		$current_wp_user_id = is_user_logged_in() ? get_current_user_id() : 0;
-		if ( $js_logged_in > 0 || $current_wp_user_id > 0 ) {
-			$is_logged_in    = true;
-			$session_user_id = $current_wp_user_id > 0 ? $current_wp_user_id : 0;
-		} else {
+
+		// Resolve the authoritative session user_id (may be 0 when AJAX auth
+		// cannot confirm the WP user — the helper falls back to the DB session
+		// row for completeness).
+		$session_user_id = $current_wp_user_id > 0 ? $current_wp_user_id : 0;
+
+		if ( ! $session_user_id ) {
+			// Tertiary: check session DB for user_id (e.g. backfilled by an
+			// earlier request for the same session).
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 			$session = $wpdb->get_row(
 				$wpdb->prepare(
@@ -390,7 +467,25 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				)
 			);
 			$session_user_id = $session && ! empty( $session->user_id ) ? (int) $session->user_id : 0;
-			$is_logged_in    = $session_user_id > 0;
+		}
+
+		// L/G marker for the file is only set when JS AND server agree on a user.
+		// If the JS says logged-in but the server cannot identify the user, we
+		// treat this as Guest to keep file marker consistent with `user_id`.
+		$is_logged_in = ( $js_logged_in > 0 && $session_user_id > 0 );
+
+		// Detect A/B test variant from POST data.
+		// The frontend JS sends ab_test_id/variant_id from window.optiBehaviorAB,
+		// which is only set on pages where an A/B test is actively running.
+		// We intentionally do NOT read from cookies here because opti_ab_* cookies
+		// persist across all pages, which would incorrectly tag heatmaps on non-test pages.
+		$opti_ab_heatmap_test_id    = 0;
+		$opti_ab_heatmap_variant_id = 0;
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified above.
+		if ( isset( $_POST['ab_test_id'] ) && absint( $_POST['ab_test_id'] ) > 0 ) {
+			$opti_ab_heatmap_test_id    = absint( $_POST['ab_test_id'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified above.
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified above.
+			$opti_ab_heatmap_variant_id = isset( $_POST['variant_id'] ) ? absint( $_POST['variant_id'] ) : 0;
 		}
 
 		// Prepare metadata
@@ -405,6 +500,8 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'country'      => $visitor ? $visitor->country : 'XX',
 			'is_logged_in' => $is_logged_in,
 			'user_id'      => $session_user_id,
+			'ab_test_id'   => $opti_ab_heatmap_test_id,
+			'variant_id'   => $opti_ab_heatmap_variant_id,
 			'viewport'     => array(
 				'width'  => $width,
 				'height' => $height,
@@ -459,7 +556,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 
 		$visitor_id = 'visitor_' . time() . '_' . wp_generate_password( 12, false );
 
-		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, true );
+		// httponly=false: must match the change in class-opti-behavior-heatmap-session.php
+		// so session-recorder.js can read the cookie and reuse the same visitor_id.
+		setcookie( 'optibehavior_vid', $visitor_id, time() + 31536000, '/', '', false, false );
 
 		return $visitor_id;
 	}
@@ -507,7 +606,7 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		// Check if session already exists
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		$session = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, start_time, page_views FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+			"SELECT id, start_time, page_views, user_id FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
 			$session_id
 		) );
 
@@ -520,6 +619,17 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 				'end_time' => $current_time,
 			);
 			$update_format = array( '%s' );
+
+			// Backfill user_id when the existing row is guest (NULL/0) but this
+			// request is authoritatively logged-in. This handles the multi-tab
+			// and login-after-session-created cases where the first AJAX hit
+			// created a guest row before the user logged in (or before auth
+			// cookies were reliably present).
+			$current_uid = $this->resolve_request_user_id();
+			if ( $current_uid > 0 && ( $session->user_id === null || (int) $session->user_id === 0 ) ) {
+				$update_data['user_id'] = $current_uid;
+				$update_format[]        = '%d';
+			}
 
 			// If referrer fields are NULL in the existing session, update them with new values
 			// This handles the case where the session was created on a direct visit (no referrer)
@@ -597,8 +707,12 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		}
 
 		// Create new session with referrer and UTM data
-		// Capture WordPress user ID if user is logged in
-		$user_id = is_user_logged_in() ? get_current_user_id() : null;
+		// Capture WordPress user ID using the JS-flag-primary resolver, which
+		// stays in lock-step with the L/G marker used in heatmap file storage.
+		// Using is_user_logged_in() alone caused a ghost-session bug where files
+		// were marked `_L_` but the DB row had user_id=NULL, breaking the
+		// Logged-in/Guest/All Visitors segment filters.
+		$user_id = $this->resolve_request_user_id();
 
 		// Determine if this visitor is effectively anonymous:
 		// - Always anonymous when the global setting is 'anonymous'.
@@ -1348,6 +1462,55 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		return 'granted' === sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_consent'] ) );
 	}
 
+	/**
+	 * Resolve the canonical visitor_id for an "effectively anonymous" request.
+	 *
+	 * Priority:
+	 *   1. The visitor_id passed in (caller already pulled it from $_POST or
+	 *      $_REQUEST and validated it with sanitize_text_field()) — if it
+	 *      starts with 'anon_' it is the JS-generated random per-session id
+	 *      and should be preserved verbatim so different private-browser
+	 *      sessions on the same machine count as different visitors.
+	 *   2. $_COOKIE['optibehavior_anon_vid'] — session cookie set by
+	 *      heatmap-simple.js synchronously before any AJAX, shared cross-tab,
+	 *      cleared on private-browser close. Same fast-path semantics.
+	 *   3. Server daily hash (anon_<sha256(IP + UA + site_url + daily_salt)>)
+	 *      — fallback for clients that didn't supply anything (curl, very old
+	 *      browsers, blocked storage).
+	 *
+	 * Bug #R4 — replaces the previous unconditional override that collapsed
+	 * every private-browser session on the same machine + same UA + same UTC
+	 * day into the same visitor_id, blocking new rows in
+	 * wp_optibehavior_ab_impressions via the UNIQUE KEY (test_id, visitor_id)
+	 * and freezing the dashboard's "Total Visitors" counter.
+	 *
+	 * @since 1.0.7
+	 * @param string $client_visitor_id Pre-sanitized visitor_id pulled from the request payload.
+	 * @return string Canonical visitor_id for downstream storage.
+	 */
+	private function resolve_anon_visitor_id( $client_visitor_id ) {
+		if ( ! empty( $client_visitor_id ) && 0 === strpos( $client_visitor_id, 'anon_' ) ) {
+			return $client_visitor_id;
+		}
+
+		if ( ! empty( $_COOKIE['optibehavior_anon_vid'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$cookie_vid = sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_anon_vid'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if ( 0 === strpos( $cookie_vid, 'anon_' ) ) {
+				return $cookie_vid;
+			}
+		}
+
+		$session_handler = $this->core->get_session();
+		if ( $session_handler && method_exists( $session_handler, 'get_anonymous_hash' ) ) {
+			return $session_handler->get_anonymous_hash();
+		}
+		if ( $session_handler && method_exists( $session_handler, 'get_visitor_id' ) ) {
+			return $session_handler->get_visitor_id();
+		}
+
+		return $client_visitor_id;
+	}
+
 
 	/**
 	 * Get client IP address
@@ -1784,20 +1947,17 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			return;
 		}
 
-		// Override the JS-provided visitor_id with a stable server-side daily hash whenever
-		// the visitor is "effectively anonymous": either anonymous mode, OR full mode without
-		// consent (JS runs in anonymous mode and generates a random anon_ ID each tab).
-		// The server hash (IP + UA + daily salt) is identical for all tabs of the same
-		// browser — eliminating the multi-tab race condition that inflates visitor counts.
+		// Bug #R4 — see resolve_anon_visitor_id() docblock. Prefer client-supplied
+		// anon_<ts>_<rand> over the server daily hash so different private-browser
+		// sessions on the same machine are counted as different visitors. Cross-tab
+		// dedup is preserved by the optibehavior_anon_vid session cookie (shared by
+		// the browser between tabs of the same session) — no server override needed.
 		$is_effectively_anon = ! is_user_logged_in() && (
 			'anonymous' === $this->get_privacy_mode()
 			|| ( 'full' === $this->get_privacy_mode() && ! $this->visitor_has_consent() )
 		);
 		if ( $is_effectively_anon ) {
-			$session_handler = $this->core->get_session();
-			$visitor_id      = method_exists( $session_handler, 'get_anonymous_hash' )
-				? $session_handler->get_anonymous_hash()
-				: $session_handler->get_visitor_id();
+			$visitor_id = $this->resolve_anon_visitor_id( $visitor_id );
 		}
 
 		// -----------------------------------------------------------------------
@@ -1958,21 +2118,33 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		) );
 
 		if ( $existing_session ) {
-			// Update existing session (update end_time to track activity)
+			// Update existing session (update end_time to track activity).
+			// Backfill user_id when the row was originally created as guest but
+			// the current request is authoritatively logged-in — keeps the DB
+			// user_id in lock-step with the L/G file marker and prevents the
+			// segment filters from giving inconsistent counts.
+			$update_data    = array( 'end_time' => current_time( 'mysql' ) );
+			$update_formats = array( '%s' );
+
+			$current_uid = $this->resolve_request_user_id();
+			if ( $current_uid > 0 && ( $existing_session->user_id === null || (int) $existing_session->user_id === 0 ) ) {
+				$update_data['user_id'] = $current_uid;
+				$update_formats[]       = '%d';
+			}
+
 			$wpdb->update(
 				"{$wpdb->prefix}optibehavior_sessions",
-				array(
-					'end_time' => current_time( 'mysql' ),
-				),
+				$update_data,
 				array( 'id' => $session_id ),
-				array( '%s' ),
+				$update_formats,
 				array( '%s' )
 			);
 			$debug_manager->log( 'Session updated (existing session): ' . $session_id, 'debug', 'ajax' );
 		} else {
-			// Insert new session
-			// Capture WordPress user ID if user is logged in
-			$user_id = is_user_logged_in() ? get_current_user_id() : null;
+			// Insert new session.
+			// Capture WordPress user ID using the JS-flag-primary resolver so the
+			// DB row stays consistent with the L/G marker in heatmap file storage.
+			$user_id = $this->resolve_request_user_id();
 
 			// Determine if this visitor is effectively anonymous:
 			// Either the global setting is 'anonymous', OR we are in Full mode but the

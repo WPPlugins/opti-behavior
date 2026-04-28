@@ -14,6 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( class_exists( 'Opti_Behavior_Heatmap_Ajax', false ) ) {
+	return;
+}
+
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
 // phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
@@ -97,12 +101,22 @@ class Opti_Behavior_Heatmap_Ajax {
 		$browser      = isset( $_POST['browser'] ) ? sanitize_text_field( wp_unslash( $_POST['browser'] ) ) : '';
 		$visitor_type = isset( $_POST['visitor_type'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_type'] ) ) : '';
 
+		// A/B test variant filtering (Pro feature): restrict heatmap to a specific variant's sessions.
+		$ab_test_id = isset( $_POST['ab_test_id'] ) ? absint( $_POST['ab_test_id'] ) : 0;
+		$variant_id = isset( $_POST['variant_id'] ) ? absint( $_POST['variant_id'] ) : 0;
+
 		// Build filters array
 		$filters = array(
 			'country'      => $country,
 			'browser'      => $browser,
 			'visitor_type' => $visitor_type,
 		);
+
+		// Filter by A/B variant using direct filename metadata matching.
+		if ( $ab_test_id && $variant_id ) {
+			$filters['ab_test_id'] = $ab_test_id;
+			$filters['variant_id'] = $variant_id;
+		}
 
 		if ( ! $page_id ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid page ID', 'opti-behavior' ) ) );
@@ -183,6 +197,16 @@ class Opti_Behavior_Heatmap_Ajax {
 		if ( ! empty( $filters['visitor_type'] ) ) {
 			$key_parts[] = 'visitor_' . $filters['visitor_type'];
 		}
+		if ( ! empty( $filters['session_ids'] ) ) {
+			// Include a hash of session IDs to differentiate per-variant caches.
+			$key_parts[] = 'sessions_' . md5( implode( ',', $filters['session_ids'] ) );
+		}
+		if ( ! empty( $filters['ab_test_id'] ) ) {
+			$key_parts[] = 'ab_' . $filters['ab_test_id'];
+		}
+		if ( ! empty( $filters['variant_id'] ) ) {
+			$key_parts[] = 'var_' . $filters['variant_id'];
+		}
 
 		return implode( '_', $key_parts );
 	}
@@ -208,12 +232,22 @@ class Opti_Behavior_Heatmap_Ajax {
 		$browser      = isset( $_POST['browser'] ) ? sanitize_text_field( wp_unslash( $_POST['browser'] ) ) : '';
 		$visitor_type = isset( $_POST['visitor_type'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_type'] ) ) : '';
 
+		// A/B test variant filtering.
+		$ab_test_id = isset( $_POST['ab_test_id'] ) ? absint( $_POST['ab_test_id'] ) : 0;
+		$variant_id = isset( $_POST['variant_id'] ) ? absint( $_POST['variant_id'] ) : 0;
+
 		// Build filters array
 		$filters = array(
 			'country'      => $country,
 			'browser'      => $browser,
 			'visitor_type' => $visitor_type,
 		);
+
+		// Filter by A/B variant using direct filename metadata matching.
+		if ( $ab_test_id && $variant_id ) {
+			$filters['ab_test_id'] = $ab_test_id;
+			$filters['variant_id'] = $variant_id;
+		}
 
 		if ( ! $page_id ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid page ID', 'opti-behavior' ) ) );
@@ -267,15 +301,30 @@ class Opti_Behavior_Heatmap_Ajax {
 		}
 
 		// Get parameters.
-		$page_id = isset( $_POST['page_id'] ) ? absint( $_POST['page_id'] ) : 0;
-		$type    = isset( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : 'click';
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified above via check_ajax_referer.
+		$page_id      = isset( $_POST['page_id'] ) ? absint( $_POST['page_id'] ) : 0;
+		$type         = isset( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : 'click';
+		$visitor_type = isset( $_POST['visitor_type'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_type'] ) ) : '';
+		$date_range   = isset( $_POST['date_range'] ) ? sanitize_text_field( wp_unslash( $_POST['date_range'] ) ) : 'all';
+		$country      = isset( $_POST['country'] ) ? sanitize_text_field( wp_unslash( $_POST['country'] ) ) : '';
+		$browser      = isset( $_POST['browser'] ) ? sanitize_text_field( wp_unslash( $_POST['browser'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( ! $page_id ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid page ID', 'opti-behavior' ) ) );
 		}
 
-		// Get counts filtered by heatmap type.
-		$counts = $this->get_recordings_by_device( $page_id, $type );
+		// Build filters array — mirrors the filters used by loadHeatmap() in the JS,
+		// so device count badges always reflect the currently applied filters.
+		$filters = array(
+			'visitor_type' => $visitor_type,
+			'date_range'   => $date_range,
+			'country'      => $country,
+			'browser'      => $browser,
+		);
+
+		// Get counts filtered by heatmap type and all active filters.
+		$counts = $this->get_recordings_by_device( $page_id, $type, $filters );
 
 		wp_send_json_success( $counts );
 	}
@@ -527,6 +576,15 @@ class Opti_Behavior_Heatmap_Ajax {
 		if ( ! empty( $filters['visitor_type'] ) ) {
 			$file_filters['visitor_type'] = $filters['visitor_type'];
 		}
+		if ( ! empty( $filters['session_ids'] ) ) {
+			$file_filters['session_ids'] = $filters['session_ids'];
+		}
+		if ( ! empty( $filters['ab_test_id'] ) ) {
+			$file_filters['ab_test_id'] = $filters['ab_test_id'];
+		}
+		if ( ! empty( $filters['variant_id'] ) ) {
+			$file_filters['variant_id'] = $filters['variant_id'];
+		}
 
 		// Handle date range
 		if ( $date_range === 'custom' && ! empty( $filters['start_date'] ) && ! empty( $filters['end_date'] ) ) {
@@ -672,6 +730,10 @@ class Opti_Behavior_Heatmap_Ajax {
 			) );
 		}
 
+		// A/B test variant filtering (Pro feature).
+		$ab_test_id = isset( $_POST['ab_test_id'] ) ? absint( $_POST['ab_test_id'] ) : 0;
+		$variant_id = isset( $_POST['variant_id'] ) ? absint( $_POST['variant_id'] ) : 0;
+
 		// Build filters - country and browser can be comma-separated for multi-select
 		// The storage class will parse these into arrays
 		$filters = array(
@@ -681,6 +743,12 @@ class Opti_Behavior_Heatmap_Ajax {
 			'batch'        => $batch,
 			'batch_size'   => $batch_size,
 		);
+
+		// Filter by A/B variant using direct filename metadata matching.
+		if ( $ab_test_id && $variant_id ) {
+			$filters['ab_test_id'] = $ab_test_id;
+			$filters['variant_id'] = $variant_id;
+		}
 
 		// Generate batched heatmap data
 		$data = $this->generate_heatmap_data_fast( $page_id, $device, $type, $date_range, $filters );
@@ -1011,7 +1079,14 @@ class Opti_Behavior_Heatmap_Ajax {
 			$file_browser = isset( $parts[2] ) ? $parts[2] : '';
 			$file_device = isset( $parts[4] ) ? strtolower( $parts[4] ) : 'desktop';
 			$file_visitor_type = isset( $parts[5] ) ? $parts[5] : '';
-			$file_session = count( $parts ) >= 8 ? $parts[7] : ( isset( $parts[6] ) ? $parts[6] : '' );
+			// 10-part AB format: session is at index 9
+			if ( count( $parts ) >= 10 && is_numeric( $parts[7] ) && is_numeric( $parts[8] ) ) {
+				$file_session = $parts[9];
+			} elseif ( count( $parts ) >= 8 ) {
+				$file_session = $parts[7];
+			} else {
+				$file_session = isset( $parts[6] ) ? $parts[6] : '';
+			}
 
 			// Normalize device type.
 			if ( $file_device === 'phone' ) {
@@ -1166,51 +1241,64 @@ class Opti_Behavior_Heatmap_Ajax {
 	private function generate_statistics_from_files( $page_id, $device, $date_range, $type = 'click', $filters = array() ) {
 		global $wpdb;
 
-		// Get URL hash for this page
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$url = $wpdb->get_var( $wpdb->prepare( "SELECT url FROM {$wpdb->prefix}optibehavior_pages WHERE id = %d", $page_id ) );
-
-		if ( ! $url ) {
-			return array(
-				'total_views'     => 0,
-				'total_clicks'    => 0,
-				'total_moves'     => 0,
-				'total_scrolls'   => 0,
-				'avg_time'        => 0,
-				'engagement_rate' => 0,
-				'avg_scroll'      => 0,
-			);
-		}
-
-		// Try both URL variations (with and without trailing slash) for backwards compatibility
-		$url_variations = array(
-			md5( $url ),                     // Try URL as stored in DB
-			md5( rtrim( $url, '/' ) ),       // Try without trailing slash
-			md5( $url . '/' ),               // Try with trailing slash
+		$empty_result = array(
+			'total_views'     => 0,
+			'total_clicks'    => 0,
+			'total_moves'     => 0,
+			'total_scrolls'   => 0,
+			'avg_time'        => 0,
+			'engagement_rate' => 0,
+			'avg_scroll'      => 0,
 		);
 
+		// Get URL hash for this page — use heatmap_pages mapping table first (normalised hash),
+		// then fall back to raw URL variations for legacy data.
 		$upload_dir = wp_upload_dir();
-		$base_dir = null;
+		$base_dir   = null;
 
-		// Find which URL hash directory actually exists
-		foreach ( $url_variations as $url_hash ) {
-			$test_dir = $upload_dir['basedir'] . '/opti-behavior-data/' . $url_hash;
+		// 1. Try the heatmap_pages mapping table (most reliable — stores normalised hash).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+		$table_name = esc_sql( $wpdb->prefix . 'optibehavior_heatmap_pages' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$mapped_hash = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT url_hash FROM {$table_name} WHERE page_id = %d",
+				$page_id
+			)
+		);
+		if ( $mapped_hash ) {
+			$test_dir = $upload_dir['basedir'] . '/opti-behavior-data/' . $mapped_hash;
 			if ( is_dir( $test_dir ) ) {
 				$base_dir = $test_dir;
-				break;
+			}
+		}
+
+		// 2. Fallback: compute from raw URL with variations (legacy data).
+		if ( ! $base_dir ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$url = $wpdb->get_var( $wpdb->prepare( "SELECT url FROM {$wpdb->prefix}optibehavior_pages WHERE id = %d", $page_id ) );
+
+			if ( ! $url ) {
+				return $empty_result;
+			}
+
+			$url_variations = array(
+				md5( $url ),
+				md5( rtrim( $url, '/' ) ),
+				md5( $url . '/' ),
+			);
+
+			foreach ( $url_variations as $url_hash ) {
+				$test_dir = $upload_dir['basedir'] . '/opti-behavior-data/' . $url_hash;
+				if ( is_dir( $test_dir ) ) {
+					$base_dir = $test_dir;
+					break;
+				}
 			}
 		}
 
 		if ( ! $base_dir ) {
-			return array(
-				'total_views'     => 0,
-				'total_clicks'    => 0,
-				'total_moves'     => 0,
-				'total_scrolls'   => 0,
-				'avg_time'        => 0,
-				'engagement_rate' => 0,
-				'avg_scroll'      => 0,
-			);
+			return $empty_result;
 		}
 
 		// Map type to folder name
@@ -1225,6 +1313,20 @@ class Opti_Behavior_Heatmap_Ajax {
 		$total_scrolls = 0;
 		$sessions      = array(); // Track unique sessions with duration
 		$total_time    = 0;
+
+		// A/B variant direct filtering.
+		$opti_ab_stats_test_id    = isset( $filters['ab_test_id'] ) ? (int) $filters['ab_test_id'] : 0;
+		$opti_ab_stats_variant_id = isset( $filters['variant_id'] ) ? (int) $filters['variant_id'] : 0;
+
+		// Legacy: Pre-compute short session ID suffixes for A/B variant filtering.
+		$short_session_ids = null;
+		if ( ! $opti_ab_stats_test_id && ! empty( $filters['session_ids'] ) && is_array( $filters['session_ids'] ) ) {
+			$short_session_ids = array();
+			foreach ( $filters['session_ids'] as $opti_behavior_sid ) {
+				$opti_behavior_sid_clean = preg_replace( '/[^a-zA-Z0-9]/', '', $opti_behavior_sid );
+				$short_session_ids[]     = substr( $opti_behavior_sid_clean, -8 );
+			}
+		}
 
 		// Process all event types to get comprehensive stats
 		foreach ( $type_folders as $event_type => $folder_name ) {
@@ -1245,7 +1347,8 @@ class Opti_Behavior_Heatmap_Ajax {
 				$parts = explode( '_', str_replace( '.json', '', $filename ) );
 
 				// Support multiple filename formats:
-				// New format (8 parts): timestamp_country_browser_count_device_visitortype_duration_session.json
+				// AB format (10 parts): timestamp_country_browser_count_device_visitortype_duration_abtestid_variantid_session.json
+				// Newest format (8 parts): timestamp_country_browser_count_device_visitortype_duration_session.json
 				// Old format (7 parts): timestamp_country_browser_count_device_visitortype_session.json
 				$timestamp = null;
 				$country = null;
@@ -1255,9 +1358,17 @@ class Opti_Behavior_Heatmap_Ajax {
 				$visitor_type = null;
 				$duration = 0;
 				$session = null;
+				$opti_ab_file_test    = 0;
+				$opti_ab_file_variant = 0;
 
-				if ( count( $parts ) >= 8 ) {
-					// New format with duration
+				if ( count( $parts ) >= 10 && in_array( $parts[5], array( 'L', 'G' ), true ) && is_numeric( $parts[7] ) && is_numeric( $parts[8] ) ) {
+					// AB format with ab_test_id and variant_id
+					list( $timestamp, $country, $browser, $count, $file_device, $visitor_type, $duration, $opti_ab_file_test, $opti_ab_file_variant, $session ) = $parts;
+					$duration             = intval( $duration );
+					$opti_ab_file_test    = intval( $opti_ab_file_test );
+					$opti_ab_file_variant = intval( $opti_ab_file_variant );
+				} elseif ( count( $parts ) >= 8 ) {
+					// Newest format with duration
 					list( $timestamp, $country, $browser, $count, $file_device, $visitor_type, $duration, $session ) = $parts;
 					$duration = intval( $duration );
 				} elseif ( count( $parts ) >= 7 ) {
@@ -1311,6 +1422,20 @@ class Opti_Behavior_Heatmap_Ajax {
 				// Apply date range filter
 				if ( ! $this->is_file_in_date_range( $timestamp, $date_range ) ) {
 					continue;
+				}
+
+				// A/B variant filter: direct match on ab_test_id and variant_id from filename.
+				if ( $opti_ab_stats_test_id > 0 && $opti_ab_stats_variant_id > 0 ) {
+					if ( $opti_ab_file_test !== $opti_ab_stats_test_id || $opti_ab_file_variant !== $opti_ab_stats_variant_id ) {
+						continue;
+					}
+				}
+
+				// Legacy A/B variant session filter: match short session suffix.
+				if ( null !== $short_session_ids ) {
+					if ( ! in_array( $session, $short_session_ids, true ) ) {
+						continue;
+					}
 				}
 
 				// Count events
@@ -1439,6 +1564,13 @@ class Opti_Behavior_Heatmap_Ajax {
 			}
 		}
 
+		// A/B variant session filtering: restrict to sessions belonging to a specific variant.
+		if ( ! empty( $filters['session_ids'] ) && is_array( $filters['session_ids'] ) ) {
+			$session_placeholders = implode( ',', array_fill( 0, count( $filters['session_ids'] ), '%s' ) );
+			$where_filters       .= " AND r.session_id IN ($session_placeholders)";
+			$filter_params        = array_merge( $filter_params, $filters['session_ids'] );
+		}
+
 		// Build query - join with session_pages to find recordings where the session visited this page
 		// This handles multi-page sessions where page_id might not be the entry page
 		// Use LOWER() for case-insensitive device comparison (FREE plugin uses mixed casing)
@@ -1471,10 +1603,12 @@ class Opti_Behavior_Heatmap_Ajax {
 	/**
 	 * Get device counts for page.
 	 *
-	 * @param int $page_id Page ID.
+	 * @param int    $page_id Page ID.
+	 * @param string $type    Heatmap type ('click', 'move', 'scroll').
+	 * @param array  $filters Optional filters (visitor_type, date_range, country, browser).
 	 * @return array Device counts.
 	 */
-	private function get_recordings_by_device( $page_id, $type ) {
+	private function get_recordings_by_device( $page_id, $type, $filters = array() ) {
 		global $wpdb;
 
 		// UNIFIED STATS FIX: When Pro is active, use database counts for consistency
@@ -1482,11 +1616,11 @@ class Opti_Behavior_Heatmap_Ajax {
 		$is_pro_active = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
 
 		if ( $is_pro_active ) {
-			return $this->get_sessions_by_device_from_database( $page_id );
+			return $this->get_sessions_by_device_from_database( $page_id, $filters );
 		}
 
 		// Fall back to file-based counting for free version
-		return $this->get_sessions_by_device_from_files( $page_id );
+		return $this->get_sessions_by_device_from_files( $page_id, $filters );
 	}
 
 	/**
@@ -1495,10 +1629,11 @@ class Opti_Behavior_Heatmap_Ajax {
 	 * IMPORTANT: Uses session_pages joined with recordings table to ensure
 	 * heatmap counts EXACTLY match recording counts (100% consistency).
 	 *
-	 * @param int $page_id Page ID.
+	 * @param int   $page_id Page ID.
+	 * @param array $filters Optional filters (visitor_type, date_range, country, browser).
 	 * @return array Device counts.
 	 */
-	private function get_sessions_by_device_from_database( $page_id ) {
+	private function get_sessions_by_device_from_database( $page_id, $filters = array() ) {
 		global $wpdb;
 
 		$table_sessions      = $wpdb->prefix . 'optibehavior_sessions';
@@ -1506,11 +1641,70 @@ class Opti_Behavior_Heatmap_Ajax {
 		$table_session_pages = $wpdb->prefix . 'optibehavior_session_pages';
 		$table_recordings    = $wpdb->prefix . 'optibehavior_recordings';
 
+		// Build dynamic WHERE clauses from filters.
+		$extra_where  = '';
+		$extra_params = array();
+
+		// Visitor type filter: logged_in → user_id > 0; guest → user_id IS NULL OR = 0.
+		if ( ! empty( $filters['visitor_type'] ) ) {
+			if ( $filters['visitor_type'] === 'logged_in' ) {
+				$extra_where .= ' AND s.user_id IS NOT NULL AND s.user_id > 0';
+			} elseif ( $filters['visitor_type'] === 'guest' ) {
+				$extra_where .= ' AND (s.user_id IS NULL OR s.user_id = 0)';
+			}
+		}
+
+		// Date range filter.
+		if ( ! empty( $filters['date_range'] ) && $filters['date_range'] !== 'all' ) {
+			$now = current_time( 'timestamp' );
+			switch ( $filters['date_range'] ) {
+				case 'today':
+					$extra_where   .= ' AND s.start_time >= %d';
+					$extra_params[] = strtotime( 'today', $now );
+					break;
+				case 'yesterday':
+					$extra_where   .= ' AND s.start_time >= %d AND s.start_time < %d';
+					$extra_params[] = strtotime( 'yesterday', $now );
+					$extra_params[] = strtotime( 'today', $now );
+					break;
+				case 'last_7_days':
+					$extra_where   .= ' AND s.start_time >= %d';
+					$extra_params[] = strtotime( '-7 days', $now );
+					break;
+				case 'last_30_days':
+					$extra_where   .= ' AND s.start_time >= %d';
+					$extra_params[] = strtotime( '-30 days', $now );
+					break;
+			}
+		}
+
+		// Country filter (stored in session_pages).
+		if ( ! empty( $filters['country'] ) ) {
+			$allowed_countries = array_filter( array_map( 'trim', explode( ',', $filters['country'] ) ) );
+			if ( ! empty( $allowed_countries ) ) {
+				$placeholders  = implode( ',', array_fill( 0, count( $allowed_countries ), '%s' ) );
+				$extra_where  .= " AND sp.country IN ($placeholders)";
+				$extra_params  = array_merge( $extra_params, $allowed_countries );
+			}
+		}
+
+		// Browser filter (stored in session_pages).
+		if ( ! empty( $filters['browser'] ) ) {
+			$allowed_browsers = array_filter( array_map( 'trim', explode( ',', $filters['browser'] ) ) );
+			if ( ! empty( $allowed_browsers ) ) {
+				$placeholders  = implode( ',', array_fill( 0, count( $allowed_browsers ), '%s' ) );
+				$extra_where  .= " AND sp.browser IN ($placeholders)";
+				$extra_params  = array_merge( $extra_params, $allowed_browsers );
+			}
+		}
+
 		// UNIFIED COUNTING: Count sessions from session_pages joined with recordings
 		// This ensures heatmap counts EXACTLY match recording counts by only counting
 		// sessions that have recordings saved (same logic as recordings page).
 		// The INNER JOIN to recordings ensures we only count sessions with actual recordings.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names are safely prefixed from wpdb
+		$query_params = array_merge( array( $page_id ), $extra_params );
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix; extra_where is built from validated values only.
 		$query = $wpdb->prepare(
 			"SELECT
 				LOWER(COALESCE(v.device_type, 'desktop')) as device_type,
@@ -1520,8 +1714,9 @@ class Opti_Behavior_Heatmap_Ajax {
 			LEFT JOIN {$table_sessions} s ON sp.session_id = s.id
 			LEFT JOIN {$table_visitors} v ON s.visitor_id = v.id
 			WHERE sp.page_id = %d
+			{$extra_where}
 			GROUP BY LOWER(COALESCE(v.device_type, 'desktop'))",
-			$page_id
+			$query_params
 		);
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query is safely constructed from prepared parts above.
@@ -1558,10 +1753,11 @@ class Opti_Behavior_Heatmap_Ajax {
 	/**
 	 * Get session counts by device from files (for free version).
 	 *
-	 * @param int $page_id Page ID.
+	 * @param int   $page_id Page ID.
+	 * @param array $filters Optional filters (visitor_type, date_range, country, browser).
 	 * @return array Device counts.
 	 */
-	private function get_sessions_by_device_from_files( $page_id ) {
+	private function get_sessions_by_device_from_files( $page_id, $filters = array() ) {
 		global $wpdb;
 
 		// Get URL hash for this page
@@ -1628,18 +1824,78 @@ class Opti_Behavior_Heatmap_Ajax {
 				$filename = basename( $file );
 				// Parse filename: timestamp_country_browser_count_device_visitortype_duration_session.json
 				$parts = explode( '_', str_replace( '.json', '', $filename ) );
-				if ( count( $parts ) < 8 ) {
+				if ( count( $parts ) < 6 ) {
 					continue;
 				}
 
-				list( $timestamp, $country, $browser, $count, $device, $visitor_type, $duration, $session ) = $parts;
+				$file_timestamp    = $parts[0];
+				$file_country      = $parts[1];
+				$file_browser      = $parts[2];
+				$file_device       = $parts[4];
+				$file_visitor_type = isset( $parts[5] ) ? $parts[5] : '';
+
+				// 10-part AB format: session at index 9
+				if ( count( $parts ) >= 10 && is_numeric( $parts[7] ) && is_numeric( $parts[8] ) ) {
+					$session = $parts[9];
+				} elseif ( count( $parts ) >= 8 ) {
+					$session = $parts[7];
+				} elseif ( count( $parts ) >= 7 ) {
+					$session = $parts[6];
+				} else {
+					continue;
+				}
+
+				// Apply visitor type filter: 'logged_in' → L files only; 'guest' → G + old files.
+				if ( ! empty( $filters['visitor_type'] ) ) {
+					$want_logged_in   = ( $filters['visitor_type'] === 'logged_in' );
+					$file_is_logged_in = ( $file_visitor_type === 'L' );
+					// Old-format files (no L/G marker) default to guest.
+					if ( $file_visitor_type === '' ) {
+						$file_is_logged_in = false;
+					}
+					if ( $want_logged_in !== $file_is_logged_in ) {
+						continue;
+					}
+				}
+
+				// Apply date range filter.
+				if ( ! empty( $filters['date_range'] ) && $filters['date_range'] !== 'all' ) {
+					if ( ! $this->is_file_in_date_range( $file_timestamp, $filters['date_range'] ) ) {
+						continue;
+					}
+				}
+
+				// Apply country filter (multi-select: comma-separated string).
+				if ( ! empty( $filters['country'] ) ) {
+					$allowed_countries = array_filter( array_map( 'trim', explode( ',', $filters['country'] ) ) );
+					if ( ! empty( $allowed_countries ) && ! in_array( strtoupper( $file_country ), array_map( 'strtoupper', $allowed_countries ), true ) ) {
+						continue;
+					}
+				}
+
+				// Apply browser filter (multi-select: comma-separated string).
+				if ( ! empty( $filters['browser'] ) ) {
+					$allowed_browsers = array_filter( array_map( 'trim', explode( ',', $filters['browser'] ) ) );
+					if ( ! empty( $allowed_browsers ) && ! in_array( strtolower( $file_browser ), array_map( 'strtolower', $allowed_browsers ), true ) ) {
+						continue;
+					}
+				}
+
+				// Normalize device type (match existing behaviour in this function).
+				$device_normalized = strtolower( $file_device );
+				if ( $device_normalized === 'phone' ) {
+					$device_normalized = 'mobile';
+				}
+				if ( ! in_array( $device_normalized, array( 'desktop', 'mobile', 'tablet' ), true ) ) {
+					$device_normalized = 'desktop';
+				}
 
 				// Track total unique sessions
 				$all_sessions[ $session ] = true;
 
 				// Track unique sessions per device across all event types
-				if ( isset( $counts_by_device[ $device ] ) ) {
-					$counts_by_device[ $device ][ $session ] = true;
+				if ( isset( $counts_by_device[ $device_normalized ] ) ) {
+					$counts_by_device[ $device_normalized ][ $session ] = true;
 				}
 			}
 		}
@@ -1899,6 +2155,30 @@ class Opti_Behavior_Heatmap_Ajax {
 	 * @param string $date_range Date range.
 	 * @return string WHERE clause.
 	 */
+
+	/**
+	 * Get session IDs for a specific A/B test variant.
+	 *
+	 * Used to filter heatmap data to only show events from sessions belonging to a variant.
+	 *
+	 * @param int $ab_test_id A/B test ID.
+	 * @param int $variant_id Variant ID.
+	 * @return array Array of session ID strings.
+	 */
+	private function get_variant_session_ids( $ab_test_id, $variant_id ) {
+		global $wpdb;
+		$table = esc_sql( $wpdb->prefix . 'optibehavior_ab_impressions' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT session_id FROM " . $table . " WHERE test_id = %d AND variant_id = %d AND session_id IS NOT NULL AND session_id != ''",
+				$ab_test_id,
+				$variant_id
+			)
+		);
+	}
+
 	private function get_date_where_clause( $date_range ) {
 		$now = current_time( 'mysql' );
 

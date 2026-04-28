@@ -22,6 +22,16 @@ trait Opti_Behavior_Funnels_Views_Trait {
 	 * Render the main funnels page
 	 */
 	public function render_funnels() {
+		static $rendered = false;
+
+		// Defensive guard: the page callback should only output once per request.
+		// A re-entrant core initialization used to register the Funnels submenu
+		// callback twice, duplicating the whole page in wp-admin.
+		if ( $rendered ) {
+			return;
+		}
+		$rendered = true;
+
 		global $wpdb;
 		$table_sessions = $wpdb->prefix . 'opti_behavior_sessions';
 

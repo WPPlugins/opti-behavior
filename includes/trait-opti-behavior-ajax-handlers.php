@@ -276,12 +276,21 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 $end_date   = $range['end'];
             }
 
-            // Transient cache for Top Users per date-range (include spam filter in key)
+            // Transient cache for Top Users per date-range (include spam filter in key).
+            // Default TTL: 30s (filterable) — was 15 min before 1.2.9, which hid new visitor activity.
             $cache_key = 'optibehavior_top_users_' . md5($start_date . '|' . $end_date . '|' . ($exclude_spam ? '1' : '0'));
-            $cache_ttl = apply_filters('opti_behavior_top_users_cache_ttl', 15 * MINUTE_IN_SECONDS);
-            $cached = get_transient($cache_key);
-            if ($cached !== false) {
-                wp_send_json_success(array('items' => $cached));
+            $default_ttl = function_exists( 'opti_behavior_dashboard_cache_ttl' ) ? opti_behavior_dashboard_cache_ttl() : 30;
+            $cache_ttl = apply_filters('opti_behavior_top_users_cache_ttl', $default_ttl);
+
+            // Honour force-refresh: skip reading the cache on explicit refresh.
+            $force_refresh = function_exists( 'opti_behavior_is_force_refresh_requested' ) && opti_behavior_is_force_refresh_requested();
+            if ( $force_refresh ) {
+                delete_transient( $cache_key );
+            } else {
+                $cached = get_transient($cache_key);
+                if ($cached !== false) {
+                    wp_send_json_success(array('items' => $cached));
+                }
             }
 
 
@@ -1066,7 +1075,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Get current step
             $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
 
-            // Define category-to-tables mapping (9 categories, 24 tables total).
+            // Define category-to-tables mapping (10 categories, 30 tables total; +2 Pro-only A/B tables when Pro is active).
             // Category keys are the canonical identifiers sent from JS via the `categories` POST param.
             $categories_map = array(
                 'sessions'   => array(
@@ -1110,6 +1119,17 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     array( 'name' => 'optibehavior_form_submissions',    'label' => __( 'Form Submissions', 'opti-behavior' ) ),
                     array( 'name' => 'optibehavior_journey_groups',      'label' => __( 'Journey Groups', 'opti-behavior' ) ),
                     array( 'name' => 'optibehavior_report_logs',         'label' => __( 'Report Logs', 'opti-behavior' ) ),
+                ),
+                'ab_testing' => array(
+                    array( 'name' => 'optibehavior_ab_daily_stats',      'label' => __( 'A/B Daily Stats', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_conversions',      'label' => __( 'A/B Conversions', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_impressions',      'label' => __( 'A/B Impressions', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_goals',            'label' => __( 'A/B Goals', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_variants',         'label' => __( 'A/B Variants', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_tests',            'label' => __( 'A/B Tests', 'opti-behavior' ) ),
+                    // Pro-only tables (silently skipped when table does not exist)
+                    array( 'name' => 'optibehavior_ab_targeting_rules',  'label' => __( 'A/B Targeting Rules', 'opti-behavior' ) ),
+                    array( 'name' => 'optibehavior_ab_schedule',         'label' => __( 'A/B Schedule', 'opti-behavior' ) ),
                 ),
             );
 
@@ -1261,33 +1281,48 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             }
 
             // ---------------------------------------------------------------
-            // Regular step: truncate the table for the current step index
+            // Regular step: truncate a small batch of tables for this cursor.
+            // This keeps progress incremental while avoiding one full
+            // WordPress/admin-ajax bootstrap per table.
             // ---------------------------------------------------------------
-            $current_table = $tables[ $step ];
-            $table_name    = $wpdb->prefix . $current_table['name'];
+            $batch_size = (int) apply_filters( 'opti_behavior_delete_all_data_batch_size', 5 );
+            $batch_size = max( 1, min( 10, $batch_size ) );
 
-            // Check if table exists before truncating
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) );
+            $start_step       = min( $step, $total_tables );
+            $next_step        = min( $start_step + $batch_size, $total_tables );
+            $processed_labels = array();
 
-            if ( $table_exists ) {
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
-                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
-                $wpdb->query( "TRUNCATE TABLE `" . $table_name . "`" );
+            for ( $table_index = $start_step; $table_index < $next_step; $table_index++ ) {
+                $current_table = $tables[ $table_index ];
+                $table_name    = $wpdb->prefix . $current_table['name'];
+
+                // Check if table exists before truncating.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) );
+
+                if ( $table_exists ) {
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+                    // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    $wpdb->query( "TRUNCATE TABLE `" . $table_name . "`" );
+                }
+
+                $processed_labels[] = $current_table['label'];
             }
 
-            $progress = round( ( ( $step + 1 ) / ( $total_tables + 1 ) ) * 100 );
+            $progress = round( ( $next_step / ( $total_tables + 1 ) ) * 100 );
 
             wp_send_json_success( array(
-                'status'        => 'processing',
-                'step'          => $step + 1,
-                'total'         => $total_tables + 1, // +1 for the file-cleanup step
-                'progress'      => (int) $progress,
-                'current_table' => $current_table['label'],
-                'message'       => sprintf(
-                    /* translators: %s: table label */
-                    __( 'Deleting %s...', 'opti-behavior' ),
-                    $current_table['label']
+                'status'           => 'processing',
+                'step'             => $next_step,
+                'total'            => $total_tables + 1, // +1 for the file-cleanup step.
+                'progress'         => (int) $progress,
+                'current_table'    => end( $processed_labels ),
+                'processed_tables' => $processed_labels,
+                'message'          => sprintf(
+                    /* translators: 1: number of processed table steps, 2: total number of table steps */
+                    __( 'Deleted %1$d of %2$d table groups...', 'opti-behavior' ),
+                    $next_step,
+                    $total_tables
                 ),
             ) );
         }

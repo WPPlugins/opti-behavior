@@ -1,20 +1,20 @@
 === Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative) ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
-Tags: heatmap, click tracking, session recording, visitor tracking, funnel
+Tags: heatmap, ab testing, click tracking, session recording, analytics
 
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.7
+Stable tag: 1.2.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free self-hosted heatmaps, click tracking, session recordings & funnels. GDPR-ready. No session limits. Your data stays on your server.
+Free self-hosted heatmaps, A/B testing, click tracking, session recordings & funnels  and WooCommerce insights. GDPR-ready. No session limits. Your data stays on your server.
 
 == Description ==
 
-**Opti-Behavior** is the most complete self-hosted **WordPress analytics plugin** — delivering **heatmaps, session recordings, click tracking, visitor tracking, and conversion funnels** with **complete data privacy** and **zero performance impact**, all from your own server. The perfect **Hotjar alternative** and **Google Analytics alternative** for privacy-conscious WordPress sites.
+**Opti-Behavior** is the most complete self-hosted **WordPress analytics plugin** — delivering **heatmaps, A/B testing, session recordings, click tracking, visitor tracking, and conversion funnels** with **complete data privacy** and **zero performance impact**, all from your own server. The perfect **Hotjar alternative** and **Google Analytics alternative** for privacy-conscious WordPress sites.
 
 Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast — even with millions of pageviews. **All your data stays on YOUR WordPress server.** No cloud. No third-party access. No data sharing. No GDPR grey zones.
 
@@ -24,6 +24,7 @@ Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analy
 * Real-time analytics dashboard — visitors, sessions, pageviews, bounce rate, scroll depth
 * Interactive world map with visitor locations, Top Pages, and Traffic Sources
 * Conversion funnels with multi-step dropout analysis and device filtering
+* A/B testing with page-split experiments, visual variant previews, winner application, and conversion goal tracking
 * Session & visitor tracking (duration, pages visited, referrers, outbound links)
 * Bot detection & filtering (Google, Bing, Yahoo, etc.)
 * Scheduled email reports (Daily, Weekly, Monthly)
@@ -259,6 +260,12 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.8 - 2026-04-28 =
+* Feature: Added expanded A/B testing tools for page-split experiments, visual variant previews, winner application, and conversion goal tracking.
+* Feature: Added improved A/B test results reporting with impressions, conversions, conversion rate, and winner indicators.
+* Enhancement: Improved A/B attribution for page-split variant pages and cross-page goals so experiment results stay accurate across visitor journeys.
+* Maintenance: Prepared the Free plugin package metadata, version constants, readme stable tag, and changelog for the 1.2.8 release.
+
 = 1.2.7 - 2026-04-09 =
 * Feature: Selective data deletion in Danger Zone — 9 category checkboxes (Sessions, Visitors, Events, Heatmaps, Recordings, Traffic, Errors, Funnels, Forms) let users choose which data to delete instead of deleting everything
 * Enhancement: Select All / Deselect All toggle for quick category selectio
@@ -488,6 +495,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.2.8 =
+Adds expanded A/B testing tools, improved experiment reporting, and more reliable page-split/cross-page goal attribution. Recommended for all A/B testing users.
 
 = 1.2.4 =
 Fixes all WordPress Plugin Check issues, GDPR consent banner visibility, and adds smart auto-cleanup defaults on fresh installs.

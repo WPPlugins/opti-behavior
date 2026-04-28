@@ -278,9 +278,11 @@ class Opti_Behavior_Heatmap_Storage {
 	 * @param string $session_id   Session ID.
 	 * @param bool   $is_logged_in Whether visitor is logged in.
 	 * @param int    $duration     Session duration in seconds (default 0).
+	 * @param int    $ab_test_id   A/B test ID (0 = no test).
+	 * @param int    $variant_id   A/B variant ID (0 = no variant).
 	 * @return string Filename.
 	 */
-	private function build_filename( $timestamp, $country, $browser, $count, $device, $session_id, $is_logged_in = false, $duration = 0 ) {
+	private function build_filename( $timestamp, $country, $browser, $count, $device, $session_id, $is_logged_in = false, $duration = 0, $ab_test_id = 0, $variant_id = 0 ) {
 		$country = strtoupper( substr( preg_replace( '/[^a-zA-Z]/', '', $country ?: 'XX' ), 0, 2 ) );
 		$browser = $this->normalize_browser( $browser );
 		$device = $this->normalize_device( $device );
@@ -290,9 +292,11 @@ class Opti_Behavior_Heatmap_Storage {
 		$session_short = substr( $session_clean, -8 ); // Last 8 chars instead of first 8
 		$logged_in_marker = $is_logged_in ? 'L' : 'G'; // L=Logged in, G=Guest
 		$duration = max( 0, (int) $duration ); // Ensure non-negative integer
+		$ab_test_id = max( 0, (int) $ab_test_id );
+		$variant_id = max( 0, (int) $variant_id );
 
 		return sprintf(
-			'%d_%s_%s_%d_%s_%s_%d_%s.json',
+			'%d_%s_%s_%d_%s_%s_%d_%d_%d_%s.json',
 			$timestamp,
 			$country,
 			$browser,
@@ -300,6 +304,8 @@ class Opti_Behavior_Heatmap_Storage {
 			$device,
 			$logged_in_marker,
 			$duration,
+			$ab_test_id,
+			$variant_id,
 			$session_short
 		);
 	}
@@ -308,6 +314,7 @@ class Opti_Behavior_Heatmap_Storage {
 	 * Parse metadata from filename
 	 *
 	 * Supports multiple formats for backward compatibility:
+	 * - AB format (10 parts): {timestamp}_{country}_{browser}_{count}_{device}_{L|G}_{duration}_{ab_test_id}_{variant_id}_{session}.json
 	 * - Newest format (8 parts): {timestamp}_{country}_{browser}_{count}_{device}_{L|G}_{duration}_{session}.json
 	 * - New format (7 parts): {timestamp}_{country}_{browser}_{count}_{device}_{L|G}_{session}.json
 	 * - Old format (6 parts): {timestamp}_{country}_{browser}_{count}_{device}_{session}.json
@@ -324,6 +331,23 @@ class Opti_Behavior_Heatmap_Storage {
 			return false;
 		}
 
+		// Check if this is AB format (10 parts with ab_test_id and variant_id)
+		// Format: {ts}_{country}_{browser}_{count}_{device}_{L|G}_{duration}_{ab_test_id}_{variant_id}_{session}
+		if ( count( $parts ) >= 10 && in_array( $parts[5], array( 'L', 'G' ), true ) && is_numeric( $parts[7] ) && is_numeric( $parts[8] ) ) {
+			return array(
+				'timestamp'    => (int) $parts[0],
+				'country'      => $parts[1],
+				'browser'      => $parts[2],
+				'count'        => (int) $parts[3],
+				'device'       => $parts[4],
+				'is_logged_in' => $parts[5] === 'L',
+				'duration'     => (int) $parts[6],
+				'ab_test_id'   => (int) $parts[7],
+				'variant_id'   => (int) $parts[8],
+				'session_id'   => $parts[9],
+			);
+		}
+
 		// Check if this is newest format (8 parts with duration)
 		if ( count( $parts ) >= 8 && in_array( $parts[5], array( 'L', 'G' ), true ) ) {
 			// Newest format with logged_in marker and duration
@@ -335,6 +359,8 @@ class Opti_Behavior_Heatmap_Storage {
 				'device'       => $parts[4],
 				'is_logged_in' => $parts[5] === 'L',
 				'duration'     => (int) $parts[6],
+				'ab_test_id'   => 0,
+				'variant_id'   => 0,
 				'session_id'   => $parts[7],
 			);
 		}
@@ -350,6 +376,8 @@ class Opti_Behavior_Heatmap_Storage {
 				'device'       => $parts[4],
 				'is_logged_in' => $parts[5] === 'L',
 				'duration'     => 0, // No duration in old format
+				'ab_test_id'   => 0,
+				'variant_id'   => 0,
 				'session_id'   => $parts[6],
 			);
 		}
@@ -363,6 +391,8 @@ class Opti_Behavior_Heatmap_Storage {
 			'device'       => $parts[4],
 			'is_logged_in' => false, // Default to guest for old files
 			'duration'     => 0, // No duration in old format
+			'ab_test_id'   => 0,
+			'variant_id'   => 0,
 			'session_id'   => $parts[5],
 		);
 	}
@@ -426,6 +456,8 @@ class Opti_Behavior_Heatmap_Storage {
 		$device = isset( $metadata['device_type'] ) ? $metadata['device_type'] : 'desktop';
 		$is_logged_in = ! empty( $metadata['is_logged_in'] );
 		$user_id = isset( $metadata['user_id'] ) ? (int) $metadata['user_id'] : 0;
+		$ab_test_id = isset( $metadata['ab_test_id'] ) ? (int) $metadata['ab_test_id'] : 0;
+		$variant_id = isset( $metadata['variant_id'] ) ? (int) $metadata['variant_id'] : 0;
 
 		// Check if a file already exists for this session
 		$existing_file = $this->find_existing_session_file( $dir, $session_id );
@@ -434,8 +466,20 @@ class Opti_Behavior_Heatmap_Storage {
 			// File exists - UPDATE it by merging new data
 			$this->log( sprintf( 'Found existing file for session %s: %s - merging data', substr( $session_id, 0, 16 ), $existing_file ), 'info' );
 
+			// Race-safety: a concurrent merge writer may have deleted the file
+			// between find_existing_session_file() (scandir) and this read.
+			// Guard with file_exists + clearstatcache to dodge the PHP warning
+			// emitted by file_get_contents on a missing path. See investigation
+			// 2026-04-26 (Bug B).
+			$existing_path = $dir . $existing_file;
+			clearstatcache( true, $existing_path );
+			if ( ! file_exists( $existing_path ) ) {
+				$this->log( 'Existing file disappeared (likely concurrent merge): ' . $existing_file, 'info' );
+				return false;
+			}
+
 			// Read existing file
-			$existing_content = file_get_contents( $dir . $existing_file );
+			$existing_content = file_get_contents( $existing_path );
 			if ( false === $existing_content ) {
 				$this->log( 'Failed to read existing file: ' . $existing_file, 'error' );
 				return false;
@@ -457,6 +501,10 @@ class Opti_Behavior_Heatmap_Storage {
 			// Delete old file
 			wp_delete_file( $dir . $existing_file );
 
+			// Preserve A/B info from existing file if current metadata lacks it
+			$opti_ab_merge_test_id = $ab_test_id > 0 ? $ab_test_id : ( isset( $existing_data['ab_test_id'] ) ? (int) $existing_data['ab_test_id'] : 0 );
+			$opti_ab_merge_variant = $variant_id > 0 ? $variant_id : ( isset( $existing_data['variant_id'] ) ? (int) $existing_data['variant_id'] : 0 );
+
 			// Prepare merged file content (keep metadata from first file, update data, count, and duration)
 			$file_content = array(
 				'page_id'      => $existing_data['page_id'],
@@ -471,11 +519,13 @@ class Opti_Behavior_Heatmap_Storage {
 				'viewport'     => $existing_data['viewport'],
 				'timestamp'    => $existing_data['timestamp'], // Keep original timestamp
 				'duration'     => $duration,
+				'ab_test_id'   => $opti_ab_merge_test_id,
+				'variant_id'   => $opti_ab_merge_variant,
 				'data'         => $merged_data,
 			);
 
 			// Build new filename with updated count and duration
-			$filename = $this->build_filename( $existing_data['timestamp'], $country, $browser, $total_count, $device, $session_id, $is_logged_in, $duration );
+			$filename = $this->build_filename( $existing_data['timestamp'], $country, $browser, $total_count, $device, $session_id, $is_logged_in, $duration, $opti_ab_merge_test_id, $opti_ab_merge_variant );
 			$filepath = $dir . $filename;
 
 			$json = wp_json_encode( $file_content );
@@ -505,7 +555,7 @@ class Opti_Behavior_Heatmap_Storage {
 			// Calculate duration from data
 			$duration = $this->calculate_session_duration( $data );
 
-			$filename = $this->build_filename( $timestamp, $country, $browser, $count, $device, $session_id, $is_logged_in, $duration );
+			$filename = $this->build_filename( $timestamp, $country, $browser, $count, $device, $session_id, $is_logged_in, $duration, $ab_test_id, $variant_id );
 			$filepath = $dir . $filename;
 
 			// Prepare file content
@@ -522,6 +572,8 @@ class Opti_Behavior_Heatmap_Storage {
 				'viewport'     => isset( $metadata['viewport'] ) ? $metadata['viewport'] : array( 'width' => 1920, 'height' => 1080 ),
 				'timestamp'    => $timestamp,
 				'duration'     => $duration,
+				'ab_test_id'   => $ab_test_id,
+				'variant_id'   => $variant_id,
 				'data'         => $data,
 			);
 
@@ -538,10 +590,17 @@ class Opti_Behavior_Heatmap_Storage {
 			// Update URL hash mapping in database
 			$this->update_url_hash_mapping( $url_hash, $metadata, $type, $count );
 
+			// Race-safety: filesize() emits a PHP Warning if the file vanished
+			// between fwrite and stat (concurrent merge writer can wp_delete_file
+			// the freshly-created file). Guard via file_exists. See investigation
+			// 2026-04-26 (Bug B).
+			clearstatcache( true, $filepath );
+			$file_size = file_exists( $filepath ) ? (int) filesize( $filepath ) : 0;
+
 			return array(
 				'success'   => true,
 				'file_path' => str_replace( $this->base_dir, '', $filepath ),
-				'file_size' => filesize( $filepath ),
+				'file_size' => $file_size,
 				'count'     => $count,
 				'merged'    => false,
 			);
@@ -815,6 +874,21 @@ class Opti_Behavior_Heatmap_Storage {
 			$country_filter = $this->normalize_filter_to_array( isset( $filters['country'] ) ? $filters['country'] : '' );
 			$browser_filter = $this->normalize_filter_to_array( isset( $filters['browser'] ) ? $filters['browser'] : '' );
 
+			// A/B variant filtering: direct match on ab_test_id and variant_id from filename metadata.
+			$opti_ab_filter_test_id    = isset( $filters['ab_test_id'] ) ? (int) $filters['ab_test_id'] : 0;
+			$opti_ab_filter_variant_id = isset( $filters['variant_id'] ) ? (int) $filters['variant_id'] : 0;
+
+			// Legacy fallback: Pre-compute short session ID suffixes for A/B variant filtering.
+			// Used only when ab_test_id/variant_id filters are not set but session_ids are provided.
+			$short_session_ids = null;
+			if ( ! $opti_ab_filter_test_id && ! empty( $filters['session_ids'] ) && is_array( $filters['session_ids'] ) ) {
+				$short_session_ids = array();
+				foreach ( $filters['session_ids'] as $opti_behavior_sid ) {
+					$opti_behavior_sid_clean = preg_replace( '/[^a-zA-Z0-9]/', '', $opti_behavior_sid );
+					$short_session_ids[]     = substr( $opti_behavior_sid_clean, -8 );
+				}
+			}
+
 			foreach ( $files as $file ) {
 				if ( $file === '.' || $file === '..' || $file === 'index.php' ) {
 					continue;
@@ -867,6 +941,27 @@ class Opti_Behavior_Heatmap_Storage {
 					$want_logged_in = ( $filters['visitor_type'] === 'logged_in' );
 					$file_logged_in = isset( $meta['is_logged_in'] ) ? $meta['is_logged_in'] : false;
 					if ( $want_logged_in !== $file_logged_in ) {
+						continue;
+					}
+				}
+
+				// A/B variant filter: direct match on ab_test_id and variant_id from filename.
+				// Files tagged with variant info (new format) are matched directly.
+				// Old files without variant tags (ab_test_id=0) are excluded when filtering by variant.
+				if ( $opti_ab_filter_test_id > 0 && $opti_ab_filter_variant_id > 0 ) {
+					$opti_ab_file_test_id    = isset( $meta['ab_test_id'] ) ? (int) $meta['ab_test_id'] : 0;
+					$opti_ab_file_variant_id = isset( $meta['variant_id'] ) ? (int) $meta['variant_id'] : 0;
+					if ( $opti_ab_file_test_id !== $opti_ab_filter_test_id || $opti_ab_file_variant_id !== $opti_ab_filter_variant_id ) {
+						continue;
+					}
+				}
+
+				// Legacy A/B variant session filter: only include files whose session_id suffix
+				// matches one of the allowed session IDs (pre-computed as short suffixes).
+				// Used only for backward compatibility when direct ab_test_id/variant_id is not available.
+				if ( null !== $short_session_ids ) {
+					$file_session_id = isset( $meta['session_id'] ) ? $meta['session_id'] : '';
+					if ( ! in_array( $file_session_id, $short_session_ids, true ) ) {
 						continue;
 					}
 				}

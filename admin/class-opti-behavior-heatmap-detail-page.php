@@ -13,6 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( class_exists( 'Opti_Behavior_Heatmap_Detail_Page', false ) ) {
+	return;
+}
+
 // Skip loading if Pro version is active (Pro has its own enhanced version).
 if ( defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) ) {
 	return;
@@ -117,6 +121,15 @@ class Opti_Behavior_Heatmap_Detail_Page {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Reading URL parameters for admin page display only.
 		$page_data = $this->get_page_data( isset( $_GET['page_id'] ) ? absint( $_GET['page_id'] ) : 0 );
 
+		// Resolve A/B test variant name for the localized JS config.
+		$opti_behavior_variant_name_js = '';
+		if ( isset( $_GET['variant_id'] ) && absint( $_GET['variant_id'] ) > 0 && class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			$opti_behavior_vobj = Opti_Behavior_AB_Test_Database::get_variant( absint( $_GET['variant_id'] ) );
+			if ( $opti_behavior_vobj && ! empty( $opti_behavior_vobj->name ) ) {
+				$opti_behavior_variant_name_js = $opti_behavior_vobj->name;
+			}
+		}
+
 		// Localize script with data.
 		wp_localize_script(
 			'opti-behavior-heatmap-detail',
@@ -128,6 +141,9 @@ class Opti_Behavior_Heatmap_Detail_Page {
 				'device'        => isset( $_GET['device'] ) ? sanitize_text_field( wp_unslash( $_GET['device'] ) ) : 'desktop',
 				'type'          => isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : 'click',
 				'page_url'      => $page_data ? $page_data['url'] : '',
+				'ab_test_id'    => isset( $_GET['ab_test_id'] ) ? absint( $_GET['ab_test_id'] ) : 0,
+				'variant_id'    => isset( $_GET['variant_id'] ) ? absint( $_GET['variant_id'] ) : 0,
+				'variant_name'  => $opti_behavior_variant_name_js,
 				'assets_url'    => OPTI_BEHAVIOR_HEATMAP_ASSETS_URL,
 				'i18n'          => array(
 					'loading'        => __( 'Loading heatmap data...', 'opti-behavior' ),
@@ -179,6 +195,43 @@ class Opti_Behavior_Heatmap_Detail_Page {
 		// Get current view parameters.
 		$current_device = isset( $_GET['device'] ) ? sanitize_text_field( wp_unslash( $_GET['device'] ) ) : 'desktop';
 		$current_type   = isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : 'click';
+
+		// Resolve A/B test variant name if this heatmap is viewed per-variant.
+		$opti_behavior_ab_test_id   = isset( $_GET['ab_test_id'] ) ? absint( $_GET['ab_test_id'] ) : 0;
+		$opti_behavior_variant_id   = isset( $_GET['variant_id'] ) ? absint( $_GET['variant_id'] ) : 0;
+		$opti_behavior_variant_name = '';
+		$opti_behavior_test_name    = '';
+		if ( $opti_behavior_variant_id && class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			$opti_behavior_variant_obj = Opti_Behavior_AB_Test_Database::get_variant( $opti_behavior_variant_id );
+			if ( $opti_behavior_variant_obj && ! empty( $opti_behavior_variant_obj->name ) ) {
+				$opti_behavior_variant_name = $opti_behavior_variant_obj->name;
+			}
+			if ( $opti_behavior_ab_test_id ) {
+				$opti_behavior_test_obj = Opti_Behavior_AB_Test_Database::get_test( $opti_behavior_ab_test_id );
+				if ( $opti_behavior_test_obj && ! empty( $opti_behavior_test_obj->name ) ) {
+					$opti_behavior_test_name = $opti_behavior_test_obj->name;
+				}
+			}
+		}
+
+		// Detect A/B tests for this page (for variant selector dropdown).
+		// Include running AND completed tests — completed tests still have heatmap data.
+		$opti_behavior_ab_variants = array();
+		if ( class_exists( 'Opti_Behavior_AB_Test_Database' ) && ! empty( $this->page_data['url'] ) ) {
+			$opti_behavior_page_tests = $this->get_ab_tests_for_url( $this->page_data['url'] );
+			if ( ! empty( $opti_behavior_page_tests ) ) {
+				foreach ( $opti_behavior_page_tests as $opti_behavior_ab_test ) {
+					$opti_behavior_test_variants = Opti_Behavior_AB_Test_Database::get_variants( $opti_behavior_ab_test->id );
+					if ( ! empty( $opti_behavior_test_variants ) ) {
+						$opti_behavior_ab_variants[] = array(
+							'test_id'   => $opti_behavior_ab_test->id,
+							'test_name' => $opti_behavior_ab_test->name,
+							'variants'  => $opti_behavior_test_variants,
+						);
+					}
+				}
+			}
+		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		// Get tooltips for heatmap detail page.
@@ -186,9 +239,9 @@ class Opti_Behavior_Heatmap_Detail_Page {
 
 		?>
 		<div class="wrap opti-heatmap-detail-wrap">
-			<?php $this->render_header( $current_device, $current_type ); ?>
+			<?php $this->render_header( $current_device, $current_type, $opti_behavior_variant_name, $opti_behavior_test_name ); ?>
 			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
-			<?php $this->render_filters_bar( $heatmap_tooltips ); ?>
+			<?php $this->render_filters_bar( $heatmap_tooltips, $opti_behavior_ab_variants, $opti_behavior_ab_test_id, $opti_behavior_variant_id ); ?>
 			<?php $this->render_device_stats_bar( $current_device, $current_type, $heatmap_tooltips ); ?>
 			<?php $this->render_heatmap_container( $current_type ); ?>
 			<?php $this->render_stats_panel( $heatmap_tooltips ); ?>
@@ -200,9 +253,11 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 * Render page header with breadcrumb and controls.
 	 *
 	 * @param string $current_device Current device filter.
-	 * @param string $current_type Current heatmap type.
+	 * @param string $current_type   Current heatmap type.
+	 * @param string $variant_name   Variant name (empty if not viewing per-variant).
+	 * @param string $test_name      A/B test name (empty if not viewing per-variant).
 	 */
-	private function render_header( $current_device, $current_type ) {
+	private function render_header( $current_device, $current_type, $variant_name = '', $test_name = '' ) {
 		$back_url = admin_url( 'admin.php?page=opti-behavior-heatmaps' );
 
 		// Try to get the WordPress post ID from the page URL for edit link
@@ -226,6 +281,15 @@ class Opti_Behavior_Heatmap_Detail_Page {
 						(<span class="count-num">0</span> <?php esc_html_e( 'sessions', 'opti-behavior' ); ?>)
 					</span>
 				</h1>
+				<?php if ( ! empty( $variant_name ) ) : ?>
+				<div class="opti-heatmap-variant-badge" style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:4px 12px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;font-size:13px;color:#4338ca;">
+					<i data-lucide="flask-conical" style="width:14px;height:14px;"></i>
+					<?php if ( ! empty( $test_name ) ) : ?>
+						<span style="color:#6b7280;"><?php echo esc_html( $test_name ); ?> &rarr;</span>
+					<?php endif; ?>
+					<strong><?php echo esc_html( $variant_name ); ?></strong>
+				</div>
+				<?php endif; ?>
 				<div class="page-url">
 					<a href="<?php echo esc_url( $this->page_data['url'] ); ?>" target="_blank" rel="noopener">
 						<?php echo esc_html( $this->page_data['url'] ); ?>
@@ -250,12 +314,15 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	}
 
 	/**
-	 * Render filters bar with date range, country, browser, and visitor type filters.
+	 * Render filters bar with date range, country, browser, visitor type, and variant filters.
 	 * Country and Browser support multi-select with checkboxes.
 	 *
-	 * @param array $heatmap_tooltips Tooltips array.
+	 * @param array $heatmap_tooltips  Tooltips array.
+	 * @param array $ab_variants       Active A/B test variants for this page.
+	 * @param int   $current_ab_test   Currently selected A/B test ID (from URL).
+	 * @param int   $current_variant   Currently selected variant ID (from URL).
 	 */
-	private function render_filters_bar( $heatmap_tooltips = array() ) {
+	private function render_filters_bar( $heatmap_tooltips = array(), $ab_variants = array(), $current_ab_test = 0, $current_variant = 0 ) {
 		// Get available filter options from database.
 		$filter_options = $this->get_filter_options( $this->page_id );
 		?>
@@ -265,6 +332,26 @@ class Opti_Behavior_Heatmap_Detail_Page {
 				<span><?php esc_html_e( 'Filters:', 'opti-behavior' ); ?></span>
 			</div>
 			<div class="filters-controls">
+				<?php if ( ! empty( $ab_variants ) ) : ?>
+				<!-- A/B Test Variant Filter (single select) -->
+				<div class="filter-group">
+					<label for="filter-ab-variant"><?php esc_html_e( 'A/B VARIANT', 'opti-behavior' ); ?></label>
+					<select id="filter-ab-variant" class="filter-select" data-filter="ab_variant">
+						<option value=""><?php esc_html_e( 'All Variants', 'opti-behavior' ); ?></option>
+						<?php foreach ( $ab_variants as $opti_behavior_ab_group ) : ?>
+							<?php foreach ( $opti_behavior_ab_group['variants'] as $opti_behavior_v ) : ?>
+								<option
+									value="<?php echo esc_attr( $opti_behavior_ab_group['test_id'] . ':' . $opti_behavior_v->id ); ?>"
+									<?php selected( $current_ab_test === (int) $opti_behavior_ab_group['test_id'] && $current_variant === (int) $opti_behavior_v->id ); ?>
+								>
+									<?php echo esc_html( $opti_behavior_v->name ); ?>
+								</option>
+							<?php endforeach; ?>
+						<?php endforeach; ?>
+					</select>
+				</div>
+				<?php endif; ?>
+
 				<!-- Date Range Filter (single select) -->
 				<div class="filter-group">
 					<label for="filter-date-range"><?php esc_html_e( 'DATE RANGE', 'opti-behavior' ); ?> <?php if ( ! empty( $heatmap_tooltips['filter_date_range'] ) ) { opti_behavior_tooltip_e( $heatmap_tooltips['filter_date_range']['title'], $heatmap_tooltips['filter_date_range']['content'], $heatmap_tooltips['filter_date_range']['simple'], '', array( 'position' => 'bottom' ) ); } ?></label>
@@ -335,9 +422,9 @@ class Opti_Behavior_Heatmap_Detail_Page {
 				<div class="filter-group">
 					<label for="filter-visitor-type"><?php esc_html_e( 'VISITOR TYPE', 'opti-behavior' ); ?> <?php if ( ! empty( $heatmap_tooltips['filter_visitor_type'] ) ) { opti_behavior_tooltip_e( $heatmap_tooltips['filter_visitor_type']['title'], $heatmap_tooltips['filter_visitor_type']['content'], $heatmap_tooltips['filter_visitor_type']['simple'], '', array( 'position' => 'bottom' ) ); } ?></label>
 					<select id="filter-visitor-type" class="filter-select" data-filter="visitor_type">
-						<option value=""><?php esc_html_e( 'All Visitors', 'opti-behavior' ); ?></option>
+						<option value="" <?php selected( $current_variant > 0 ); ?>><?php esc_html_e( 'All Visitors', 'opti-behavior' ); ?></option>
 						<option value="logged_in"><?php esc_html_e( 'Logged In Users', 'opti-behavior' ); ?></option>
-						<option value="guest" selected><?php esc_html_e( 'Guest Visitors', 'opti-behavior' ); ?></option>
+						<option value="guest" <?php selected( 0 === $current_variant ); ?>><?php esc_html_e( 'Guest Visitors', 'opti-behavior' ); ?></option>
 					</select>
 				</div>
 
@@ -418,8 +505,17 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 * @param array  $heatmap_tooltips Tooltips array.
 	 */
 	private function render_device_stats_bar( $current_device, $current_type = 'click', $heatmap_tooltips = array() ) {
-		// Check if Pro version is active
-		$is_pro = defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+		// Check if Pro features are LICENSED + ACTIVE (not just plugin file present).
+		//
+		// Bug 6 fix: when the Pro plugin file is loaded but the license is in any
+		// revocation state (suspended / disabled / expired / chargebacked /
+		// blacklisted / missing manifest), we must behave as if the Pro plugin is
+		// NOT installed — Move / Attention / Scroll tabs get the PRO badge +
+		// disabled styling, identical to a Free-only install. The previous check
+		// (`defined( 'OPTI_BEHAVIOR_PRO_VERSION' )`) was license-blind because the
+		// constant is defined as soon as the Pro plugin file loads, regardless of
+		// license validity.
+		$is_pro = function_exists( 'opti_behavior_pro_validate_env' ) && opti_behavior_pro_validate_env();
 
 		$types = array(
 			'click'  => array(
@@ -527,7 +623,10 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 * @param string $current_type Current heatmap type.
 	 */
 	private function render_type_tabs( $current_type ) {
-		$is_pro = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+		// Bug 6 fix: license-aware Pro check (see render_device_stats_bar comment).
+		// `opti_behavior_pro_active()` is hardcoded `true` whenever the Pro plugin
+		// file is loaded — license-blind. Use validate_env() instead.
+		$is_pro = function_exists( 'opti_behavior_pro_validate_env' ) && opti_behavior_pro_validate_env();
 
 		$types = array(
 			'click'  => array(
@@ -579,8 +678,8 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 * @param string $current_type Current heatmap type.
 	 */
 	private function render_heatmap_container( $current_type ) {
-		// Check if Pro version is active
-		$is_pro = defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+		// Bug 6 fix: license-aware Pro check (see render_device_stats_bar comment).
+		$is_pro = function_exists( 'opti_behavior_pro_validate_env' ) && opti_behavior_pro_validate_env();
 		$is_pro_feature = in_array( $current_type, array( 'move', 'scroll' ), true );
 		$show_pro_message = $is_pro_feature && ! $is_pro;
 		?>
@@ -669,9 +768,17 @@ class Opti_Behavior_Heatmap_Detail_Page {
 	 * @param string $message Error message.
 	 */
 	private function render_error( $message ) {
+		// The `opti-behavior-notice` class is required so the plugin's own
+		// notice-cleanup.js does not strip this error before the user sees it
+		// (the cleanup script preserves elements whose class contains
+		// 'opti-behavior' or starts with 'ob-'). An <h1> is also emitted so WP
+		// admin-common.js relocates the notice beside a page heading instead
+		// of leaving it orphaned.
 		?>
 		<div class="wrap">
-			<div class="notice notice-error">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Heatmap Detail', 'opti-behavior' ); ?></h1>
+			<hr class="wp-header-end">
+			<div class="notice notice-error opti-behavior-notice">
 				<p><?php echo esc_html( $message ); ?></p>
 			</div>
 			<p>
@@ -703,6 +810,29 @@ class Opti_Behavior_Heatmap_Detail_Page {
 		);
 
 		return $page ? $page : false;
+	}
+
+	/**
+	 * Get A/B tests that target a specific URL.
+	 *
+	 * Includes running and completed tests (completed tests still have heatmap data).
+	 * Excludes draft tests which have never collected data.
+	 *
+	 * @param string $url The page URL.
+	 * @return array Array of test objects.
+	 */
+	private function get_ab_tests_for_url( $url ) {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'optibehavior_ab_tests';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM " . $table . " WHERE target_url = %s AND status IN ('running', 'completed', 'paused') ORDER BY id ASC",
+				$url
+			)
+		);
 	}
 }
 

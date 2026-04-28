@@ -14,21 +14,21 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-$delete_on_uninstall = get_option( 'opti_behavior_delete_on_uninstall', false );
+$opti_behavior_delete_on_uninstall = get_option( 'opti_behavior_delete_on_uninstall', false );
 
-if ( ! $delete_on_uninstall ) {
+if ( ! $opti_behavior_delete_on_uninstall ) {
 	return;
 }
 
 // Prevent data deletion if multiple plugin instances exist.
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
-$installed = 0;
+$opti_behavior_installed = 0;
 foreach ( array_keys( get_plugins() ) as $plugin ) {
 	if ( 'Opti-Behavior.php' !== basename( $plugin ) ) {
 		continue;
 	}
-	++$installed;
-	if ( 1 < $installed ) {
+	++$opti_behavior_installed;
+	if ( 1 < $opti_behavior_installed ) {
 		return;
 	}
 }
@@ -62,6 +62,11 @@ delete_option( 'opti_behavior_activation_redirect' );
 // Onboarding popup options
 delete_option( 'opti_behavior_onboarding_dismissed' );
 delete_option( 'opti_behavior_onboarding_goal' );
+// A/B testing options.
+delete_option( 'opti_behavior_ab_free_limits' );
+delete_option( 'opti_behavior_ab_settings' );
+delete_option( 'opti_behavior_ab_db_version' );
+delete_option( 'opti_behavior_ab_ga4_settings' );
 // Trial-related options.
 delete_option( 'opti_behavior_trial_license_key' );
 delete_option( 'opti_behavior_trial_expires_at' );
@@ -79,6 +84,9 @@ wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
 wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
 wp_clear_scheduled_hook( 'opti_behavior_heatmap_migration_batch' );
 wp_clear_scheduled_hook( 'opti_behavior_daily_heartbeat' );
+wp_clear_scheduled_hook( 'opti_behavior_ab_aggregate_daily' );
+wp_clear_scheduled_hook( 'opti_behavior_ab_auto_winner_check' );
+wp_clear_scheduled_hook( 'opti_behavior_ab_cleanup' );
 
 // Drop all database tables.
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_events" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -106,17 +114,27 @@ $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}opti_behavior_funnel_tracking
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_interactions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_form_submissions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
+// Drop A/B testing tables.
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_daily_stats" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_conversions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_impressions" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_goals" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_variants" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_tests" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_targeting_rules" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_schedule" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
 // Delete file storage directory (heatmaps, session recordings, events, etc.)
-$upload_dir             = wp_upload_dir();
-$opti_behavior_data_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
+$opti_behavior_upload_dir = wp_upload_dir();
+$opti_behavior_data_dir   = trailingslashit( $opti_behavior_upload_dir['basedir'] ) . 'opti-behavior-data/';
 if ( file_exists( $opti_behavior_data_dir ) ) {
 	opti_behavior_uninstall_delete_directory( $opti_behavior_data_dir );
 }
 
 // Delete legacy recordings directory.
-$legacy_dir = WP_CONTENT_DIR . '/opti-behavior-recordings';
-if ( file_exists( $legacy_dir ) ) {
-	opti_behavior_uninstall_delete_directory( $legacy_dir );
+$opti_behavior_legacy_dir = WP_CONTENT_DIR . '/opti-behavior-recordings';
+if ( file_exists( $opti_behavior_legacy_dir ) ) {
+	opti_behavior_uninstall_delete_directory( $opti_behavior_legacy_dir );
 }
 
 // Clean up transients.

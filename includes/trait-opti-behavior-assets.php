@@ -502,7 +502,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-admin-notices',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-notices.css',
             array(),
-            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v5'
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v6'
         );
 
         // TECHNIQUE 3: JavaScript cleanup for dynamically added notices

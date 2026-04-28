@@ -1361,3 +1361,454 @@ function opti_behavior_get_pro_tooltips() {
 		),
 	);
 }
+
+/**
+ * Get all A/B Testing screen tooltips (free plugin).
+ *
+ * Covers: Test List, Builder Steps 1-6, Results page.
+ *
+ * @return array
+ */
+function opti_behavior_get_ab_testing_tooltips() {
+	return array(
+
+		// ── Screen: Test List ──────────────────────────────────────────────────
+
+		'ab_testing_heading' => array(
+			'title'   => __( 'What is A/B Testing?', 'opti-behavior' ),
+			'content' => __( 'Split testing lets you show different versions of a page to different visitors, then measure which version converts better.', 'opti-behavior' ),
+			'simple'  => __( 'Compare two or more versions of a page to find which one works best.', 'opti-behavior' ),
+		),
+		'new_test_btn' => array(
+			'title'   => __( 'Create a New Test', 'opti-behavior' ),
+			'content' => __( 'Start the test builder wizard to set up a new split test. Takes about 2 minutes.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'stat_running' => array(
+			'title'   => __( 'Active Tests', 'opti-behavior' ),
+			'content' => __( 'Tests currently serving different variants to your visitors and collecting conversion data.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'stat_drafts' => array(
+			'title'   => __( 'Draft Tests', 'opti-behavior' ),
+			'content' => __( 'Tests you have configured but not yet launched. Drafts do not affect your live site.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'stat_completed' => array(
+			'title'   => __( 'Completed Tests', 'opti-behavior' ),
+			'content' => __( 'Tests that have been stopped or have declared a winner. Results are preserved for review.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'stat_impressions' => array(
+			'title'   => __( 'Total Impressions', 'opti-behavior' ),
+			'content' => __( 'The total number of times any variant was shown to a visitor across all your tests.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'filter_status' => array(
+			'title'   => __( 'Filter by Status', 'opti-behavior' ),
+			'content' => __( 'Show only tests in a specific status: Running, Draft, Paused, Completed, or Archived.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'filter_type' => array(
+			'title'   => __( 'Filter by Test Type', 'opti-behavior' ),
+			'content' => __( 'Show only Page Split, Element, or WooCommerce tests.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'search_tests' => array(
+			'title'   => __( 'Search Tests', 'opti-behavior' ),
+			'content' => __( 'Search by test name to quickly find a specific experiment.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'free_limits_notice' => array(
+			'title'   => __( 'Free Plan Limits', 'opti-behavior' ),
+			'content' => __( 'The free plan allows up to 3 concurrent tests, 3 variants per test, and 1 goal per test. Upgrade to Pro to remove all limits.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Builder — Step 1 (Test Type) ──────────────────────────────
+
+		'step_type_heading' => array(
+			'title'   => __( 'Step 1 – Test Type', 'opti-behavior' ),
+			'content' => __( 'Choose the kind of test you want to run. You can change this before launching but not after.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'type_page_split' => array(
+			'title'   => __( 'Page Split Test', 'opti-behavior' ),
+			'content' => __( 'Redirects visitors to entirely different page URLs. Each URL is a separate variant. Great for testing completely new page designs.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'type_element' => array(
+			'title'   => __( 'Element Test', 'opti-behavior' ),
+			'content' => __( 'Modifies specific elements (text, buttons, images) on the same URL using the visual editor. Visitors never leave the original page.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'type_woocommerce' => array(
+			'title'   => __( 'WooCommerce Product Test', 'opti-behavior' ),
+			'content' => __( 'Tests different product titles, prices, descriptions, or images on WooCommerce product pages. Measures impact on add-to-cart and revenue.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro.', 'opti-behavior' ),
+		),
+
+		// ── Screen: Builder — Step 2 (Target) ─────────────────────────────────
+
+		'step_target_heading' => array(
+			'title'   => __( 'Step 2 – Target', 'opti-behavior' ),
+			'content' => __( 'Set the page where the test runs and give your test a recognisable name.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'test_name' => array(
+			'title'   => __( 'Test Name', 'opti-behavior' ),
+			'content' => __( 'A descriptive label for your own reference — e.g., "Homepage Hero CTA Test". Not shown to visitors.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'target_url' => array(
+			'title'   => __( 'Target URL', 'opti-behavior' ),
+			'content' => __( 'The URL of the page where visitors will be split into variants. Use the full URL including https://.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'target_post' => array(
+			'title'   => __( 'Target Page or Post', 'opti-behavior' ),
+			'content' => __( 'Pick from your published pages, posts, or products. The test will run on the selected content\'s URL.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'woo_product' => array(
+			'title'   => __( 'WooCommerce Product', 'opti-behavior' ),
+			'content' => __( 'Search and select the product whose page you want to A/B test. Changes will affect the product display in each variant.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'woo_product_search' => array(
+			'title'   => __( 'Search Products', 'opti-behavior' ),
+			'content' => __( 'Search by product name, SKU, or category to quickly find the product to test.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'woo_category_filter' => array(
+			'title'   => __( 'Filter by Category', 'opti-behavior' ),
+			'content' => __( 'Narrow the product list to a specific WooCommerce product category.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Builder — Step 3 (Variants) ───────────────────────────────
+
+		'step_variants_heading' => array(
+			'title'   => __( 'Step 3 – Variants', 'opti-behavior' ),
+			'content' => __( 'Define the different versions you want to compare. You always need at least one variant in addition to the original (Control).', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'control_variant' => array(
+			'title'   => __( 'Control Variant', 'opti-behavior' ),
+			'content' => __( 'The original, unchanged version of your page. All other variants are measured against this baseline.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_name' => array(
+			'title'   => __( 'Variant Name', 'opti-behavior' ),
+			'content' => __( 'A short label for this version — e.g., "Variant B – Red Button". Used in charts and reports.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'traffic_split' => array(
+			'title'   => __( 'Traffic Split', 'opti-behavior' ),
+			'content' => __( 'What percentage of test visitors sees this variant. All variant percentages including Control must add up to 100%.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_url' => array(
+			'title'   => __( 'Variant URL', 'opti-behavior' ),
+			'content' => __( 'The alternative page URL visitors will be redirected to for this variant.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'visual_editor_btn' => array(
+			'title'   => __( 'Open Visual Editor', 'opti-behavior' ),
+			'content' => __( 'Launch the point-and-click editor to modify HTML elements on the page for this variant. Changes are stored as a diff — no file edits.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'add_variant_btn' => array(
+			'title'   => __( 'Add Another Variant', 'opti-behavior' ),
+			'content' => __( 'Add a new variant to test. The free plan supports up to 3 variants total (including Control).', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Builder — Step 4 (Goals) ──────────────────────────────────
+
+		'step_goals_heading' => array(
+			'title'   => __( 'Step 4 – Goals', 'opti-behavior' ),
+			'content' => __( 'A goal is the action you want visitors to take. The test will track how often each variant achieves this goal.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_page_visit' => array(
+			'title'   => __( 'Page Visit Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor lands on a specific URL — e.g., a thank-you page after purchase.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_click' => array(
+			'title'   => __( 'Click Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor clicks any element matching a CSS selector — e.g., a buy button or link.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_form_submit' => array(
+			'title'   => __( 'Form Submit Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor submits a form on the page.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_scroll_depth' => array(
+			'title'   => __( 'Scroll Depth Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor scrolls past a certain percentage of the page.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro.', 'opti-behavior' ),
+		),
+		'goal_time_on_page' => array(
+			'title'   => __( 'Time on Page Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor spends at least a set amount of time on the page.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro.', 'opti-behavior' ),
+		),
+		'goal_revenue' => array(
+			'title'   => __( 'Revenue Goal', 'opti-behavior' ),
+			'content' => __( 'Track the total revenue generated by visitors in each variant. Requires WooCommerce and Pro.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro + WooCommerce.', 'opti-behavior' ),
+		),
+		'goal_add_to_cart' => array(
+			'title'   => __( 'Add to Cart Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor adds a product to cart. Requires WooCommerce and Pro.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro + WooCommerce.', 'opti-behavior' ),
+		),
+		'goal_purchase' => array(
+			'title'   => __( 'Purchase Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor completes a WooCommerce purchase. Requires WooCommerce and Pro.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro + WooCommerce.', 'opti-behavior' ),
+		),
+		'goal_bounce_rate' => array(
+			'title'   => __( 'Bounce Rate Goal', 'opti-behavior' ),
+			'content' => __( 'Count a conversion when a visitor stays on the page longer than a threshold (or leaves before it). Requires Pro.', 'opti-behavior' ),
+			'simple'  => __( 'Requires Pro.', 'opti-behavior' ),
+		),
+		'goal_destination_url' => array(
+			'title'   => __( 'Destination URL', 'opti-behavior' ),
+			'content' => __( 'Visitors who land on this exact URL will trigger a conversion. Supports partial matching with trailing wildcards.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_css_selector' => array(
+			'title'   => __( 'CSS Selector', 'opti-behavior' ),
+			'content' => __( 'An element identifier like .buy-button or #cta-link. Clicks on any matching element trigger a conversion.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_form_selector' => array(
+			'title'   => __( 'Form Selector', 'opti-behavior' ),
+			'content' => __( 'Choose "Any form" to track all form submissions, or enter a CSS selector to target a specific form.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'add_goal_btn' => array(
+			'title'   => __( 'Add Another Goal', 'opti-behavior' ),
+			'content' => __( 'Add a second (or more) goal to track multiple conversions simultaneously. Free plan: 1 goal per test.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Builder — Step 5 (Settings) ───────────────────────────────
+
+		'step_settings_heading' => array(
+			'title'   => __( 'Step 5 – Settings', 'opti-behavior' ),
+			'content' => __( 'Configure statistical thresholds and traffic settings. The defaults are suitable for most tests.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'confidence_level' => array(
+			'title'   => __( 'Confidence Level', 'opti-behavior' ),
+			'content' => __( 'How certain the statistical model must be before declaring a winner. 95% (recommended) means a 1-in-20 chance of a false positive. Higher = fewer false positives, but needs more data.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'traffic_percentage' => array(
+			'title'   => __( 'Traffic Percentage', 'opti-behavior' ),
+			'content' => __( 'What percentage of total page visitors will be enrolled in the test. Set below 100% to run the test on a subset of your audience — useful to reduce risk.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'min_sample_size' => array(
+			'title'   => __( 'Minimum Sample Size', 'opti-behavior' ),
+			'content' => __( 'The test will not declare significance until each variant has received at least this many impressions. Prevents premature winners.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'min_duration' => array(
+			'title'   => __( 'Minimum Duration', 'opti-behavior' ),
+			'content' => __( 'The test will run for at least this many days, even if statistical significance is reached sooner. Guards against day-of-week effects.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'save_draft_btn' => array(
+			'title'   => __( 'Save as Draft', 'opti-behavior' ),
+			'content' => __( 'Save your current configuration without launching. You can return to edit or launch later.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'launch_test_btn' => array(
+			'title'   => __( 'Launch the Test', 'opti-behavior' ),
+			'content' => __( 'Activate the test. Visitors will immediately start seeing different variants. Make sure all settings are correct first.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Builder — Step 6 (Review) ─────────────────────────────────
+
+		'step_review_heading' => array(
+			'title'   => __( 'Step 6 – Review & Launch', 'opti-behavior' ),
+			'content' => __( 'A summary of every setting you configured. Review carefully — you cannot change the test type or target URL after launching.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'review_test_type' => array(
+			'title'   => __( 'Test Type', 'opti-behavior' ),
+			'content' => __( 'The kind of split test: Page Split redirects visitors to different URLs, Element modifies page content in place, WooCommerce tests product page elements.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'review_target_url' => array(
+			'title'   => __( 'Target URL', 'opti-behavior' ),
+			'content' => __( 'The live page where visitors will be enrolled in the test.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'review_variants' => array(
+			'title'   => __( 'Variants', 'opti-behavior' ),
+			'content' => __( 'Each version of the page including the original Control and all challenger variants.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'review_goals' => array(
+			'title'   => __( 'Goals', 'opti-behavior' ),
+			'content' => __( 'The conversion actions the test will measure to determine a winner.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'review_settings' => array(
+			'title'   => __( 'Test Settings', 'opti-behavior' ),
+			'content' => __( 'The confidence level, traffic percentage, and duration thresholds that govern when a winner can be declared.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+
+		// ── Screen: Results Page ───────────────────────────────────────────────
+
+		'results_heading' => array(
+			'title'   => __( 'Test Results', 'opti-behavior' ),
+			'content' => __( 'This page shows live performance data for your A/B test. Data updates as visitors interact with your variants.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'status_running' => array(
+			'title'   => __( 'Running', 'opti-behavior' ),
+			'content' => __( 'This test is live and actively splitting traffic between variants.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'status_paused' => array(
+			'title'   => __( 'Paused', 'opti-behavior' ),
+			'content' => __( 'This test is temporarily suspended. Traffic is no longer split, but no data is lost.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'status_completed' => array(
+			'title'   => __( 'Completed', 'opti-behavior' ),
+			'content' => __( 'This test has finished. A winner may have been declared.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'pause_btn' => array(
+			'title'   => __( 'Pause the Test', 'opti-behavior' ),
+			'content' => __( 'Temporarily stop splitting traffic. All visitors see the Control until the test is resumed. Data is preserved.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'resume_btn' => array(
+			'title'   => __( 'Resume the Test', 'opti-behavior' ),
+			'content' => __( 'Restart traffic splitting from where it was paused. Data collection continues.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'stop_btn' => array(
+			'title'   => __( 'Stop the Test', 'opti-behavior' ),
+			'content' => __( 'Permanently end the test. This cannot be undone. All data collected so far is preserved.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'hero_total_visitors' => array(
+			'title'   => __( 'Total Visitors', 'opti-behavior' ),
+			'content' => __( 'The total number of unique visitor impressions across all variants combined since the test started.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'hero_duration' => array(
+			'title'   => __( 'Test Duration', 'opti-behavior' ),
+			'content' => __( 'How long the test has been running in days. Longer tests produce more reliable results.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'hero_best_rate' => array(
+			'title'   => __( 'Best Conversion Rate', 'opti-behavior' ),
+			'content' => __( 'The highest conversion rate achieved by any single variant. Compare variants to find your winner.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'hero_confidence' => array(
+			'title'   => __( 'Statistical Confidence', 'opti-behavior' ),
+			'content' => __( 'How certain the statistical model is that the observed difference between variants is real, not due to random chance. Aim for 95% or higher.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_selector' => array(
+			'title'   => __( 'Select a Goal', 'opti-behavior' ),
+			'content' => __( 'Choose which goal\'s conversion data to display. Each goal has its own set of variant charts.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'goal_config_card' => array(
+			'title'   => __( 'Goal Configuration', 'opti-behavior' ),
+			'content' => __( 'The specific settings for the currently selected goal — e.g., the target URL or CSS selector used to detect conversions.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'sig_gauge' => array(
+			'title'   => __( 'Statistical Significance Gauge', 'opti-behavior' ),
+			'content' => __( 'The arc fills as more data is collected. Reaching 95% means results are statistically significant and reliable enough to act on.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'sig_threshold' => array(
+			'title'   => __( 'Confidence Threshold', 'opti-behavior' ),
+			'content' => __( 'The threshold configured in Step 5. The test will not auto-declare a winner below this level.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_conversion_rate' => array(
+			'title'   => __( 'Conversion Rate', 'opti-behavior' ),
+			'content' => __( 'The percentage of visitors who achieved the goal while seeing this variant. Higher is better.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_impressions' => array(
+			'title'   => __( 'Impressions', 'opti-behavior' ),
+			'content' => __( 'The number of times this variant was shown to visitors since the test started.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_conversions' => array(
+			'title'   => __( 'Conversions', 'opti-behavior' ),
+			'content' => __( 'The raw number of visitors who completed the goal while seeing this variant.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_uplift' => array(
+			'title'   => __( 'Uplift vs. Control', 'opti-behavior' ),
+			'content' => __( 'The relative improvement (or decline) of this variant\'s conversion rate compared to the original Control.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'variant_significance' => array(
+			'title'   => __( 'Statistical Significance', 'opti-behavior' ),
+			'content' => __( 'The p-value indicates the probability that the observed difference is due to chance. Values below 0.05 are considered statistically significant at 95% confidence.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'declare_winner_btn' => array(
+			'title'   => __( 'Declare Best Performer', 'opti-behavior' ),
+			'content' => __( 'Stop the test and record the variant with the highest conversion rate as the winner.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'apply_permanently_btn' => array(
+			'title'   => __( 'Apply Permanently', 'opti-behavior' ),
+			'content' => __( 'Route 100% of traffic to this variant permanently. For Element tests, the variant\'s DOM changes are saved to the page. This action cannot be undone.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'conversion_chart' => array(
+			'title'   => __( 'Conversion Rate Chart', 'opti-behavior' ),
+			'content' => __( 'Shows how each variant\'s conversion rate evolved over the test\'s duration. Converging lines indicate an inconclusive test; diverging lines point to a clear winner.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'no_conversion_data' => array(
+			'title'   => __( 'No Data Yet', 'opti-behavior' ),
+			'content' => __( 'No conversions have been recorded yet. Make sure the goal is set up correctly and that real visitors have seen the variants.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'winner_banner' => array(
+			'title'   => __( 'A Winner Has Emerged', 'opti-behavior' ),
+			'content' => __( 'The test has collected enough data to declare a statistically significant winner with high confidence.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'winner_declare_pill' => array(
+			'title'   => __( 'Declare Best Performer', 'opti-behavior' ),
+			'content' => __( 'Officially end the test and record the variant with the highest conversion rate as the winner. The test status changes to Completed.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'winner_apply_pill' => array(
+			'title'   => __( 'Apply Winner Permanently', 'opti-behavior' ),
+			'content' => __( 'Overwrite the original page with the winning variant\'s content. Only available for Element and WooCommerce test types.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+		'winner_revert_pill' => array(
+			'title'   => __( 'Disable Applied Winner', 'opti-behavior' ),
+			'content' => __( 'Stop the permanent winner change and return the test to Completed. The winner and historical data remain available.', 'opti-behavior' ),
+			'simple'  => '',
+		),
+	);
+}
