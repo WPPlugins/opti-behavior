@@ -1,12 +1,12 @@
 === Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative) ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
-Tags: heatmap, ab testing, click tracking, session recording, analytics
+Tags: heatmap, ab testing, click tracking, session recording, funnel
 
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.8
+Stable tag: 1.2.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -260,6 +260,11 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.8.1 - 2026-04-28 =
+* Fix: A/B Testing Visual Editor launchers now use native direct links for saved variants, preventing ad blockers and popup blockers from making Open Visual Editor appear broken.
+* Fix: Visual Editor Preview now uses a server-side save-and-redirect form flow instead of script-created popups, so preview opens reliably with unsaved changes.
+* Enhancement: Added regression coverage for popup-blocker-safe Visual Editor opening and preview behavior.
+
 = 1.2.8 - 2026-04-28 =
 * Feature: Added expanded A/B testing tools for page-split experiments, visual variant previews, winner application, and conversion goal tracking.
 * Feature: Added improved A/B test results reporting with impressions, conversions, conversion rate, and winner indicators.
@@ -495,6 +500,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.2.8.1 =
+Fixes A/B Visual Editor opening and preview flows when browser popup blockers or privacy extensions are active. Recommended for all A/B testing users.
 
 = 1.2.8 =
 Adds expanded A/B testing tools, improved experiment reporting, and more reliable page-split/cross-page goal attribution. Recommended for all A/B testing users.

@@ -523,43 +523,33 @@
 		});
 
 		// Visual Editor button click handler (element type).
+		// Saved variants render as native links and should not be intercepted.
 		$('#opti-ab-variants-list').on('click', '.opti-ab-ve-open-btn', function(e) {
+			if ( this.tagName && this.tagName.toLowerCase() === 'a' && $(this).attr('href') ) {
+				return;
+			}
+
 			e.preventDefault();
 			var $row         = $(this).closest('.opti-ab-variant-row');
 			var variantIndex  = $('#opti-ab-variants-list .opti-ab-variant-row').index($row);
 			var currentTestId = parseInt($('#opti-ab-wizard').data('test-id'), 10) || 0;
+			var variantId     = parseInt($row.find('.opti-ab-variant-db-id').val(), 10) || 0;
 			var veUrl         = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.visual_editor_url ) || '';
 
 			if ( ! veUrl ) { return; }
 
-			if ( ! currentTestId ) {
-				if ( typeof window.showToast === 'function' ) {
-					window.showToast( 'Please save as draft first before opening the Visual Editor.', 'info' );
-				} else {
-					alert( 'Please save as draft first before opening the Visual Editor.' );
-				}
+			if ( currentTestId && variantId ) {
+				window.location.href = buildVisualEditorHref( veUrl, currentTestId, variantId );
 				return;
 			}
 
-			// Fetch saved variants to get the actual variant_id from the database.
-			$.post( ajaxUrl, {
-				action:  'opti_behavior_ab_get_results',
-				nonce:   nonce,
-				test_id: currentTestId
-			}, function( res ) {
-				if ( res.success && res.data.results && variantIndex < res.data.results.length ) {
-					var variantId = res.data.results[ variantIndex ].variant_id;
-					var url = veUrl + '&test_id=' + currentTestId + '&variant_id=' + variantId;
-					window.open( url, '_blank' );
-				} else {
-					// Variant not yet in DB — auto-save first, then open.
-					openVEAfterAutoSave( currentTestId, variantIndex, veUrl );
-				}
-			} ).fail( function() {
-				if ( typeof window.showToast === 'function' ) {
-					window.showToast( 'Could not load variant data. Please try again.', 'error' );
-				}
-			} );
+			if ( typeof window.showToast === 'function' ) {
+				window.showToast( 'Saving draft. Click Open Visual Editor again after the direct link appears.', 'info' );
+			} else {
+				alert( 'Saving draft. Click Open Visual Editor again after the direct link appears.' );
+			}
+
+			openVEAfterAutoSave( currentTestId, variantIndex, veUrl );
 		});
 
 		// Manual weight change — adjust other variants proportionally to keep total = 100.
@@ -942,10 +932,17 @@
 
 					// Toolbar
 					cardHtml += '<div class="ob-vcard__toolbar">';
-					cardHtml += '<button type="button" class="button opti-ab-ve-open-btn">';
-					cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
-					cardHtml += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
-					cardHtml += ' Open Visual Editor</button>';
+					if ( currentTestId && storedVariantId ) {
+						cardHtml += '<a href="' + escAttr( buildVisualEditorHref( veUrl, currentTestId, storedVariantId ) ) + '" class="button opti-ab-ve-open-btn" target="_blank" rel="noopener noreferrer">';
+						cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+						cardHtml += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
+						cardHtml += ' Open Visual Editor</a>';
+					} else {
+						cardHtml += '<button type="button" class="button opti-ab-ve-open-btn">';
+						cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+						cardHtml += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
+						cardHtml += ' Open Visual Editor</button>';
+					}
 					if ( changes.length > 0 ) {
 						var styleCount = 0, insertCount = 0, hideCount = 0, otherCount = 0;
 						for ( var si = 0; si < changes.length; si++ ) {
@@ -1632,7 +1629,20 @@
 	}
 
 	/**
-	 * Auto-save the test as a draft, then open the Visual Editor for the given variant.
+	 * Build a Visual Editor URL for a saved test variant.
+	 *
+	 * @param {string} veUrl     Visual Editor base URL.
+	 * @param {number} testId    Saved test ID.
+	 * @param {number} variantId Saved variant ID.
+	 * @return {string} Editor URL.
+	 */
+	function buildVisualEditorHref( veUrl, testId, variantId ) {
+		return veUrl + '&test_id=' + encodeURIComponent( testId ) + '&variant_id=' + encodeURIComponent( variantId );
+	}
+
+	/**
+	 * Auto-save the test as a draft, then convert the launcher to a direct
+	 * Visual Editor link for the given variant.
 	 * Called when the VE button is clicked for a variant not yet in the database.
 	 *
 	 * @param {number} testId       Current test ID (may be 0 for brand-new tests).
@@ -1669,14 +1679,25 @@
 				nonce:   nonce,
 				test_id: savedTestId
 			}, function( res ) {
+				var variantId = 0;
+				var $row = $('#opti-ab-variants-list .opti-ab-variant-row').eq( variantIndex );
+
 				if ( res.success && res.data.results && variantIndex < res.data.results.length ) {
-					var variantId = res.data.results[ variantIndex ].variant_id;
-					var url = veUrl + '&test_id=' + savedTestId + '&variant_id=' + variantId;
-					window.open( url, '_blank' );
-				} else {
+					variantId = parseInt( res.data.results[ variantIndex ].variant_id, 10 ) || 0;
+				}
+
+				if ( variantId && $row.length ) {
+					$row.find('.opti-ab-variant-db-id').val( variantId );
+					updateVariantTypeFields( wizardData.test_type, $row );
 					if ( typeof window.showToast === 'function' ) {
-						window.showToast( 'Draft saved but could not find variant. Please try again.', 'error' );
+						window.showToast( 'Draft saved. Click Open Visual Editor again to open the direct link.', 'success' );
 					}
+				} else if ( typeof window.showToast === 'function' ) {
+					window.showToast( 'Draft saved but could not find variant. Please save the draft, then use the direct Visual Editor link.', 'error' );
+				}
+			} ).fail( function() {
+				if ( typeof window.showToast === 'function' ) {
+					window.showToast( 'Draft saved but variant data could not be loaded. Please save the draft, then use the direct Visual Editor link.', 'error' );
 				}
 			} );
 		} ).fail( function() {
@@ -2763,8 +2784,8 @@
 			var veUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.visual_editor_url ) || '';
 			html += '<div class="ob-res-vcard__toolbar">';
 			if ( veUrl && testId && variantId ) {
-				var editorHref = veUrl + '&test_id=' + testId + '&variant_id=' + variantId;
-				html += '<a href="' + escAttr(editorHref) + '" class="button ob-res-vcard__ve-btn" target="_blank">';
+				var editorHref = buildVisualEditorHref( veUrl, testId, variantId );
+				html += '<a href="' + escAttr(editorHref) + '" class="button ob-res-vcard__ve-btn" target="_blank" rel="noopener noreferrer">';
 				html += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 				html += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
 				html += ' Open Visual Editor</a>';

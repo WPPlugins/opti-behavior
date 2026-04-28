@@ -2000,81 +2000,50 @@
             this.postToIframe({ type: 'set_mode', mode: mode });
 
             if (mode === 'preview') {
-                // Auto-commit + save, then open the live variant URL in a new
-                // tab so the user can verify on the real frontend.
-                this.cancelEdit();
+                // Auto-commit any in-flight inspector draft before hiding the
+                // panel so the server-side preview receives the exact changes
+                // currently visible in the editor iframe.
+                if (this.hasPendingEdit && this.hasPendingEdit()) {
+                    this.applyEdit();
+                } else {
+                    this.cancelEdit();
+                }
                 this.openLivePreview();
             }
         },
 
         /**
-         * Save current changes, then open a fresh tab showing the target URL
-         * with this variant forced so the user sees exactly what real
-         * visitors will see. Falls back to a simple postMessage preview if
-         * the save fails.
+         * Save current changes and open a frontend preview via a native
+         * target=_blank form submit. This avoids script-created popups while
+         * still ensuring the new tab sees the latest Visual Editor changes.
          */
         openLivePreview: function () {
             var self = this;
+            var $form = $('#opti-ab-ve-preview-form');
+            var $changes = $('#opti-ab-ve-preview-changes');
 
-            var url = this.targetUrl || '';
-            if (!url) {
-                this.showToast('No target URL to preview.', 'error');
-                return;
-            }
-
-            // Force this specific variant in the opened tab.
-            var sep = url.indexOf('?') === -1 ? '?' : '&';
-            var previewUrl = url + sep +
-                'opti_ab_preview_test=' + encodeURIComponent(this.testId) +
-                '&opti_ab_preview_variant=' + encodeURIComponent(this.variantId) +
-                '&opti_ab_cache_bust=' + Date.now();
-
-            // Open the new tab SYNCHRONOUSLY inside the click chain so popup
-            // blockers don't kill it. We write a placeholder then redirect
-            // once the save completes.
-            var previewWin;
-            try {
-                previewWin = window.open('', '_blank');
-            } catch (e) { previewWin = null; }
-
-            if (!previewWin) {
-                this.showToast('Popup blocked — allow popups for this site to preview.', 'error');
-                // Bounce back to edit mode.
+            if (!$form.length || !$changes.length) {
+                this.showToast('Preview form is unavailable.', 'error');
                 setTimeout(function () { self.setMode('edit'); }, 100);
                 return;
             }
 
-            // Friendly placeholder while we save.
-            try {
-                previewWin.document.write(
-                    '<!doctype html><html><head><meta charset="utf-8"><title>Loading preview…</title>' +
-                    '<style>body{margin:0;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#1f2937;color:#e5e7eb;display:flex;align-items:center;justify-content:center;min-height:100vh;}' +
-                    '.wrap{text-align:center;}.spin{width:40px;height:40px;border:3px solid rgba(255,255,255,.2);border-top-color:#8b5cf6;border-radius:50%;margin:0 auto 20px;animation:s 0.8s linear infinite;}@keyframes s{to{transform:rotate(360deg);}}</style>' +
-                    '</head><body><div class="wrap"><div class="spin"></div><div>Saving your changes and loading variant preview…</div></div></body></html>'
-                );
-            } catch (e) { /* same-origin restrictions — ignored */ }
-
-            // Auto-commit any pending draft so the preview reflects it.
-            if (this.hasPendingEdit && this.hasPendingEdit()) {
-                this.applyEdit();
+            if (!this.targetUrl) {
+                this.showToast('No target URL to preview.', 'error');
+                setTimeout(function () { self.setMode('edit'); }, 100);
+                return;
             }
 
-            // Save to DB then redirect the placeholder tab to the preview URL.
-            $.ajax({
-                url: optiBehaviorVisualEditor.ajax_url,
-                type: 'POST',
-                data: {
-                    action: 'opti_behavior_ab_visual_save',
-                    nonce: optiBehaviorVisualEditor.nonce,
-                    test_id: self.testId,
-                    variant_id: self.variantId,
-                    changes: JSON.stringify(self.changes)
-                }
-            }).always(function () {
-                try { previewWin.location.href = previewUrl; } catch (e) { /* ignore */ }
-                self.showToast('Preview opened in a new tab.', 'success');
-                setTimeout(function () { self.setMode('edit'); }, 400);
-            });
+            $changes.val(JSON.stringify(this.changes));
+
+            try {
+                $form[0].submit();
+                this.showToast('Preview opened in a new tab.', 'success');
+            } catch (e) {
+                this.showToast('Could not open preview. Please try again.', 'error');
+            }
+
+            setTimeout(function () { self.setMode('edit'); }, 400);
         },
 
         /**

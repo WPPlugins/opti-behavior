@@ -25,6 +25,9 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 		// AJAX for saving visual edits.
 		add_action( 'wp_ajax_opti_behavior_ab_visual_save', array( $this, 'ajax_save_visual_changes' ) );
 
+		// Native form submit preview flow that is resilient to popup blockers.
+		add_action( 'admin_post_opti_behavior_ab_visual_preview', array( $this, 'handle_visual_preview' ) );
+
 		// Inject helper script into frontend when in visual editor preview mode.
 		add_action( 'wp_enqueue_scripts', array( $this, 'maybe_inject_editor_helper' ) );
 	}
@@ -83,8 +86,10 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 			'opti-behavior-ab-visual-editor',
 			'optiBehaviorVisualEditor',
 			array(
-				'ajax_url' => admin_url( 'admin-ajax.php' ),
-				'nonce'    => wp_create_nonce( 'opti_behavior_ab_pro_nonce' ),
+				'ajax_url'        => admin_url( 'admin-ajax.php' ),
+				'admin_post_url'  => admin_url( 'admin-post.php' ),
+				'nonce'           => wp_create_nonce( 'opti_behavior_ab_pro_nonce' ),
+				'preview_nonce'   => wp_create_nonce( 'opti_behavior_ab_visual_preview' ),
 				'strings'  => array(
 					'select_element'  => __( 'Click on an element to select it', 'opti-behavior' ),
 					'editing'         => __( 'Editing:', 'opti-behavior' ),
@@ -188,6 +193,15 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 			data-variant-id="<?php echo esc_attr( $variant_id ); ?>"
 			data-target-url="<?php echo esc_attr( $target_url ); ?>"
 			data-changes="<?php echo esc_attr( wp_json_encode( $changes ) ); ?>">
+
+			<form id="opti-ab-ve-preview-form" class="opti-ab-ve-preview-form" method="post" target="_blank" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:none;" aria-hidden="true">
+				<input type="hidden" name="action" value="opti_behavior_ab_visual_preview">
+				<input type="hidden" name="nonce" value="<?php echo esc_attr( wp_create_nonce( 'opti_behavior_ab_visual_preview' ) ); ?>">
+				<input type="hidden" name="test_id" value="<?php echo esc_attr( $test_id ); ?>">
+				<input type="hidden" name="variant_id" value="<?php echo esc_attr( $variant_id ); ?>">
+				<input type="hidden" name="target_url" value="<?php echo esc_attr( $target_url ); ?>">
+				<textarea name="changes" id="opti-ab-ve-preview-changes"></textarea>
+			</form>
 
 			<!-- Toolbar -->
 			<div class="opti-ab-ve-toolbar">
@@ -777,38 +791,110 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 			wp_send_json_error( array( 'message' => __( 'Invalid request.', 'opti-behavior' ) ) );
 		}
 
-		// Get current variant data.
+		$result = $this->save_visual_changes( $test_id, $variant_id, $changes );
+
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+		}
+
+		wp_send_json_success( array( 'message' => __( 'Changes saved.', 'opti-behavior' ) ) );
+	}
+
+	/**
+	 * Handle the native preview form submit.
+	 */
+	public function handle_visual_preview() {
+		check_admin_referer( 'opti_behavior_ab_visual_preview', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Permission denied.', 'opti-behavior' ) );
+		}
+
+		$test_id    = isset( $_POST['test_id'] ) ? absint( $_POST['test_id'] ) : 0;
+		$variant_id = isset( $_POST['variant_id'] ) ? absint( $_POST['variant_id'] ) : 0;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$changes_json = isset( $_POST['changes'] ) ? wp_unslash( $_POST['changes'] ) : '[]';
+		$changes      = json_decode( $changes_json, true );
+
+		if ( ! $test_id || ! $variant_id || ! is_array( $changes ) ) {
+			wp_die( esc_html__( 'Invalid preview request.', 'opti-behavior' ) );
+		}
+
+		$result = $this->save_visual_changes( $test_id, $variant_id, $changes );
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ) );
+		}
+
+		$test = Opti_Behavior_AB_Test_Database::get_test( $test_id );
+		if ( ! $test ) {
+			wp_die( esc_html__( 'Test not found.', 'opti-behavior' ) );
+		}
+
+		$target_url = $test->target_url;
+		if ( ! $target_url && $test->target_post_id ) {
+			$target_url = get_permalink( $test->target_post_id );
+		}
+		if ( ! $target_url && ! empty( $_POST['target_url'] ) ) {
+			$target_url = esc_url_raw( wp_unslash( $_POST['target_url'] ) );
+		}
+		if ( ! $target_url ) {
+			wp_die( esc_html__( 'Test has no target URL.', 'opti-behavior' ) );
+		}
+
+		$preview_url = add_query_arg(
+			array(
+				'opti_ab_preview_test'    => $test_id,
+				'opti_ab_preview_variant' => $variant_id,
+				'opti_ab_cache_bust'      => time(),
+			),
+			$target_url
+		);
+
+		wp_redirect( $preview_url );
+		exit;
+	}
+
+	/**
+	 * Persist visual editor changes for one variant.
+	 *
+	 * @param int   $test_id    A/B test ID.
+	 * @param int   $variant_id Variant ID.
+	 * @param array $changes    Visual editor change list.
+	 * @return true|WP_Error
+	 */
+	private function save_visual_changes( $test_id, $variant_id, $changes ) {
 		$variants = Opti_Behavior_AB_Test_Database::get_variants( $test_id );
-		$found    = false;
 
 		foreach ( $variants as $variant ) {
-			if ( (int) $variant->id === $variant_id ) {
-				$found        = true;
-				$variant_data = json_decode( $variant->variant_data, true );
-				if ( ! is_array( $variant_data ) ) {
-					$variant_data = array();
-				}
-
-				$variant_data['changes'] = $changes;
-
-				// Update variant data in database.
-				global $wpdb;
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-				$wpdb->update(
-					$wpdb->prefix . 'optibehavior_ab_variants',
-					array( 'variant_data' => wp_json_encode( $variant_data ) ),
-					array( 'id' => $variant_id ),
-					array( '%s' ),
-					array( '%d' )
-				);
-				break;
+			if ( (int) $variant->id !== (int) $variant_id ) {
+				continue;
 			}
+
+			$variant_data = json_decode( $variant->variant_data, true );
+			if ( ! is_array( $variant_data ) ) {
+				$variant_data = array();
+			}
+
+			$variant_data['changes'] = $changes;
+
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$updated = $wpdb->update(
+				$wpdb->prefix . 'optibehavior_ab_variants',
+				array( 'variant_data' => wp_json_encode( $variant_data ) ),
+				array( 'id' => $variant_id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+
+			if ( false === $updated ) {
+				return new WP_Error( 'opti_behavior_ab_visual_save_failed', __( 'Could not save changes.', 'opti-behavior' ) );
+			}
+
+			return true;
 		}
 
-		if ( $found ) {
-			wp_send_json_success( array( 'message' => __( 'Changes saved.', 'opti-behavior' ) ) );
-		} else {
-			wp_send_json_error( array( 'message' => __( 'Variant not found.', 'opti-behavior' ) ) );
-		}
+		return new WP_Error( 'opti_behavior_ab_visual_variant_missing', __( 'Variant not found.', 'opti-behavior' ) );
 	}
+
 }
