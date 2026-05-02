@@ -10,6 +10,7 @@
  *   .ob-consent-banner--bottom-bar  (fixed bottom, full width)
  *   .ob-consent-banner--top-bar     (fixed top, full width)
  *   .ob-consent-banner--popup       (centered modal + overlay)
+ *   .ob-consent-banner--compact-card (fixed bottom-right, compact card)
  *
  * @package opti-behavior
  * @since 1.0.3
@@ -130,6 +131,31 @@
 }
 
 /* -----------------------------------------------------------------
+   Position: compact-card (bottom-right professional card)
+   ----------------------------------------------------------------- */
+.ob-consent-banner--compact-card {
+    right         : 20px;
+    bottom        : 20px;
+    width         : 492px;
+    max-width     : calc(100vw - 40px);
+    border        : 1px solid rgba(15, 23, 42, 0.12);
+    border-radius : 14px;
+    box-shadow    : 0 18px 48px rgba(15, 23, 42, 0.18);
+    transform     : translateY(18px) scale(0.98);
+    opacity       : 0;
+}
+
+.ob-consent-banner--compact-card.ob-consent-banner--visible {
+    transform : translateY(0) scale(1);
+    opacity   : 1;
+}
+
+.ob-consent-banner--compact-card.ob-consent-banner--hidden {
+    transform : translateY(18px) scale(0.98);
+    opacity   : 0;
+}
+
+/* -----------------------------------------------------------------
    Inner layout
    ----------------------------------------------------------------- */
 .ob-consent-banner__inner {
@@ -139,6 +165,12 @@
     padding        : 20px 24px;
     max-width      : 1200px;
     margin         : 0 auto;
+}
+
+.ob-consent-banner--compact-card .ob-consent-banner__inner {
+    gap       : 18px;
+    padding   : 24px 22px 20px;
+    max-width : none;
 }
 
 /* Side-by-side layout for bar variants on wider screens */
@@ -167,10 +199,52 @@
     color       : var(--ob-consent-text);
 }
 
+.ob-consent-banner--compact-card .ob-consent-banner__title {
+    margin      : 0 0 14px;
+    font-size   : 22px;
+    line-height : 1.25;
+}
+
 .ob-consent-banner__message {
     margin : 0;
     color  : var(--ob-consent-text);
     opacity: 0.85;
+}
+
+.ob-consent-banner--compact-card .ob-consent-banner__message {
+    font-size   : 16px;
+    line-height : 1.55;
+    opacity     : 0.82;
+}
+
+.ob-consent-banner__policy-link {
+    color           : var(--ob-consent-accent);
+    font-weight     : 600;
+    text-decoration : underline;
+}
+
+.ob-consent-banner__close {
+    position        : absolute;
+    top             : 10px;
+    right           : 12px;
+    width           : 28px;
+    height          : 28px;
+    border          : 0;
+    background      : transparent;
+    color           : #94a3b8;
+    font-size       : 24px;
+    line-height     : 1;
+    cursor          : pointer;
+    border-radius   : 999px;
+    display         : inline-flex;
+    align-items     : center;
+    justify-content : center;
+}
+
+.ob-consent-banner__close:hover,
+.ob-consent-banner__close:focus-visible {
+    color      : var(--ob-consent-text);
+    background : rgba(15, 23, 42, 0.06);
 }
 
 /* -----------------------------------------------------------------
@@ -182,6 +256,12 @@
     gap             : 8px;
     align-items     : center;
     flex-shrink     : 0;
+}
+
+.ob-consent-banner--compact-card .ob-consent-banner__buttons {
+    display               : grid;
+    grid-template-columns : repeat(3, minmax(0, 1fr));
+    gap                   : 10px;
 }
 
 /* -----------------------------------------------------------------
@@ -204,6 +284,14 @@
     white-space     : nowrap;
 }
 
+.ob-consent-banner--compact-card .ob-consent-banner__btn {
+    width         : 100%;
+    min-height    : 54px;
+    padding       : 12px 14px;
+    border-radius : 2px;
+    font-size     : 16px;
+}
+
 .ob-consent-banner__btn:focus-visible {
     outline        : 3px solid var(--ob-consent-accent);
     outline-offset : 2px;
@@ -223,6 +311,11 @@
     box-shadow: 0 2px 8px rgba(0,0,0,0.2);
 }
 
+.ob-consent-banner--compact-card .ob-consent-banner__btn--accept {
+    background   : var(--ob-consent-accent);
+    border-color : var(--ob-consent-accent);
+}
+
 /* Reject — muted / discouraging */
 .ob-consent-banner__btn--reject {
     background   : transparent;
@@ -234,6 +327,22 @@
     background : #f0f0f0;
     color      : #666;
     border-color : #999;
+}
+
+.ob-consent-banner--compact-card .ob-consent-banner__btn--reject,
+.ob-consent-banner--compact-card .ob-consent-banner__btn--customize {
+    color           : var(--ob-consent-accent);
+    border-color    : var(--ob-consent-accent);
+    background      : transparent;
+    opacity         : 1;
+    text-decoration : none;
+}
+
+.ob-consent-banner--compact-card .ob-consent-banner__btn--reject:hover,
+.ob-consent-banner--compact-card .ob-consent-banner__btn--customize:hover {
+    background   : var(--ob-consent-accent);
+    border-color : var(--ob-consent-accent);
+    color        : #fff;
 }
 
 /* Customize — text link */
@@ -276,6 +385,16 @@
     .ob-consent-banner__btn {
         width           : 100%;
         justify-content : center;
+    }
+
+    .ob-consent-banner--compact-card {
+        right     : 12px;
+        bottom    : 12px;
+        max-width : calc(100vw - 24px);
+    }
+
+    .ob-consent-banner--compact-card .ob-consent-banner__buttons {
+        grid-template-columns : 1fr;
     }
 }
 

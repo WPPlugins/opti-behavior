@@ -192,9 +192,13 @@ class Opti_Behavior_Heatmap_Detail_Page {
 			return;
 		}
 
+		$this->maybe_handle_reset_heatmap_data();
+
 		// Get current view parameters.
 		$current_device = isset( $_GET['device'] ) ? sanitize_text_field( wp_unslash( $_GET['device'] ) ) : 'desktop';
 		$current_type   = isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : 'click';
+
+		$reset_notice  = isset( $_GET['heatmap_reset'] ) && '1' === sanitize_text_field( wp_unslash( $_GET['heatmap_reset'] ) );
 
 		// Resolve A/B test variant name if this heatmap is viewed per-variant.
 		$opti_behavior_ab_test_id   = isset( $_GET['ab_test_id'] ) ? absint( $_GET['ab_test_id'] ) : 0;
@@ -239,12 +243,226 @@ class Opti_Behavior_Heatmap_Detail_Page {
 
 		?>
 		<div class="wrap opti-heatmap-detail-wrap">
+			<?php if ( $reset_notice ) : ?>
+				<div class="notice notice-success is-dismissible opti-heatmap-reset-notice">
+					<p><?php esc_html_e( 'Heatmap data for this page has been deleted. New heatmap stats will start from now.', 'opti-behavior' ); ?></p>
+				</div>
+			<?php endif; ?>
 			<?php $this->render_header( $current_device, $current_type, $opti_behavior_variant_name, $opti_behavior_test_name ); ?>
 			<?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
 			<?php $this->render_filters_bar( $heatmap_tooltips, $opti_behavior_ab_variants, $opti_behavior_ab_test_id, $opti_behavior_variant_id ); ?>
 			<?php $this->render_device_stats_bar( $current_device, $current_type, $heatmap_tooltips ); ?>
 			<?php $this->render_heatmap_container( $current_type ); ?>
 			<?php $this->render_stats_panel( $heatmap_tooltips ); ?>
+			<?php $this->render_reset_confirm_modal(); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Handle current-page heatmap reset submissions.
+	 */
+	private function maybe_handle_reset_heatmap_data() {
+		if ( empty( $_POST['opti_behavior_reset_heatmap_page_id'] ) ) {
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to delete heatmap data.', 'opti-behavior' ) );
+		}
+
+		$posted_page_id = absint( wp_unslash( $_POST['opti_behavior_reset_heatmap_page_id'] ) );
+		if ( $posted_page_id !== (int) $this->page_id ) {
+			wp_die( esc_html__( 'Invalid heatmap page.', 'opti-behavior' ) );
+		}
+
+		check_admin_referer( 'opti_behavior_reset_heatmap_' . $this->page_id, 'opti_behavior_reset_heatmap_nonce' );
+
+		$this->delete_current_page_heatmap_data( $this->page_id );
+
+		$redirect_url = wp_get_referer();
+		if ( ! $redirect_url ) {
+			$redirect_url = admin_url( 'admin.php?page=opti-behavior-heatmap-detail&page_id=' . $this->page_id . '&type=click&device=desktop' );
+		}
+
+		$redirect_url = remove_query_arg( array( 'heatmap_reset' ), $redirect_url );
+		$redirect_url = add_query_arg( 'heatmap_reset', '1', $redirect_url );
+
+		wp_safe_redirect( $redirect_url );
+		exit;
+	}
+
+	/**
+	 * Delete heatmap-only data for a page while keeping the page, recordings, sessions, and analytics history.
+	 *
+	 * @param int $page_id Page ID from optibehavior_pages.
+	 */
+	private function delete_current_page_heatmap_data( $page_id ) {
+		global $wpdb;
+
+		$page_id  = absint( $page_id );
+		$reset_at = current_time( 'mysql' );
+		$resets   = get_option( 'opti_behavior_heatmap_page_resets', array() );
+
+		if ( ! is_array( $resets ) ) {
+			$resets = array();
+		}
+
+		$resets[ $page_id ] = $reset_at;
+		update_option( 'opti_behavior_heatmap_page_resets', $resets, false );
+
+		$events_table = esc_sql( $wpdb->prefix . 'optibehavior_events' );
+
+		// Delete legacy database heatmap event rows for this page only.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Table names are prefixed by wpdb; placeholders are prepared below.
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$events_table} WHERE ( page_id2 = %d OR page_id = %d ) AND event IN (%d,%d,%d,%d,%d,%d)",
+				$page_id,
+				$page_id,
+				16,
+				17,
+				32,
+				33,
+				48,
+				49
+			)
+		);
+
+		$this->delete_page_heatmap_files( $page_id );
+		$this->reset_heatmap_page_counters( $page_id );
+		$this->clear_heatmap_page_caches( $page_id );
+	}
+
+	/**
+	 * Delete optimized heatmap files for a page URL hash.
+	 *
+	 * @param int $page_id Page ID from optibehavior_pages.
+	 */
+	private function delete_page_heatmap_files( $page_id ) {
+		if ( ! class_exists( 'Opti_Behavior_Heatmap_Storage' ) ) {
+			return;
+		}
+
+		$storage = Opti_Behavior_Heatmap_Storage::get_instance();
+		if ( ! $storage || ! method_exists( $storage, 'get_url_hash_for_page' ) || ! method_exists( $storage, 'get_base_dir' ) ) {
+			return;
+		}
+
+		$url_hash = $storage->get_url_hash_for_page( $page_id );
+		if ( ! $url_hash ) {
+			return;
+		}
+
+		$base_dir = trailingslashit( $storage->get_base_dir() );
+		$page_dir = $base_dir . sanitize_file_name( $url_hash ) . '/';
+		$real_base = realpath( $base_dir );
+		$real_page = realpath( $page_dir );
+
+		if ( ! $real_base || ! $real_page || 0 !== strpos( $real_page, $real_base ) ) {
+			return;
+		}
+
+		foreach ( array( 'clicks', 'moves', 'scrolls' ) as $type_dir ) {
+			$dir = trailingslashit( $page_dir . $type_dir );
+			if ( ! is_dir( $dir ) ) {
+				continue;
+			}
+
+			$files = glob( $dir . '*.json' );
+			if ( ! is_array( $files ) ) {
+				continue;
+			}
+
+			foreach ( $files as $file ) {
+				if ( is_file( $file ) ) {
+					wp_delete_file( $file );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Reset optimized heatmap aggregate counters for a page.
+	 *
+	 * @param int $page_id Page ID from optibehavior_pages.
+	 */
+	private function reset_heatmap_page_counters( $page_id ) {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'optibehavior_heatmap_pages';
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		if ( ! $table_exists ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Admin reset updates the plugin aggregate table directly.
+		$wpdb->update(
+			$table,
+			array(
+				'click_count'  => 0,
+				'move_count'   => 0,
+				'scroll_count' => 0,
+				'last_data_at' => null,
+				'updated_at'   => current_time( 'mysql' ),
+			),
+			array( 'page_id' => $page_id ),
+			array( '%d', '%d', '%d', '%s', '%s' ),
+			array( '%d' )
+		);
+	}
+
+	/**
+	 * Clear processed heatmap caches after deleting page heatmap data.
+	 *
+	 * @param int $page_id Page ID from optibehavior_pages.
+	 */
+	private function clear_heatmap_page_caches( $page_id ) {
+		global $wpdb;
+
+		if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache' ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
+			require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php';
+		}
+
+		if ( class_exists( 'Opti_Behavior_Heatmap_Cache' ) ) {
+			$cache = new Opti_Behavior_Heatmap_Cache();
+			$cache->clear( $page_id );
+		}
+
+		wp_cache_delete( 'opti_url_hash_' . (int) $page_id, 'opti-behavior' );
+
+		$patterns = array(
+			'_transient_' . $wpdb->esc_like( 'page_' . (int) $page_id . '_device_' ) . '%',
+			'_transient_timeout_' . $wpdb->esc_like( 'page_' . (int) $page_id . '_device_' ) . '%',
+			'_transient_' . $wpdb->esc_like( 'opti_heatmap_' . (int) $page_id . '_' ) . '%',
+			'_transient_timeout_' . $wpdb->esc_like( 'opti_heatmap_' . (int) $page_id . '_' ) . '%',
+			'_transient_' . $wpdb->esc_like( 'opti_hm_list_' ) . '%',
+			'_transient_timeout_' . $wpdb->esc_like( 'opti_hm_list_' ) . '%',
+		);
+
+		foreach ( $patterns as $pattern ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Cache cleanup by transient name pattern.
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $pattern ) );
+		}
+	}
+
+	/**
+	 * Render professional confirmation modal for heatmap reset.
+	 */
+	private function render_reset_confirm_modal() {
+		?>
+		<div id="opti-heatmap-reset-modal" class="opti-ab-confirm-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="opti-heatmap-reset-modal-title" aria-describedby="opti-heatmap-reset-modal-message">
+			<div class="opti-ab-confirm-modal">
+				<div class="opti-ab-confirm-modal__icon" aria-hidden="true">
+					<i data-lucide="trash-2"></i>
+				</div>
+				<h2 id="opti-heatmap-reset-modal-title" class="opti-ab-confirm-modal__title"><?php esc_html_e( 'Delete Heatmap Data?', 'opti-behavior' ); ?></h2>
+				<p id="opti-heatmap-reset-modal-message" class="opti-ab-confirm-modal__message"><?php esc_html_e( 'This will permanently delete the heatmap data collected for this page. Session recordings and analytics records will be kept. New heatmap stats will start from now.', 'opti-behavior' ); ?></p>
+				<div class="opti-ab-confirm-modal__actions">
+					<button type="button" id="opti-heatmap-reset-modal-cancel" class="opti-ab-confirm-modal__btn-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+					<button type="button" id="opti-heatmap-reset-modal-confirm" class="opti-ab-confirm-modal__btn-danger"><?php esc_html_e( 'Delete Data', 'opti-behavior' ); ?></button>
+				</div>
+			</div>
 		</div>
 		<?php
 	}
@@ -304,6 +522,14 @@ class Opti_Behavior_Heatmap_Detail_Page {
 				</div>
 			</div>
 			<div class="opti-heatmap-actions">
+				<form method="post" class="opti-reset-heatmap-form">
+					<?php wp_nonce_field( 'opti_behavior_reset_heatmap_' . $this->page_id, 'opti_behavior_reset_heatmap_nonce' ); ?>
+					<input type="hidden" name="opti_behavior_reset_heatmap_page_id" value="<?php echo esc_attr( $this->page_id ); ?>">
+					<button type="submit" class="button button-secondary opti-reset-heatmap-button" title="<?php esc_attr_e( 'Delete old heatmap data for this page', 'opti-behavior' ); ?>">
+						<i data-lucide="trash-2"></i>
+						<?php esc_html_e( 'Delete Heatmap Data', 'opti-behavior' ); ?>
+					</button>
+				</form>
 				<button type="button" class="button button-secondary" id="download-heatmap" disabled title="<?php esc_attr_e( 'Download heatmap as image', 'opti-behavior' ); ?>">
 					<i data-lucide="image-down"></i>
 					<?php esc_html_e( 'Download', 'opti-behavior' ); ?>

@@ -1570,14 +1570,26 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             // Read consent banner options with defaults.
             $banner_defaults = array(
                 'consent_banner_enabled'      => true,
-                'consent_banner_position'     => 'bottom-bar',
+                'consent_banner_position'     => 'compact-card',
+                'consent_banner_position_user_set' => false,
                 'consent_banner_accent_color' => '#2e7d32',
                 'consent_banner_bg_color'     => '#ffffff',
                 'consent_banner_text_color'   => '#333333',
                 'consent_banner_title'        => '',
                 'consent_banner_message'      => '',
+                'consent_banner_accept_label' => '',
+                'consent_banner_reject_label' => '',
+                'consent_banner_customize_label' => '',
+                'consent_banner_save_label'   => '',
+                'consent_banner_analytics_label' => '',
+                'consent_banner_analytics_description' => '',
+                'consent_banner_policy_label' => '',
+                'consent_banner_policy_url'   => '',
             );
             $options = wp_parse_args( $options, $banner_defaults );
+            if ( empty( $options['consent_banner_position_user_set'] ) ) {
+                $options['consent_banner_position'] = 'compact-card';
+            }
 
             // Detect active third-party consent plugin.
             if ( ! class_exists( 'Opti_Behavior_Consent_Detector' ) ) {
@@ -1680,7 +1692,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 </span>
                                 <span class="label-description" style="display:block; margin-top:4px; font-size:12px; color:#646970;"><?php esc_html_e( 'Choose how visitor data is collected and stored', 'opti-behavior' ); ?></span>
                             </div>
-                            <label class="radio-option" style="margin:0; border-radius:6px 0 0 6px; border-right:none; flex-direction:column;">
+                            <label class="radio-option ob-privacy-mode-option" style="margin:0; border-radius:6px 0 0 6px; border-right:none; flex-direction:column;">
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <input type="radio" name="privacy_mode" value="anonymous" <?php checked( $privacy_mode, 'anonymous' ); ?>>
                                     <span class="radio-label">
@@ -1690,7 +1702,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 </div>
                                 <span class="radio-description" style="margin-top:8px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'GDPR-safe, recommended. No cookies, no IP storage, no geolocation. No consent banner needed.', 'opti-behavior' ); ?></span>
                             </label>
-                            <label class="radio-option" style="margin:0; border-radius:0 6px 6px 0; flex-direction:column;">
+                            <label class="radio-option ob-privacy-mode-option" style="margin:0; border-radius:0 6px 6px 0; flex-direction:column;">
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <input type="radio" name="privacy_mode" value="full" <?php checked( $privacy_mode, 'full' ); ?>>
                                     <span class="radio-label">
@@ -1803,6 +1815,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="setting-control">
                                 <div class="radio-group">
                                     <label class="radio-option">
+                                        <input type="radio" name="consent_banner_position" value="compact-card" <?php checked( $options['consent_banner_position'], 'compact-card' ); ?>>
+                                        <span class="radio-label"><?php esc_html_e( 'Compact Card', 'opti-behavior' ); ?></span>
+                                        <span class="radio-description"><?php esc_html_e( 'Recommended. A smaller card-style banner with compact buttons.', 'opti-behavior' ); ?></span>
+                                    </label>
+                                    <label class="radio-option">
                                         <input type="radio" name="consent_banner_position" value="bottom-bar" <?php checked( $options['consent_banner_position'], 'bottom-bar' ); ?>>
                                         <span class="radio-label"><?php esc_html_e( 'Bottom Bar', 'opti-behavior' ); ?></span>
                                         <span class="radio-description"><?php esc_html_e( 'Fixed bar across the bottom of the page.', 'opti-behavior' ); ?></span>
@@ -1898,6 +1915,69 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
                         </div>
 
+                        <!-- Banner button labels -->
+                        <div class="setting-item" style="margin-bottom:20px;">
+                            <label class="setting-label">
+                                <span class="label-text"><?php esc_html_e( 'Banner Button Text', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_button_text']['title'], $tooltips['banner_button_text']['content'], $tooltips['banner_button_text']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                <span class="label-description"><?php esc_html_e( 'Translate or customize the visible button labels. Leave empty to use defaults.', 'opti-behavior' ); ?></span>
+                            </label>
+                            <div class="setting-control">
+                                <div class="ob-consent-field-grid ob-consent-field-grid--buttons">
+                                    <div class="ob-consent-field">
+                                        <label for="ob_consent_customize_label"><?php esc_html_e( 'Customize Button', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_customize_button']['title'], $tooltips['banner_customize_button']['content'], $tooltips['banner_customize_button']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                        <input type="text" id="ob_consent_customize_label" name="consent_banner_customize_label" value="<?php echo esc_attr( $options['consent_banner_customize_label'] ); ?>" placeholder="<?php esc_attr_e( 'Customize', 'opti-behavior' ); ?>" class="regular-text">
+                                    </div>
+                                    <div class="ob-consent-field">
+                                        <label for="ob_consent_reject_label"><?php esc_html_e( 'Reject Button', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_reject_button']['title'], $tooltips['banner_reject_button']['content'], $tooltips['banner_reject_button']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                        <input type="text" id="ob_consent_reject_label" name="consent_banner_reject_label" value="<?php echo esc_attr( $options['consent_banner_reject_label'] ); ?>" placeholder="<?php esc_attr_e( 'Reject All', 'opti-behavior' ); ?>" class="regular-text">
+                                    </div>
+                                    <div class="ob-consent-field">
+                                        <label for="ob_consent_accept_label"><?php esc_html_e( 'Accept Button', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_accept_button']['title'], $tooltips['banner_accept_button']['content'], $tooltips['banner_accept_button']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                        <input type="text" id="ob_consent_accept_label" name="consent_banner_accept_label" value="<?php echo esc_attr( $options['consent_banner_accept_label'] ); ?>" placeholder="<?php esc_attr_e( 'Accept All', 'opti-behavior' ); ?>" class="regular-text">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Banner advanced text -->
+                        <div class="setting-item" style="margin-bottom:24px;">
+                            <label class="setting-label">
+                                <span class="label-text"><?php esc_html_e( 'Advanced Banner Text', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['advanced_banner_text']['title'], $tooltips['advanced_banner_text']['content'], $tooltips['advanced_banner_text']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                <span class="label-description"><?php esc_html_e( 'Customize the policy link and the text shown inside the Customize panel.', 'opti-behavior' ); ?></span>
+                            </label>
+                            <div class="setting-control">
+                                <input type="checkbox" id="ob_consent_advanced_text_toggle" class="ob-consent-advanced-toggle">
+                                <label class="ob-consent-advanced-toggle-row" for="ob_consent_advanced_text_toggle">
+                                    <span class="ob-consent-advanced-toggle-indicator" aria-hidden="true"></span>
+                                    <span class="ob-consent-advanced-toggle-text"><?php esc_html_e( 'Show advanced banner text options', 'opti-behavior' ); ?></span>
+                                </label>
+                                <div class="ob-consent-advanced-panel" id="ob_consent_advanced_text_panel">
+                                    <div class="ob-consent-field-grid ob-consent-field-grid--two">
+                                        <div class="ob-consent-field">
+                                            <label for="ob_consent_policy_label"><?php esc_html_e( 'Policy Link Label', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_policy_label']['title'], $tooltips['banner_policy_label']['content'], $tooltips['banner_policy_label']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                            <input type="text" id="ob_consent_policy_label" name="consent_banner_policy_label" value="<?php echo esc_attr( $options['consent_banner_policy_label'] ); ?>" placeholder="<?php esc_attr_e( 'Cookie Policy', 'opti-behavior' ); ?>" class="regular-text">
+                                        </div>
+                                        <div class="ob-consent-field">
+                                            <label for="ob_consent_policy_url"><?php esc_html_e( 'Policy Link URL', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_policy_url']['title'], $tooltips['banner_policy_url']['content'], $tooltips['banner_policy_url']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                            <input type="url" id="ob_consent_policy_url" name="consent_banner_policy_url" value="<?php echo esc_url( $options['consent_banner_policy_url'] ); ?>" placeholder="<?php echo esc_url( function_exists( 'get_privacy_policy_url' ) ? get_privacy_policy_url() : home_url( '/' ) ); ?>" class="regular-text">
+                                        </div>
+                                    </div>
+                                    <div class="ob-consent-field-grid ob-consent-field-grid--two">
+                                        <div class="ob-consent-field">
+                                            <label for="ob_consent_analytics_label"><?php esc_html_e( 'Customize Panel Label', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_customize_panel_label']['title'], $tooltips['banner_customize_panel_label']['content'], $tooltips['banner_customize_panel_label']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                            <input type="text" id="ob_consent_analytics_label" name="consent_banner_analytics_label" value="<?php echo esc_attr( $options['consent_banner_analytics_label'] ); ?>" placeholder="<?php esc_attr_e( 'Analytics cookies', 'opti-behavior' ); ?>" class="regular-text">
+                                        </div>
+                                        <div class="ob-consent-field">
+                                            <label for="ob_consent_save_label"><?php esc_html_e( 'Save Choice Button', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_save_choice_button']['title'], $tooltips['banner_save_choice_button']['content'], $tooltips['banner_save_choice_button']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                            <input type="text" id="ob_consent_save_label" name="consent_banner_save_label" value="<?php echo esc_attr( $options['consent_banner_save_label'] ); ?>" placeholder="<?php esc_attr_e( 'Save my choice', 'opti-behavior' ); ?>" class="regular-text">
+                                        </div>
+                                    </div>
+                                    <label for="ob_consent_analytics_description"><?php esc_html_e( 'Customize Panel Description', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['banner_customize_panel_description']['title'], $tooltips['banner_customize_panel_description']['content'], $tooltips['banner_customize_panel_description']['simple'], '', array( 'position' => 'right' ) ); ?></label>
+                                    <textarea id="ob_consent_analytics_description" name="consent_banner_analytics_description" rows="3" class="large-text" placeholder="<?php esc_attr_e( 'Help us understand how visitors interact with our site by collecting anonymous usage data.', 'opti-behavior' ); ?>"><?php echo esc_textarea( $options['consent_banner_analytics_description'] ); ?></textarea>
+                                </div>
+                            </div>
+                        </div>
+
                 </div><!-- /.ob-consent-card -->
 
                         <div class="settings-actions" style="margin-top:24px;">
@@ -1974,11 +2054,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $options['consent_banner_enabled'] = true;
 
             // Position.
-            $allowed_positions = array( 'bottom-bar', 'top-bar', 'popup' );
+            $allowed_positions = array( 'compact-card', 'bottom-bar', 'top-bar', 'popup' );
             $pos = isset( $_POST['consent_banner_position'] )
                 ? sanitize_text_field( wp_unslash( $_POST['consent_banner_position'] ) )
-                : 'bottom-bar';
-            $options['consent_banner_position'] = in_array( $pos, $allowed_positions, true ) ? $pos : 'bottom-bar';
+                : 'compact-card';
+            $options['consent_banner_position'] = in_array( $pos, $allowed_positions, true ) ? $pos : 'compact-card';
+            $options['consent_banner_position_user_set'] = true;
 
             // Colors.
             $options['consent_banner_accent_color'] = isset( $_POST['consent_banner_accent_color'] )
@@ -1997,6 +2078,30 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 : '';
             $options['consent_banner_message'] = isset( $_POST['consent_banner_message'] )
                 ? sanitize_textarea_field( wp_unslash( $_POST['consent_banner_message'] ) )
+                : '';
+            $options['consent_banner_accept_label'] = isset( $_POST['consent_banner_accept_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_accept_label'] ) )
+                : '';
+            $options['consent_banner_reject_label'] = isset( $_POST['consent_banner_reject_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_reject_label'] ) )
+                : '';
+            $options['consent_banner_customize_label'] = isset( $_POST['consent_banner_customize_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_customize_label'] ) )
+                : '';
+            $options['consent_banner_save_label'] = isset( $_POST['consent_banner_save_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_save_label'] ) )
+                : '';
+            $options['consent_banner_analytics_label'] = isset( $_POST['consent_banner_analytics_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_analytics_label'] ) )
+                : '';
+            $options['consent_banner_analytics_description'] = isset( $_POST['consent_banner_analytics_description'] )
+                ? sanitize_textarea_field( wp_unslash( $_POST['consent_banner_analytics_description'] ) )
+                : '';
+            $options['consent_banner_policy_label'] = isset( $_POST['consent_banner_policy_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_policy_label'] ) )
+                : '';
+            $options['consent_banner_policy_url'] = isset( $_POST['consent_banner_policy_url'] )
+                ? esc_url_raw( wp_unslash( $_POST['consent_banner_policy_url'] ) )
                 : '';
 
             // phpcs:enable WordPress.Security.NonceVerification.Missing
@@ -2028,12 +2133,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $banner_enabled = true;
 
             // Banner position — whitelist of allowed values.
-            $allowed_positions = array( 'bottom-bar', 'top-bar', 'popup' );
+            $allowed_positions = array( 'compact-card', 'bottom-bar', 'top-bar', 'popup' );
             $banner_position   = isset( $_POST['consent_banner_position'] )
                 ? sanitize_text_field( wp_unslash( $_POST['consent_banner_position'] ) )
-                : 'bottom-bar';
+                : 'compact-card';
             if ( ! in_array( $banner_position, $allowed_positions, true ) ) {
-                $banner_position = 'bottom-bar';
+                $banner_position = 'compact-card';
             }
 
             // Color pickers — validate as hex color codes.
@@ -2067,6 +2172,31 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 ? sanitize_textarea_field( wp_unslash( $_POST['consent_banner_message'] ) )
                 : '';
 
+            $banner_accept_label = isset( $_POST['consent_banner_accept_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_accept_label'] ) )
+                : '';
+            $banner_reject_label = isset( $_POST['consent_banner_reject_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_reject_label'] ) )
+                : '';
+            $banner_customize_label = isset( $_POST['consent_banner_customize_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_customize_label'] ) )
+                : '';
+            $banner_save_label = isset( $_POST['consent_banner_save_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_save_label'] ) )
+                : '';
+            $banner_analytics_label = isset( $_POST['consent_banner_analytics_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_analytics_label'] ) )
+                : '';
+            $banner_analytics_description = isset( $_POST['consent_banner_analytics_description'] )
+                ? sanitize_textarea_field( wp_unslash( $_POST['consent_banner_analytics_description'] ) )
+                : '';
+            $banner_policy_label = isset( $_POST['consent_banner_policy_label'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_banner_policy_label'] ) )
+                : '';
+            $banner_policy_url = isset( $_POST['consent_banner_policy_url'] )
+                ? esc_url_raw( wp_unslash( $_POST['consent_banner_policy_url'] ) )
+                : '';
+
             // phpcs:enable WordPress.Security.NonceVerification.Missing
 
             // Load, update and persist the main options array.
@@ -2078,11 +2208,20 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $options['consent_banner_prefer']       = $banner_prefer;
             $options['consent_banner_enabled']      = $banner_enabled;
             $options['consent_banner_position']     = $banner_position;
+            $options['consent_banner_position_user_set'] = true;
             $options['consent_banner_accent_color'] = $accent_color;
             $options['consent_banner_bg_color']     = $bg_color;
             $options['consent_banner_text_color']   = $text_color;
             $options['consent_banner_title']        = $banner_title;
             $options['consent_banner_message']      = $banner_message;
+            $options['consent_banner_accept_label'] = $banner_accept_label;
+            $options['consent_banner_reject_label'] = $banner_reject_label;
+            $options['consent_banner_customize_label'] = $banner_customize_label;
+            $options['consent_banner_save_label']   = $banner_save_label;
+            $options['consent_banner_analytics_label'] = $banner_analytics_label;
+            $options['consent_banner_analytics_description'] = $banner_analytics_description;
+            $options['consent_banner_policy_label'] = $banner_policy_label;
+            $options['consent_banner_policy_url']   = $banner_policy_url;
 
             update_option( 'opti_behavior_heatmap_option', maybe_serialize( $options ) );
 
@@ -3279,6 +3418,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti_behavior_traffic_class_%'" );
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
             $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti_behavior_traffic_class_%'" );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
+            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti_recordings_by_page_%'" );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
+            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti_recordings_by_page_%'" );
 
             // Note: Spam recalculation is now handled via AJAX with progress bar
             // The JavaScript will trigger batch recalculation after settings are saved
@@ -5117,4 +5260,3 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
     }
 }
-

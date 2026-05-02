@@ -605,8 +605,8 @@ function opti_behavior_get_settings_tooltips() {
 		),
 		'banner_position' => array(
 			'title'   => __( 'Banner Position', 'opti-behavior' ),
-			'content' => __( 'Choose where the consent banner appears on the page. Bottom Bar shows a fixed bar at the bottom, Top Bar at the top, and Centered Popup shows a modal dialog in the center of the screen with a backdrop overlay.', 'opti-behavior' ),
-			'simple'  => __( 'Where the cookie popup appears: bottom, top, or center of the screen.', 'opti-behavior' ),
+			'content' => __( 'Choose where the consent banner appears on the page. Compact Card shows a smaller professional card, Bottom Bar shows a fixed full-width bar at the bottom, Top Bar at the top, and Centered Popup shows a modal dialog with a backdrop overlay.', 'opti-behavior' ),
+			'simple'  => __( 'Where the cookie popup appears: compact card, bottom, top, or center of the screen.', 'opti-behavior' ),
 		),
 		'banner_colors' => array(
 			'title'   => __( 'Banner Colors', 'opti-behavior' ),
@@ -622,6 +622,56 @@ function opti_behavior_get_settings_tooltips() {
 			'title'   => __( 'Banner Message', 'opti-behavior' ),
 			'content' => __( 'The main message explaining why cookies are used. Leave empty to use the default translatable message. This text should clearly explain what data is collected and why.', 'opti-behavior' ),
 			'simple'  => __( 'The explanation text in the cookie popup. Leave blank for the default message.', 'opti-behavior' ),
+		),
+		'banner_button_text' => array(
+			'title'   => __( 'Banner Button Text', 'opti-behavior' ),
+			'content' => __( 'Translate or customize the visible consent action buttons. These fields change the exact button text visitors see in the banner. Leave a field empty to use the default translated label for the current site language.', 'opti-behavior' ),
+			'simple'  => __( 'Change the button labels or leave them empty to use translated defaults.', 'opti-behavior' ),
+		),
+		'banner_customize_button' => array(
+			'title'   => __( 'Customize Button', 'opti-behavior' ),
+			'content' => __( 'Text for the button that opens the detailed cookie preference panel. Use this field to translate the word "Customize" or replace it with wording that matches your site language and tone.', 'opti-behavior' ),
+			'simple'  => __( 'The label for the button that opens cookie preferences.', 'opti-behavior' ),
+		),
+		'banner_reject_button' => array(
+			'title'   => __( 'Reject Button', 'opti-behavior' ),
+			'content' => __( 'Text for the button that rejects analytics cookies. Use clear wording so visitors understand this declines tracking cookies. Leave empty to use the default translated label.', 'opti-behavior' ),
+			'simple'  => __( 'The label for the reject/decline button.', 'opti-behavior' ),
+		),
+		'banner_accept_button' => array(
+			'title'   => __( 'Accept Button', 'opti-behavior' ),
+			'content' => __( 'Text for the primary button that grants analytics cookie consent. Leave empty to use the default translated "Accept All" label, or enter your own translated text.', 'opti-behavior' ),
+			'simple'  => __( 'The label for the accept/allow button.', 'opti-behavior' ),
+		),
+		'advanced_banner_text' => array(
+			'title'   => __( 'Advanced Banner Text', 'opti-behavior' ),
+			'content' => __( 'Customize secondary text shown in the banner and inside the cookie preferences panel. These fields are useful when translating the banner into another language or when your legal wording requires different labels.', 'opti-behavior' ),
+			'simple'  => __( 'Extra labels and helper text for translations and legal wording.', 'opti-behavior' ),
+		),
+		'banner_policy_label' => array(
+			'title'   => __( 'Policy Link Label', 'opti-behavior' ),
+			'content' => __( 'The visible text for the policy link inside the banner message. Change this to translate "Cookie Policy" or to match your legal page title.', 'opti-behavior' ),
+			'simple'  => __( 'The text visitors click to open your cookie or privacy policy.', 'opti-behavior' ),
+		),
+		'banner_policy_url' => array(
+			'title'   => __( 'Policy Link URL', 'opti-behavior' ),
+			'content' => __( 'The URL opened by the policy link. Use your Cookie Policy, Privacy Policy, or legal consent page. Leave empty to use the WordPress privacy policy URL when available.', 'opti-behavior' ),
+			'simple'  => __( 'The page URL for your cookie or privacy policy.', 'opti-behavior' ),
+		),
+		'banner_customize_panel_label' => array(
+			'title'   => __( 'Customize Panel Label', 'opti-behavior' ),
+			'content' => __( 'The label shown beside the analytics cookie toggle inside the Customize panel. Translate this text so visitors understand what category they are enabling or disabling.', 'opti-behavior' ),
+			'simple'  => __( 'The label for the analytics cookie toggle.', 'opti-behavior' ),
+		),
+		'banner_save_choice_button' => array(
+			'title'   => __( 'Save Choice Button', 'opti-behavior' ),
+			'content' => __( 'Text for the button that saves the visitor preference selected inside the Customize panel. Leave empty to use the default translated label.', 'opti-behavior' ),
+			'simple'  => __( 'The button label for saving a custom cookie choice.', 'opti-behavior' ),
+		),
+		'banner_customize_panel_description' => array(
+			'title'   => __( 'Customize Panel Description', 'opti-behavior' ),
+			'content' => __( 'Short explanatory text shown under the analytics cookie toggle. Use this to explain what analytics cookies do in the visitor language.', 'opti-behavior' ),
+			'simple'  => __( 'Helper text explaining the analytics cookie toggle.', 'opti-behavior' ),
 		),
 
 		// Frontend Stats Bar Settings

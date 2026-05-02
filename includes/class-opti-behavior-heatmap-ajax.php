@@ -1540,7 +1540,8 @@ class Opti_Behavior_Heatmap_Ajax {
 		$table_session_pages = $wpdb->prefix . 'optibehavior_session_pages';
 
 		// Calculate date range.
-		$where_date = $this->get_date_where_clause( $date_range );
+		$where_date  = $this->get_date_where_clause( $date_range );
+		$reset_where = $this->get_heatmap_reset_where_clause( $page_id );
 
 		// Build additional filter conditions.
 		$where_filters = '';
@@ -1583,6 +1584,7 @@ class Opti_Behavior_Heatmap_Ajax {
 			WHERE sp.page_id = %d
 			AND LOWER(v.device_type) = LOWER(%s)
 			{$where_date}
+			{$reset_where}
 			{$where_filters}
 			LIMIT 100
 		";
@@ -2150,6 +2152,28 @@ class Opti_Behavior_Heatmap_Ajax {
 	}
 
 	/**
+	 * Get a SQL fragment that excludes recordings captured before a page heatmap reset.
+	 *
+	 * @param int $page_id Page ID from optibehavior_pages.
+	 * @return string Prepared SQL fragment or an empty string.
+	 */
+	private function get_heatmap_reset_where_clause( $page_id ) {
+		global $wpdb;
+
+		$resets = get_option( 'opti_behavior_heatmap_page_resets', array() );
+		if ( ! is_array( $resets ) || empty( $resets[ $page_id ] ) ) {
+			return '';
+		}
+
+		$reset_at = sanitize_text_field( $resets[ $page_id ] );
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $reset_at ) ) {
+			return '';
+		}
+
+		return $wpdb->prepare( 'AND r.start_time >= %s', $reset_at );
+	}
+
+	/**
 	 * Get date where clause for SQL query.
 	 *
 	 * @param string $date_range Date range.
@@ -2213,7 +2237,8 @@ class Opti_Behavior_Heatmap_Ajax {
 	private function get_recording_count( $page_id, $device, $date_range ) {
 		global $wpdb;
 
-		$date_where = $this->get_date_where_clause( $date_range );
+		$date_where  = $this->get_date_where_clause( $date_range );
+		$reset_where = $this->get_heatmap_reset_where_clause( $page_id );
 
 		$table_recordings    = $wpdb->prefix . 'optibehavior_recordings';
 		$table_sessions      = $wpdb->prefix . 'optibehavior_sessions';
@@ -2230,7 +2255,8 @@ class Opti_Behavior_Heatmap_Ajax {
 			INNER JOIN {$table_session_pages} sp ON sp.session_id = r.session_id
 			WHERE sp.page_id = %d
 			AND LOWER(v.device_type) = LOWER(%s)
-			{$date_where}",
+			{$date_where}
+			{$reset_where}",
 			$page_id,
 			$device
 		);

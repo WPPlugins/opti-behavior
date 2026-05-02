@@ -417,6 +417,13 @@
         var message     = config.banner_message ||
             'We use analytics cookies to understand how you interact with our website. ' +
             'This helps us improve our content and user experience.';
+        var acceptLabel     = config.banner_accept_label || 'Accept All';
+        var rejectLabel     = config.banner_reject_label || 'Reject All';
+        var customizeLabel  = config.banner_customize_label || 'Customize';
+        var closeLabel      = config.banner_close_label || 'Close privacy banner';
+        var policyUrl       = config.banner_policy_url || '';
+        var policyLabel     = config.banner_policy_label || 'Cookie Policy';
+        var isCompactCard   = ( position === 'compact-card' );
 
         // Banner wrapper
         var banner = document.createElement( 'div' );
@@ -431,6 +438,16 @@
         banner.style.setProperty( '--ob-consent-accent', accentColor );
         banner.style.setProperty( '--ob-consent-bg', bgColor );
         banner.style.setProperty( '--ob-consent-text', textColor );
+
+        if ( isCompactCard ) {
+            var closeBtn = document.createElement( 'button' );
+            closeBtn.type      = 'button';
+            closeBtn.className = 'ob-consent-banner__close';
+            closeBtn.innerHTML = '&times;';
+            closeBtn.setAttribute( 'aria-label', closeLabel );
+            closeBtn.addEventListener( 'click', function () { rejectConsent(); } );
+            banner.appendChild( closeBtn );
+        }
 
         // Inner container
         var inner = document.createElement( 'div' );
@@ -448,6 +465,18 @@
         msgEl.className = 'ob-consent-banner__message';
         msgEl.textContent = message;
 
+        if ( policyUrl ) {
+            msgEl.appendChild( document.createTextNode( ' ' ) );
+
+            var policyLink = document.createElement( 'a' );
+            policyLink.className = 'ob-consent-banner__policy-link';
+            policyLink.href = policyUrl;
+            policyLink.target = '_blank';
+            policyLink.rel = 'noopener noreferrer';
+            policyLink.textContent = policyLabel;
+            msgEl.appendChild( policyLink );
+        }
+
         content.appendChild( titleEl );
         content.appendChild( msgEl );
 
@@ -461,19 +490,19 @@
         var btnAccept = document.createElement( 'button' );
         btnAccept.type      = 'button';
         btnAccept.className = 'ob-consent-banner__btn ob-consent-banner__btn--accept';
-        btnAccept.textContent = 'Accept All';
+        btnAccept.textContent = acceptLabel;
         btnAccept.addEventListener( 'click', function () { grantConsent(); } );
 
         var btnReject = document.createElement( 'button' );
         btnReject.type      = 'button';
         btnReject.className = 'ob-consent-banner__btn ob-consent-banner__btn--reject';
-        btnReject.textContent = 'Reject All';
+        btnReject.textContent = rejectLabel;
         btnReject.addEventListener( 'click', function () { rejectConsent(); } );
 
         var btnCustomize = document.createElement( 'button' );
         btnCustomize.type      = 'button';
         btnCustomize.className = 'ob-consent-banner__btn ob-consent-banner__btn--customize';
-        btnCustomize.textContent = 'Customize';
+        btnCustomize.textContent = customizeLabel;
         btnCustomize.setAttribute( 'aria-expanded', 'false' );
         btnCustomize.addEventListener( 'click', function () {
             _customizeOpen = ! _customizeOpen;
@@ -485,9 +514,15 @@
             btnCustomize.setAttribute( 'aria-expanded', _customizeOpen ? 'true' : 'false' );
         } );
 
-        btnRow.appendChild( btnAccept );
-        btnRow.appendChild( btnReject );
-        btnRow.appendChild( btnCustomize );
+        if ( isCompactCard ) {
+            btnRow.appendChild( btnCustomize );
+            btnRow.appendChild( btnReject );
+            btnRow.appendChild( btnAccept );
+        } else {
+            btnRow.appendChild( btnAccept );
+            btnRow.appendChild( btnReject );
+            btnRow.appendChild( btnCustomize );
+        }
 
         inner.appendChild( content );
         inner.appendChild( customizePanel );
@@ -543,20 +578,20 @@
 
         var labelText = document.createElement( 'span' );
         labelText.className = 'ob-consent-customize__label-text';
-        labelText.textContent = 'Analytics cookies';
+        labelText.textContent = config.banner_analytics_label || 'Analytics cookies';
 
         labelWrap.appendChild( toggleSpan );
         labelWrap.appendChild( labelText );
 
         var descEl = document.createElement( 'p' );
         descEl.className  = 'ob-consent-customize__desc';
-        descEl.textContent = 'Help us understand how visitors interact with our site ' +
-            'by collecting anonymous usage data.';
+        descEl.textContent = config.banner_analytics_description ||
+            'Help us understand how visitors interact with our site by collecting anonymous usage data.';
 
         var saveBtn = document.createElement( 'button' );
         saveBtn.type      = 'button';
         saveBtn.className = 'ob-consent-banner__btn ob-consent-banner__btn--save-choice';
-        saveBtn.textContent = 'Save my choice';
+        saveBtn.textContent = config.banner_save_label || 'Save my choice';
         saveBtn.addEventListener( 'click', function () {
             if ( checkbox.checked ) {
                 grantConsent();

@@ -125,6 +125,32 @@
 	cursor: not-allowed;
 }
 
+
+.opti-heatmap-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.opti-reset-heatmap-form {
+	margin: 0;
+}
+
+.opti-heatmap-actions .opti-reset-heatmap-button {
+	background: #fff !important;
+	border-color: #dc2626 !important;
+	color: #dc2626 !important;
+	box-shadow: 0 1px 2px rgba(220, 38, 38, 0.12) !important;
+}
+
+.opti-heatmap-actions .opti-reset-heatmap-button:hover,
+.opti-heatmap-actions .opti-reset-heatmap-button:focus {
+	background: #dc2626 !important;
+	border-color: #dc2626 !important;
+	color: #fff !important;
+	box-shadow: 0 2px 4px rgba(220, 38, 38, 0.25) !important;
+}
+
 /* Download button spinning animation */
 #download-heatmap .spin {
 	animation: spin 1s linear infinite;
@@ -1327,3 +1353,149 @@
 }
 
 /* Cache bust v3 */
+
+
+/* Shared-style confirmation modal (matches A/B test destructive action modal). */
+.opti-ab-confirm-overlay {
+	display: none;
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 100000;
+	align-items: center;
+	justify-content: center;
+	background: rgba(17, 24, 39, 0.55);
+	padding: 20px;
+}
+
+.opti-ab-confirm-overlay.is-visible {
+	display: flex;
+	animation: opti-heatmap-modal-fade-in 0.2s ease;
+}
+
+.opti-ab-confirm-modal {
+	background: #fff;
+	border-radius: 16px;
+	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18), 0 4px 16px rgba(0, 0, 0, 0.1);
+	padding: 36px 32px 32px;
+	max-width: 440px;
+	width: 100%;
+	text-align: center;
+	animation: opti-heatmap-modal-slide-in 0.2s ease;
+}
+
+.opti-ab-confirm-modal__icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 64px;
+	height: 64px;
+	border-radius: 50%;
+	background: #fee2e2;
+	color: #dc2626;
+	margin: 0 auto 20px;
+}
+
+.opti-ab-confirm-modal__icon svg {
+	width: 28px;
+	height: 28px;
+}
+
+.opti-ab-confirm-modal__title {
+	font-size: 18px;
+	font-weight: 700;
+	color: #1a1a1a;
+	margin: 0 0 10px;
+}
+
+.opti-ab-confirm-modal__message {
+	font-size: 14px;
+	color: #6c757d;
+	line-height: 1.6;
+	margin: 0 0 28px;
+}
+
+.opti-ab-confirm-modal__actions {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+}
+
+.opti-ab-confirm-modal__btn-cancel,
+.opti-ab-confirm-modal__btn-danger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 10px 24px;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	font-weight: 600;
+	font-size: 14px;
+	cursor: pointer;
+	transition: all 0.2s ease;
+	min-width: 110px;
+}
+
+.opti-ab-confirm-modal__btn-cancel {
+	background: #fff;
+	border-color: #e2e8f0;
+	color: #374151;
+}
+
+.opti-ab-confirm-modal__btn-cancel:hover,
+.opti-ab-confirm-modal__btn-cancel:focus {
+	border-color: #6366f1;
+	color: #6366f1;
+	background: #f5f3ff;
+	outline: none;
+}
+
+.opti-ab-confirm-modal__btn-danger {
+	background: #ef4444;
+	border-color: #ef4444;
+	color: #fff;
+}
+
+.opti-ab-confirm-modal__btn-danger:hover,
+.opti-ab-confirm-modal__btn-danger:focus {
+	background: #dc2626;
+	border-color: #dc2626;
+	color: #fff;
+	box-shadow: 0 4px 12px rgba(239, 68, 68, 0.35);
+	outline: none;
+}
+
+@keyframes opti-heatmap-modal-fade-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes opti-heatmap-modal-slide-in {
+	from {
+		opacity: 0;
+		transform: translateY(10px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@media (max-width: 520px) {
+	.opti-ab-confirm-modal {
+		padding: 28px 20px 24px;
+	}
+
+	.opti-ab-confirm-modal__actions {
+		flex-direction: column;
+	}
+
+	.opti-ab-confirm-modal__btn-cancel,
+	.opti-ab-confirm-modal__btn-danger {
+		width: 100%;
+	}
+}

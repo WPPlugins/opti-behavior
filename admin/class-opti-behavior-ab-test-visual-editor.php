@@ -850,7 +850,7 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 			$target_url
 		);
 
-		wp_redirect( $preview_url );
+		wp_safe_redirect( $preview_url );
 		exit;
 	}
 

@@ -11364,3 +11364,183 @@ msgstr "Fin des heures actives"
 #: opti-behavior/admin/class-opti-behavior-ab-test-page.php
 msgid "Timezone"
 msgstr "Fuseau horaire"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Banner Button Text"
+msgstr "Texte des boutons de la banni?re"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Translate or customize the visible button labels. Leave empty to use defaults."
+msgstr "Traduisez ou personnalisez les libell?s visibles des boutons. Laissez vide pour utiliser les valeurs par d?faut."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Translate or customize the visible consent action buttons. These fields change the exact button text visitors see in the banner. Leave a field empty to use the default translated label for the current site language."
+msgstr "Traduisez ou personnalisez les boutons d?action de consentement visibles. Ces champs modifient le texte exact que les visiteurs voient dans la banni?re. Laissez un champ vide pour utiliser le libell? traduit par d?faut de la langue actuelle du site."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Change the button labels or leave them empty to use translated defaults."
+msgstr "Modifiez les libell?s des boutons ou laissez-les vides pour utiliser les valeurs par d?faut traduites."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Customize Button"
+msgstr "Bouton Personnaliser"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Text for the button that opens the detailed cookie preference panel. Use this field to translate the word \"Customize\" or replace it with wording that matches your site language and tone."
+msgstr "Texte du bouton qui ouvre le panneau d?taill? des pr?f?rences de cookies. Utilisez ce champ pour traduire ? Personnaliser ? ou le remplacer par une formulation adapt?e ? la langue et au ton de votre site."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The label for the button that opens cookie preferences."
+msgstr "Le libell? du bouton qui ouvre les pr?f?rences de cookies."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Reject Button"
+msgstr "Bouton Refuser"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Text for the button that rejects analytics cookies. Use clear wording so visitors understand this declines tracking cookies. Leave empty to use the default translated label."
+msgstr "Texte du bouton qui refuse les cookies d?analyse. Utilisez une formulation claire afin que les visiteurs comprennent que cela refuse les cookies de suivi. Laissez vide pour utiliser le libell? traduit par d?faut."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The label for the reject/decline button."
+msgstr "Le libell? du bouton de refus."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Accept Button"
+msgstr "Bouton Accepter"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Text for the primary button that grants analytics cookie consent. Leave empty to use the default translated \"Accept All\" label, or enter your own translated text."
+msgstr "Texte du bouton principal qui accorde le consentement aux cookies d?analyse. Laissez vide pour utiliser le libell? traduit par d?faut ? Tout accepter ?, ou saisissez votre propre texte traduit."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The label for the accept/allow button."
+msgstr "Le libell? du bouton accepter/autoriser."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Advanced Banner Text"
+msgstr "Texte avanc? de la banni?re"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Customize secondary text shown in the banner and inside the cookie preferences panel. These fields are useful when translating the banner into another language or when your legal wording requires different labels."
+msgstr "Personnalisez le texte secondaire affich? dans la banni?re et dans le panneau des pr?f?rences de cookies. Ces champs sont utiles pour traduire la banni?re dans une autre langue ou lorsque votre formulation juridique n?cessite des libell?s diff?rents."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Extra labels and helper text for translations and legal wording."
+msgstr "Libell?s suppl?mentaires et texte d?aide pour les traductions et la formulation juridique."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The visible text for the policy link inside the banner message. Change this to translate \"Cookie Policy\" or to match your legal page title."
+msgstr "Le texte visible du lien de politique dans le message de la banni?re. Modifiez-le pour traduire ? Politique relative aux cookies ? ou pour correspondre au titre de votre page l?gale."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The text visitors click to open your cookie or privacy policy."
+msgstr "Le texte sur lequel les visiteurs cliquent pour ouvrir votre politique de cookies ou de confidentialit?."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The URL opened by the policy link. Use your Cookie Policy, Privacy Policy, or legal consent page. Leave empty to use the WordPress privacy policy URL when available."
+msgstr "L?URL ouverte par le lien de politique. Utilisez votre politique relative aux cookies, votre politique de confidentialit? ou votre page l?gale de consentement. Laissez vide pour utiliser l?URL de confidentialit? WordPress si disponible."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The page URL for your cookie or privacy policy."
+msgstr "L?URL de la page de votre politique de cookies ou de confidentialit?."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The label shown beside the analytics cookie toggle inside the Customize panel. Translate this text so visitors understand what category they are enabling or disabling."
+msgstr "Le libell? affich? ? c?t? du commutateur des cookies d?analyse dans le panneau Personnaliser. Traduisez ce texte afin que les visiteurs comprennent quelle cat?gorie ils activent ou d?sactivent."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The label for the analytics cookie toggle."
+msgstr "Le libell? du commutateur des cookies d?analyse."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Text for the button that saves the visitor preference selected inside the Customize panel. Leave empty to use the default translated label."
+msgstr "Texte du bouton qui enregistre la pr?f?rence du visiteur s?lectionn?e dans le panneau Personnaliser. Laissez vide pour utiliser le libell? traduit par d?faut."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "The button label for saving a custom cookie choice."
+msgstr "Le libell? du bouton pour enregistrer un choix de cookies personnalis?."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Short explanatory text shown under the analytics cookie toggle. Use this to explain what analytics cookies do in the visitor language."
+msgstr "Court texte explicatif affich? sous le commutateur des cookies d?analyse. Utilisez-le pour expliquer, dans la langue du visiteur, ce que font les cookies d?analyse."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Helper text explaining the analytics cookie toggle."
+msgstr "Texte d?aide expliquant le commutateur des cookies d?analyse."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Compact Card"
+msgstr "Carte compacte"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Recommended. A smaller card-style banner with compact buttons."
+msgstr "Recommand?. Une banni?re plus petite de type carte avec des boutons compacts."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Customize the policy link and the text shown inside the Customize panel."
+msgstr "Personnalisez le lien de politique et le texte affich? dans le panneau Personnaliser."
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Policy Link Label"
+msgstr "Libell? du lien de politique"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Policy Link URL"
+msgstr "URL du lien de politique"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Customize Panel Label"
+msgstr "Libell? du panneau Personnaliser"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Save Choice Button"
+msgstr "Bouton Enregistrer le choix"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Customize Panel Description"
+msgstr "Description du panneau Personnaliser"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "Close privacy banner"
+msgstr "Fermer la banni?re de confidentialit?"
+
+#: opti-behavior/includes/tooltip-helper.php
+msgid "We use cookies to enhance your browsing experience and analyze our traffic. By clicking \"Accept All\", you consent to our use of analytics cookies."
+msgstr "Nous utilisons des cookies pour am?liorer votre exp?rience de navigation et analyser notre trafic. En cliquant sur ? Tout accepter ?, vous consentez ? notre utilisation des cookies d?analyse."
+
+#: includes/trait-opti-behavior-settings-views.php
+msgid "Show advanced banner text options"
+msgstr "Afficher les options avanc?es du texte de la banni?re"
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Heatmap data for this page has been deleted. New heatmap stats will start from now."
+msgstr "Les données de carte de chaleur de cette page ont été supprimées. Les nouvelles statistiques de carte de chaleur commenceront à partir de maintenant."
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "You do not have permission to delete heatmap data."
+msgstr "Vous n’avez pas l’autorisation de supprimer les données de carte de chaleur."
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Invalid heatmap page."
+msgstr "Page de carte de chaleur non valide."
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Delete old heatmap data for this page"
+msgstr "Supprimer les anciennes données de carte de chaleur de cette page"
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Delete Heatmap Data"
+msgstr "Supprimer les données de carte de chaleur"
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Delete Heatmap Data?"
+msgstr "Supprimer les données de carte de chaleur ?"
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "This will permanently delete the heatmap data collected for this page. Session recordings and analytics records will be kept. New heatmap stats will start from now."
+msgstr "Cela supprimera définitivement les données de carte de chaleur collectées pour cette page. Les enregistrements de session et les données d’analyse seront conservés. Les nouvelles statistiques de carte de chaleur commenceront à partir de maintenant."
+
+#: admin/class-opti-behavior-heatmap-detail-page.php
+msgid "Delete Data"
+msgstr "Supprimer les données"

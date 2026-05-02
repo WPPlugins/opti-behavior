@@ -32,6 +32,7 @@
 			this.isLoading = false;
 			this.stopLoadingRequested = false; // Flag to stop batch loading on user request
 			this.heatmapAlreadyRendered = false; // Flag to prevent double rendering in iframe onload
+			this.pendingResetForm = null; // Form waiting for modal confirmation
 
 			// Tab visibility handling - prevents crash when switching tabs during load
 			this.isTabVisible = !document.hidden;
@@ -229,6 +230,8 @@
 				this.downloadHeatmapImage();
 			});
 
+			this.initResetHeatmapModal();
+
 			// View toggle (Simple/Detailed)
 			$('.view-btn').on('click', (e) => {
 				const view = $(e.currentTarget).data('view');
@@ -259,6 +262,75 @@
 			$('#reset-filters').on('click', () => {
 				this.resetFilters();
 			});
+		}
+
+		/**
+		 * Initialize the custom reset confirmation modal.
+		 */
+		initResetHeatmapModal() {
+			const self = this;
+			const $modal = $('#opti-heatmap-reset-modal');
+
+			$('.opti-reset-heatmap-form').on('submit', function(e) {
+				e.preventDefault();
+				self.pendingResetForm = this;
+				self.showResetHeatmapModal();
+			});
+
+			$('#opti-heatmap-reset-modal-cancel').on('click', () => {
+				this.hideResetHeatmapModal();
+			});
+
+			$('#opti-heatmap-reset-modal-confirm').on('click', () => {
+				const form = this.pendingResetForm;
+				this.hideResetHeatmapModal();
+
+				if (form) {
+					HTMLFormElement.prototype.submit.call(form);
+				}
+			});
+
+			$modal.on('click', (e) => {
+				if (e.target === e.currentTarget) {
+					this.hideResetHeatmapModal();
+				}
+			});
+
+			$(document).on('keydown.optiHeatmapResetModal', (e) => {
+				if (e.key !== 'Escape' && e.keyCode !== 27) {
+					return;
+				}
+
+				if ($modal.hasClass('is-visible')) {
+					this.hideResetHeatmapModal();
+					e.preventDefault();
+					e.stopPropagation();
+				}
+			});
+		}
+
+		/**
+		 * Show the custom reset confirmation modal.
+		 */
+		showResetHeatmapModal() {
+			$('#opti-heatmap-reset-modal')
+				.removeAttr('style')
+				.addClass('opti-ab-confirm-overlay is-visible');
+			$('#opti-heatmap-reset-modal-cancel').trigger('focus');
+
+			if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+				lucide.createIcons();
+			}
+		}
+
+		/**
+		 * Hide the custom reset confirmation modal.
+		 */
+		hideResetHeatmapModal() {
+			$('#opti-heatmap-reset-modal')
+				.removeClass('is-visible opti-ab-confirm-overlay')
+				.css('display', 'none');
+			this.pendingResetForm = null;
 		}
 
 		/**

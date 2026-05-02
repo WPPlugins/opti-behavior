@@ -398,6 +398,10 @@ class Opti_Behavior_Heatmap_Frontend {
 	 */
 	public function register_scripts() {
 		$version = OPTI_BEHAVIOR_HEATMAP_VERSION;
+		$consent_js_path  = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/js/opti-behavior-consent.js';
+		$consent_css_path = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/css/opti-behavior-consent.css';
+		$consent_js_ver   = file_exists( $consent_js_path ) ? (string) filemtime( $consent_js_path ) : $version;
+		$consent_css_ver  = file_exists( $consent_css_path ) ? (string) filemtime( $consent_css_path ) : $version;
 
 		// Register debug script (must be first)
 		wp_register_script(
@@ -487,7 +491,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'opti-behavior-consent',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-consent.js',
 			array( 'opti-behavior-reporter' ),
-			$version,
+			$consent_js_ver,
 			true
 		);
 
@@ -496,7 +500,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'opti-behavior-consent',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/opti-behavior-consent.css',
 			array(),
-			$version
+			$consent_css_ver
 		);
 
 		// Register A/B test tracker script (lightweight, no dependencies).
@@ -885,7 +889,11 @@ class Opti_Behavior_Heatmap_Frontend {
 
 		// Translatable default strings (used when site owner leaves them blank).
 		$default_title   = __( 'We value your privacy', 'opti-behavior' );
-		$default_message = __( 'We use analytics cookies to understand how you interact with our website, helping us improve your experience. You can choose to accept or decline analytics tracking below.', 'opti-behavior' );
+		$default_message = __( 'We use cookies to enhance your browsing experience and analyze our traffic. By clicking "Accept All", you consent to our use of analytics cookies.', 'opti-behavior' );
+		$default_policy_url = function_exists( 'get_privacy_policy_url' ) ? get_privacy_policy_url() : '';
+		if ( empty( $default_policy_url ) ) {
+			$default_policy_url = home_url( '/privacy-policy/' );
+		}
 
 		$banner_title   = ! empty( $options['consent_banner_title'] )
 			? sanitize_text_field( $options['consent_banner_title'] )
@@ -895,7 +903,8 @@ class Opti_Behavior_Heatmap_Frontend {
 			? sanitize_textarea_field( $options['consent_banner_message'] )
 			: $default_message;
 
-		$banner_position     = isset( $options['consent_banner_position'] ) ? sanitize_text_field( $options['consent_banner_position'] ) : 'bottom-bar';
+		$banner_position_user_set = ! empty( $options['consent_banner_position_user_set'] );
+		$banner_position     = ( $banner_position_user_set && isset( $options['consent_banner_position'] ) ) ? sanitize_text_field( $options['consent_banner_position'] ) : 'compact-card';
 		$banner_accent_color = isset( $options['consent_banner_accent_color'] ) ? sanitize_hex_color( $options['consent_banner_accent_color'] ) : '#2e7d32';
 		$banner_bg_color     = isset( $options['consent_banner_bg_color'] ) ? sanitize_hex_color( $options['consent_banner_bg_color'] ) : '#ffffff';
 		$banner_text_color   = isset( $options['consent_banner_text_color'] ) ? sanitize_hex_color( $options['consent_banner_text_color'] ) : '#333333';
@@ -914,6 +923,15 @@ class Opti_Behavior_Heatmap_Frontend {
 			'banner_text_color'     => $banner_text_color ? $banner_text_color : '#333333',
 			'banner_title'          => $banner_title,
 			'banner_message'        => $banner_message,
+			'banner_accept_label'   => ! empty( $options['consent_banner_accept_label'] ) ? sanitize_text_field( $options['consent_banner_accept_label'] ) : __( 'Accept All', 'opti-behavior' ),
+			'banner_reject_label'   => ! empty( $options['consent_banner_reject_label'] ) ? sanitize_text_field( $options['consent_banner_reject_label'] ) : __( 'Reject All', 'opti-behavior' ),
+			'banner_customize_label' => ! empty( $options['consent_banner_customize_label'] ) ? sanitize_text_field( $options['consent_banner_customize_label'] ) : __( 'Customize', 'opti-behavior' ),
+			'banner_save_label'     => ! empty( $options['consent_banner_save_label'] ) ? sanitize_text_field( $options['consent_banner_save_label'] ) : __( 'Save my choice', 'opti-behavior' ),
+			'banner_analytics_label' => ! empty( $options['consent_banner_analytics_label'] ) ? sanitize_text_field( $options['consent_banner_analytics_label'] ) : __( 'Analytics cookies', 'opti-behavior' ),
+			'banner_analytics_description' => ! empty( $options['consent_banner_analytics_description'] ) ? sanitize_textarea_field( $options['consent_banner_analytics_description'] ) : __( 'Help us understand how visitors interact with our site by collecting anonymous usage data.', 'opti-behavior' ),
+			'banner_policy_label'   => ! empty( $options['consent_banner_policy_label'] ) ? sanitize_text_field( $options['consent_banner_policy_label'] ) : __( 'Cookie Policy', 'opti-behavior' ),
+			'banner_policy_url'     => ! empty( $options['consent_banner_policy_url'] ) ? esc_url_raw( $options['consent_banner_policy_url'] ) : $default_policy_url,
+			'banner_close_label'    => __( 'Close privacy banner', 'opti-behavior' ),
 		);
 
 		wp_localize_script( 'opti-behavior-consent', 'optiBehaviorConsentConfig', $consent_config );
@@ -1510,12 +1528,17 @@ class Opti_Behavior_Heatmap_Frontend {
 			return;
 		}
 
+		$stats_bar_css_path = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/css/frontend-stats-bar.css';
+		$stats_bar_js_path  = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/js/frontend-stats-bar.js';
+		$stats_bar_css_ver  = file_exists( $stats_bar_css_path ) ? (string) filemtime( $stats_bar_css_path ) : OPTI_BEHAVIOR_HEATMAP_VERSION;
+		$stats_bar_js_ver   = file_exists( $stats_bar_js_path ) ? (string) filemtime( $stats_bar_js_path ) : OPTI_BEHAVIOR_HEATMAP_VERSION;
+
 		// Enqueue CSS (will be printed in wp_head).
 		wp_enqueue_style(
 			'opti-behavior-frontend-stats-bar',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/frontend-stats-bar.css',
 			array(),
-			OPTI_BEHAVIOR_HEATMAP_VERSION
+			$stats_bar_css_ver
 		);
 
 		// Lucide icons (only loaded on admin pages normally — need it on frontend for stat icons).
@@ -1531,7 +1554,7 @@ class Opti_Behavior_Heatmap_Frontend {
 			'opti-behavior-frontend-stats-bar',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/frontend-stats-bar.js',
 			array( 'lucide-icons' ),
-			OPTI_BEHAVIOR_HEATMAP_VERSION,
+			$stats_bar_js_ver,
 			true
 		);
 

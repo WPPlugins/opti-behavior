@@ -3,7 +3,7 @@
  * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative)
  * Plugin URI:  https://optiuser.com/
  * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR & CCPA Ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
- * Version:     1.2.8.1
+ * Version:     1.2.9
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -14,7 +14,7 @@
  *
  * @package opti-behavior
  * @copyright 2025-2026 OptiUser
- * @version 1.2.8.1
+ * @version 1.2.9
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -80,7 +80,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.8.1' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.2.9' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );

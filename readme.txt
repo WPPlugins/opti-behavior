@@ -1,4 +1,4 @@
-=== Opti-Behavior – Self-Hosted Heatmaps, Session Recording & Analytics (GDPR-Native ,Free Hotjar & Clarity Alternative) ===
+=== Opti-Behavior – Self-Hosted Heatmaps, Session Recordings, Funnels & A/B Testing ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
 Tags: heatmap, ab testing, click tracking, session recording, funnel
@@ -6,17 +6,19 @@ Tags: heatmap, ab testing, click tracking, session recording, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.8.1
+Stable tag: 1.2.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free self-hosted heatmaps, A/B testing, click tracking, session recordings & funnels  and WooCommerce insights. GDPR-ready. No session limits. Your data stays on your server.
+Free self-hosted heatmaps, funnels & A/B WooCommerce testing for WordPress. Privacy-first. Pro adds recordings, forms, journeys & errors.
 
 == Description ==
 
-**Opti-Behavior** is the most complete self-hosted **WordPress analytics plugin** — delivering **heatmaps, A/B testing, session recordings, click tracking, visitor tracking, and conversion funnels** with **complete data privacy** and **zero performance impact**, all from your own server. The perfect **Hotjar alternative** and **Google Analytics alternative** for privacy-conscious WordPress sites.
+**Opti-Behavior is a self-hosted behavior analytics and conversion optimization plugin for WordPress.**
 
-Powered by a revolutionary **Hybrid Storage engine**, Opti-Behavior writes analytics events to optimized files on disk instead of hammering your database. Combined with batch processing, pre-aggregated daily statistics, and a ~15KB async tracking script, your website stays blazing fast — even with millions of pageviews. **All your data stays on YOUR WordPress server.** No cloud. No third-party access. No data sharing. No GDPR grey zones.
+See where visitors click, scroll, hesitate, abandon funnels, submit forms, hit errors, and move through your website — directly from your WordPress dashboard.
+
+Unlike external analytics clouds, Opti-Behavior stores visitor behavior data on your own WordPress server. Use it to run heatmaps, funnels, A/B tests, click tracking, visitor journeys, form analytics, error tracking, and session recordings with privacy-first controls.
 
 = Core Features (Free) =
 
@@ -260,6 +262,12 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
+= 1.2.9 - 2026-05-02 =
+* Feature: Added a per-page heatmap reset button on Heatmap Detail pages so admins can delete stale heatmap data after major page redesigns without deleting session recordings, sessions, or analytics history.
+* Enhancement: Optimized and polished the Frontend Stats Bar overlay for cleaner frontend admin stats display.
+* Enhancement: Added advanced GDPR compact consent banner controls for improved privacy-banner design and behavior.
+* Fix: A/B Visual Editor launch and preview flows remain popup-safe with browser privacy extensions and ad blockers.
+
 = 1.2.8.1 - 2026-04-28 =
 * Fix: A/B Testing Visual Editor launchers now use native direct links for saved variants, preventing ad blockers and popup blockers from making Open Visual Editor appear broken.
 * Fix: Visual Editor Preview now uses a server-side save-and-redirect form flow instead of script-created popups, so preview opens reliably with unsaved changes.
@@ -500,6 +508,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.2.9 =
+Adds per-page heatmap data reset for redesigned pages, a branded confirmation modal, optimized Frontend Stats Bar polish, advanced GDPR banner controls, and filtering/cache fixes. Recommended for all users.
 
 = 1.2.8.1 =
 Fixes A/B Visual Editor opening and preview flows when browser popup blockers or privacy extensions are active. Recommended for all A/B testing users.
