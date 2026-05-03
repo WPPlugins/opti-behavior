@@ -141,6 +141,217 @@
 		}
 
 		/**
+		 * Measure the real iframe document height, including late footer/theme wrappers.
+		 *
+		 * scrollHeight can under-report on some themes when footers are positioned inside
+		 * flex/page wrappers, so also inspect bottom edges for common WordPress wrappers.
+		 */
+		_measureIframeContentHeight(doc, minimumHeight = 0) {
+			if (!doc || !doc.body || !doc.documentElement) {
+				return minimumHeight || 0;
+			}
+
+			const win = doc.defaultView || {};
+			const body = doc.body;
+			const html = doc.documentElement;
+			const scrollTop = win.pageYOffset || html.scrollTop || body.scrollTop || 0;
+			const heights = [
+				minimumHeight || 0,
+				body.scrollHeight || 0,
+				html.scrollHeight || 0,
+				body.offsetHeight || 0,
+				html.offsetHeight || 0,
+				body.clientHeight || 0,
+				html.clientHeight || 0
+			];
+
+			const selector = [
+				'footer',
+				'#footer',
+				'.site-footer',
+				'.main-footer',
+				'.elementor-location-footer',
+				'#page',
+				'#wrap',
+				'#wrapper',
+				'.site',
+				'.site-content',
+				'#content',
+				'main',
+				'body > *'
+			].join(',');
+
+			try {
+				doc.querySelectorAll(selector).forEach(function(el) {
+					const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+					if (!rect || rect.height <= 0) {
+						return;
+					}
+
+					let marginBottom = 0;
+					if (win.getComputedStyle) {
+						const style = win.getComputedStyle(el);
+						if (style && style.display === 'none') {
+							return;
+						}
+						marginBottom = parseFloat(style && style.marginBottom) || 0;
+					}
+
+					const bottom = rect.bottom + scrollTop + marginBottom;
+					if (isFinite(bottom) && bottom > 0) {
+						heights.push(bottom);
+					}
+				});
+			} catch (selectorErr) {
+				this.debug('warn', 'Footer/wrapper height scan failed:', selectorErr);
+			}
+
+			return Math.ceil(Math.max.apply(Math, heights));
+		}
+
+		/**
+		 * Apply iframe/container dimensions consistently and keep coordinate mapping in sync.
+		 */
+		_applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth) {
+			const safeWidth = Math.max(Math.ceil(actualWidth || 0), 1);
+			const safeHeight = Math.max(Math.ceil(actualHeight || 0), 1);
+			const availableWidth = Math.max(Math.ceil(containerWidth || safeWidth), 1);
+			const scale = safeWidth > availableWidth ? availableWidth / safeWidth : 1;
+
+			this.idealWidth = safeWidth;
+			this.idealHeight = safeHeight;
+			this.canvasScaleFactor = scale;
+
+			iframe.style.width = safeWidth + 'px';
+			iframe.style.height = safeHeight + 'px';
+
+			if (scale < 1) {
+				iframe.style.transformOrigin = 'top left';
+				iframe.style.transform = 'scale(' + scale + ')';
+				container.style.width = availableWidth + 'px';
+				container.style.height = (safeHeight * scale) + 'px';
+			} else {
+				iframe.style.transform = 'none';
+				container.style.width = safeWidth + 'px';
+				container.style.height = safeHeight + 'px';
+			}
+
+			return scale;
+		}
+
+		/**
+		 * Watch for late iframe layout growth from lazy images, Elementor, or theme footers.
+		 */
+		_startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, initialHeight, data, viewport) {
+			const self = this;
+			let lastMeasuredH = initialHeight || 0;
+			let debounceTimer = null;
+			let stopped = false;
+			let resizeObserver = null;
+			let mutationObserver = null;
+			const referenceHeight = data && data.reference_height ? parseFloat(data.reference_height) : 0;
+			const maxAllowedHeight = Math.max(
+				(initialHeight || 0) * 1.6,
+				(initialHeight || 0) + 3000,
+				referenceHeight * 1.6,
+				8000
+			);
+
+			const stopWatching = function() {
+				stopped = true;
+				if (debounceTimer) {
+					clearTimeout(debounceTimer);
+				}
+				if (resizeObserver) {
+					resizeObserver.disconnect();
+				}
+				if (mutationObserver) {
+					mutationObserver.disconnect();
+				}
+			};
+
+			const remeasure = function(reason) {
+				if (stopped) {
+					return;
+				}
+
+				try {
+					const rDoc = iframe.contentDocument || iframe.contentWindow.document;
+					if (!rDoc || !rDoc.body) {
+						return;
+					}
+
+					let measuredH = self._measureIframeContentHeight(rDoc, lastMeasuredH);
+					if (measuredH > maxAllowedHeight) {
+						self.debug('warn', 'Late iframe height capped to prevent viewport feedback loop (' + reason + '): ' + measuredH + ' -> ' + maxAllowedHeight, 'heatmap-detail');
+						measuredH = maxAllowedHeight;
+						stopped = true;
+					}
+
+					if (measuredH > lastMeasuredH + 50) {
+						self.debug('debug', 'Late iframe height correction (' + reason + '): ' + measuredH + ' vs ' + lastMeasuredH, 'heatmap-detail');
+						lastMeasuredH = measuredH;
+						self._applyIframeContentSize(iframe, container, actualWidth, measuredH, containerWidth);
+						self.createOverlayAndRenderHeatmap(data, viewport);
+					}
+				} catch (watchErr) {
+					self.debug('warn', 'Late iframe height check failed (' + reason + '):', watchErr);
+				}
+			};
+
+			const scheduleRemeasure = function(reason) {
+				if (stopped) {
+					return;
+				}
+				if (debounceTimer) {
+					clearTimeout(debounceTimer);
+				}
+				debounceTimer = setTimeout(function() {
+					remeasure(reason);
+				}, 200);
+			};
+
+			try {
+				const watchedDoc = iframe.contentDocument || iframe.contentWindow.document;
+				// Do not attach continuous ResizeObserver/MutationObserver here.
+				// On pages with 100vh/min-height:100vh wrappers, changing iframe height
+				// changes the iframe viewport, which changes document height again and can
+				// create an unbounded feedback loop. Fixed delayed checks below are safer.
+				if (false && watchedDoc && watchedDoc.body) {
+					if (typeof ResizeObserver !== 'undefined') {
+						resizeObserver = new ResizeObserver(function() {
+							scheduleRemeasure('resize-observer');
+						});
+						resizeObserver.observe(watchedDoc.documentElement);
+						resizeObserver.observe(watchedDoc.body);
+					}
+
+					if (typeof MutationObserver !== 'undefined') {
+						mutationObserver = new MutationObserver(function() {
+							scheduleRemeasure('mutation-observer');
+						});
+						mutationObserver.observe(watchedDoc.body, {
+							childList: true,
+							subtree: true,
+							attributes: true,
+							attributeFilter: ['class', 'style', 'height']
+						});
+					}
+				}
+			} catch (observerErr) {
+				this.debug('warn', 'Could not start iframe height observers:', observerErr);
+			}
+
+			[2000, 5000, 10000, 15000].forEach(function(delay) {
+				setTimeout(function() {
+					remeasure(delay + 'ms');
+				}, delay);
+			});
+
+			setTimeout(stopWatching, 20000);
+		}
+
+		/**
 		 * Initialize controller
 		 */
 		init() {
@@ -1448,7 +1659,7 @@
 
 									// Use bodyHeight as primary since it reflects true content size
 									const actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
-									const actualHeight = bodyHeight > 100 ? bodyHeight : referenceHeight;
+									let actualHeight = bodyHeight > 100 ? bodyHeight : referenceHeight;
 
 										self.debug('debug', 'Actual page size: ' + actualWidth + 'x' + actualHeight + ' (body: ' + bodyWidth + ', doc: ' + docWidth + ', container: ' + containerWidth + ')', 'heatmap-detail');
 
@@ -1524,14 +1735,34 @@
 										var allEls = doc.querySelectorAll('*');
 										allEls.forEach(function(el) {
 											var inlineH = parseInt(el.style.height);
+											var elWidth = el.offsetWidth || el.clientWidth || 0;
 											if (!isNaN(inlineH) && inlineH > inflatedThreshold) {
 												// Only cap elements that are reasonably wide (likely full-width heroes/sliders)
 												// Skip narrow elements like sidebars, tall scrollable lists, etc.
-												var elWidth = el.offsetWidth || el.clientWidth || 0;
 												if (elWidth > sliderViewportH * 0.4) {
 													el.style.maxHeight = sliderViewportH + 'px';
 													el.style.overflow = 'hidden';
 												}
+											}
+
+											try {
+												var computedStyle = iframe.contentWindow.getComputedStyle(el);
+												var computedMinHeight = parseFloat(computedStyle && computedStyle.minHeight) || 0;
+												var className = String(el.className || '').toLowerCase();
+												var hasViewportHeightClass =
+													className.indexOf('elementor-section-height-full') !== -1 ||
+													className.indexOf('elementor-section-height-min-height') !== -1 ||
+													className.indexOf('min-vh-100') !== -1 ||
+													className.indexOf('vh-100') !== -1 ||
+													className.indexOf('min-h-screen') !== -1 ||
+													className.indexOf('h-screen') !== -1;
+												var minHeightTracksIframe = computedMinHeight > inflatedThreshold && computedMinHeight >= Math.max(actualHeight * 0.75, inflatedThreshold);
+
+												if (elWidth > sliderViewportH * 0.4 && (minHeightTracksIframe || hasViewportHeightClass)) {
+													el.style.minHeight = sliderViewportH + 'px';
+												}
+											} catch(minHeightCapErr) {
+												// Ignore per-element style read failures; the broad scan must stay best-effort.
 											}
 										});
 
@@ -1557,7 +1788,7 @@
 									// are capped to viewport height, measure again to get the TRUE
 									// page height including the capped sliders.
 										try {
-											var postSliderH = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+											var postSliderH = self._measureIframeContentHeight(doc, actualHeight);
 											if (postSliderH > actualHeight + 50) {
 												actualHeight = postSliderH;
 												self.idealHeight = actualHeight;
@@ -1569,7 +1800,9 @@
 													container.style.height = actualHeight + 'px';
 												}
 											}
-										} catch(postSliderErr) {}
+										} catch(postSliderErr) {
+											self.debug('warn', 'Post-slider height re-measurement failed:', postSliderErr);
+										}
 
 									self.createOverlayAndRenderHeatmap(data, viewport);
 
@@ -1604,7 +1837,8 @@
 												iframe.style.height = prevH;
 												void rDoc.body.offsetHeight;
 												var rFullH = Math.max(rDoc.body.scrollHeight, rDoc.documentElement.scrollHeight);
-												var rFinalH = Math.max(rBodyH, rFullH);
+												var rContentH = self._measureIframeContentHeight(rDoc, lastMeasuredH);
+												var rFinalH = Math.max(rBodyH, rFullH, rContentH);
 												if (rFinalH > lastMeasuredH + 50) {
 													self.debug('debug', 'Re-measurement at ' + delay + 'ms: ' + rFinalH + ' vs ' + lastMeasuredH);
 													lastMeasuredH = rFinalH;
@@ -1619,6 +1853,8 @@
 											}
 										}, delay);
 									});
+
+									self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport);
 								} catch (e) {
 										self.debug('error', 'Error measuring page dimensions:', e);
 									// Fallback: use container width without scaling
@@ -1837,12 +2073,8 @@
 											iframe.style.visibility = 'visible';
 											var actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
 											var measuredHeight = bodyHeight > 100 ? bodyHeight : Math.max(bodyHeight, docHeight);
-											var actualHeight = measuredHeight > 100 ? measuredHeight : referenceHeight;
-											var scale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
-											var scaledHeight = actualHeight * scale;
-											self.idealWidth = actualWidth;
-											self.idealHeight = actualHeight;
-											self.canvasScaleFactor = scale;
+											var actualHeight = self._measureIframeContentHeight(doc, measuredHeight > 100 ? measuredHeight : referenceHeight);
+											self._applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth);
 											self.contentOffsetX = 0;
 											try {
 												var bodyStyle = iframe.contentWindow.getComputedStyle(doc.body);
@@ -1850,22 +2082,11 @@
 												var paddingLeft = parseInt(bodyStyle.paddingLeft) || 0;
 												self.contentOffsetX = marginLeft + paddingLeft;
 											} catch(oE) {}
-											iframe.style.width = actualWidth + 'px';
-											iframe.style.height = actualHeight + 'px';
-											if (scale < 1) {
-												iframe.style.transformOrigin = 'top left';
-												iframe.style.transform = 'scale(' + scale + ')';
-												container.style.width = containerWidth + 'px';
-												container.style.height = scaledHeight + 'px';
-											} else {
-												iframe.style.transform = 'none';
-												container.style.width = actualWidth + 'px';
-												container.style.height = actualHeight + 'px';
-											}
 											if (doc && doc.body) {
 												doc.documentElement.style.overflow = 'hidden';
 											}
 											self.createOverlayAndRenderHeatmap(data, viewport);
+											self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport);
 										} catch(mErr) {
 											self.debug('error', 'Proxy measurement error:', mErr);
 											self.idealWidth = containerWidth;

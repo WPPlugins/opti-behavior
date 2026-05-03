@@ -115,18 +115,23 @@ class Opti_Behavior_Onboarding {
 	 * @return void
 	 */
 	public function enqueue_assets() {
+		$css_path    = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/css/onboarding-popup.css';
+		$js_path     = OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'assets/js/onboarding-popup.js';
+		$css_version = file_exists( $css_path ) ? (string) filemtime( $css_path ) : OPTI_BEHAVIOR_HEATMAP_VERSION;
+		$js_version  = file_exists( $js_path ) ? (string) filemtime( $js_path ) : OPTI_BEHAVIOR_HEATMAP_VERSION;
+
 		wp_enqueue_style(
 			'opti-behavior-onboarding',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/onboarding-popup.css',
 			array(),
-			OPTI_BEHAVIOR_HEATMAP_VERSION
+			$css_version
 		);
 
 		wp_enqueue_script(
 			'opti-behavior-onboarding',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/onboarding-popup.js',
 			array(),
-			OPTI_BEHAVIOR_HEATMAP_VERSION,
+			$js_version,
 			true
 		);
 
@@ -134,12 +139,14 @@ class Opti_Behavior_Onboarding {
 			'opti-behavior-onboarding',
 			'optiBehaviorOnboarding',
 			array(
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'opti_behavior_dismiss_onboarding' ),
-				'i18n'    => array(
-					'step1of3'         => __( 'Step 1 of 3', 'opti-behavior' ),
-					'step2of3'         => __( 'Step 2 of 3', 'opti-behavior' ),
-					'step3of3'         => __( 'Step 3 of 3', 'opti-behavior' ),
+				'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
+				'nonce'       => wp_create_nonce( 'opti_behavior_dismiss_onboarding' ),
+				'settingsUrl' => admin_url( 'admin.php?page=opti-behavior-settings&settings_tab=scheduled-reports' ),
+				'i18n'        => array(
+					'step1of4'         => __( 'Step 1 of 4', 'opti-behavior' ),
+					'step2of4'         => __( 'Step 2 of 4', 'opti-behavior' ),
+					'step3of4'         => __( 'Step 3 of 4', 'opti-behavior' ),
+					'step4of4'         => __( 'Step 4 of 4', 'opti-behavior' ),
 					'btnContinue'      => __( 'Continue', 'opti-behavior' ),
 					'btnGoDashboard'   => __( 'Go to Dashboard', 'opti-behavior' ),
 					'setupComplete'    => __( 'Setup complete', 'opti-behavior' ),
@@ -178,7 +185,6 @@ class Opti_Behavior_Onboarding {
 	 * @return void
 	 */
 	public function render() {
-		$opti_behavior_is_pro = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
 		?>
 		<div class="ob-setup-overlay">
 			<div class="ob-setup-modal">
@@ -193,15 +199,16 @@ class Opti_Behavior_Onboarding {
 							<div class="ob-plugin-name"><?php esc_html_e( 'Opti-Behavior', 'opti-behavior' ); ?></div>
 							<div class="ob-plugin-sub"><?php esc_html_e( 'Quick setup — takes 2 minutes', 'opti-behavior' ); ?></div>
 						</div>
-						<div class="ob-progress-label" id="ob-stepLabel"><?php esc_html_e( 'Step 1 of 3', 'opti-behavior' ); ?></div>
+						<div class="ob-progress-label" id="ob-stepLabel"><?php esc_html_e( 'Step 1 of 4', 'opti-behavior' ); ?></div>
 					</div>
 					<div class="ob-progress-row">
 						<div class="ob-step-dot active" id="ob-dot0"></div>
 						<div class="ob-step-dot" id="ob-dot1"></div>
 						<div class="ob-step-dot" id="ob-dot2"></div>
+						<div class="ob-step-dot" id="ob-dot3"></div>
 					</div>
 					<div class="ob-progress-bar-wrap">
-						<div class="ob-progress-bar-fill" id="ob-progressFill" style="width:33%"></div>
+						<div class="ob-progress-bar-fill" id="ob-progressFill" style="width:25%"></div>
 					</div>
 				</div>
 
@@ -220,58 +227,67 @@ class Opti_Behavior_Onboarding {
 
 						<div class="ob-feature-grid">
 							<div class="ob-feature-tile">
-								<div class="ob-feature-icon" style="background:rgba(239,68,68,0.08);">
-									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+								<div class="ob-feature-icon" style="background:rgba(59,130,246,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l3-3 3 2 4-6"/></svg>
 								</div>
-								<div class="ob-feature-name"><?php esc_html_e( 'Heatmaps', 'opti-behavior' ); ?></div>
-								<div class="ob-feature-info"><?php esc_html_e( 'After 1 visitor', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-name"><?php esc_html_e( 'Traffic & Behavior', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-free"><?php esc_html_e( 'FREE', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(239,68,68,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+								</div>
+								<div class="ob-feature-name"><?php esc_html_e( 'Heatmap', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-free"><?php esc_html_e( 'FREE', 'opti-behavior' ); ?></span><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(168,85,247,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+								</div>
+								<div class="ob-feature-name"><?php esc_html_e( 'Funnel', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-free"><?php esc_html_e( 'FREE', 'opti-behavior' ); ?></span></div>
 							</div>
 							<div class="ob-feature-tile">
 								<div class="ob-feature-icon" style="background:rgba(139,92,246,0.08);">
-									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2"><rect x="2" y="3" width="14" height="10" rx="2"/><path d="M16 8l5-3v11l-5-3"/></svg>
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="10" rx="2"/><path d="M16 8l5-3v11l-5-3"/></svg>
 								</div>
-								<div class="ob-feature-name">
-									<?php esc_html_e( 'Recordings', 'opti-behavior' ); ?>
-									<?php if ( ! $opti_behavior_is_pro ) : ?>
-										<span class="ob-pro-badge">PRO</span>
-									<?php endif; ?>
+								<div class="ob-feature-name"><?php esc_html_e( 'Session Record', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(79,70,229,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h5"/><path d="M4 17h5"/><path d="M15 5h5"/><path d="M15 19h5"/><path d="M9 7c4 0 3 10 6 10"/><path d="M9 17c4 0 3-10 6-10"/></svg>
 								</div>
-								<div class="ob-feature-info">
-									<?php echo $opti_behavior_is_pro
-										? esc_html__( 'After 1 session', 'opti-behavior' )
-										: esc_html__( 'Pro feature', 'opti-behavior' ); ?>
+								<div class="ob-feature-name"><?php esc_html_e( 'A/B Test', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-free"><?php esc_html_e( 'FREE', 'opti-behavior' ); ?></span><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(13,148,136,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="3"/><path d="M5 9v6"/><circle cx="5" cy="18" r="3"/><path d="M12 3h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/><path d="M12 13h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/></svg>
 								</div>
+								<div class="ob-feature-name"><?php esc_html_e( 'User Journey', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(220,38,38,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+								</div>
+								<div class="ob-feature-name"><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
 							</div>
 							<div class="ob-feature-tile">
 								<div class="ob-feature-icon" style="background:rgba(245,158,11,0.08);">
-									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><rect x="2" y="3" width="14" height="18" rx="2"/><line x1="6" y1="8" x2="12" y2="8"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="6" y1="16" x2="12" y2="16"/></svg>
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="18" rx="2"/><line x1="6" y1="8" x2="12" y2="8"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="6" y1="16" x2="12" y2="16"/></svg>
 								</div>
-								<div class="ob-feature-name">
-									<?php esc_html_e( 'Form analytics', 'opti-behavior' ); ?>
-									<?php if ( ! $opti_behavior_is_pro ) : ?>
-										<span class="ob-pro-badge">PRO</span>
-									<?php endif; ?>
+								<div class="ob-feature-name"><?php esc_html_e( 'Forms', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info ob-feature-badges"><span class="ob-feature-badge ob-feature-badge-pro"><?php esc_html_e( 'PRO', 'opti-behavior' ); ?></span></div>
+							</div>
+							<div class="ob-feature-tile">
+								<div class="ob-feature-icon" style="background:rgba(16,185,129,0.08);">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
 								</div>
-								<div class="ob-feature-info">
-									<?php echo $opti_behavior_is_pro
-										? esc_html__( 'After 1 form fill', 'opti-behavior' )
-										: esc_html__( 'Pro feature', 'opti-behavior' ); ?>
-								</div>
-							</div>
-						</div>
-
-						<div class="ob-savings-row">
-							<div class="ob-savings-chip">
-								<div class="ob-savings-num">$0</div>
-								<div class="ob-savings-lbl"><?php esc_html_e( 'vs $213/mo Hotjar', 'opti-behavior' ); ?></div>
-							</div>
-							<div class="ob-savings-chip">
-								<div class="ob-savings-num" style="color:#10b981;">100%</div>
-								<div class="ob-savings-lbl"><?php esc_html_e( 'Data on your server', 'opti-behavior' ); ?></div>
-							</div>
-							<div class="ob-savings-chip">
-								<div class="ob-savings-num" style="color:#7c3aed;"><?php echo $opti_behavior_is_pro ? '12' : '8'; ?></div>
-								<div class="ob-savings-lbl"><?php esc_html_e( 'Tools included', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-name"><?php esc_html_e( '100% Data on your server', 'opti-behavior' ); ?></div>
+								<div class="ob-feature-info"><?php esc_html_e( 'Private by design', 'opti-behavior' ); ?></div>
 							</div>
 						</div>
 					</div>
@@ -357,8 +373,44 @@ class Opti_Behavior_Onboarding {
 						</div>
 					</div>
 
-					<!-- STEP 3: First wow moment -->
+					<!-- STEP 3: Email reports -->
 					<div class="ob-step-panel" id="ob-step2">
+						<div class="ob-step-title"><?php esc_html_e( 'Set up automatic email reports', 'opti-behavior' ); ?></div>
+						<div class="ob-step-desc"><?php esc_html_e( 'Connect your email sender once, choose who receives reports, and Opti-Behavior will send performance summaries automatically.', 'opti-behavior' ); ?></div>
+
+						<div class="ob-email-report-card">
+							<div class="ob-email-report-icon">
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/><path d="M8 15h8"/></svg>
+							</div>
+							<div>
+								<div class="ob-email-report-title"><?php esc_html_e( 'Reliable reports in your inbox', 'opti-behavior' ); ?></div>
+								<div class="ob-email-report-text"><?php esc_html_e( 'Use WordPress mail for a quick start, or add SMTP for stronger delivery. Send a test email before enabling scheduled reports.', 'opti-behavior' ); ?></div>
+							</div>
+						</div>
+
+						<div class="ob-wow-box">
+							<div class="ob-wow-step">
+								<div class="ob-wow-num">1</div>
+								<div class="ob-wow-text"><?php esc_html_e( 'Open Scheduled Reports settings and choose WordPress mail or custom SMTP', 'opti-behavior' ); ?></div>
+							</div>
+							<div class="ob-wow-step">
+								<div class="ob-wow-num">2</div>
+								<div class="ob-wow-text"><?php esc_html_e( 'Send a test email to confirm delivery works correctly', 'opti-behavior' ); ?></div>
+							</div>
+							<div class="ob-wow-step">
+								<div class="ob-wow-num">3</div>
+								<div class="ob-wow-text"><?php esc_html_e( 'Add recipients, pick daily, weekly, or monthly, then save the schedule', 'opti-behavior' ); ?></div>
+							</div>
+						</div>
+
+						<a class="ob-email-settings-link" href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-settings&settings_tab=scheduled-reports' ) ); ?>" target="_blank" rel="noopener noreferrer">
+							<?php esc_html_e( 'Open Scheduled Reports settings', 'opti-behavior' ); ?>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+						</a>
+					</div>
+
+					<!-- STEP 4: First wow moment -->
+					<div class="ob-step-panel" id="ob-step3">
 						<div class="ob-step-title"><?php esc_html_e( 'Get your first heatmap', 'opti-behavior' ); ?></div>
 						<div class="ob-step-desc"><?php esc_html_e( 'Follow these 3 steps and you\'ll see real data immediately — no waiting for traffic.', 'opti-behavior' ); ?></div>
 

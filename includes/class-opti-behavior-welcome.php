@@ -519,7 +519,7 @@ class Opti_Behavior_Welcome {
 				<div class="ob-consent-brand-sub"><?php esc_html_e( 'by OptiUser', 'opti-behavior' ); ?></div>
 				<h1><?php esc_html_e( 'Welcome to Opti-Behavior', 'opti-behavior' ); ?></h1>
 				<p class="ob-consent-tagline">
-					<?php esc_html_e( 'Privacy-first, self-hosted analytics suite — heatmaps, session recordings & visitor insights stored entirely on your server.', 'opti-behavior' ); ?>
+					<?php esc_html_e( 'See where visitors click, scroll, hesitate, abandon forms, hit errors, and leave funnels — then improve your pages with A/B testing. All visitor behavior data stays on your own WordPress server.', 'opti-behavior' ); ?>
 				</p>
 			</div>
 
@@ -605,16 +605,16 @@ class Opti_Behavior_Welcome {
 				</div>
 
 				<div class="ob-consent-feature">
-					<div class="ob-consent-feature-icon icon-selfhosted">
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+					<div class="ob-consent-feature-icon icon-abtesting">
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h5"/><path d="M4 17h5"/><path d="M15 5h5"/><path d="M15 19h5"/><path d="M9 7c4 0 3 10 6 10"/><path d="M9 17c4 0 3-10 6-10"/></svg>
 					</div>
-					<h3><?php esc_html_e( '100% Self-Hosted', 'opti-behavior' ); ?></h3>
-					<p><?php esc_html_e( 'All data stays on your server. No cloud dependency, no third-party data sharing.', 'opti-behavior' ); ?></p>
+					<h3><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></h3>
+					<p><?php esc_html_e( 'Run page split and element tests to compare variants and identify winning experiences.', 'opti-behavior' ); ?></p>
 				</div>
 
 				<div class="ob-consent-feature">
-					<div class="ob-consent-feature-icon icon-gdpr">
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+					<div class="ob-consent-feature-icon icon-privacy-shield">
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 2.9 8.5 7 10 4.1-1.5 7-5.5 7-10V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.7-4.1"/></svg>
 					</div>
 					<h3><?php esc_html_e( 'GDPR Compliant by Design', 'opti-behavior' ); ?></h3>
 					<p><?php esc_html_e( 'IP anonymization, no cross-border transfers, configurable consent and full data controls.', 'opti-behavior' ); ?></p>
@@ -793,7 +793,8 @@ class Opti_Behavior_Welcome {
 .ob-consent-feature-icon.icon-errors     { background: #fef2f2; color: #dc2626; }
 .ob-consent-feature-icon.icon-journey    { background: #f0fdfa; color: #0d9488; }
 .ob-consent-feature-icon.icon-selfhosted { background: #ecfdf5; color: #10b981; }
-.ob-consent-feature-icon.icon-gdpr       { background: #eff6ff; color: #6366f1; }
+.ob-consent-feature-icon.icon-abtesting  { background: #eef2ff; color: #4f46e5; }
+.ob-consent-feature-icon.icon-privacy-shield { background: #eff6ff; color: #6366f1; }
 .ob-consent-feature h3 {
 	font-size: 12.5px;
 	font-weight: 600;

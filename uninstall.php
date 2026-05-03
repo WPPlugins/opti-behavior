@@ -62,6 +62,10 @@ delete_option( 'opti_behavior_activation_redirect' );
 // Onboarding popup options
 delete_option( 'opti_behavior_onboarding_dismissed' );
 delete_option( 'opti_behavior_onboarding_goal' );
+// Review reminder banner options
+delete_option( 'opti_behavior_review_installed_at' );
+delete_option( 'opti_behavior_review_banner_status' );
+delete_option( 'opti_behavior_review_banner_remind_at' );
 // A/B testing options.
 delete_option( 'opti_behavior_ab_free_limits' );
 delete_option( 'opti_behavior_ab_settings' );

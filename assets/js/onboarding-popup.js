@@ -12,16 +12,18 @@
     'use strict';
 
     var current = 0;
-    var total   = 3;
+    var total   = 4;
     var selectedGoals = [];
 
     var labels     = [
-        optiBehaviorOnboarding.i18n.step1of3,
-        optiBehaviorOnboarding.i18n.step2of3,
-        optiBehaviorOnboarding.i18n.step3of3
+        optiBehaviorOnboarding.i18n.step1of4,
+        optiBehaviorOnboarding.i18n.step2of4,
+        optiBehaviorOnboarding.i18n.step3of4,
+        optiBehaviorOnboarding.i18n.step4of4
     ];
-    var progresses = ['33%', '66%', '100%'];
+    var progresses = ['25%', '50%', '75%', '100%'];
     var nextLabels = [
+        optiBehaviorOnboarding.i18n.btnContinue,
         optiBehaviorOnboarding.i18n.btnContinue,
         optiBehaviorOnboarding.i18n.btnContinue,
         optiBehaviorOnboarding.i18n.btnGoDashboard

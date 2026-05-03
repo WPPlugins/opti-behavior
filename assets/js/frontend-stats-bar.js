@@ -17,6 +17,7 @@
 	var config      = window.optiBehaviorStatsBar || {};
 	var bar         = document.getElementById('opti-stats-bar');
 	var pill        = document.getElementById('opti-stats-bar-pill');
+	var layoutFrame = null;
 
 	if (!bar || !pill || !config.ajax_url) {
 		return;
@@ -44,6 +45,133 @@
 		if (window.lucide && typeof window.lucide.createIcons === 'function') {
 			window.lucide.createIcons();
 		}
+	}
+
+	function getStatsPeriod() {
+		return config.settings && config.settings.period ? config.settings.period : 'last30days';
+	}
+
+	function buildCurrentPageAdminUrl(baseUrl) {
+		if (!baseUrl) {
+			return '';
+		}
+
+		var separator = baseUrl.indexOf('?') === -1 ? '?' : '&';
+
+		return baseUrl +
+			separator +
+			'page_url=' + encodeURIComponent(window.location.href) +
+			'&date_range=' + encodeURIComponent(getStatsPeriod());
+	}
+
+	/* ------------------------------------------------------------------
+	   Sessions link — jump to heatmaps filtered to current page
+	   ------------------------------------------------------------------ */
+	function getHeatmapDetailUrl(pageId) {
+		if (!config.heatmap_detail_url || !pageId || pageId <= 0) {
+			return '';
+		}
+
+		var separator = config.heatmap_detail_url.indexOf('?') === -1 ? '?' : '&';
+
+		return config.heatmap_detail_url +
+			separator +
+			'page_id=' + encodeURIComponent(pageId) +
+			'&type=click&device=desktop' +
+			'&date_range=' + encodeURIComponent(getStatsPeriod());
+	}
+
+	function getHeatmapsUrl(pageId) {
+		var detailUrl = getHeatmapDetailUrl(pageId);
+		if (detailUrl) {
+			return detailUrl;
+		}
+
+		return buildCurrentPageAdminUrl(config.heatmaps_url);
+	}
+
+	function updateHeatmapsLinks(pageId) {
+		var heatmapsUrl = getHeatmapsUrl(pageId);
+		var links = bar.querySelectorAll('.opti-stats-bar__item--sessions-link');
+
+		if (!heatmapsUrl || !links.length) {
+			return;
+		}
+
+		for (var i = 0; i < links.length; i++) {
+			links[i].setAttribute('href', heatmapsUrl);
+		}
+	}
+
+	/* ------------------------------------------------------------------
+	   Recordings link — jump to Pro recordings filtered to current page
+	   ------------------------------------------------------------------ */
+	function getRecordingsUrl() {
+		return buildCurrentPageAdminUrl(config.recordings_url);
+	}
+
+	function updateRecordingsLinks() {
+		var recordingsUrl = getRecordingsUrl();
+		var links = bar.querySelectorAll('.opti-stats-bar__item--recordings-link');
+
+		if (!recordingsUrl || !links.length) {
+			return;
+		}
+
+		for (var i = 0; i < links.length; i++) {
+			links[i].setAttribute('href', recordingsUrl);
+		}
+	}
+
+	/* ------------------------------------------------------------------
+	   Responsive layout — fit enabled Free/Pro stats to the admin viewport
+	   ------------------------------------------------------------------ */
+	function layoutOverflows(inner, stats) {
+		return (
+			stats.scrollWidth - stats.clientWidth > 1 ||
+			inner.scrollWidth - inner.clientWidth > 1
+		);
+	}
+
+	function applyResponsiveLayout() {
+		var inner = bar.querySelector('.opti-stats-bar__inner');
+		var stats = bar.querySelector('.opti-stats-bar__stats');
+
+		if (!inner || !stats) {
+			return;
+		}
+
+		bar.setAttribute('data-stat-count', stats.querySelectorAll('.opti-stats-bar__item').length);
+		bar.classList.remove('opti-stats-bar--compact', 'opti-stats-bar--wrap');
+
+		if (bar.style.display === 'none' || bar.offsetHeight === 0) {
+			updateBodyOffset();
+			return;
+		}
+
+		// First try the full-label single-row layout, then progressively compact.
+		if (layoutOverflows(inner, stats)) {
+			bar.classList.add('opti-stats-bar--compact');
+		}
+
+		// If compact chips still do not fit, wrap the stat viewport instead of
+		// hiding the Forms/last Pro chip behind the fixed hide button.
+		if (layoutOverflows(inner, stats)) {
+			bar.classList.add('opti-stats-bar--wrap');
+		}
+
+		updateBodyOffset();
+	}
+
+	function scheduleResponsiveLayout() {
+		if (layoutFrame) {
+			window.cancelAnimationFrame(layoutFrame);
+		}
+
+		layoutFrame = window.requestAnimationFrame(function () {
+			layoutFrame = null;
+			applyResponsiveLayout();
+		});
 	}
 
 	/* ------------------------------------------------------------------
@@ -86,8 +214,8 @@
 		bar.style.transform = 'translateY(0)';
 		bar.style.opacity   = '1';
 		setCollapsed(false);
-		updateBodyOffset();
 		initIcons();
+		scheduleResponsiveLayout();
 	}
 
 	// Apply initial state.
@@ -98,7 +226,7 @@
 		pill.style.display = 'flex';
 		document.body.classList.add('opti-stats-bar-collapsed');
 	} else {
-		updateBodyOffset();
+		scheduleResponsiveLayout();
 	}
 
 	// Bind toggle button.
@@ -128,6 +256,7 @@
 				values[i].removeAttribute('data-loading');
 			}
 		}
+		scheduleResponsiveLayout();
 	}
 
 	/**
@@ -152,6 +281,8 @@
 				values[i].textContent = (typeof val === 'number') ? val.toLocaleString() : val;
 			}
 		}
+		updateHeatmapsLinks(data && data.page_id ? parseInt(data.page_id, 10) : 0);
+		scheduleResponsiveLayout();
 	}
 
 	function loadStats() {
@@ -187,7 +318,17 @@
 	/* ------------------------------------------------------------------
 	   Boot
 	   ------------------------------------------------------------------ */
+	updateHeatmapsLinks();
+	updateRecordingsLinks();
 	initIcons();
+	scheduleResponsiveLayout();
+	window.addEventListener('resize', scheduleResponsiveLayout);
+	window.addEventListener('orientationchange', scheduleResponsiveLayout);
+
+	if (document.fonts && typeof document.fonts.ready === 'object') {
+		document.fonts.ready.then(scheduleResponsiveLayout).catch(function () {});
+	}
+
 	loadStats();
 
 })();

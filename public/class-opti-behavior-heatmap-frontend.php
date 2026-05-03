@@ -1389,6 +1389,8 @@ class Opti_Behavior_Heatmap_Frontend {
 			if ( ! empty( $pro_stats ) ) {
 				$cached['pro'] = $pro_stats;
 			}
+			$cached['page_id']  = $page_id;
+			$cached['page_url'] = $page_url;
 			wp_send_json_success( $cached );
 		}
 
@@ -1485,6 +1487,8 @@ class Opti_Behavior_Heatmap_Frontend {
 			'avg_time'     => $avg_time_formatted,
 			'scroll_depth' => $scroll_depth . '%',
 			'bounce_rate'  => $bounce_rate . '%',
+			'page_id'      => $page_id,
+			'page_url'     => $page_url,
 		);
 
 		// Cache for 60 seconds (per page).
@@ -1562,9 +1566,12 @@ class Opti_Behavior_Heatmap_Frontend {
 			'opti-behavior-frontend-stats-bar',
 			'optiBehaviorStatsBar',
 			array(
-				'ajax_url' => admin_url( 'admin-ajax.php' ),
-				'nonce'    => wp_create_nonce( 'opti_behavior_frontend_stats_nonce' ),
-				'settings' => $settings,
+				'ajax_url'           => admin_url( 'admin-ajax.php' ),
+				'heatmap_detail_url' => admin_url( 'admin.php?page=opti-behavior-heatmap-detail' ),
+				'heatmaps_url'       => admin_url( 'admin.php?page=opti-behavior-heatmaps' ),
+				'nonce'              => wp_create_nonce( 'opti_behavior_frontend_stats_nonce' ),
+				'recordings_url'     => admin_url( 'admin.php?page=opti-behavior-recordings' ),
+				'settings'           => $settings,
 			)
 		);
 	}
@@ -1615,7 +1622,15 @@ class Opti_Behavior_Heatmap_Frontend {
 			$stat_items[] = array( 'key' => 'visitors', 'icon' => 'users', 'label' => __( 'Visitors', 'opti-behavior' ) );
 		}
 		if ( ! empty( $settings['show_sessions'] ) ) {
-			$stat_items[] = array( 'key' => 'sessions', 'icon' => 'monitor', 'label' => __( 'Sessions', 'opti-behavior' ) );
+			$stat_items[] = array(
+				'key'        => 'sessions',
+				'icon'       => 'monitor',
+				'label'      => __( 'Sessions', 'opti-behavior' ),
+				'clickable'  => true,
+				'url'        => admin_url( 'admin.php?page=opti-behavior-heatmaps' ),
+				'link_class' => 'opti-stats-bar__item--sessions-link',
+				'aria_label' => __( 'View heatmap for this page', 'opti-behavior' ),
+			);
 		}
 		if ( ! empty( $settings['show_pageviews'] ) ) {
 			$stat_items[] = array( 'key' => 'pageviews', 'icon' => 'eye', 'label' => __( 'Page Views', 'opti-behavior' ) );
@@ -1633,7 +1648,14 @@ class Opti_Behavior_Heatmap_Frontend {
 		// PRO stat placeholders.
 		if ( $is_pro ) {
 			if ( ! empty( $settings['show_recordings'] ) ) {
-				$stat_items[] = array( 'key' => 'pro.recordings', 'icon' => 'video', 'label' => __( 'Recordings', 'opti-behavior' ) );
+				$stat_items[] = array(
+					'key'        => 'pro.recordings',
+					'icon'       => 'video',
+					'label'      => __( 'Recordings', 'opti-behavior' ),
+					'clickable'  => true,
+					'url'        => admin_url( 'admin.php?page=opti-behavior-recordings' ),
+					'aria_label' => __( 'View session recordings for this page', 'opti-behavior' ),
+				);
 			}
 			if ( ! empty( $settings['show_errors'] ) ) {
 				$stat_items[] = array( 'key' => 'pro.errors', 'icon' => 'alert-triangle', 'label' => __( 'Errors', 'opti-behavior' ) );
@@ -1654,11 +1676,31 @@ class Opti_Behavior_Heatmap_Frontend {
 				<span class="opti-stats-bar__separator"></span>
 				<div class="opti-stats-bar__stats">
 					<?php foreach ( $stat_items as $item ) : ?>
-						<div class="opti-stats-bar__item" data-stat="<?php echo esc_attr( $item['key'] ); ?>">
+						<?php
+						$is_clickable = ! empty( $item['clickable'] ) && ! empty( $item['url'] );
+						$item_tag     = $is_clickable ? 'a' : 'div';
+						$item_classes = 'opti-stats-bar__item';
+						if ( $is_clickable ) {
+							$item_classes .= ' opti-stats-bar__item--clickable';
+							if ( ! empty( $item['link_class'] ) ) {
+								$item_classes .= ' ' . sanitize_html_class( $item['link_class'] );
+							} elseif ( 'pro.recordings' === $item['key'] ) {
+								$item_classes .= ' opti-stats-bar__item--recordings-link';
+							}
+						}
+						?>
+						<<?php echo esc_attr( $item_tag ); ?>
+							class="<?php echo esc_attr( $item_classes ); ?>"
+							data-stat="<?php echo esc_attr( $item['key'] ); ?>"
+							<?php if ( $is_clickable ) : ?>
+								href="<?php echo esc_url( $item['url'] ); ?>"
+								aria-label="<?php echo esc_attr( isset( $item['aria_label'] ) ? $item['aria_label'] : $item['label'] ); ?>"
+							<?php endif; ?>
+						>
 							<i data-lucide="<?php echo esc_attr( $item['icon'] ); ?>"></i>
 							<span class="opti-stats-bar__label"><?php echo esc_html( $item['label'] ); ?></span>
 							<span class="opti-stats-bar__value" data-key="<?php echo esc_attr( $item['key'] ); ?>">—</span>
-						</div>
+						</<?php echo esc_attr( $item_tag ); ?>>
 					<?php endforeach; ?>
 				</div>
 				<button class="opti-stats-bar__toggle" title="<?php esc_attr_e( 'Hide Stats Bar', 'opti-behavior' ); ?>">

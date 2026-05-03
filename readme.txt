@@ -6,7 +6,7 @@ Tags: heatmap, ab testing, click tracking, session recording, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.9
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -262,7 +262,14 @@ This plugin may connect to external services in limited circumstances:
 
 == Changelog ==
 
-= 1.2.9 - 2026-05-02 =
+= 1.3.0 - 2026-05-03 =
+* Feature: Frontend Stats Bar metrics now link admins to the relevant detail pages for faster page-level analysis.
+* Enhancement: Frontend Stats Bar layout now dynamically compacts and wraps metrics so Pro metrics remain visible on narrower screens.
+* Enhancement: Refined the onboarding setup wizard styling, copy, and welcome-page flow.
+* Fix: Heatmap Detail iframe height no longer enters viewport-height feedback loops on pages with 100vh/min-height wrappers, preventing runaway growth and clipped footers.
+* Fix: Hardened heatmap reset SQL and A/B Visual Editor redirect handling.
+
+= 1.2.9 - 2026-05-01 =
 * Feature: Added a per-page heatmap reset button on Heatmap Detail pages so admins can delete stale heatmap data after major page redesigns without deleting session recordings, sessions, or analytics history.
 * Enhancement: Optimized and polished the Frontend Stats Bar overlay for cleaner frontend admin stats display.
 * Enhancement: Added advanced GDPR compact consent banner controls for improved privacy-banner design and behavior.
