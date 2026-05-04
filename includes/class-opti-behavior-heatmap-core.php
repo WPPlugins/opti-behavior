@@ -251,9 +251,9 @@ class Opti_Behavior_Heatmap_Core {
 	 * @return bool
 	 */
 	private function is_pro_runtime_loaded() {
-		return function_exists( 'opti_behavior_pro_active' )
-			|| defined( 'OptiBehavior_PRO_VERSION' )
-			|| defined( 'OPTI_BEHAVIOR_PRO_VERSION' );
+		return defined( 'OptiBehavior_PRO_VERSION' )
+			|| defined( 'OPTI_BEHAVIOR_PRO_VERSION' )
+			|| class_exists( 'OptiBehavior_Pro_Core', false );
 	}
 
 	/**
