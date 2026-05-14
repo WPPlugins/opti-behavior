@@ -11541,3 +11541,95 @@ msgstr "Dadurch werden die für diese Seite erfassten Heatmap-Daten dauerhaft ge
 #: admin/class-opti-behavior-heatmap-detail-page.php
 msgid "Delete Data"
 msgstr "Daten löschen"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:148
+msgid "Security check failed."
+msgstr "Sicherheitsprufung fehlgeschlagen."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:157
+msgid "You are not allowed to deactivate plugins."
+msgstr "Sie sind nicht berechtigt, Plugins zu deaktivieren."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:166
+msgid "A deactivation reason is required."
+msgstr "Ein Deaktivierungsgrund ist erforderlich."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:261
+msgid "I need a feature that is missing."
+msgstr "Mir fehlt eine Funktion."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:265
+msgid "The plugin is not easy to use."
+msgstr "Das Plugin ist nicht einfach zu bedienen."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:269
+msgid "I found another plugin."
+msgstr "Ich habe ein anderes Plugin gefunden."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:273
+msgid "I am deactivating temporarily."
+msgstr "Ich deaktiviere vorubergehend."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:277
+msgid "I hit bugs or technical issues."
+msgstr "Ich bin auf Bugs oder technische Probleme gestossen."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:281
+msgid "Pricing is not a fit for me."
+msgstr "Der Preis passt fur mich nicht."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:285
+msgid "Other reason."
+msgstr "Anderer Grund."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:321
+msgid "Quick feedback before you deactivate Opti-Behavior"
+msgstr "Kurzes Feedback, bevor Sie Opti-Behavior deaktivieren"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:322
+msgid "Could you tell us why you are deactivating? This helps us improve."
+msgstr "Konnten Sie uns sagen, warum Sie deaktivieren? Das hilft uns, uns zu verbessern."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:323
+msgid "Reason (required)"
+msgstr "Grund (erforderlich)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:324
+msgid "Additional details (optional)"
+msgstr "Zusatzliche Details (optional)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:325
+msgid "Share anything that would help us improve your experience."
+msgstr "Teilen Sie alles mit, was uns hilft, Ihre Erfahrung zu verbessern."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:326
+msgid "Email for follow-up (optional)"
+msgstr "E-Mail fur Ruckfragen (optional)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:327
+msgid "Leave your email only if you want a reply from our team."
+msgstr "Hinterlassen Sie Ihre E-Mail nur, wenn Sie eine Antwort unseres Teams wunschen."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:329
+msgid "Submit & Deactivate"
+msgstr "Senden & deaktivieren"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:330
+msgid "Submitting..."
+msgstr "Wird gesendet..."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:331
+msgid "Close"
+msgstr "Schliessen"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:332
+msgid "Please choose a reason before deactivating."
+msgstr "Bitte wahlen Sie vor der Deaktivierung einen Grund aus."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:333
+msgid "Please enter a valid email address or leave the field empty."
+msgstr "Bitte geben Sie eine gultige E-Mail-Adresse ein oder lassen Sie das Feld leer."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:334
+msgid "Submission failed. The plugin will still be deactivated."
+msgstr "Das Senden ist fehlgeschlagen. Das Plugin wird trotzdem deaktiviert."

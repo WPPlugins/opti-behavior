@@ -11544,3 +11544,95 @@ msgstr "Cela supprimera définitivement les données de carte de chaleur collect
 #: admin/class-opti-behavior-heatmap-detail-page.php
 msgid "Delete Data"
 msgstr "Supprimer les données"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:148
+msgid "Security check failed."
+msgstr "Verification de securite echouee."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:157
+msgid "You are not allowed to deactivate plugins."
+msgstr "Vous n'etes pas autorise a desactiver des extensions."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:166
+msgid "A deactivation reason is required."
+msgstr "Un motif de desactivation est requis."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:261
+msgid "I need a feature that is missing."
+msgstr "J'ai besoin d'une fonctionnalite manquante."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:265
+msgid "The plugin is not easy to use."
+msgstr "L'extension n'est pas facile a utiliser."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:269
+msgid "I found another plugin."
+msgstr "J'ai trouve une autre extension."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:273
+msgid "I am deactivating temporarily."
+msgstr "Je desactive temporairement."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:277
+msgid "I hit bugs or technical issues."
+msgstr "J'ai rencontre des bugs ou des problemes techniques."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:281
+msgid "Pricing is not a fit for me."
+msgstr "Le prix ne me convient pas."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:285
+msgid "Other reason."
+msgstr "Autre raison."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:321
+msgid "Quick feedback before you deactivate Opti-Behavior"
+msgstr "Un rapide retour avant de desactiver Opti-Behavior"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:322
+msgid "Could you tell us why you are deactivating? This helps us improve."
+msgstr "Pouvez-vous nous dire pourquoi vous desactivez l'extension ? Cela nous aide a nous ameliorer."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:323
+msgid "Reason (required)"
+msgstr "Raison (obligatoire)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:324
+msgid "Additional details (optional)"
+msgstr "Details supplementaires (facultatif)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:325
+msgid "Share anything that would help us improve your experience."
+msgstr "Partagez tout ce qui pourrait nous aider a ameliorer votre experience."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:326
+msgid "Email for follow-up (optional)"
+msgstr "E-mail pour un suivi (facultatif)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:327
+msgid "Leave your email only if you want a reply from our team."
+msgstr "Laissez votre e-mail uniquement si vous souhaitez une reponse de notre equipe."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:329
+msgid "Submit & Deactivate"
+msgstr "Envoyer et desactiver"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:330
+msgid "Submitting..."
+msgstr "Envoi en cours..."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:331
+msgid "Close"
+msgstr "Fermer"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:332
+msgid "Please choose a reason before deactivating."
+msgstr "Veuillez choisir une raison avant de desactiver."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:333
+msgid "Please enter a valid email address or leave the field empty."
+msgstr "Veuillez saisir une adresse e-mail valide ou laisser le champ vide."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:334
+msgid "Submission failed. The plugin will still be deactivated."
+msgstr "L'envoi a echoue. L'extension sera tout de meme desactivee."

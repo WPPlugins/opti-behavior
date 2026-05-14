@@ -11552,3 +11552,95 @@ msgstr "Questo eliminerà definitivamente i dati della heatmap raccolti per ques
 #: admin/class-opti-behavior-heatmap-detail-page.php
 msgid "Delete Data"
 msgstr "Elimina dati"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:148
+msgid "Security check failed."
+msgstr "Controllo di sicurezza non riuscito."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:157
+msgid "You are not allowed to deactivate plugins."
+msgstr "Non hai il permesso di disattivare i plugin."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:166
+msgid "A deactivation reason is required."
+msgstr "E necessario indicare un motivo di disattivazione."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:261
+msgid "I need a feature that is missing."
+msgstr "Ho bisogno di una funzionalita mancante."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:265
+msgid "The plugin is not easy to use."
+msgstr "Il plugin non e facile da usare."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:269
+msgid "I found another plugin."
+msgstr "Ho trovato un altro plugin."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:273
+msgid "I am deactivating temporarily."
+msgstr "Lo sto disattivando temporaneamente."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:277
+msgid "I hit bugs or technical issues."
+msgstr "Ho riscontrato bug o problemi tecnici."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:281
+msgid "Pricing is not a fit for me."
+msgstr "Il prezzo non e adatto a me."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:285
+msgid "Other reason."
+msgstr "Altro motivo."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:321
+msgid "Quick feedback before you deactivate Opti-Behavior"
+msgstr "Un rapido feedback prima di disattivare Opti-Behavior"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:322
+msgid "Could you tell us why you are deactivating? This helps us improve."
+msgstr "Puoi dirci perche stai disattivando? Questo ci aiuta a migliorare."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:323
+msgid "Reason (required)"
+msgstr "Motivo (obbligatorio)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:324
+msgid "Additional details (optional)"
+msgstr "Dettagli aggiuntivi (facoltativo)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:325
+msgid "Share anything that would help us improve your experience."
+msgstr "Condividi tutto cio che puo aiutarci a migliorare la tua esperienza."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:326
+msgid "Email for follow-up (optional)"
+msgstr "Email per un follow-up (facoltativo)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:327
+msgid "Leave your email only if you want a reply from our team."
+msgstr "Lascia la tua email solo se desideri una risposta dal nostro team."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:329
+msgid "Submit & Deactivate"
+msgstr "Invia e disattiva"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:330
+msgid "Submitting..."
+msgstr "Invio in corso..."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:331
+msgid "Close"
+msgstr "Chiudi"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:332
+msgid "Please choose a reason before deactivating."
+msgstr "Scegli un motivo prima di disattivare."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:333
+msgid "Please enter a valid email address or leave the field empty."
+msgstr "Inserisci un indirizzo email valido oppure lascia il campo vuoto."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:334
+msgid "Submission failed. The plugin will still be deactivated."
+msgstr "Invio non riuscito. Il plugin verra comunque disattivato."

@@ -11552,3 +11552,95 @@ msgstr "Isso excluirá permanentemente os dados do mapa de calor coletados para 
 #: admin/class-opti-behavior-heatmap-detail-page.php
 msgid "Delete Data"
 msgstr "Excluir dados"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:148
+msgid "Security check failed."
+msgstr "A verificacao de seguranca falhou."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:157
+msgid "You are not allowed to deactivate plugins."
+msgstr "Voce nao tem permissao para desativar plugins."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:166
+msgid "A deactivation reason is required."
+msgstr "E necessario informar um motivo para desativacao."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:261
+msgid "I need a feature that is missing."
+msgstr "Preciso de um recurso que esta faltando."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:265
+msgid "The plugin is not easy to use."
+msgstr "O plugin nao e facil de usar."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:269
+msgid "I found another plugin."
+msgstr "Encontrei outro plugin."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:273
+msgid "I am deactivating temporarily."
+msgstr "Estou desativando temporariamente."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:277
+msgid "I hit bugs or technical issues."
+msgstr "Encontrei bugs ou problemas tecnicos."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:281
+msgid "Pricing is not a fit for me."
+msgstr "O preco nao e adequado para mim."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:285
+msgid "Other reason."
+msgstr "Outro motivo."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:321
+msgid "Quick feedback before you deactivate Opti-Behavior"
+msgstr "Um feedback rapido antes de desativar o Opti-Behavior"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:322
+msgid "Could you tell us why you are deactivating? This helps us improve."
+msgstr "Voce pode nos dizer por que esta desativando? Isso nos ajuda a melhorar."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:323
+msgid "Reason (required)"
+msgstr "Motivo (obrigatorio)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:324
+msgid "Additional details (optional)"
+msgstr "Detalhes adicionais (opcional)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:325
+msgid "Share anything that would help us improve your experience."
+msgstr "Compartilhe qualquer informacao que nos ajude a melhorar sua experiencia."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:326
+msgid "Email for follow-up (optional)"
+msgstr "E-mail para retorno (opcional)"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:327
+msgid "Leave your email only if you want a reply from our team."
+msgstr "Deixe seu e-mail apenas se quiser uma resposta da nossa equipe."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:329
+msgid "Submit & Deactivate"
+msgstr "Enviar e desativar"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:330
+msgid "Submitting..."
+msgstr "Enviando..."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:331
+msgid "Close"
+msgstr "Fechar"
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:332
+msgid "Please choose a reason before deactivating."
+msgstr "Escolha um motivo antes de desativar."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:333
+msgid "Please enter a valid email address or leave the field empty."
+msgstr "Digite um e-mail valido ou deixe o campo em branco."
+
+#: opti-behavior/includes/class-opti-behavior-deactivation-survey.php:334
+msgid "Submission failed. The plugin will still be deactivated."
+msgstr "O envio falhou. O plugin ainda sera desativado."

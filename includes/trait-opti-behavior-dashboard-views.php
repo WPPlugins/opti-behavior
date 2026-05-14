@@ -37,6 +37,38 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 		private function render_dashboard_header( $date_range = null, $period = 'last30days' ) {
             $start_val = $date_range && isset($date_range['start']) ? substr($date_range['start'],0,10) : '';
             $end_val = $date_range && isset($date_range['end']) ? substr($date_range['end'],0,10) : '';
+            $exclude_spam = method_exists( $this, 'is_spam_excluded' ) && $this->is_spam_excluded() ? '1' : '0';
+            $export_args = array(
+                'action'       => 'opti_behavior_dashboard_export',
+                '_wpnonce'     => wp_create_nonce( 'opti_behavior_dashboard_export' ),
+                'period'       => sanitize_key( $period ),
+                'start_date'   => $start_val,
+                'end_date'     => $end_val,
+                'exclude_spam' => $exclude_spam,
+                'scope'        => 'dashboard',
+            );
+            $export_csv_url                = add_query_arg( array_merge( $export_args, array( 'format' => 'csv' ) ), admin_url( 'admin-post.php' ) );
+            $export_json_url               = add_query_arg( array_merge( $export_args, array( 'format' => 'json' ) ), admin_url( 'admin-post.php' ) );
+            $can_export_full_raw_traffic   = false;
+            $export_raw_traffic_csv_url    = '';
+            if ( current_user_can( 'manage_options' ) && class_exists( 'Opti_Behavior_Dashboard_Exporter' ) ) {
+                $dashboard_exporter = new Opti_Behavior_Dashboard_Exporter();
+                if ( is_callable( array( $dashboard_exporter, 'can_export_full_raw_traffic' ) ) ) {
+                    $can_export_full_raw_traffic = (bool) $dashboard_exporter->can_export_full_raw_traffic();
+                }
+            }
+            if ( $can_export_full_raw_traffic ) {
+                $export_raw_traffic_csv_url = add_query_arg(
+                    array_merge(
+                        $export_args,
+                        array(
+                            'format' => 'csv',
+                            'scope'  => 'raw_traffic',
+                        )
+                    ),
+                    admin_url( 'admin-post.php' )
+                );
+            }
             $tooltips = opti_behavior_get_dashboard_tooltips();
             ?>
             <div class="dashboard-header">
@@ -71,6 +103,31 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <i data-lucide="refresh-cw"></i>
                         <?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
                     </button>
+					<div class="dashboard-export-menu" data-export-scope="dashboard">
+						<button type="button" class="dashboard-export-button" aria-label="<?php esc_attr_e( 'Download dashboard report', 'opti-behavior' ); ?>" aria-haspopup="true" aria-expanded="false" aria-controls="dashboard-export-dropdown">
+							<i data-lucide="download"></i>
+							<span><?php esc_html_e( 'Download', 'opti-behavior' ); ?></span>
+							<i data-lucide="chevron-down" class="dashboard-export-chevron" aria-hidden="true"></i>
+						</button>
+						<div class="dashboard-export-dropdown" id="dashboard-export-dropdown" role="menu" aria-label="<?php esc_attr_e( 'Dashboard export formats', 'opti-behavior' ); ?>" hidden>
+							<a class="dashboard-export-link" data-export-format="csv" role="menuitem" href="<?php echo esc_url( $export_csv_url ); ?>">
+								<i data-lucide="file-spreadsheet"></i>
+								<span><?php esc_html_e( 'Download CSV', 'opti-behavior' ); ?></span>
+							</a>
+							<a class="dashboard-export-link" data-export-format="json" role="menuitem" href="<?php echo esc_url( $export_json_url ); ?>">
+								<i data-lucide="braces"></i>
+								<span><?php esc_html_e( 'Download JSON', 'opti-behavior' ); ?></span>
+							</a>
+							<?php if ( $can_export_full_raw_traffic && $export_raw_traffic_csv_url ) : ?>
+								<div class="dashboard-export-separator" role="separator" aria-hidden="true"></div>
+								<a class="dashboard-export-link dashboard-export-link--raw" data-export-format="csv" data-export-scope="raw_traffic" role="menuitem" href="<?php echo esc_url( $export_raw_traffic_csv_url ); ?>">
+									<i data-lucide="database"></i>
+									<span><?php esc_html_e( 'Full Raw Traffic CSV', 'opti-behavior' ); ?></span>
+									<span class="dashboard-export-badge"><?php esc_html_e( 'Pro', 'opti-behavior' ); ?></span>
+								</a>
+							<?php endif; ?>
+						</div>
+					</div>
                     <button class="filter-btn" id="exclude-spam-toggle" aria-pressed="false" aria-label="<?php esc_attr_e( 'Exclude spam traffic', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Exclude spam traffic from all statistics', 'opti-behavior' ); ?>">
                         <span class="filter-icon"><i data-lucide="shield-off"></i></span>
                         <span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>

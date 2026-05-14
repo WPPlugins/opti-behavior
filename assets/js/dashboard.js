@@ -1217,6 +1217,276 @@ x = Math.min(x, maxX);
 		  setTimeout(ensure, 600);
 		})();
 
+		// Keep dashboard export links synchronized with the visible filters.
+		(function() {
+			function normalizeDashboardExportFlag(value) {
+				return (value === true || value === '1' || value === 1) ? '1' : '0';
+			}
+
+			function getDashboardExportFilterState(overrides) {
+				overrides = overrides || {};
+
+				var params = new URLSearchParams(window.location.search);
+				var periodEl = document.getElementById('dashboard-period');
+				var startEl = document.getElementById('start-date');
+				var endEl = document.getElementById('end-date');
+				var excludeSpamBtn = document.getElementById('exclude-spam-toggle');
+				var data = window.opti_behaviorData || {};
+
+				var period = overrides.period || overrides.periodKey || (periodEl && periodEl.value) || data.period || params.get('period') || 'last30days';
+				var startDate = overrides.startDate !== undefined ? overrides.startDate : (overrides.start_date !== undefined ? overrides.start_date : ((startEl && startEl.value) || data.startDate || params.get('start_date') || ''));
+				var endDate = overrides.endDate !== undefined ? overrides.endDate : (overrides.end_date !== undefined ? overrides.end_date : ((endEl && endEl.value) || data.endDate || params.get('end_date') || ''));
+				var excludeSpam = '0';
+
+				if (overrides.excludeSpam !== undefined || overrides.exclude_spam !== undefined) {
+					excludeSpam = normalizeDashboardExportFlag(overrides.excludeSpam !== undefined ? overrides.excludeSpam : overrides.exclude_spam);
+				} else if (excludeSpamBtn) {
+					excludeSpam = (excludeSpamBtn.classList.contains('active') || excludeSpamBtn.getAttribute('aria-pressed') === 'true') ? '1' : '0';
+				} else if (data.excludeSpam !== undefined) {
+					excludeSpam = normalizeDashboardExportFlag(data.excludeSpam);
+				} else {
+					excludeSpam = params.get('exclude_spam') === '1' ? '1' : '0';
+				}
+
+				return {
+					period: period,
+					startDate: startDate,
+					endDate: endDate,
+					excludeSpam: excludeSpam
+				};
+			}
+
+			function updateDashboardExportLinks(overrides) {
+				var links = document.querySelectorAll('.dashboard-export-link[data-export-format]');
+				if (!links.length) {
+					return;
+				}
+
+				var state = getDashboardExportFilterState(overrides);
+
+				window.opti_behaviorData = window.opti_behaviorData || {};
+				window.opti_behaviorData.period = state.period;
+				window.opti_behaviorData.startDate = state.startDate;
+				window.opti_behaviorData.endDate = state.endDate;
+				window.opti_behaviorData.excludeSpam = state.excludeSpam;
+
+				links.forEach(function(link) {
+					var format = link.getAttribute('data-export-format') || '';
+					var menu = link.closest ? link.closest('.dashboard-export-menu') : null;
+					var scope = link.getAttribute('data-export-scope') || (menu ? menu.getAttribute('data-export-scope') : '') || '';
+					var href = link.getAttribute('href') || '';
+
+					try {
+						var url = new URL(href, window.location.origin);
+						scope = scope || url.searchParams.get('scope') || 'dashboard';
+						if (scope === 'full_raw_traffic') {
+							scope = 'raw_traffic';
+						}
+						if (scope !== 'raw_traffic') {
+							scope = 'dashboard';
+						}
+
+						url.searchParams.set('period', state.period);
+						url.searchParams.set('start_date', state.startDate);
+						url.searchParams.set('end_date', state.endDate);
+						url.searchParams.set('exclude_spam', state.excludeSpam);
+						url.searchParams.set('scope', scope);
+
+						if (format) {
+							url.searchParams.set('format', format);
+						}
+
+						link.setAttribute('href', url.toString());
+					} catch (error) {
+						if (window.OptiBehaviorDebug) {
+							window.OptiBehaviorDebug.warning('Unable to synchronize dashboard export link', 'dashboard', error);
+						}
+					}
+				});
+			}
+
+			function bindDashboardExportMenu() {
+				var menus = document.querySelectorAll('.dashboard-export-menu[data-export-scope="dashboard"]');
+				if (!menus.length) {
+					return;
+				}
+
+				menus.forEach(function(menu) {
+					if (menu.getAttribute('data-export-menu-bound') === '1') {
+						return;
+					}
+
+					var button = menu.querySelector('.dashboard-export-button');
+					var dropdown = menu.querySelector('.dashboard-export-dropdown');
+
+					if (!button || !dropdown) {
+						return;
+					}
+
+					menu.setAttribute('data-export-menu-bound', '1');
+
+					function getItems() {
+						return Array.prototype.slice.call(dropdown.querySelectorAll('.dashboard-export-link[href]'));
+					}
+
+					function closeMenu() {
+						menu.classList.remove('is-open');
+						button.setAttribute('aria-expanded', 'false');
+						dropdown.hidden = true;
+					}
+
+					function openMenu() {
+						menu.classList.add('is-open');
+						button.setAttribute('aria-expanded', 'true');
+						dropdown.hidden = false;
+					}
+
+					function toggleMenu() {
+						if (menu.classList.contains('is-open')) {
+							closeMenu();
+						} else {
+							openMenu();
+						}
+					}
+
+					button.addEventListener('click', function(event) {
+						event.preventDefault();
+						event.stopPropagation();
+						toggleMenu();
+					});
+
+					button.addEventListener('keydown', function(event) {
+						var firstItem;
+
+						if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+							event.preventDefault();
+							openMenu();
+							firstItem = getItems()[0];
+
+							if (firstItem) {
+								firstItem.focus();
+							}
+						}
+					});
+
+					dropdown.addEventListener('keydown', function(event) {
+						var items = getItems();
+						var currentIndex = items.indexOf(document.activeElement);
+						var nextIndex;
+
+						if (event.key === 'Escape') {
+							event.preventDefault();
+							closeMenu();
+							button.focus();
+							return;
+						}
+
+						if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+							return;
+						}
+
+						event.preventDefault();
+
+						if (!items.length) {
+							return;
+						}
+
+						nextIndex = event.key === 'ArrowDown' ? currentIndex + 1 : currentIndex - 1;
+
+						if (nextIndex < 0) {
+							nextIndex = items.length - 1;
+						} else if (nextIndex >= items.length) {
+							nextIndex = 0;
+						}
+
+						items[nextIndex].focus();
+					});
+
+					dropdown.addEventListener('click', function() {
+						closeMenu();
+					});
+
+					document.addEventListener('click', function(event) {
+						if (!menu.contains(event.target)) {
+							closeMenu();
+						}
+					});
+
+					document.addEventListener('keydown', function(event) {
+						if (event.key === 'Escape') {
+							closeMenu();
+						}
+					});
+				});
+			}
+
+			function bindDashboardExportLinkSync() {
+				bindDashboardExportMenu();
+				updateDashboardExportLinks();
+
+				var periodEl = document.getElementById('dashboard-period');
+				var startEl = document.getElementById('start-date');
+				var endEl = document.getElementById('end-date');
+				var applyBtn = document.getElementById('apply-range');
+				var refreshBtn = document.getElementById('refresh-dashboard');
+				var excludeSpamBtn = document.getElementById('exclude-spam-toggle');
+
+				if (periodEl) {
+					periodEl.addEventListener('change', function() {
+						var period = this.value || 'last30days';
+						updateDashboardExportLinks({
+							period: period,
+							startDate: period === 'custom' && startEl ? startEl.value : '',
+							endDate: period === 'custom' && endEl ? endEl.value : ''
+						});
+					});
+				}
+
+				[startEl, endEl].forEach(function(dateEl) {
+					if (!dateEl) {
+						return;
+					}
+
+					dateEl.addEventListener('input', function() {
+						updateDashboardExportLinks();
+					});
+					dateEl.addEventListener('change', function() {
+						updateDashboardExportLinks();
+					});
+				});
+
+				if (applyBtn) {
+					applyBtn.addEventListener('click', function() {
+						updateDashboardExportLinks({
+							period: 'custom',
+							startDate: startEl ? startEl.value : '',
+							endDate: endEl ? endEl.value : ''
+						});
+					});
+				}
+
+				if (refreshBtn) {
+					refreshBtn.addEventListener('click', function() {
+						updateDashboardExportLinks();
+					});
+				}
+
+				if (excludeSpamBtn) {
+					excludeSpamBtn.addEventListener('click', function() {
+						setTimeout(updateDashboardExportLinks, 0);
+					});
+				}
+			}
+
+			window.optibehaviorUpdateDashboardExportLinks = updateDashboardExportLinks;
+
+			if (document.readyState === 'loading') {
+				document.addEventListener('DOMContentLoaded', bindDashboardExportLinkSync);
+			} else {
+				bindDashboardExportLinkSync();
+			}
+		})();
+
 		// Date range wiring
 		document.getElementById('apply-range')?.addEventListener('click', function(){
 			const s = document.getElementById('start-date')?.value;
@@ -1231,6 +1501,14 @@ x = Math.min(x, maxX);
 			if (excludeSpamBtn && excludeSpamBtn.classList.contains('active')) {
 				params.set('exclude_spam', '1');
 			}
+			if (window.optibehaviorUpdateDashboardExportLinks) {
+				window.optibehaviorUpdateDashboardExportLinks({
+					period: 'custom',
+					startDate: s,
+					endDate: e,
+					excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+				});
+			}
 			const newUrl = window.location.pathname + '?' + params.toString();
 			window.location.href = newUrl; // full page reload with selected range
 		});
@@ -1240,6 +1518,14 @@ x = Math.min(x, maxX);
 			if(period !== 'custom'){
 				const params = new URLSearchParams(window.location.search);
 				params.set('period', period); params.delete('start_date'); params.delete('end_date');
+				if (window.optibehaviorUpdateDashboardExportLinks) {
+					window.optibehaviorUpdateDashboardExportLinks({
+						period: period,
+						startDate: '',
+						endDate: '',
+						excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+					});
+				}
 				const newUrl = window.location.pathname + '?' + params.toString();
 				window.location.href = newUrl; // full page reload for preset periods
 			}
@@ -2396,6 +2682,9 @@ x = Math.min(x, maxX);
 			// dashboard transient cache and re-aggregates fresh numbers.
 			const params = new URLSearchParams(window.location.search);
 			params.set('force_refresh', '1');
+			if (window.optibehaviorUpdateDashboardExportLinks) {
+				window.optibehaviorUpdateDashboardExportLinks();
+			}
 			const newUrl = window.location.pathname + '?' + params.toString();
 			window.location.href = newUrl;
 		});
@@ -2412,6 +2701,14 @@ x = Math.min(x, maxX);
 					params.set('exclude_spam', '1');
 				} else {
 					params.delete('exclude_spam');
+				}
+				if (window.optibehaviorUpdateDashboardExportLinks) {
+					window.optibehaviorUpdateDashboardExportLinks({
+						period: period,
+						startDate: '',
+						endDate: '',
+						excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+					});
 				}
 				const newUrl = window.location.pathname + '?' + params.toString();
 				window.location.href = newUrl;
@@ -2452,6 +2749,11 @@ x = Math.min(x, maxX);
 				}
 
 				// Reload page with new parameter
+				if (window.optibehaviorUpdateDashboardExportLinks) {
+					window.optibehaviorUpdateDashboardExportLinks({
+						excludeSpam: isActive ? '1' : '0'
+					});
+				}
 				const newUrl = window.location.pathname + '?' + params.toString();
 				window.location.href = newUrl;
 			});

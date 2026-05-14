@@ -135,6 +135,8 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_optibehavior_test_email_connection', array( $this, 'ajax_test_email_connection' ) );
 		// Export handlers (admin-post)
 		add_action( 'admin_post_opti_behavior_export', array( $this, 'handle_export' ) );
+		add_action( 'admin_post_opti_behavior_dashboard_export', array( $this, 'handle_dashboard_export' ) );
+		add_action( 'admin_post_nopriv_opti_behavior_dashboard_export', array( $this, 'handle_dashboard_export' ) );
 		// Throttled DB index enforcement for performance on admin pages
 		add_action( 'admin_init', array( $this, 'maybe_ensure_db_indexes' ) );
 		// Throttled referrers backfill (parse utm_source from entry_page) — only on our analytics screens
@@ -153,6 +155,34 @@ class Opti_Behavior_Heatmap_Dashboard {
 			while (ob_get_level()) { ob_end_clean(); }
 			if ( function_exists('nocache_headers') ) { nocache_headers(); }
 			if ($mode === 'sql') { $this->export_analytics_sql(); } else { $this->export_analytics_csv(); }
+			exit;
+		}
+
+		/**
+		 * Handle dashboard report export downloads.
+		 *
+		 * Streams safe dashboard-level CSV/JSON exports for administrators.
+		 *
+		 * @since 1.2.8
+		 */
+		public function handle_dashboard_export() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				if ( function_exists( 'status_header' ) ) {
+					status_header( 403 );
+				}
+				wp_die( esc_html__( 'Permission denied', 'opti-behavior' ), '', array( 'response' => 403 ) );
+			}
+
+			$nonce = isset( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '';
+			if ( ! wp_verify_nonce( $nonce, 'opti_behavior_dashboard_export' ) ) {
+				if ( function_exists( 'status_header' ) ) {
+					status_header( 403 );
+				}
+				wp_die( esc_html__( 'Invalid nonce', 'opti-behavior' ), '', array( 'response' => 403 ) );
+			}
+
+			$exporter = new Opti_Behavior_Dashboard_Exporter();
+			$exporter->stream( $_REQUEST );
 			exit;
 		}
 

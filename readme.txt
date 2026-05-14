@@ -6,46 +6,96 @@ Tags: heatmap, ab testing, click tracking, session recording, funnel
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free self-hosted heatmaps, funnels & A/B WooCommerce testing for WordPress. Privacy-first. Pro adds recordings, forms, journeys & errors.
+Self-hosted heatmaps, funnels, A/B WooCommerce testing & behavior analytics for WordPress. Own your data and optimize what users do.
 
 == Description ==
 
 **Opti-Behavior is a self-hosted behavior analytics and conversion optimization plugin for WordPress.**
 
-See where visitors click, scroll, hesitate, abandon funnels, submit forms, hit errors, and move through your website — directly from your WordPress dashboard.
+Visitors rarely explain why they leave. They click, scroll, hesitate, abandon forms, hit errors, ignore CTAs, or drop out of checkout. Opti-Behavior turns those silent behaviors into clear optimization signals inside your WordPress dashboard.
 
-Unlike external analytics clouds, Opti-Behavior stores visitor behavior data on your own WordPress server. Use it to run heatmaps, funnels, A/B tests, click tracking, visitor journeys, form analytics, error tracking, and session recordings with privacy-first controls.
+Instead of sending visitor behavior to an external analytics cloud, Opti-Behavior stores analytics data on your own WordPress server. Use it to understand friction, protect visitor privacy, and make better conversion decisions with heatmaps, funnels, A/B testing, analytics, and Pro growth tools.
 
-= Core Features (Free) =
+= Opti-Behavior Suite for WordPress Optimization =
 
-* Click & scroll heatmaps with color-coded intensity (Mobile & Desktop)
-* Real-time analytics dashboard — visitors, sessions, pageviews, bounce rate, scroll depth
-* Interactive world map with visitor locations, Top Pages, and Traffic Sources
-* Conversion funnels with multi-step dropout analysis and device filtering
-* A/B testing with page-split experiments, visual variant previews, winner application, and conversion goal tracking
-* Session & visitor tracking (duration, pages visited, referrers, outbound links)
-* Bot detection & filtering (Google, Bing, Yahoo, etc.)
-* Scheduled email reports (Daily, Weekly, Monthly)
-* IP anonymization, no cookies required, no third-party data sharing
-* Multilingual admin: English, French, German, Spanish, Portuguese, Italian
+Opti-Behavior is built around one simple psychology principle: users reveal intent through behavior before they explain it with words.
 
-= Pro Features (Upgrade) =
+* [Real-Time Analytics](https://optiuser.com/opti-behavior/ob-feature-dashboard/) - See what visitors are doing now: sessions, pageviews, devices, traffic sources, countries, engagement, and bot-filtered activity.
+* [Heatmaps](https://optiuser.com/opti-behavior/ob-feature-heatmaps/) - Discover what users notice, ignore, click, misclick, and scroll past so you can improve layout, CTAs, and page focus.
+* [Conversion Funnels](https://optiuser.com/opti-behavior/ob-feature-funnels/) - Find the exact step where motivation turns into abandonment, from landing page to checkout or lead form.
+* [A/B Testing](https://optiuser.com/opti-behavior/ob-feature-ab-testing/) - Replace opinions with evidence by testing pages, elements, goals, and conversion paths directly in WordPress.
+* [Session Recordings](https://optiuser.com/opti-behavior/ob-feature-recordings/) - Watch hesitation, rage clicks, dead clicks, scrolling, navigation, and friction moments in real user sessions. Pro feature.
+* [Form Analytics](https://optiuser.com/opti-behavior/ob-feature-forms/) - Identify fields that create effort, confusion, errors, or abandonment before users submit. Pro feature.
+* [User Journey Analytics](https://optiuser.com/opti-behavior/ob-feature-journeys/) - Visualize the paths visitors naturally take through your site and turn high-value journeys into funnels. Pro feature.
+* [Errors & Performance Tracking](https://optiuser.com/opti-behavior/ob-feature-errors/) - Detect JavaScript errors, broken links, rage clicks, dead clicks, and performance issues that silently reduce trust. Pro feature.
+* [Settings & Privacy Controls](https://optiuser.com/opti-behavior/ob-feature-settings/) - Control consent, storage, reports, cleanup, languages, debugging, and privacy options from one place.
 
-* **Session Recordings** — full playback with privacy controls
-* **Error Tracking** — JS errors, network errors, Core Web Vitals
-* **Friction Detection** — rage clicks and dead clicks
-* **Form Analytics** — field-level interaction and abandonment tracking
-* **User Journey Analytics** — Sankey diagram visitor path visualization
-* **Advanced Heatmap Filtering** — country, browser, device, and date
-* **Priority Support**
+= Why Opti-Behavior Works =
 
-**Try Pro FREE for 6 months** — no credit card required!
+Most site owners already have traffic numbers. The hard part is understanding the human reason behind the numbers.
 
-[Learn more about Opti-Behavior Pro](https://optiuser.com/opti-behavior/)
+Opti-Behavior helps answer practical conversion questions:
+
+* Which parts of the page attract attention?
+* Where do visitors hesitate or lose confidence?
+* Which funnel step causes the biggest drop-off?
+* Which form field creates too much effort?
+* Which CTA, layout, product page, or message should be tested next?
+* Are bots, spam, errors, or slow pages distorting your decisions?
+
+The goal is not more dashboards. The goal is better decisions.
+
+= Core Features Included Free =
+
+* Click and scroll heatmaps for desktop and mobile behavior.
+* Real-time analytics dashboard with visitors, sessions, pageviews, bounce rate, scroll depth, top pages, traffic sources, and visitor map.
+* Unlimited conversion funnels with multi-step drop-off analysis and device filtering.
+* A/B testing for page-split experiments, variant previews, conversion goals, and winner application.
+* Session and visitor tracking with duration, visited pages, referrers, outbound links, and engagement patterns.
+* Bot detection and filtering for cleaner decisions.
+* Scheduled email reports: daily, weekly, or monthly.
+* Hybrid Storage engine designed to reduce database bloat by storing high-volume analytics events in optimized files.
+* IP anonymization, no cookies required, and no third-party analytics data sharing.
+* Multilingual admin: English, French, German, Spanish, Portuguese, and Italian.
+
+= Pro Growth Features =
+
+Upgrade when you want to move from analytics to deeper behavior diagnosis:
+
+* **Session Recordings** - watch real visits and understand what users actually experienced.
+* **Error Tracking** - detect JavaScript errors, network issues, broken links, and Core Web Vitals problems.
+* **Friction Detection** - find rage clicks and dead clicks that signal frustration.
+* **Form Analytics** - measure field-level effort, abandonment, refill behavior, and completion time.
+* **User Journey Analytics** - use Sankey-style journey visualization to see common paths, exits, and opportunities.
+* **Advanced Heatmap Filtering** - segment heatmaps by country, browser, device, visitor type, and date.
+* **Advanced A/B Testing** - use visual edits, targeting, scheduling, WooCommerce tests, and revenue attribution.
+* **Priority Support** - get faster help when optimizing business-critical pages.
+
+**Try Pro FREE for 6 months** - no credit card required.
+
+[Explore Opti-Behavior Pro](https://optiuser.com/opti-behavior/)
+
+= Optimization Workflow =
+
+1. **Track** what users do on your WordPress site.
+2. **Understand** where attention, hesitation, and abandonment happen.
+3. **Prioritize** the pages, funnels, forms, and errors with the biggest impact.
+4. **Improve** the layout, copy, CTA, form, checkout, or technical issue.
+5. **Validate** decisions with A/B testing instead of guessing.
+
+= Privacy & Performance by Design =
+
+Opti-Behavior is made for WordPress site owners who want insight without giving up control.
+
+* **Self-hosted data** - visitor behavior stays on your WordPress server.
+* **No third-party analytics cloud** - analytics data is not sold or shared with external behavior platforms.
+* **Privacy controls** - IP anonymization, retention settings, consent-friendly tracking, and uninstall cleanup options.
+* **Lightweight tracking** - async tracking and Hybrid Storage are designed to keep pages fast and databases lean.
+* **WooCommerce ready** - analyze product pages, carts, checkout funnels, and revenue-focused experiments while keeping customer behavior data under your control.
 
 == Installation ==
 
@@ -79,97 +129,71 @@ That's it! Opti-Behavior works out of the box with smart defaults.
 
 = Does this plugin slow down my website? =
 
-Absolutely not! Opti-Behavior is built for speed from the ground up. Our **Hybrid Storage engine** writes analytics events to optimized files on disk instead of your database, eliminating database bloat and keeping queries fast. The tracking script is only ~15KB minified and loads 100% asynchronously -- it never blocks page rendering. Events are batch-processed in memory and daily statistics are pre-aggregated, so even your admin dashboard loads instantly. This is lighter and faster than Hotjar, Clarity, or any SaaS analytics tool. We've tested it on sites with millions of pageviews with zero performance impact on Core Web Vitals.
+Opti-Behavior is designed to stay lightweight. The tracking script loads asynchronously, events are batched, and the Hybrid Storage engine can store high-volume analytics events in optimized files instead of writing every interaction directly to MySQL. As with any analytics tool, performance depends on hosting, traffic volume, and settings, but the plugin is built to minimize frontend impact.
 
 = Is this plugin GDPR compliant? =
 
-Yes, by design! Since all data is stored locally on your WordPress server, there are no cross-border data transfers to worry about. The plugin includes IP anonymization, data retention controls, and works without cookies. No DPA (Data Processing Agreement) with a third party is needed because YOU are the only data controller. However, you should still update your privacy policy to disclose your analytics practices.
+Opti-Behavior includes privacy controls that help with GDPR-friendly analytics: self-hosted data storage, IP anonymization, data retention controls, cookie-free tracking options, and consent-banner compatibility. You should still update your privacy policy and confirm your setup with your own legal requirements.
 
 = Is this plugin CCPA compliant? =
 
-Yes! The California Consumer Privacy Act (CCPA) gives California residents the right to know what personal data is collected about them, the right to request deletion, and the right to opt out of the sale of their personal information. Opti-Behavior supports CCPA compliance in the following ways:
-
-* **No data selling:** Opti-Behavior never sells, shares, or transfers your visitors' data to any third party. You are the sole data controller.
-* **IP anonymization:** Enable IP anonymization in Settings to avoid storing full IP addresses.
-* **Data deletion:** Use the Danger Zone (Settings page) to delete all collected data at any time, or enable "Delete all data on uninstall" to purge everything when removing the plugin.
-* **No cross-context behavioral advertising:** All analytics data stays on your server. No data is used for advertising profiling.
-* **Opt-out support:** You can integrate Opti-Behavior with your existing GDPR/CCPA consent banner (Cookiebot, Complianz, CookieYes, etc.) to honor visitor opt-out requests before tracking begins.
-
-You should update your privacy policy to disclose that you collect behavioral analytics data, describe the data types collected, and explain how visitors can request data deletion.
+Opti-Behavior supports CCPA-friendly practices because visitor behavior data stays on your server and is not sold by Opti-Behavior. You can anonymize IP addresses, delete stored data, and use your existing consent or opt-out workflow before tracking starts.
 
 = How is this different from Microsoft Clarity? =
 
-Microsoft Clarity is free but Microsoft acts as an **independent data controller** -- they use your visitors' behavioral data for their own purposes, including advertising. With Opti-Behavior, all data stays on YOUR server. Additionally, Opti-Behavior offers conversion funnels, scheduled reports, and bot detection that Clarity doesn't provide. The Pro version adds session recordings, error tracking, form analytics, and user journeys. AI-powered insights are on the roadmap as an upcoming feature.
+Clarity is cloud-based and Microsoft may process behavioral data under its own terms. Opti-Behavior is WordPress-native and self-hosted, so visitor behavior data stays on your server. Opti-Behavior also includes funnels, scheduled reports, bot filtering, and self-hosted A/B testing.
 
 = How is this different from Hotjar? =
 
-Hotjar sends all data to their cloud servers (AWS Ireland). You have no control over where your data goes. Hotjar's equivalent features (heatmaps + recordings + funnels + error tracking) cost $213+/month ($2,556/year). Opti-Behavior keeps everything on your server, and the Pro upgrade is a fraction of the cost.
+Hotjar sends behavior data to an external cloud and many advanced features require paid plans. Opti-Behavior keeps behavior analytics inside WordPress, includes heatmaps and funnels in the Free plugin, and adds recordings, form analytics, journeys, errors, and advanced A/B testing in Pro.
 
 = How is this different from Matomo? =
 
-Matomo offers self-hosted web analytics (similar privacy model), but their behavior analytics features require expensive premium plugins: heatmaps (EUR 199/yr), session recordings (EUR 549/yr), funnels (EUR 99/yr), and form analytics (EUR 79/yr) -- totaling EUR 926+/year. Opti-Behavior includes heatmaps and funnels free, with all other behavior analytics in a single affordable Pro upgrade.
+Matomo is strong self-hosted analytics, but many behavior features are separate premium add-ons. Opti-Behavior focuses specifically on behavior analytics and conversion optimization for WordPress: heatmaps, funnels, A/B testing, recordings, forms, journeys, and friction insights.
 
 = Are there any session or pageview limits? =
 
-No! Unlike SaaS analytics tools that cap sessions (Hotjar free: 35/day, Mouseflow free: 500/month, Lucky Orange free: 100/month), Opti-Behavior stores all data locally with no artificial limits. The only limit is your server's storage capacity.
+There are no artificial SaaS-style session caps in the plugin. Your practical limit is your own server storage, database capacity, and retention settings.
 
 = Can I export my data? =
 
-Yes! Export all analytics data in CSV format directly from the admin dashboard.
+Yes. Analytics data can be exported from the dashboard where export tools are available.
 
 = Does this work with caching plugins? =
 
-Yes! Opti-Behavior is compatible with WP Super Cache, W3 Total Cache, WP Rocket, and other popular caching plugins.
+Yes. Opti-Behavior is designed to work with common WordPress caching plugins such as WP Rocket, LiteSpeed Cache, W3 Total Cache, Autoptimize, SG Optimizer, and WP Super Cache.
 
 = Will this work on multisite? =
 
-Yes! Opti-Behavior is multisite compatible and can be activated network-wide or on individual sites.
+Yes. Opti-Behavior supports WordPress multisite and can be activated network-wide or on individual sites.
 
 = Does this plugin call any external services? =
 
-The plugin makes minimal use of external services. See the "External Services" section for full details:
-
-* **ip-api.com** — Primary IP geolocation (only when CloudFlare headers are unavailable)
-* **ipwho.is** — Secondary IP geolocation fallback (only when ip-api.com is rate-limited or unavailable)
-* **OpenStreetMap** — Map tiles for the admin visitor map
-* **api.optiuser.com** — Anonymous install tracking (24-hour heartbeat), Pro trial license management, and download access codes
-* **optiuser.com** — Pro plugin download page (user-initiated only)
-
-All visitor analytics data is stored locally on your server. No analytics data is ever sent to any external service. All JavaScript libraries are bundled within the plugin.
+Yes, only for specific supporting features such as geolocation, admin map tiles, anonymous install tracking after consent, Pro trial/license management, and user-initiated OptiUser website links. See the **External Services** section below for details.
 
 = What data does this plugin collect? =
 
-The plugin collects:
-* Page views and URLs
-* Click positions and elements
-* Mouse movements and scroll depth
-* Session duration and timestamps
-* Referrer information
-* Device and browser information (user agent)
-* Anonymized IP addresses (optional)
-* Approximate location based on browser timezone
-
-No personally identifiable information (PII) is collected by default. All data is stored locally in your WordPress database.
+Depending on settings, Opti-Behavior can collect page views, URLs, click positions, scroll depth, session timestamps, referrers, device/browser data, anonymized IP data, approximate location signals, and interaction metadata. It does not collect form field values by default, and analytics data is stored locally in your WordPress database or file system.
 
 = Can I delete all data when uninstalling? =
 
-Yes! Enable "Delete all data on uninstall" in Settings. All database tables and options will be removed when you uninstall.
+Yes. Enable **Delete all data on uninstall** in Settings to remove stored plugin data when the plugin is uninstalled.
 
 = Does it work with WooCommerce? =
 
-Absolutely! Track checkout funnels, view heatmaps on product pages, analyze cart abandonment patterns, and optimize conversion flows -- all without sharing your customers' data with third parties.
+Yes. Use Opti-Behavior to analyze product pages, cart behavior, checkout funnels, CTA clicks, and revenue-focused A/B tests while keeping customer behavior data under your control.
 
 = Does it work with page builders? =
 
-Yes! Works with Elementor, Divi, Beaver Builder, WPBakery, Gutenberg, and all major page builders.
+Yes. Opti-Behavior works with Gutenberg, Elementor, Divi, Beaver Builder, WPBakery, and other major WordPress builders.
 
 = What is the Hybrid Storage Engine? =
 
-The Hybrid Storage engine is our innovative approach to analytics data storage. Instead of writing every click, scroll, and pageview directly to your MySQL database (which causes bloat and slowdowns), analytics events are stored in optimized JSON files on disk. This keeps your database lean and your queries fast. Combined with batch processing and compression, the Hybrid Storage engine handles millions of events without any performance impact. Enable it in Settings > Storage Options.
+Hybrid Storage is Opti-Behavior's performance-focused storage approach. Instead of pushing every click, scroll, and pageview directly into MySQL, high-volume events can be stored in optimized files and aggregated for faster reporting. This helps reduce database bloat on busy sites.
 
 = How do I get support? =
 
-For support questions, use the [WordPress.org support forums](https://wordpress.org/support/plugin/opti-behavior/). For priority support, upgrade to [Opti-Behavior Pro](https://optiuser.com/).
+Free users can use the WordPress.org support forum. Pro users get priority support through OptiUser.
 
 == External Services ==
 
@@ -249,22 +273,46 @@ This plugin may connect to external services in limited circumstances:
 
 == Screenshots ==
 
-1. Real-time analytics dashboard with visitor metrics, interactive world map, and traffic breakdown
-2. Visual click heatmap showing user interaction patterns on a page
-3. Conversion funnel builder with step-by-step dropout analysis
-4. Detailed page analytics with engagement metrics and scroll depth
-5. Settings panel with privacy controls, data retention, and storage options
-6. Bot detection showing filtered crawler traffic vs real visitors
-7. Scheduled email reports configuration
-8. Mobile vs Desktop heatmap comparison view
-9. AI Insights panel — coming soon feature preview
-10. Dark mode interface for comfortable nighttime administration
+1. Real-time WordPress analytics dashboard with visitors, sessions, page views, average session time, scroll depth, and bounce rate KPIs.
+2. Live visitor activity feed with country flags, anonymized visitor identifiers, page URLs, and an interactive real-time visitor map.
+3. Traffic overview chart comparing visitors, sessions, and page views across the selected date range.
+4. Top engaged users and top pages report showing session frequency, average session duration, country, page views, and interaction counts.
+5. Visitor activity heatmap showing high-traffic days and hours for behavior analytics and content timing decisions.
+6. Audience analytics widgets for new vs returning visitors, visited directories, and logged-in visitor authentication activity.
+7. Traffic classification dashboard with human traffic, spam traffic, bot detection, crawler breakdown, and user intent segmentation.
+8. Acquisition and environment analytics for referrers, countries, and browser usage.
+9. Device analytics for desktop, mobile, tablet, operating systems, and screen resolutions.
+10. Heatmaps overview with total heatmaps, total clicks, mobile traffic, average time on page, hottest page, click-through rate, and searchable page list.
+11. Click heatmap detail view with date, country, browser, visitor type, desktop/mobile filters, page preview, and click intensity overlay.
+12. Move heatmap detail view showing mouse movement trails and visitor movement patterns on a live page preview.
+13. Attention heatmap detail view showing attention intensity and engagement hotspots on the selected page.
+14. Scroll heatmap detail view showing scroll-depth intensity, loaded scroll points, and page-level engagement depth.
+15. Post Analytics panel with entry sources, on-page visitor behavior, exit behavior, total interactions, scroll depth, bounce rate, and update time.
+16. Page-level analytics with country, browser, device breakdowns, visitor trends, heatmap access, and session recording access.
+17. Pro: Session Recordings list with watched status, duration, visitor activity, visited pages, referrer, country, browser, operating system, and device data.
+18. Pro: Session recording page timeline showing multi-page visitor journeys with events, clicks, durations, and replay controls.
+19. Pro: Session replay player with visitor metadata, event timeline, playback controls, skip-inactive mode, and page-by-page session navigation.
+20. Conversion funnels dashboard showing funnel steps, completion rate, abandonment rate, device and country filters, and funnel performance cards.
+21. Funnel builder modal for creating or editing URL-based funnel steps with URL match rules and step ordering.
+22. Pro: User Journey Analytics with journey flow visualization, top paths, entry and exit analysis, page groups, device, browser, country, visitor, and referrer filters.
+23. Pro: Errors Tracking dashboard for JavaScript errors, network errors, friction events, rage clicks, slow pages, affected sessions, performance, and broken links.
+24. Pro: Form Analytics dashboard with form views, submissions, conversion rate, completion time, abandonments, activity trends, and top forms by conversion.
+25. Privacy and GDPR settings comparing anonymous mode and full tracking for cookies, IP storage, geolocation, consent, session accuracy, and user journey tracking.
+26. Consent banner configuration with third-party consent plugin detection, banner position controls, colors, title, and message settings.
+27. A/B Testing dashboard with running tests, drafts, completed tests, impressions, search, filters, conversion rate, and test results actions.
+28. A/B Testing decision engine results with weighted goals, recommended winner, composite score by variant, per-goal breakdown, and Pro-only heatmap impact by variant.
+29. A/B Testing click-goal results with statistical significance, confidence, goal configuration, variant conversion rates, winner status, Pro-only Bayesian analysis, and conversion trend chart.
 
 == Changelog ==
+
+= 1.4.0 - 2026-05-14 =
+* Feature: Added file-based statistics and analytics exports that save Opti-Behavior data as CSV or JSON for use in external tools, reporting workflows, integrations, and AI-agent analysis.
+* Enhancement: Added multilingual survey copy coverage (`fr_FR`, `de_DE`, `es_ES`, `pt_BR`, `it_IT`) and ensured plugins.php honors the Opti-Behavior admin language setting.
 
 = 1.3.1 - 2026-05-04 =
 * Fix: Keep Free click heatmap detail working when Pro is disabled by loading the Free detail page and AJAX handlers correctly.
 * Fix: Pro runtime detection no longer treats the Free fallback `opti_behavior_pro_active()` helper as an active Pro runtime.
+* QA: Added regression coverage for the Pro-disabled Free click heatmap detail path.
 
 = 1.3.0 - 2026-05-03 =
 * Feature: Added a delayed WordPress.org review reminder banner with Opti-Behavior branding, shown to admins after 7 days of plugin use with review, done, remind, and hide actions.
@@ -524,6 +572,9 @@ Review and fix all the issues listed in the review email.
 * Debug mode for troubleshooting
 
 == Upgrade Notice ==
+
+= 1.3.2 =
+Adds a localized deactivation feedback modal on plugins.php and fail-open survey relay to OptiUser API while preserving normal deactivation flow. Recommended for all Free users.
 
 = 1.3.1 =
 Fixes Free click heatmap detail loading when Pro is disabled. Recommended for all Free users and Free+Pro sites that may deactivate Pro.

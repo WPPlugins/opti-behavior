@@ -44,11 +44,13 @@ class Opti_Behavior_Heatmap_Autoloader {
 		'Opti_Behavior_Heatmap_Analytics'       => 'includes/class-opti-behavior-heatmap-analytics.php',
 		'Opti_Behavior_Heatmap_Data_Protection' => 'includes/class-opti-behavior-heatmap-data-protection.php',
 		'Opti_Behavior_Heatmap_Debug_Manager'   => 'includes/class-opti-behavior-heatmap-debug-manager.php',
+		'Opti_Behavior_Heatmap_Deactivation_Survey' => 'includes/class-opti-behavior-deactivation-survey.php',
 		'Opti_Behavior_Heatmap_Dashboard'       => 'admin/class-opti-behavior-heatmap-dashboard.php',
 		'Opti_Behavior_Heatmap_List'            => 'admin/class-opti-behavior-heatmap-list.php',
 		'Opti_Behavior_Heatmap_Ajax_Handler'    => 'admin/class-opti-behavior-heatmap-ajax-handler.php',
 		'Opti_Behavior_Heatmap_Post_Metabox'    => 'admin/class-opti-behavior-heatmap-post-metabox.php',
 		'Opti_Behavior_Heatmap_Frontend'        => 'public/class-opti-behavior-heatmap-frontend.php',
+		'Opti_Behavior_Dashboard_Exporter'      => 'includes/class-opti-behavior-dashboard-exporter.php',
 		// Report scheduling classes
 		'Opti_Behavior_Report_Scheduler'        => 'includes/class-opti-behavior-report-scheduler.php',
 		'Opti_Behavior_Report_Generator'        => 'includes/class-opti-behavior-report-generator.php',
@@ -85,8 +87,9 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 * @param string $class_name Class name to load.
 	 */
 	public static function autoload( $class_name ) {
-		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Report_*, Opti_Behavior_Consent_*, and Opti_Behavior_AB_* classes/traits.
+		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Dashboard_*, Opti_Behavior_Report_*, Opti_Behavior_Consent_*, and Opti_Behavior_AB_* classes/traits.
 		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0
+			&& strpos( $class_name, 'Opti_Behavior_Dashboard_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Consent_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_AB_' ) !== 0
