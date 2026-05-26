@@ -52,6 +52,8 @@ class Opti_Behavior_Welcome {
 		'opti-behavior-recordings',
 		'opti-behavior-settings',
 		'opti-behavior-funnels',
+		'opti-behavior-ab-testing',
+		'opti-behavior-ab-visual-editor',
 		'opti-behavior-ai-insights',
 		'opti-behavior-heatmap-detail',
 		'opti-behavior-user-journey',
@@ -293,6 +295,18 @@ class Opti_Behavior_Welcome {
 		}
 
 		$free_version = defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '1.0.0';
+		$contact_email = $this->resolve_trial_contact_email();
+
+		if ( empty( $contact_email ) ) {
+			set_transient( 'opti_behavior_trial_debug', 'FAIL:contact_email_unavailable', 300 );
+
+			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug logging only when WP_DEBUG is on.
+				error_log( '[Opti-Behavior] Trial activation skipped: no valid administrator contact email available.' );
+			}
+
+			return false;
+		}
 
 		$response = wp_remote_post(
 			$api_url . 'trial-install',
@@ -300,7 +314,7 @@ class Opti_Behavior_Welcome {
 				'body'      => wp_json_encode(
 					array(
 						'domain'              => $domain,
-						'email'               => get_option( 'admin_email' ),
+						'email'               => $contact_email,
 						'site_url'            => get_site_url(),
 						'site_name'           => get_bloginfo( 'name' ) ?: get_site_url(),
 						'client_public_key'   => $public_key,
@@ -349,6 +363,31 @@ class Opti_Behavior_Welcome {
 		// master_secret is intentionally not validated or returned (Issue 1 fix).
 		set_transient( 'opti_behavior_trial_debug', 'OK:trial_data_received', 300 );
 		return $data;
+	}
+
+	/**
+	 * Resolve the contact email used by the interactive trial-install request.
+	 *
+	 * The trial endpoint requires a valid email. Prefer the current managing
+	 * administrator because accepting the welcome screen is an explicit admin
+	 * action, then fall back through the shared resolver's deterministic site
+	 * contact candidates.
+	 *
+	 * @return string|null Valid email address, or null when no contact is available.
+	 */
+	private function resolve_trial_contact_email() {
+		if ( class_exists( 'Opti_Behavior_Heatmap_Admin_Email_Resolver' ) ) {
+			return Opti_Behavior_Heatmap_Admin_Email_Resolver::get_email(
+				array(
+					'prefer_current_user'  => true,
+					'include_current_user' => true,
+				)
+			);
+		}
+
+		$admin_email = sanitize_email( get_option( 'admin_email' ) );
+
+		return is_email( $admin_email ) ? $admin_email : null;
 	}
 
 	/**

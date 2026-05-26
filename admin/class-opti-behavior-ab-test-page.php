@@ -201,6 +201,10 @@ class Opti_Behavior_AB_Test_Page {
 			'goal_time_minutes'           => __( 'minutes', 'opti-behavior' ),
 			'goal_time_help_pro'          => __( 'Upgrade to Pro to track time-on-page conversions.', 'opti-behavior' ),
 			'goal_pro_required'           => __( 'Upgrade to Opti-Behavior Pro to use this goal type.', 'opti-behavior' ),
+			/* translators: %d: maximum number of variants allowed per A/B test. */
+			'limit_variants_reached'      => __( 'Free plan limit reached: maximum %d variants per test.', 'opti-behavior' ),
+			/* translators: %d: maximum number of goals allowed per A/B test. */
+			'limit_goals_reached'         => __( 'Free plan limit reached: maximum %d goals per test.', 'opti-behavior' ),
 
 			// Click goal — renamed free button + Pro visual-picker button.
 			'goal_click_add_element'      => __( '+ Add CSS Selector', 'opti-behavior' ),

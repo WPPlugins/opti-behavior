@@ -78,6 +78,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             if (isset($_POST['opti_behavior_frontend_stats_bar_submit'])) {
                 $this->handle_frontend_stats_bar_save_impl();
             }
+            // Handle Smart Insights notification settings and personal recovery actions.
+            if (isset($_POST['opti_behavior_smart_insights_notifications_submit']) || isset($_POST['opti_behavior_smart_insights_show_again']) || isset($_POST['opti_behavior_smart_insights_compact_side']) || isset($_POST['opti_behavior_smart_insights_reset_seen'])) {
+                $this->handle_smart_insights_notifications_save_impl();
+            }
             // Handle Traffic Classification Settings Save
             if (isset($_POST['opti_behavior_traffic_settings_submit'])) {
                 $this->handle_traffic_settings_save_impl();
@@ -237,6 +241,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-icon"><i data-lucide="bar-chart-3"></i></span>
                             <span class="tab-label"><?php esc_html_e( 'Traffic & Behavior', 'opti-behavior' ); ?></span>
                         </a>
+                        <a href="?page=opti-behavior-settings&settings_tab=smart-insights"
+                           class="settings-tab-link <?php echo $active_tab === 'smart-insights' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="lightbulb"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Smart Insights', 'opti-behavior' ); ?></span>
+                        </a>
                         <a href="?page=opti-behavior-settings&settings_tab=data-collection"
                            class="settings-tab-link <?php echo $active_tab === 'data-collection' ? 'active' : ''; ?>">
                             <span class="tab-icon"><i data-lucide="flame"></i></span>
@@ -314,6 +323,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             case 'traffic-behavior':
                             case 'dashboard-settings': // backward-compat alias
                                 $this->render_dashboard_settings_tab();
+                                break;
+                            case 'smart-insights':
+                                $this->render_smart_insights_notifications_tab();
                                 break;
                             case 'frontend-stats-bar':
                                 $this->render_frontend_stats_bar_tab();
@@ -751,16 +763,20 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <span class="condition-label"><strong><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'JS errors, broken links, friction, performance', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
                             </label>
                             <label class="condition-row danger-category-row">
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="smart_insights" checked>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Smart Insights', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Stored recommendations, statuses, and scheduler state', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'state reset', 'opti-behavior' ); ?>)</span></span>
+                            </label>
+                            <label class="condition-row danger-category-row">
                                 <input type="checkbox" class="condition-check danger-category-check" data-category="funnels" checked>
                                 <span class="condition-label"><strong><?php esc_html_e( 'Funnels', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Funnel definitions and tracking', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
                             </label>
                             <label class="condition-row danger-category-row">
                                 <input type="checkbox" class="condition-check danger-category-check" data-category="forms" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report logs', 'opti-behavior' ); ?> <span class="danger-category-count">(4 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report schedules and logs', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
                             </label>
                             <label class="condition-row danger-category-row">
                                 <input type="checkbox" class="condition-check danger-category-check" data-category="ab_testing" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Tests, variants, goals, impressions, conversions, stats', 'opti-behavior' ); ?> <span class="danger-category-count">(6 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <span class="condition-label"><strong><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Tests, variants, goals, impressions, conversions, stats', 'opti-behavior' ); ?> <span class="danger-category-count">(7+ <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
                             </label>
                         </div>
                     </div>
@@ -2623,10 +2639,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'optibehavior_broken_links' => array( 'name' => __( 'Broken Links', 'opti-behavior' ), 'icon' => 'link-2-off' ),
                 'optibehavior_report_schedules' => array( 'name' => __( 'Report Schedules', 'opti-behavior' ), 'icon' => 'calendar-clock' ),
                 'optibehavior_report_logs' => array( 'name' => __( 'Report Logs', 'opti-behavior' ), 'icon' => 'scroll-text' ),
-                'optibehavior_funnels' => array( 'name' => __( 'Funnels', 'opti-behavior' ), 'icon' => 'filter' ),
-                'optibehavior_funnel_steps' => array( 'name' => __( 'Funnel Steps', 'opti-behavior' ), 'icon' => 'git-branch' ),
+                'opti_behavior_funnels' => array( 'name' => __( 'Funnels', 'opti-behavior' ), 'icon' => 'filter' ),
+                'opti_behavior_funnel_tracking' => array( 'name' => __( 'Funnel Tracking', 'opti-behavior' ), 'icon' => 'git-branch' ),
                 'optibehavior_form_interactions' => array( 'name' => __( 'Form Interactions', 'opti-behavior' ), 'icon' => 'text-cursor-input' ),
                 'optibehavior_form_submissions' => array( 'name' => __( 'Form Submissions', 'opti-behavior' ), 'icon' => 'file-check' ),
+                'optibehavior_ab_decision_log' => array( 'name' => __( 'A/B Decision Log', 'opti-behavior' ), 'icon' => 'clipboard-list' ),
             );
 
             $stats = array();
@@ -4997,6 +5014,404 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             <?php
         }
 
+
+        /**
+         * Render Smart Insights notification settings.
+         *
+         * @since 1.3.5
+         */
+        private function render_smart_insights_notifications_tab() {
+            $settings   = $this->get_smart_insights_notification_settings_impl();
+            $user_state = $this->get_smart_insights_notification_user_state_impl();
+            $scheduler_settings = class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ? Opti_Behavior_Smart_Insights_Scheduler::get_settings() : array();
+            $scheduler_state    = class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ? Opti_Behavior_Smart_Insights_Scheduler::get_state() : array();
+            $next_kickoff       = class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ? Opti_Behavior_Smart_Insights_Scheduler::get_next_kickoff_timestamp() : false;
+            $tooltips = function_exists( 'opti_behavior_get_smart_insights_tooltips' ) ? opti_behavior_get_smart_insights_tooltips() : array();
+            $has_pro    = false;
+
+            if ( class_exists( 'Opti_Behavior_Smart_Insights_Capabilities' ) ) {
+                $capabilities = new Opti_Behavior_Smart_Insights_Capabilities();
+                if ( is_callable( array( $capabilities, 'has_pro_access' ) ) ) {
+                    $has_pro = (bool) $capabilities->has_pro_access();
+                }
+            } else {
+                $has_pro = (bool) apply_filters( 'opti_behavior_smart_insights_has_pro_access', false, 'smart_insights_notifications' );
+            }
+
+            $state_label       = $this->get_smart_insights_notification_state_label_impl( $user_state['state'] );
+            $is_compact_state  = ! empty( $user_state['is_compact'] );
+            $compact_reason    = isset( $user_state['compact_reason'] ) ? $user_state['compact_reason'] : '';
+            $compact_reason_labels = array(
+                'site_default'    => __( 'Using the site default compact side point.', 'opti-behavior' ),
+                'user_hidden'     => __( 'You hid the launcher to the side point; it remains restorable from every admin page.', 'opti-behavior' ),
+                'user_minimized'  => __( 'You moved the launcher to compact side mode.', 'opti-behavior' ),
+            );
+            $state_description = $is_compact_state && isset( $compact_reason_labels[ $compact_reason ] )
+                ? $compact_reason_labels[ $compact_reason ]
+                : __( 'The full launcher is available for your account.', 'opti-behavior' );
+            ?>
+            <div class="ob-smart-insights-settings opti-behavior-settings-form">
+                <?php if ( get_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() ) ) : ?>
+                    <?php delete_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() ); ?>
+                    <div style="background:#d1fae5;border:1px solid #6ee7b7;color:#065f46;padding:12px 16px;border-radius:8px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+                        <span aria-hidden="true" style="font-size:16px;">✓</span>
+                        <strong><?php esc_html_e( 'Smart Insights notification settings saved.', 'opti-behavior' ); ?></strong>
+                    </div>
+                <?php endif; ?>
+
+                <div class="settings-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon"><i data-lucide="lightbulb"></i></span>
+                            <?php esc_html_e( 'Smart Insights Settings', 'opti-behavior' ); ?>
+                            <?php if ( ! empty( $tooltips['center_heading'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) : ?>
+                                <?php opti_behavior_tooltip_e( $tooltips['center_heading']['title'], $tooltips['center_heading']['content'], $tooltips['center_heading']['simple'], '', array( 'position' => 'right' ) ); ?>
+                            <?php endif; ?>
+                        </h2>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Configure how Smart Insights recommendations appear across WordPress admin, including the restorable compact side point.', 'opti-behavior' ); ?>
+                        </p>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+                            <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:<?php echo $settings['enabled'] ? '#ecfdf5' : '#f8fafc'; ?>;border:1px solid <?php echo $settings['enabled'] ? '#86efac' : '#cbd5e1'; ?>;color:<?php echo $settings['enabled'] ? '#166534' : '#475569'; ?>;font-size:12px;font-weight:700;">
+                                <?php
+								echo esc_html(
+									sprintf(
+										/* translators: %s: global notifications enabled or disabled state. */
+										__( 'Global notifications: %s', 'opti-behavior' ),
+										$settings['enabled'] ? __( 'Enabled', 'opti-behavior' ) : __( 'Disabled', 'opti-behavior' )
+									)
+								);
+								?>
+                            </span>
+                            <?php if ( ! empty( $scheduler_settings ) ) : ?>
+                            <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:<?php echo ! empty( $scheduler_settings['enabled'] ) ? '#ecfdf5' : '#f8fafc'; ?>;border:1px solid <?php echo ! empty( $scheduler_settings['enabled'] ) ? '#86efac' : '#cbd5e1'; ?>;color:<?php echo ! empty( $scheduler_settings['enabled'] ) ? '#166534' : '#475569'; ?>;font-size:12px;font-weight:700;">
+                                <?php
+								echo esc_html(
+									sprintf(
+										/* translators: %s: automatic generation enabled or disabled state. */
+										__( 'Automatic generation: %s', 'opti-behavior' ),
+										! empty( $scheduler_settings['enabled'] ) ? __( 'Enabled', 'opti-behavior' ) : __( 'Disabled', 'opti-behavior' )
+									)
+								);
+								?>
+                            </span>
+                            <?php endif; ?>
+                            <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:<?php echo $has_pro ? '#eef2ff' : '#f8fafc'; ?>;border:1px solid <?php echo $has_pro ? '#a5b4fc' : '#cbd5e1'; ?>;color:<?php echo $has_pro ? '#3730a3' : '#475569'; ?>;font-size:12px;font-weight:700;">
+                                <?php
+								echo esc_html(
+									sprintf(
+										/* translators: %s: Pro insights access state. */
+										__( 'Pro insights: %s', 'opti-behavior' ),
+										$has_pro ? __( 'Active', 'opti-behavior' ) : __( 'Locked', 'opti-behavior' )
+									)
+								);
+								?>
+                            </span>
+                        </div>
+                    </div>
+
+                    <form method="post" action="" class="opti-behavior-category-form">
+                        <?php wp_nonce_field( 'opti_behavior_smart_insights_notifications_save', 'opti_behavior_smart_insights_notifications_nonce' ); ?>
+
+                        <?php if ( ! empty( $scheduler_settings ) ) : ?>
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="calendar-clock"></i></span>
+                                <?php esc_html_e( 'Automatic generation', 'opti-behavior' ); ?>
+                                <?php if ( ! empty( $tooltips['scheduler_settings'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) : ?>
+                                    <?php opti_behavior_tooltip_e( $tooltips['scheduler_settings']['title'], $tooltips['scheduler_settings']['content'], $tooltips['scheduler_settings']['simple'], '', array( 'position' => 'right' ) ); ?>
+                                <?php endif; ?>
+                            </h3>
+                            <p class="category-description"><?php esc_html_e( 'Run Smart Insights automatically in small cron batches so low-resource hosts avoid one large generation spike. Manual refresh remains available even when automatic generation is disabled.', 'opti-behavior' ); ?></p>
+                            <table class="form-table">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Enable automatic generation', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['enable_scheduler'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['enable_scheduler']['title'], $tooltips['enable_scheduler']['content'], $tooltips['enable_scheduler']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <label class="opti-toggle-switch">
+                                            <input type="checkbox" name="opti_si_scheduler[enabled]" value="1" <?php checked( ! empty( $scheduler_settings['enabled'] ) ); ?> />
+                                            <span class="opti-toggle-slider"></span>
+                                        </label>
+                                        <p class="description"><?php esc_html_e( 'Recommended. Keeps stored Smart Insights fresh on a safe background schedule.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Generation frequency', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['generation_frequency'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['generation_frequency']['title'], $tooltips['generation_frequency']['content'], $tooltips['generation_frequency']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <select name="opti_si_scheduler[frequency]">
+                                            <option value="daily" <?php selected( $scheduler_settings['frequency'], 'daily' ); ?>><?php esc_html_e( 'Daily — recommended', 'opti-behavior' ); ?></option>
+                                            <option value="twicedaily" <?php selected( $scheduler_settings['frequency'], 'twicedaily' ); ?>><?php esc_html_e( 'Twice daily — higher traffic sites', 'opti-behavior' ); ?></option>
+                                            <option value="hourly" <?php selected( $scheduler_settings['frequency'], 'hourly' ); ?>><?php esc_html_e( 'Hourly — advanced/high traffic', 'opti-behavior' ); ?></option>
+                                            <?php if ( ( defined( 'WP_DEBUG' ) && WP_DEBUG ) || 'every_minute' === $scheduler_settings['frequency'] || apply_filters( 'opti_behavior_smart_insights_show_testing_scheduler_frequency', false ) ) : ?>
+                                            <option value="every_minute" <?php selected( $scheduler_settings['frequency'], 'every_minute' ); ?>><?php esc_html_e( 'Every minute — testing only', 'opti-behavior' ); ?></option>
+                                            <?php endif; ?>
+                                        </select>
+                                        <p class="description"><?php esc_html_e( 'Daily runs are scheduled after daily aggregation around 3:45 AM site time with a small site-specific offset.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Analysis period', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['scheduler_period'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['scheduler_period']['title'], $tooltips['scheduler_period']['content'], $tooltips['scheduler_period']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <select name="opti_si_scheduler[period]">
+                                            <option value="last7days" <?php selected( $scheduler_settings['period'], 'last7days' ); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+                                            <option value="last14days" <?php selected( $scheduler_settings['period'], 'last14days' ); ?>><?php esc_html_e( 'Last 14 Days', 'opti-behavior' ); ?></option>
+                                            <option value="last30days" <?php selected( $scheduler_settings['period'], 'last30days' ); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
+                                        </select>
+                                        <p class="description"><?php esc_html_e( 'Automatic generation uses this rolling period. Manual refresh can still use the Smart Insights center controls.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Processing profile', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['processing_profile'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['processing_profile']['title'], $tooltips['processing_profile']['content'], $tooltips['processing_profile']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <select name="opti_si_scheduler[processing_profile]">
+                                            <option value="gentle" <?php selected( $scheduler_settings['processing_profile'], 'gentle' ); ?>><?php esc_html_e( 'Gentle — one work item, 5-minute spacing', 'opti-behavior' ); ?></option>
+                                            <option value="balanced" <?php selected( $scheduler_settings['processing_profile'], 'balanced' ); ?>><?php esc_html_e( 'Balanced — up to two work items, 2-minute spacing', 'opti-behavior' ); ?></option>
+                                            <option value="testing" <?php selected( $scheduler_settings['processing_profile'], 'testing' ); ?>><?php esc_html_e( 'Testing — one small work item, 60-second spacing', 'opti-behavior' ); ?></option>
+                                        </select>
+                                        <p class="description"><?php
+										echo esc_html(
+											sprintf(
+												/* translators: %1$d: candidate rows, %2$d: work items per tick, %3$d: seconds between ticks. */
+												__( 'Current profile: %1$d candidate rows, %2$d work item(s) per tick, %3$d seconds between ticks.', 'opti-behavior' ),
+												(int) $scheduler_settings['candidate_limit'],
+												(int) $scheduler_settings['work_items_per_tick'],
+												(int) $scheduler_settings['min_spacing_seconds']
+											)
+										);
+										?></p>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <div style="margin-top:16px;padding:14px 16px;border:1px solid #dbe4ff;border-radius:12px;background:#f8fbff;">
+                                <strong><?php esc_html_e( 'Scheduler status', 'opti-behavior' ); ?></strong>
+                                <?php if ( ! empty( $tooltips['scheduler_status'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) : ?>
+                                    <?php opti_behavior_tooltip_e( $tooltips['scheduler_status']['title'], $tooltips['scheduler_status']['content'], $tooltips['scheduler_status']['simple'], '', array( 'position' => 'bottom' ) ); ?>
+                                <?php endif; ?>
+                                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px;">
+                                    <p style="margin:0;"><span class="description"><?php esc_html_e( 'Next kickoff', 'opti-behavior' ); ?></span><br><strong><?php echo $next_kickoff ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $next_kickoff ) ) : esc_html__( 'Not scheduled', 'opti-behavior' ); ?></strong></p>
+                                    <p style="margin:0;"><span class="description"><?php esc_html_e( 'Cycle status', 'opti-behavior' ); ?></span><br><strong><?php echo esc_html( ! empty( $scheduler_state['status'] ) ? ucfirst( $scheduler_state['status'] ) : __( 'Idle', 'opti-behavior' ) ); ?></strong></p>
+                                    <p style="margin:0;"><span class="description"><?php esc_html_e( 'Queue progress', 'opti-behavior' ); ?></span><br><strong><?php echo esc_html( sprintf( '%1$d / %2$d', (int) ( $scheduler_state['processed_items'] ?? 0 ), (int) ( $scheduler_state['total_work_items'] ?? 0 ) ) ); ?></strong></p>
+                                    <p style="margin:0;"><span class="description"><?php esc_html_e( 'Last completed', 'opti-behavior' ); ?></span><br><strong><?php echo ! empty( $scheduler_state['completed_at'] ) ? esc_html( $scheduler_state['completed_at'] ) : esc_html__( 'Never', 'opti-behavior' ); ?></strong></p>
+                                </div>
+                                <?php if ( ! empty( $scheduler_state['last_error'] ) ) : ?>
+                                    <p style="margin:10px 0 0;color:#b91c1c;"><strong><?php esc_html_e( 'Last error:', 'opti-behavior' ); ?></strong> <?php echo esc_html( $scheduler_state['last_error'] ); ?></p>
+                                <?php endif; ?>
+                                <p style="margin:10px 0 0;"><a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-smart-insights' ) ); ?>"><?php esc_html_e( 'Open Smart Insights center', 'opti-behavior' ); ?></a></p>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="bell-ring"></i></span>
+                                <?php esc_html_e( 'Global notification launcher', 'opti-behavior' ); ?>
+                                <?php if ( ! empty( $tooltips['notification_settings'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) : ?>
+                                    <?php opti_behavior_tooltip_e( $tooltips['notification_settings']['title'], $tooltips['notification_settings']['content'], $tooltips['notification_settings']['simple'], '', array( 'position' => 'right' ) ); ?>
+                                <?php endif; ?>
+                            </h3>
+                            <p class="category-description"><?php esc_html_e( 'Show a lightweight analyst launcher when important behavior signals are detected. The compact side point stays clickable so administrators are never stranded without a restore control.', 'opti-behavior' ); ?></p>
+                            <table class="form-table">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Enable Smart Insights notifications', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['enable_notifications'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['enable_notifications']['title'], $tooltips['enable_notifications']['content'], $tooltips['enable_notifications']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <label class="opti-toggle-switch">
+                                            <input type="checkbox" name="opti_si_notifications[enabled]" value="1" <?php checked( $settings['enabled'] ); ?> />
+                                            <span class="opti-toggle-slider"></span>
+                                        </label>
+                                        <p class="description"><?php esc_html_e( 'Show Smart Insights notifications across WordPress admin pages when new behavior signals are detected. Disabling this removes the global launcher and compact restore point for all eligible administrators.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Default launcher behavior', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['launcher_behavior'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['launcher_behavior']['title'], $tooltips['launcher_behavior']['content'], $tooltips['launcher_behavior']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <fieldset style="display:grid;gap:10px;max-width:760px;">
+                                            <label style="display:block;padding:12px 14px;border:1px solid #d8dbe6;border-radius:12px;background:#fff;">
+                                                <input type="radio" name="opti_si_notifications[launcher_behavior]" value="show_badge" <?php checked( $settings['launcher_behavior'], 'show_badge' ); ?> />
+                                                <strong><?php esc_html_e( 'Show launcher with unread badge', 'opti-behavior' ); ?></strong>
+                                                <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Recommended for administrators who want a persistent signal surface without auto-opening panels.', 'opti-behavior' ); ?></span>
+                                            </label>
+                                            <label style="display:block;padding:12px 14px;border:1px solid #d8dbe6;border-radius:12px;background:#fff;">
+                                                <input type="radio" name="opti_si_notifications[launcher_behavior]" value="compact_side" <?php checked( in_array( $settings['launcher_behavior'], array( 'compact_side', 'minimized' ), true ) ); ?> />
+                                                <strong><?php esc_html_e( 'Compact side mode by default', 'opti-behavior' ); ?></strong>
+                                                <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Start administrators with a small side point and red unread badge. Clicking the point restores the full launcher, so this replaces the old minimized behavior without hiding notifications completely.', 'opti-behavior' ); ?></span>
+                                            </label>
+                                            <label style="display:block;padding:12px 14px;border:1px solid #d8dbe6;border-radius:12px;background:#fff;">
+                                                <input type="radio" name="opti_si_notifications[launcher_behavior]" value="opti_pages_only" <?php checked( $settings['launcher_behavior'], 'opti_pages_only' ); ?> />
+                                                <strong><?php esc_html_e( 'Only show on Opti-Behavior pages', 'opti-behavior' ); ?></strong>
+                                                <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Use this for conservative admin layouts or heavily customized WordPress dashboards.', 'opti-behavior' ); ?></span>
+                                            </label>
+                                        </fieldset>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Notification priority threshold', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['priority_threshold'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['priority_threshold']['title'], $tooltips['priority_threshold']['content'], $tooltips['priority_threshold']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <select name="opti_si_notifications[priority_threshold]">
+                                            <option value="all" <?php selected( $settings['priority_threshold'], 'all' ); ?>><?php esc_html_e( 'All actionable insights', 'opti-behavior' ); ?></option>
+                                            <option value="medium" <?php selected( $settings['priority_threshold'], 'medium' ); ?>><?php esc_html_e( 'Medium and above', 'opti-behavior' ); ?></option>
+                                            <option value="high" <?php selected( $settings['priority_threshold'], 'high' ); ?>><?php esc_html_e( 'High and critical only', 'opti-behavior' ); ?></option>
+                                        </select>
+                                        <p class="description"><?php esc_html_e( 'Busy sites should use high/critical only to keep the global badge focused.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Notification period', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['notification_period'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['notification_period']['title'], $tooltips['notification_period']['content'], $tooltips['notification_period']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <select name="opti_si_notifications[period]">
+                                            <option value="last7days" <?php selected( $settings['period'], 'last7days' ); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+                                            <option value="last14days" <?php selected( $settings['period'], 'last14days' ); ?>><?php esc_html_e( 'Last 14 Days', 'opti-behavior' ); ?></option>
+                                            <option value="last30days" <?php selected( $settings['period'], 'last30days' ); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
+                                        </select>
+                                        <p class="description"><?php esc_html_e( 'Custom investigation dates remain available in the Smart Insights center.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Locked Pro previews', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['locked_previews'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['locked_previews']['title'], $tooltips['locked_previews']['content'], $tooltips['locked_previews']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td>
+                                        <label>
+                                            <input type="checkbox" name="opti_si_notifications[include_locked_previews]" value="1" <?php checked( $settings['include_locked_previews'] ); ?> />
+                                            <?php esc_html_e( 'Include one grouped locked-preview prompt in the global panel.', 'opti-behavior' ); ?>
+                                        </label>
+                                        <p class="description"><?php esc_html_e( 'Default off. Locked previews remain available inside the Smart Insights center and do not count toward the unread badge.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="user-cog"></i></span>
+                                <?php esc_html_e( 'Personal launcher state', 'opti-behavior' ); ?>
+                                <?php if ( ! empty( $tooltips['personal_state'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) : ?>
+                                    <?php opti_behavior_tooltip_e( $tooltips['personal_state']['title'], $tooltips['personal_state']['content'], $tooltips['personal_state']['simple'], '', array( 'position' => 'right' ) ); ?>
+                                <?php endif; ?>
+                            </h3>
+                            <table class="form-table">
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'My launcher state', 'opti-behavior' ); ?></th>
+                                    <td>
+                                        <strong><?php echo esc_html( $state_label ); ?></strong>
+                                        <p class="description"><?php echo esc_html( $state_description ); ?></p>
+                                        <p class="description"><?php esc_html_e( 'This controls only your notification launcher visibility and unread marker, not Smart Insight lifecycle statuses.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Recovery controls', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['recovery_controls'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['recovery_controls']['title'], $tooltips['recovery_controls']['content'], $tooltips['recovery_controls']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
+                                    <td style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                                        <button type="submit" name="opti_behavior_smart_insights_show_again" class="button">
+                                            <?php esc_html_e( 'Restore full launcher for me', 'opti-behavior' ); ?>
+                                        </button>
+                                        <button type="submit" name="opti_behavior_smart_insights_compact_side" class="button">
+                                            <?php esc_html_e( 'Move mine to side point', 'opti-behavior' ); ?>
+                                        </button>
+                                        <button type="submit" name="opti_behavior_smart_insights_reset_seen" class="button">
+                                            <?php esc_html_e( 'Clear unread badge for me', 'opti-behavior' ); ?>
+                                        </button>
+                                        <p class="description" style="flex-basis:100%;margin:0;"><?php esc_html_e( 'Use these controls to recover from compact/hidden side mode or to intentionally place your personal launcher back on the side point.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <p class="submit">
+                            <button type="submit" name="opti_behavior_smart_insights_notifications_submit" class="button button-primary">
+                                <i data-lucide="save" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;"></i>
+                                <?php esc_html_e( 'Save Settings', 'opti-behavior' ); ?>
+                            </button>
+                        </p>
+                    </form>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Handle Smart Insights notification settings save.
+         *
+         * @since 1.3.5
+         */
+        private function handle_smart_insights_notifications_save_impl() {
+            if ( ! isset( $_POST['opti_behavior_smart_insights_notifications_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_smart_insights_notifications_nonce'] ) ), 'opti_behavior_smart_insights_notifications_save' ) ) {
+                wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) );
+            }
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) );
+            }
+
+            if ( isset( $_POST['opti_behavior_smart_insights_show_again'] ) ) {
+                delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_hidden' );
+                delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized' );
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                return;
+            }
+
+            if ( isset( $_POST['opti_behavior_smart_insights_compact_side'] ) ) {
+                update_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized', 1 );
+                delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_hidden' );
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                return;
+            }
+
+            if ( isset( $_POST['opti_behavior_smart_insights_reset_seen'] ) ) {
+                update_user_meta( get_current_user_id(), 'opti_behavior_si_notifications_last_seen', time() );
+                delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized' );
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                return;
+            }
+
+            $input = isset( $_POST['opti_si_notifications'] ) && is_array( $_POST['opti_si_notifications'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['opti_si_notifications'] ) ) : array();
+
+            $allowed_behaviors  = array( 'show_badge', 'minimized', 'compact_side', 'opti_pages_only' );
+            $allowed_thresholds = array( 'all', 'medium', 'high' );
+            $allowed_periods    = array( 'last7days', 'last14days', 'last30days' );
+
+            $settings = array(
+                'enabled'                 => ! empty( $input['enabled'] ),
+                'launcher_behavior'       => in_array( ( $input['launcher_behavior'] ?? 'show_badge' ), $allowed_behaviors, true ) ? $input['launcher_behavior'] : 'show_badge',
+                'priority_threshold'      => in_array( ( $input['priority_threshold'] ?? 'high' ), $allowed_thresholds, true ) ? $input['priority_threshold'] : 'high',
+                'period'                  => in_array( ( $input['period'] ?? 'last7days' ), $allowed_periods, true ) ? $input['period'] : 'last7days',
+                'include_locked_previews' => ! empty( $input['include_locked_previews'] ),
+            );
+
+            update_option( 'opti_behavior_smart_insights_notifications', $settings );
+
+            if ( class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+                $scheduler_input = isset( $_POST['opti_si_scheduler'] ) && is_array( $_POST['opti_si_scheduler'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['opti_si_scheduler'] ) ) : array();
+                $profile_defaults = array(
+                    'gentle'   => array(
+                        'candidate_limit'     => 25,
+                        'work_items_per_tick' => 1,
+                        'min_spacing_seconds' => 300,
+                    ),
+                    'balanced' => array(
+                        'candidate_limit'     => 50,
+                        'work_items_per_tick' => 2,
+                        'min_spacing_seconds' => 120,
+                    ),
+                    'testing'  => array(
+                        'candidate_limit'     => 10,
+                        'work_items_per_tick' => 1,
+                        'min_spacing_seconds' => 60,
+                    ),
+                );
+                $profile = isset( $scheduler_input['processing_profile'] ) ? sanitize_key( $scheduler_input['processing_profile'] ) : 'gentle';
+                if ( ! isset( $profile_defaults[ $profile ] ) ) {
+                    $profile = 'gentle';
+                }
+                $scheduler_settings = array(
+                    'enabled'             => ! empty( $scheduler_input['enabled'] ),
+                    'frequency'           => isset( $scheduler_input['frequency'] ) ? sanitize_key( $scheduler_input['frequency'] ) : 'daily',
+                    'period'              => isset( $scheduler_input['period'] ) ? sanitize_key( $scheduler_input['period'] ) : 'last7days',
+                    'processing_profile'  => $profile,
+                    'candidate_limit'     => $profile_defaults[ $profile ]['candidate_limit'],
+                    'work_items_per_tick' => $profile_defaults[ $profile ]['work_items_per_tick'],
+                    'min_spacing_seconds' => $profile_defaults[ $profile ]['min_spacing_seconds'],
+                    'auto_resolve'        => true,
+                );
+                Opti_Behavior_Smart_Insights_Scheduler::save_settings( $scheduler_settings );
+            }
+            set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+        }
 
         /**
          * Render the Frontend Stats Bar settings tab.

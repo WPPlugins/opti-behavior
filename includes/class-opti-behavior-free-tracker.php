@@ -203,6 +203,12 @@ class Opti_Behavior_Free_Tracker {
 		// Legacy plugin_version field (kept for backward compatibility)
 		$plugin_version = $is_pro_active ? OPTI_BEHAVIOR_PRO_VERSION : $free_version;
 
+		// Resolve one stable contact email for tracking. The heartbeat is not an
+		// interactive flow, so do not prefer whichever administrator happens to
+		// trigger it; this keeps API-side email automation to one deterministic
+		// contact per site instead of one per admin.
+		$admin_email = $this->resolve_tracking_admin_email();
+
 		// Prepare tracking data
 		// `pro_runtime_active` is the REAL-TIME Pro state (no 24h sticky guard).
 		// The dashboard uses this to display the badge + quota cell, while the
@@ -217,7 +223,7 @@ class Opti_Behavior_Free_Tracker {
 			'pro_runtime_active'  => $is_pro_active ? 1 : 0,
 			'wp_version'          => get_bloginfo( 'version' ),
 			'php_version'         => PHP_VERSION,
-			'admin_email'         => get_option( 'admin_email' ),
+			'admin_email'         => $admin_email,
 		);
 
 		// Send tracking request
@@ -376,6 +382,30 @@ class Opti_Behavior_Free_Tracker {
 	 */
 	private function should_verify_ssl( $url ) {
 		return ( strpos( $url, 'http://localhost' ) !== 0 );
+	}
+
+	/**
+	 * Resolve a stable, valid admin contact email for install tracking.
+	 *
+	 * The track-install endpoint accepts a null email, so never send an invalid
+	 * or placeholder value. Current-user candidates are intentionally excluded
+	 * because heartbeats are site-level events and should not vary by admin user.
+	 *
+	 * @return string|null Valid email address, or null when no contact is available.
+	 */
+	private function resolve_tracking_admin_email() {
+		if ( class_exists( 'Opti_Behavior_Heatmap_Admin_Email_Resolver' ) ) {
+			return Opti_Behavior_Heatmap_Admin_Email_Resolver::get_email(
+				array(
+					'prefer_current_user'  => false,
+					'include_current_user' => false,
+				)
+			);
+		}
+
+		$admin_email = sanitize_email( get_option( 'admin_email' ) );
+
+		return is_email( $admin_email ) ? $admin_email : null;
 	}
 
 	/**

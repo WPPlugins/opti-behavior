@@ -29,6 +29,22 @@
 		}, 5000);
 	}
 
+	function keepActiveSettingsTabVisible() {
+		var nav = document.querySelector('.settings-tab-nav');
+		var active = nav ? nav.querySelector('.settings-tab-link.active') : null;
+		if (!nav || !active || window.innerWidth > 1024) {
+			return;
+		}
+
+		var navRect = nav.getBoundingClientRect();
+		var activeRect = active.getBoundingClientRect();
+		var offset = (activeRect.left + activeRect.width / 2) - (navRect.left + navRect.width / 2);
+		nav.scrollTo({
+			left: nav.scrollLeft + offset,
+			behavior: 'smooth'
+		});
+	}
+
 	// Debug Log Viewer Function
 	function viewDebugLog() {
 		var modal = document.getElementById("opti-behavior-log-viewer");
@@ -79,6 +95,12 @@
 		if (viewLogBtn) {
 			viewLogBtn.addEventListener('click', viewDebugLog);
 		}
+		keepActiveSettingsTabVisible();
+	});
+
+	window.addEventListener('resize', function() {
+		window.clearTimeout(window.optiBehaviorSettingsTabTimer);
+		window.optiBehaviorSettingsTabTimer = window.setTimeout(keepActiveSettingsTabVisible, 120);
 	});
 
 	// Handle delete form confirmations

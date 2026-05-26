@@ -218,6 +218,10 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			}
 		}
 
+		if ( $processed_count > 0 ) {
+			$this->clear_behavior_classification_caches();
+		}
+
 		$debug_manager->log( 'Successfully processed ' . $processed_count . ' heatmap events', 'info', 'ajax' );
 
 		wp_send_json_success( array( 'status' => 'recorded' ) );
@@ -2526,6 +2530,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		}
 
 		$debug_manager->log( 'Processed ' . $events_processed . ' events', 'debug', 'ajax' );
+		if ( $events_processed > 0 ) {
+			$this->clear_behavior_classification_caches();
+		}
 		/* translators: %d: number of events processed */
 		wp_send_json_success( sprintf( __( 'Events processed: %d', 'opti-behavior' ), $events_processed ) );
 	}
@@ -2991,6 +2998,9 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 		);
 
 		$debug_manager->log( "Session update result: " . ($result !== false ? 'success' : 'failed') . ", rows affected: " . ($result ? $result : '0'), 'info', 'ajax' );
+		if ( false !== $result ) {
+			$this->clear_behavior_classification_caches();
+		}
 
 		// Update scroll depth in pageviews table
 		$analytics = $this->core->get_analytics();
@@ -3017,6 +3027,38 @@ class Opti_Behavior_Heatmap_Ajax_Handler {
 			'duration' => $duration,
 			'scroll_depth' => $scroll_depth,
 		) );
+	}
+
+	/**
+	 * Clear dashboard caches that depend on live session engagement.
+	 *
+	 * Traffic Classification and User Intent can change during a visit as
+	 * heartbeat duration, clicks, and scroll depth arrive. Without clearing
+	 * these transients, the dashboard can keep showing an early short visit as
+	 * spam/low intent even after the same session becomes engaged.
+	 *
+	 * @since 1.3.8
+	 */
+	private function clear_behavior_classification_caches() {
+		global $wpdb;
+
+		$options_table = esc_sql( $wpdb->prefix . 'options' );
+		$patterns      = array(
+			'_transient_opti_behavior_traffic_class_%',
+			'_transient_timeout_opti_behavior_traffic_class_%',
+			'_transient_opti_behavior_user_intent_%',
+			'_transient_timeout_opti_behavior_user_intent_%',
+		);
+
+		foreach ( $patterns as $pattern ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Clearing dashboard transients after live tracking updates.
+			$wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$options_table} WHERE option_name LIKE %s",
+					$pattern
+				)
+			);
+		}
 	}
 
 	/**

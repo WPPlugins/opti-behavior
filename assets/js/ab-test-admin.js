@@ -23,6 +23,10 @@
 	// Custom confirm modal: stores the callback to run on confirmation.
 	var confirmActionCallback = null;
 
+	// Prevent multiple first-save requests from creating duplicate draft tests
+	// while the user moves quickly through wizard steps.
+	var autoSaveInFlight = false;
+
 	// =========================================================================
 	// Initialization
 	// =========================================================================
@@ -419,6 +423,9 @@
 		var testJson = $wizard.data('test');
 		var varsJson = $wizard.data('variants');
 		var goalsJson = $wizard.data('goals');
+		var urlParams = new URLSearchParams(window.location.search);
+		var linkedTargetUrl = urlParams.get('target_url') || '';
+		var linkedTargetPostId = parseInt(urlParams.get('target_post_id'), 10) || 0;
 
 		// Pre-populate from existing test.
 		if ( testJson && typeof testJson === 'object' ) {
@@ -430,6 +437,10 @@
 			wizardData.traffic_percentage = testJson.traffic_percentage;
 			wizardData.min_sample_size = testJson.min_sample_size;
 			wizardData.min_duration_days = testJson.min_duration_days;
+		} else if ( linkedTargetUrl || linkedTargetPostId ) {
+			wizardData.test_type = linkedTargetPostId ? 'element' : 'page_split';
+			wizardData.target_url = linkedTargetUrl;
+			wizardData.target_post_id = linkedTargetPostId;
 		}
 
 		// Init variant rows.
@@ -465,6 +476,7 @@
 			updateTargetFieldsForType(wizardData.test_type);
 			updateGoalTypesForTestType(wizardData.test_type);
 		}
+		applySmartInsightsTargetPrefill(linkedTargetUrl, linkedTargetPostId);
 
 		// Type selection.
 		$('.opti-ab-type-card input[name="test_type"]').on('change', function() {
@@ -504,6 +516,11 @@
 		// Add variant/goal buttons.
 		$('#opti-ab-add-variant').on('click', function() {
 			var idx = $('#opti-ab-variants-list .opti-ab-variant-row').length;
+			var maxVariants = isPro ? 10 : ( parseInt( limits.max_variants_per_test, 10 ) || 3 );
+			if ( idx >= maxVariants ) {
+				showToast( ( strings.limit_variants_reached || 'Free plan limit reached: maximum %d variants per test.' ).replace( '%d', maxVariants ), 'error' );
+				return;
+			}
 			var letter = String.fromCharCode(65 + idx); // A, B, C, D...
 			addVariantRow(false, 'Variant ' + letter, '');
 			redistributeWeights();
@@ -513,6 +530,12 @@
 		});
 
 		$('#opti-ab-add-goal').on('click', function() {
+			var currentGoals = $('#opti-ab-goals-list .opti-ab-goal-row').length;
+			var maxGoals = isPro ? 20 : ( parseInt( limits.max_goals_per_test, 10 ) || 3 );
+			if ( currentGoals >= maxGoals ) {
+				showToast( ( strings.limit_goals_reached || 'Free plan limit reached: maximum %d goals per test.' ).replace( '%d', maxGoals ), 'error' );
+				return;
+			}
 			addGoalRow('page_visit', '');
 		});
 
@@ -746,6 +769,11 @@
 					showToast('You need at least 2 variants.', 'error');
 					return false;
 				}
+				var maxVariants = isPro ? 10 : ( parseInt( limits.max_variants_per_test, 10 ) || 3 );
+				if ( rows.length > maxVariants ) {
+					showToast( ( strings.limit_variants_reached || 'Free plan limit reached: maximum %d variants per test.' ).replace( '%d', maxVariants ), 'error' );
+					return false;
+				}
 				var totalWeight = 0;
 				rows.each(function() {
 					totalWeight += parseInt( $(this).find('.opti-ab-variant-weight').val(), 10 ) || 0;
@@ -760,6 +788,11 @@
 				var goalRows = $('#opti-ab-goals-list .opti-ab-goal-row');
 				if ( goalRows.length < 1 ) {
 					showToast('You need at least 1 goal.', 'error');
+					return false;
+				}
+				var maxGoals = isPro ? 20 : ( parseInt( limits.max_goals_per_test, 10 ) || 3 );
+				if ( goalRows.length > maxGoals ) {
+					showToast( ( strings.limit_goals_reached || 'Free plan limit reached: maximum %d goals per test.' ).replace( '%d', maxGoals ), 'error' );
 					return false;
 				}
 				return true;
@@ -799,6 +832,17 @@
 			$('#opti-ab-woo-product-picker-group').hide();
 			$('#opti-ab-step2-title').text( strings.step_target || 'Select Target' );
 			$('#opti-ab-step2-desc').text( 'Choose which page or post this test applies to.' );
+		}
+	}
+
+	function applySmartInsightsTargetPrefill(targetUrl, targetPostId) {
+		if (targetUrl) {
+			$('#opti-ab-target-url').val(targetUrl);
+			wizardData.target_url = targetUrl;
+		}
+		if (targetPostId) {
+			$('#opti-ab-target-post').val(String(targetPostId));
+			wizardData.target_post_id = targetPostId;
 		}
 	}
 
@@ -1550,6 +1594,13 @@
 			if ( ! validateStep(s) ) return;
 		}
 
+		if ( autoSaveInFlight ) {
+			setTimeout(function() {
+				saveTest(mode);
+			}, 250);
+			return;
+		}
+
 		var data = collectWizardData();
 		var $btn = ( mode === 'launch' ) ? $('#opti-ab-wizard-launch') : $('#opti-ab-wizard-save-draft');
 		$btn.prop('disabled', true).text(strings.saving);
@@ -1584,6 +1635,10 @@
 	 * Called when navigating between steps so that data is never lost.
 	 */
 	function autoSaveDraft() {
+		if ( autoSaveInFlight ) {
+			return;
+		}
+
 		// Use Pro collector if available, otherwise free collector.
 		var data;
 		if ( window.optiBehaviorABProModule && typeof window.optiBehaviorABProModule.collectWizardDataForSave === 'function' ) {
@@ -1599,6 +1654,7 @@
 			data.name = data.test_type.replace(/_/g, ' ').replace(/\b\w/g, function(l){ return l.toUpperCase(); }) + ' Test';
 		}
 
+		autoSaveInFlight = true;
 		$.post(ajaxUrl, {
 			action:    'opti_behavior_ab_save_test_full',
 			nonce:     nonce,
@@ -1624,6 +1680,8 @@
 					}
 				}
 			}
+		}).always(function() {
+			autoSaveInFlight = false;
 		});
 		// Fire-and-forget: don't block the UI.
 	}

@@ -1018,26 +1018,54 @@
             // -----------------------------------------------------------------------
             // Consent-transition migration: anonymous → full
             // When a visitor browsed in anonymous mode and then accepted consent, the
-            // page reloads in full mode.  The anonymous tracker stored IDs only in
-            // sessionStorage (GDPR-safe, no cookies).  Full mode normally reads from
-            // cookies / localStorage and finds nothing → creates brand-new IDs →
-            // duplicate visitor + session records in the dashboard.
+            // page reloads in full mode.  The anonymous tracker stores IDs in
+            // GDPR-safe session cookies plus sessionStorage.  Full mode normally
+            // reads different cookie/localStorage keys and can otherwise create
+            // brand-new IDs, splitting one visitor flow across two sessions.
             //
-            // Fix: before touching cookies/localStorage, check sessionStorage for the
-            // anonymous IDs.  If found, migrate them into cookies/localStorage so that
-            // the existing code below picks them up, and clear the sessionStorage keys
-            // to avoid stale data on subsequent page loads.
+            // Fix: before touching cookies/localStorage, check the anonymous cookie
+            // keys first, then sessionStorage. If found, migrate them into the full
+            // keys so that the existing code below picks them up.
             // -----------------------------------------------------------------------
             (function migrateAnonIds() {
+                function readCookie( name ) {
+                    var nameEQ = name + '=';
+                    var parts = document.cookie.split( ';' );
+                    for ( var i = 0; i < parts.length; i++ ) {
+                        var part = parts[ i ];
+                        while ( part.charAt( 0 ) === ' ' ) {
+                            part = part.substring( 1 );
+                        }
+                        if ( part.indexOf( nameEQ ) === 0 ) {
+                            return decodeURIComponent( part.substring( nameEQ.length ) );
+                        }
+                    }
+                    return null;
+                }
+
+                function expireCookie( name ) {
+                    var secure = window.location.protocol === 'https:' ? '; Secure' : '';
+                    document.cookie = name + '=; path=/; max-age=0; SameSite=Lax' + secure;
+                }
+
                 var anonSid = null;
                 var anonVid = null;
-                try { anonSid = sessionStorage.getItem( 'optibehavior_anon_sid' ); } catch(e) {}
-                try { anonVid = sessionStorage.getItem( 'optibehavior_anon_vid' ); } catch(e) {}
+                anonSid = readCookie( 'optibehavior_anon_sid' );
+                anonVid = readCookie( 'optibehavior_anon_vid' );
+                try { anonSid = anonSid || sessionStorage.getItem( 'optibehavior_anon_sid' ); } catch(e) {}
+                try { anonVid = anonVid || sessionStorage.getItem( 'optibehavior_anon_vid' ); } catch(e) {}
 
                 if ( anonSid ) {
                     // Migrate anonymous session ID → cookie (same format full mode uses).
                     document.cookie = 'optibehavior_sid=' + anonSid + '; path=/; max-age=1800; SameSite=Lax';
+                    try {
+                        localStorage.setItem( 'optibehavior_last_activity', now.toString() );
+                        if ( ! localStorage.getItem( 'optibehavior_session_start' ) ) {
+                            localStorage.setItem( 'optibehavior_session_start', now.toString() );
+                        }
+                    } catch(e) {}
                     try { sessionStorage.removeItem( 'optibehavior_anon_sid' ); } catch(e) {}
+                    expireCookie( 'optibehavior_anon_sid' );
                     if ( window.OptiBehaviorDebug ) {
                         window.OptiBehaviorDebug.debug( 'Consent transition: migrated anonymous session ID to cookie', 'heatmap-simple', anonSid );
                     }
@@ -1052,6 +1080,7 @@
                         document.cookie = 'optibehavior_vid=' + anonVid + '; path=/; max-age=31536000; SameSite=Lax';
                     }
                     try { sessionStorage.removeItem( 'optibehavior_anon_vid' ); } catch(e) {}
+                    expireCookie( 'optibehavior_anon_vid' );
                     if ( window.OptiBehaviorDebug ) {
                         window.OptiBehaviorDebug.debug( 'Consent transition: migrated anonymous visitor ID to localStorage', 'heatmap-simple', anonVid );
                     }

@@ -1075,7 +1075,7 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Get current step
             $step = isset( $_POST['step'] ) ? absint( $_POST['step'] ) : 0;
 
-            // Define category-to-tables mapping (10 categories, 30 tables total; +2 Pro-only A/B tables when Pro is active).
+            // Define category-to-tables mapping for the data reset selector.
             // Category keys are the canonical identifiers sent from JS via the `categories` POST param.
             $categories_map = array(
                 'sessions'   => array(
@@ -1110,27 +1110,32 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     array( 'name' => 'optibehavior_friction',            'label' => __( 'Friction Data', 'opti-behavior' ) ),
                     array( 'name' => 'optibehavior_performance',         'label' => __( 'Performance Data', 'opti-behavior' ) ),
                 ),
+                'smart_insights' => array(
+                    array( 'name' => 'optibehavior_insights',            'label' => __( 'Smart Insights', 'opti-behavior' ) ),
+                ),
                 'funnels'    => array(
                     array( 'name' => 'opti_behavior_funnels',            'label' => __( 'Funnels', 'opti-behavior' ) ),
                     array( 'name' => 'opti_behavior_funnel_tracking',    'label' => __( 'Funnel Tracking', 'opti-behavior' ) ),
                 ),
-                'forms'      => array(
-                    array( 'name' => 'optibehavior_form_interactions',   'label' => __( 'Form Interactions', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_form_submissions',    'label' => __( 'Form Submissions', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_journey_groups',      'label' => __( 'Journey Groups', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_report_logs',         'label' => __( 'Report Logs', 'opti-behavior' ) ),
-                ),
+				'forms'      => array(
+					array( 'name' => 'optibehavior_form_interactions',   'label' => __( 'Form Interactions', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_form_submissions',    'label' => __( 'Form Submissions', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_journey_groups',      'label' => __( 'Journey Groups', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_report_schedules',    'label' => __( 'Report Schedules', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_report_logs',         'label' => __( 'Report Logs', 'opti-behavior' ) ),
+				),
                 'ab_testing' => array(
                     array( 'name' => 'optibehavior_ab_daily_stats',      'label' => __( 'A/B Daily Stats', 'opti-behavior' ) ),
                     array( 'name' => 'optibehavior_ab_conversions',      'label' => __( 'A/B Conversions', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_ab_impressions',      'label' => __( 'A/B Impressions', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_ab_goals',            'label' => __( 'A/B Goals', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_ab_variants',         'label' => __( 'A/B Variants', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_ab_tests',            'label' => __( 'A/B Tests', 'opti-behavior' ) ),
-                    // Pro-only tables (silently skipped when table does not exist)
-                    array( 'name' => 'optibehavior_ab_targeting_rules',  'label' => __( 'A/B Targeting Rules', 'opti-behavior' ) ),
-                    array( 'name' => 'optibehavior_ab_schedule',         'label' => __( 'A/B Schedule', 'opti-behavior' ) ),
-                ),
+					array( 'name' => 'optibehavior_ab_impressions',      'label' => __( 'A/B Impressions', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_ab_goals',            'label' => __( 'A/B Goals', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_ab_variants',         'label' => __( 'A/B Variants', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_ab_tests',            'label' => __( 'A/B Tests', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_ab_decision_log',     'label' => __( 'A/B Decision Log', 'opti-behavior' ) ),
+					// Pro-only tables (silently skipped when table does not exist)
+					array( 'name' => 'optibehavior_ab_targeting_rules',  'label' => __( 'A/B Targeting Rules', 'opti-behavior' ) ),
+					array( 'name' => 'optibehavior_ab_schedule',         'label' => __( 'A/B Schedule', 'opti-behavior' ) ),
+				),
             );
 
             $all_category_keys = array_keys( $categories_map );
@@ -1257,6 +1262,10 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->query( "DELETE FROM " . $wpdb->prefix . "options WHERE option_name LIKE '_transient_timeout_opti_behavior_%'" );
 
+                if ( in_array( 'smart_insights', $selected_categories, true ) ) {
+                    $this->reset_smart_insights_deletion_state();
+                }
+
                 // Build a completion message that accurately reflects what was deleted
                 if ( $is_full_deletion ) {
                     $completion_message = sprintf(
@@ -1325,6 +1334,33 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     $total_tables
                 ),
             ) );
+        }
+
+        /**
+         * Reset Smart Insights operational state after stored insight data is deleted.
+         *
+         * Notification and scheduler settings are intentionally preserved; only
+         * queue/progress state, locks, and the pending batch hook are cleared.
+         *
+         * @since 1.3.7
+         */
+        private function reset_smart_insights_deletion_state() {
+            $state_option   = 'opti_behavior_smart_insights_scheduler_state';
+            $lock_transient = 'opti_behavior_smart_insights_scheduler_lock';
+            $batch_hook     = 'opti_behavior_smart_insights_scheduler_batch';
+
+            if ( class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+                $state_option   = Opti_Behavior_Smart_Insights_Scheduler::STATE_OPTION;
+                $lock_transient = Opti_Behavior_Smart_Insights_Scheduler::LOCK_TRANSIENT;
+                $batch_hook     = Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK;
+            }
+
+            delete_option( $state_option );
+            delete_transient( $lock_transient );
+
+            if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+                wp_clear_scheduled_hook( $batch_hook );
+            }
         }
 
         /**
@@ -1434,6 +1470,15 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
                     'date_column' => 'first_detected'
                 ),
                 array(
+                    'name' => 'optibehavior_insights',
+                    'label' => __( 'Smart Insights', 'opti-behavior' ),
+                    'date_columns' => array(
+                        'from' => 'date_from',
+                        'to'   => 'date_to',
+                    ),
+                    'date_condition' => 'overlap',
+                ),
+                array(
                     'name' => 'optibehavior_form_interactions',
                     'label' => __( 'Form Interactions', 'opti-behavior' ),
                     'date_column' => 'created_at'
@@ -1520,7 +1565,6 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
             // Delete from current table
             $current_table = $tables[ $step ];
             $table_name = $wpdb->prefix . $current_table['name'];
-            $date_column = $current_table['date_column'];
 
             // Check if table and column exist
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1532,14 +1576,30 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 
             $deleted_rows = 0;
             if ( $table_exists ) {
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
-                $deleted_rows = $wpdb->query( $wpdb->prepare(
-                    "DELETE FROM " . $table_name . " WHERE " . $date_column . " BETWEEN %s AND %s",
-                    $start_date_full,
-                    $end_date_full
-                ) );
+                if ( isset( $current_table['date_condition'], $current_table['date_columns'] ) && 'overlap' === $current_table['date_condition'] ) {
+                    $from_column = $current_table['date_columns']['from'];
+                    $to_column   = $current_table['date_columns']['to'];
+
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table and column names are hard-coded in the local table map.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                    // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    $deleted_rows = $wpdb->query( $wpdb->prepare(
+                        "DELETE FROM " . $table_name . " WHERE " . $from_column . " <= %s AND " . $to_column . " >= %s",
+                        $end_date,
+                        $start_date
+                    ) );
+                } else {
+                    $date_column = $current_table['date_column'];
+
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table and column names are hard-coded in the local table map.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                    // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    $deleted_rows = $wpdb->query( $wpdb->prepare(
+                        "DELETE FROM " . $table_name . " WHERE " . $date_column . " BETWEEN %s AND %s",
+                        $start_date_full,
+                        $end_date_full
+                    ) );
+                }
 
                 if ( $deleted_rows === false ) {
                     $deleted_rows = 0;
@@ -1870,6 +1930,1500 @@ if ( ! trait_exists( 'opti_behavior_Ajax_Handlers_Trait' ) ) {
 				),
 				'https://optiuser.com/opti-behavior/ob-download-pro/'
 			);
+		}
+
+
+		/**
+		 * Get Smart Insights notification settings with safe defaults.
+		 *
+		 * @since 1.3.5
+		 * @return array
+		 */
+		private function get_smart_insights_notification_settings_impl() {
+			$defaults = array(
+				'enabled'                 => true,
+				'launcher_behavior'       => 'show_badge',
+				'priority_threshold'      => 'high',
+				'period'                  => 'last7days',
+				'include_locked_previews' => false,
+			);
+
+			$settings = get_option( 'opti_behavior_smart_insights_notifications', array() );
+			if ( ! is_array( $settings ) ) {
+				$settings = array();
+			}
+
+			$settings = wp_parse_args( $settings, $defaults );
+
+			$settings['enabled']                 = ! empty( $settings['enabled'] );
+			$settings['include_locked_previews'] = ! empty( $settings['include_locked_previews'] );
+
+			if ( ! in_array( $settings['launcher_behavior'], array( 'show_badge', 'minimized', 'compact_side', 'opti_pages_only' ), true ) ) {
+				$settings['launcher_behavior'] = $defaults['launcher_behavior'];
+			}
+			if ( ! in_array( $settings['priority_threshold'], array( 'all', 'medium', 'high' ), true ) ) {
+				$settings['priority_threshold'] = $defaults['priority_threshold'];
+			}
+			if ( ! in_array( $settings['period'], array( 'last7days', 'last14days', 'last30days' ), true ) ) {
+				$settings['period'] = $defaults['period'];
+			}
+
+			return $settings;
+		}
+
+		/**
+		 * Get current user's Smart Insights notification state.
+		 *
+		 * @since 1.3.5
+		 * @return array
+		 */
+		private function get_smart_insights_notification_user_state_impl() {
+			$user_id             = get_current_user_id();
+			$settings            = $this->get_smart_insights_notification_settings_impl();
+			$hidden_meta         = (bool) get_user_meta( $user_id, 'opti_behavior_si_notification_hidden', true );
+			$minimized_meta      = (bool) get_user_meta( $user_id, 'opti_behavior_si_notification_minimized', true );
+			$is_compact_behavior = in_array( $settings['launcher_behavior'], array( 'minimized', 'compact_side' ), true );
+			$legacy_state        = 'visible';
+			$compact_reason      = '';
+
+			if ( ! $settings['enabled'] ) {
+				$state        = 'disabled';
+				$legacy_state = 'disabled';
+			} elseif ( $hidden_meta ) {
+				$state          = 'compact';
+				$legacy_state   = 'hidden';
+				$compact_reason = 'user_hidden';
+			} elseif ( $minimized_meta ) {
+				$state          = 'compact';
+				$legacy_state   = 'minimized';
+				$compact_reason = 'user_minimized';
+			} elseif ( $is_compact_behavior ) {
+				$state          = 'compact';
+				$legacy_state   = 'minimized' === $settings['launcher_behavior'] ? 'minimized' : 'compact';
+				$compact_reason = 'site_default';
+			} else {
+				$state = 'visible';
+			}
+
+			return array(
+				'state'             => $state,
+				'display_state'     => $state,
+				'legacy_state'      => $legacy_state,
+				'last_seen'         => (int) get_user_meta( $user_id, 'opti_behavior_si_notifications_last_seen', true ),
+				'is_compact'        => 'compact' === $state,
+				'is_hidden'         => false,
+				'is_enabled'        => 'disabled' !== $state,
+				'can_restore'       => 'compact' === $state,
+				'compact_reason'    => $compact_reason,
+				'launcher_behavior' => $settings['launcher_behavior'],
+				'meta'              => array(
+					'hidden'    => $hidden_meta,
+					'minimized' => $minimized_meta,
+				),
+			);
+		}
+
+		/**
+		 * Get human state label for settings.
+		 *
+		 * @since 1.3.5
+		 * @param string $state State key.
+		 * @return string
+		 */
+		private function get_smart_insights_notification_state_label_impl( $state ) {
+			$labels = array(
+				'visible'   => __( 'Visible', 'opti-behavior' ),
+				'minimized' => __( 'Minimized', 'opti-behavior' ),
+				'compact'   => __( 'Compact side mode', 'opti-behavior' ),
+				'hidden'    => __( 'Compact side mode', 'opti-behavior' ),
+				'disabled'  => __( 'Disabled by site settings', 'opti-behavior' ),
+			);
+
+			return isset( $labels[ $state ] ) ? $labels[ $state ] : $labels['visible'];
+		}
+
+		/**
+		 * Check whether the lightweight global launcher should load on this admin screen.
+		 *
+		 * @since 1.3.5
+		 * @param string $hook_suffix Admin hook suffix.
+		 * @return bool
+		 */
+		private function should_load_smart_insights_notifications_impl( $hook_suffix = '' ) {
+			if ( ! is_admin() || ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+				return false;
+			}
+
+			$settings = $this->get_smart_insights_notification_settings_impl();
+			if ( empty( $settings['enabled'] ) ) {
+				return false;
+			}
+
+			$user_state = $this->get_smart_insights_notification_user_state_impl();
+			if ( 'disabled' === $user_state['state'] ) {
+				return false;
+			}
+
+			$is_opti_behavior_page = false !== strpos( (string) $hook_suffix, 'opti-behavior-' );
+			if ( ! $is_opti_behavior_page && function_exists( 'get_current_screen' ) ) {
+				$screen = get_current_screen();
+				if ( $screen && ! empty( $screen->id ) ) {
+					$is_opti_behavior_page = false !== strpos( $screen->id, 'opti-behavior' ) || false !== strpos( $screen->id, 'opti_behavior' );
+				}
+			}
+
+			if ( 'opti_pages_only' === $settings['launcher_behavior'] && ! $is_opti_behavior_page ) {
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 * AJAX: compact Smart Insights notification payload.
+		 *
+		 * @since 1.3.5
+		 */
+		private function ajax_smart_insights_notifications_payload_impl() {
+			$this->smart_insights_notifications_ajax_check();
+
+			wp_send_json_success( $this->get_smart_insights_notifications_payload_impl() );
+		}
+
+		/**
+		 * AJAX: update current user's Smart Insights notification state.
+		 *
+		 * @since 1.3.5
+		 */
+		private function ajax_smart_insights_notification_state_impl() {
+			$this->smart_insights_notifications_ajax_check();
+
+			$user_id = get_current_user_id();
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_notifications_ajax_check() above.
+			$action  = isset( $_POST['state_action'] ) ? sanitize_key( wp_unslash( $_POST['state_action'] ) ) : '';
+
+			switch ( $action ) {
+				case 'compact':
+				case 'minimize':
+					update_user_meta( $user_id, 'opti_behavior_si_notification_minimized', 1 );
+					delete_user_meta( $user_id, 'opti_behavior_si_notification_hidden' );
+					break;
+				case 'hide':
+				case 'hide_to_side':
+					update_user_meta( $user_id, 'opti_behavior_si_notification_hidden', 1 );
+					delete_user_meta( $user_id, 'opti_behavior_si_notification_minimized' );
+					break;
+				case 'show':
+				case 'restore':
+					delete_user_meta( $user_id, 'opti_behavior_si_notification_hidden' );
+					delete_user_meta( $user_id, 'opti_behavior_si_notification_minimized' );
+					break;
+				case 'mark_seen':
+					update_user_meta( $user_id, 'opti_behavior_si_notifications_last_seen', time() );
+					break;
+				default:
+					wp_send_json_error( array( 'message' => __( 'Unknown notification state action.', 'opti-behavior' ) ) );
+			}
+
+			wp_send_json_success( $this->get_smart_insights_notifications_payload_impl() );
+		}
+
+		/**
+		 * Build compact notification payload.
+		 *
+		 * @since 1.3.5
+		 * @return array
+		 */
+		private function get_smart_insights_notifications_payload_impl() {
+			$settings   = $this->get_smart_insights_notification_settings_impl();
+			$user_state = $this->get_smart_insights_notification_user_state_impl();
+
+			$payload = array(
+				'enabled'          => ! empty( $settings['enabled'] ),
+				'state'            => $user_state['state'],
+				'display_state'    => $user_state['display_state'],
+				'legacy_state'     => $user_state['legacy_state'],
+				'is_compact'       => ! empty( $user_state['is_compact'] ),
+				'is_hidden'        => ! empty( $user_state['is_hidden'] ),
+				'is_enabled'       => ! empty( $user_state['is_enabled'] ),
+				'can_restore'      => ! empty( $user_state['can_restore'] ),
+				'compact_reason'   => $user_state['compact_reason'],
+				'launcher_behavior' => $settings['launcher_behavior'],
+				'unread_count'     => 0,
+				'highest_severity' => '',
+				'items'            => array(),
+				'center_url'       => admin_url( 'admin.php?page=opti-behavior-smart-insights' ),
+				'settings_url'     => admin_url( 'admin.php?page=opti-behavior-settings&settings_tab=smart-insights' ),
+				'include_locked'   => ! empty( $settings['include_locked_previews'] ),
+				'actions'          => array(
+					'compact'   => 'compact',
+					'restore'   => 'restore',
+					'mark_seen' => 'mark_seen',
+				),
+				'compact'          => array(
+					'enabled'        => ! empty( $user_state['is_compact'] ),
+					'restore_action' => 'restore',
+					'compact_action' => 'compact',
+					'label'          => __( 'Restore Smart Insights launcher', 'opti-behavior' ),
+					'aria_label'     => __( 'Restore Smart Insights notifications from compact side mode', 'opti-behavior' ),
+				),
+				'scope_note'       => __( 'Notification badge counts unread notification-worthy Smart Insights for the current user; it does not change global insight statuses or Smart Insights center counts.', 'opti-behavior' ),
+			);
+
+			if ( empty( $settings['enabled'] ) || ! current_user_can( 'manage_options' ) ) {
+				$payload['enabled']       = false;
+				$payload['state']         = 'disabled';
+				$payload['display_state'] = 'disabled';
+				$payload['is_enabled']    = false;
+				$payload['is_compact']    = false;
+				$payload['can_restore']   = false;
+				$payload['compact']['enabled'] = false;
+				return $payload;
+			}
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator ) {
+				return $payload;
+			}
+
+			$period = $settings['period'];
+			$range  = $generator->get_date_range_for_period( $period, '', '' );
+			if ( is_wp_error( $range ) ) {
+				return $payload;
+			}
+
+			$repository = $generator->get_repository();
+			$items      = $repository->get_insights(
+				array(
+					'limit'             => 50,
+					'date_overlap_from' => $range['from'],
+					'date_overlap_to'   => $range['to'],
+					'orderby'           => 'last_seen_at',
+					'order'             => 'DESC',
+					'status__in'        => array(
+						Opti_Behavior_Smart_Insights_Repository::STATUS_NEW,
+						Opti_Behavior_Smart_Insights_Repository::STATUS_VIEWED,
+						Opti_Behavior_Smart_Insights_Repository::STATUS_IN_PROGRESS,
+					),
+				)
+			);
+
+			if ( method_exists( $repository, 'collapse_open_insights_by_group' ) ) {
+				$items = $repository->collapse_open_insights_by_group( $items );
+			}
+
+			$items = $this->get_smart_insights_capabilities_impl()->filter_insights_for_viewer( $items, 'notification' );
+			$items = array_map( array( $this, 'sanitize_smart_insights_entity_links_impl' ), is_array( $items ) ? $items : array() );
+			$items = array_map( array( $this, 'localize_smart_insights_insight_impl' ), $items );
+			$items = $this->filter_smart_insights_notifications_by_settings_impl( $items, $settings );
+			$items = $this->sort_smart_insights_notifications_impl( $items );
+
+			$last_seen       = (int) $user_state['last_seen'];
+			$unread_count    = 0;
+			$highest_weight  = 0;
+			$highest_label   = '';
+
+			foreach ( $items as $item ) {
+				if ( ! is_array( $item ) || ! empty( $item['is_locked_preview'] ) ) {
+					continue;
+				}
+
+				$item_timestamp = $this->get_smart_insights_notification_timestamp_impl( $item );
+				if ( 0 === $last_seen || $item_timestamp > $last_seen ) {
+					$unread_count++;
+					$severity_label = $this->get_smart_insights_notification_severity_impl( $item );
+					$weight         = $this->get_smart_insights_notification_severity_weight_impl( $severity_label );
+					if ( $weight > $highest_weight ) {
+						$highest_weight = $weight;
+						$highest_label  = strtolower( $severity_label );
+					}
+				}
+			}
+
+			$payload['unread_count']     = $unread_count;
+			$payload['highest_severity'] = $highest_label;
+			$payload['items']            = array_map( array( $this, 'format_smart_insights_notification_item_impl' ), array_slice( $items, 0, 5 ) );
+
+			if ( ! empty( $settings['include_locked_previews'] ) ) {
+				$payload['locked_preview'] = array(
+					'title'      => __( 'Pro can monitor recordings, forms, errors, and journeys.', 'opti-behavior' ),
+					'detail_url' => $payload['center_url'],
+				);
+			}
+
+			return $payload;
+		}
+
+		/**
+		 * Filter notification items by threshold and locked preview policy.
+		 *
+		 * @since 1.3.5
+		 * @param array $items    Insights.
+		 * @param array $settings Settings.
+		 * @return array
+		 */
+		private function filter_smart_insights_notifications_by_settings_impl( $items, $settings ) {
+			$threshold = isset( $settings['priority_threshold'] ) ? sanitize_key( $settings['priority_threshold'] ) : 'high';
+			$minimum   = 'all' === $threshold ? 1 : ( 'medium' === $threshold ? 2 : 3 );
+
+			return array_values(
+				array_filter(
+					is_array( $items ) ? $items : array(),
+					function( $item ) use ( $settings, $minimum ) {
+						if ( ! is_array( $item ) ) {
+							return false;
+						}
+
+						if ( ! empty( $item['is_locked_preview'] ) && empty( $settings['include_locked_previews'] ) ) {
+							return false;
+						}
+
+						return $this->get_smart_insights_notification_severity_weight_impl( $this->get_smart_insights_notification_severity_impl( $item ) ) >= $minimum;
+					}
+				)
+			);
+		}
+
+		/**
+		 * Sort notifications by severity, priority, then recency.
+		 *
+		 * @since 1.3.5
+		 * @param array $items Insights.
+		 * @return array
+		 */
+		private function sort_smart_insights_notifications_impl( $items ) {
+			usort(
+				$items,
+				function( $a, $b ) {
+					$severity_delta = $this->get_smart_insights_notification_severity_weight_impl( $this->get_smart_insights_notification_severity_impl( $b ) ) - $this->get_smart_insights_notification_severity_weight_impl( $this->get_smart_insights_notification_severity_impl( $a ) );
+					if ( 0 !== $severity_delta ) {
+						return $severity_delta;
+					}
+
+					$score_a = isset( $a['scores']['priority_score'] ) ? (int) $a['scores']['priority_score'] : 0;
+					$score_b = isset( $b['scores']['priority_score'] ) ? (int) $b['scores']['priority_score'] : 0;
+					if ( $score_a !== $score_b ) {
+						return $score_b - $score_a;
+					}
+
+					return $this->get_smart_insights_notification_timestamp_impl( $b ) - $this->get_smart_insights_notification_timestamp_impl( $a );
+				}
+			);
+
+			return $items;
+		}
+
+		/**
+		 * Format a compact notification item.
+		 *
+		 * @since 1.3.5
+		 * @param array $item Insight row.
+		 * @return array
+		 */
+		private function format_smart_insights_notification_item_impl( $item ) {
+			$id       = isset( $item['id'] ) ? absint( $item['id'] ) : 0;
+			$metric   = $this->get_smart_insights_notification_metric_impl( $item );
+			$severity = $this->get_smart_insights_notification_severity_impl( $item );
+			$status   = sanitize_key( $item['status'] ?? '' );
+
+			return array(
+				'id'                => $id,
+				'title'             => sanitize_text_field( $item['signal_name'] ?? __( 'Smart Insight', 'opti-behavior' ) ),
+				'severity'          => sanitize_key( $severity ),
+				'severity_label'    => $this->get_smart_insights_notification_severity_label_impl( $severity ),
+				'priority_score'    => isset( $item['scores']['priority_score'] ) ? (int) $item['scores']['priority_score'] : 0,
+				'status'            => $status,
+				'status_label'      => $this->get_smart_insights_status_label_impl( $status ),
+				'entity_label'      => sanitize_text_field( $item['entity_label'] ?? $item['entity_id'] ?? __( 'Site-wide', 'opti-behavior' ) ),
+				'category'          => sanitize_text_field( $item['category'] ?? '' ),
+				'metric_label'      => $metric['label'],
+				'metric_value'      => $metric['value'],
+				'detected_at'       => sanitize_text_field( $item['last_seen_at'] ?? $item['updated_at'] ?? $item['created_at'] ?? $item['date_to'] ?? '' ),
+				'detail_url'        => admin_url( 'admin.php?page=opti-behavior-smart-insights&insight_id=' . $id ),
+				'is_locked_preview' => ! empty( $item['is_locked_preview'] ),
+			);
+		}
+
+		/**
+		 * Get primary metric summary for a notification item.
+		 *
+		 * @since 1.3.5
+		 * @param array $item Insight row.
+		 * @return array
+		 */
+		private function get_smart_insights_notification_metric_impl( $item ) {
+			$metrics = isset( $item['metrics'] ) && is_array( $item['metrics'] ) ? $item['metrics'] : array();
+			$primary = isset( $metrics['primary_evidence'] ) && is_array( $metrics['primary_evidence'] ) ? $metrics['primary_evidence'] : array();
+			$keys    = isset( $primary['metric_keys'] ) && is_array( $primary['metric_keys'] ) ? $primary['metric_keys'] : array();
+
+			foreach ( $keys as $key ) {
+				$value = $this->get_smart_insights_notification_metric_value_impl( $metrics, $key );
+				if ( null !== $value && '' !== $value ) {
+					return array(
+						'label' => $this->get_smart_insights_notification_metric_label_impl( $key, $primary['label'] ?? '' ),
+						'value' => sanitize_text_field( $this->format_smart_insights_notification_metric_value_impl( $value, $key ) ),
+					);
+				}
+			}
+
+			$fallback_keys = array( 'page_sessions', 'sessions', 'page_bounce_rate', 'bounce_rate', 'page_exit_rate', 'exit_rate', 'page_avg_scroll_depth', 'avg_scroll_depth' );
+			foreach ( $fallback_keys as $key ) {
+				$value = $this->get_smart_insights_notification_metric_value_impl( $metrics, $key );
+				if ( null !== $value && '' !== $value ) {
+					return array(
+						'label' => $this->get_smart_insights_notification_metric_label_impl( $key ),
+						'value' => sanitize_text_field( $this->format_smart_insights_notification_metric_value_impl( $value, $key ) ),
+					);
+				}
+			}
+
+			return array(
+				'label' => __( 'Signal', 'opti-behavior' ),
+				'value' => __( 'Review recommended', 'opti-behavior' ),
+			);
+		}
+
+		/**
+		 * Read metric value from nested Smart Insights metrics.
+		 *
+		 * @since 1.3.5
+		 * @param array  $metrics Metrics.
+		 * @param string $key     Metric key.
+		 * @return mixed|null
+		 */
+		private function get_smart_insights_notification_metric_value_impl( $metrics, $key ) {
+			if ( isset( $metrics[ $key ] ) ) {
+				return $metrics[ $key ];
+			}
+
+			if ( isset( $metrics['signal_metrics'][ $key ] ) ) {
+				return $metrics['signal_metrics'][ $key ];
+			}
+
+			return null;
+		}
+
+		/**
+		 * Format compact metric values.
+		 *
+		 * @since 1.3.5
+		 * @param mixed  $value Value.
+		 * @param string $key   Metric key.
+		 * @return string
+		 */
+		private function format_smart_insights_notification_metric_value_impl( $value, $key ) {
+			if ( is_numeric( $value ) ) {
+				$number = (float) $value;
+				if ( false !== strpos( $key, 'rate' ) || false !== strpos( $key, 'depth' ) || false !== strpos( $key, 'percent' ) ) {
+					return round( $number, 1 ) . '%';
+				}
+				return number_format_i18n( $number, $number === floor( $number ) ? 0 : 1 );
+			}
+
+			return wp_strip_all_tags( (string) $value );
+		}
+
+		/**
+		 * Get a localized notification metric label.
+		 *
+		 * @since 1.4.1
+		 * @param string $key      Metric key.
+		 * @param string $fallback Optional stored label.
+		 * @return string
+		 */
+		private function get_smart_insights_notification_metric_label_impl( $key, $fallback = '' ) {
+			$labels = array(
+				'page_sessions'          => __( 'Sessions', 'opti-behavior' ),
+				'sessions'               => __( 'Sessions', 'opti-behavior' ),
+				'pageviews'              => __( 'Pageviews', 'opti-behavior' ),
+				'page_bounce_rate'       => __( 'Bounce rate', 'opti-behavior' ),
+				'bounce_rate'            => __( 'Bounce rate', 'opti-behavior' ),
+				'page_exit_rate'         => __( 'Exit rate', 'opti-behavior' ),
+				'exit_rate'              => __( 'Exit rate', 'opti-behavior' ),
+				'page_avg_scroll_depth'  => __( 'Avg. scroll depth', 'opti-behavior' ),
+				'avg_scroll_depth'       => __( 'Avg. scroll depth', 'opti-behavior' ),
+				'avg_time_on_page'       => __( 'Avg. time on page', 'opti-behavior' ),
+				'page_avg_time_on_page'  => __( 'Avg. time on page', 'opti-behavior' ),
+				'mobile_sessions'        => __( 'Mobile sessions', 'opti-behavior' ),
+				'mobile_bounce_rate'     => __( 'Mobile bounce rate', 'opti-behavior' ),
+			);
+
+			if ( isset( $labels[ $key ] ) ) {
+				return $labels[ $key ];
+			}
+
+			return '' !== $fallback ? sanitize_text_field( $fallback ) : sanitize_text_field( ucwords( str_replace( '_', ' ', $key ) ) );
+		}
+
+		/**
+		 * Get notification severity label.
+		 *
+		 * @since 1.3.5
+		 * @param array $item Insight row.
+		 * @return string
+		 */
+		private function get_smart_insights_notification_severity_impl( $item ) {
+			return sanitize_text_field( $item['scores']['priority_label'] ?? 'Low' );
+		}
+
+		/**
+		 * Localize notification severity labels while keeping the internal key stable.
+		 *
+		 * @since 1.4.1
+		 * @param string $severity Severity key or stored label.
+		 * @return string
+		 */
+		private function get_smart_insights_notification_severity_label_impl( $severity ) {
+			$key = strtolower( sanitize_key( $severity ) );
+			$labels = array(
+				'critical' => __( 'Critical', 'opti-behavior' ),
+				'high'     => __( 'High', 'opti-behavior' ),
+				'medium'   => __( 'Medium', 'opti-behavior' ),
+				'low'      => __( 'Low', 'opti-behavior' ),
+			);
+
+			return isset( $labels[ $key ] ) ? $labels[ $key ] : sanitize_text_field( $severity );
+		}
+
+		/**
+		 * Localize Smart Insights status keys for compact notification cards.
+		 *
+		 * @since 1.4.1
+		 * @param string $status Status key.
+		 * @return string
+		 */
+		private function get_smart_insights_status_label_impl( $status ) {
+			$labels = array(
+				'new'           => __( 'New', 'opti-behavior' ),
+				'viewed'        => __( 'Reviewed', 'opti-behavior' ),
+				'in_progress'   => __( 'In progress', 'opti-behavior' ),
+				'resolved'      => __( 'Resolved', 'opti-behavior' ),
+				'ignored'       => __( 'Ignored', 'opti-behavior' ),
+				'auto_resolved' => __( 'Auto-resolved', 'opti-behavior' ),
+			);
+
+			return isset( $labels[ $status ] ) ? $labels[ $status ] : sanitize_text_field( $status );
+		}
+
+		/**
+		 * Get severity weight.
+		 *
+		 * @since 1.3.5
+		 * @param string $severity Severity.
+		 * @return int
+		 */
+		private function get_smart_insights_notification_severity_weight_impl( $severity ) {
+			$severity = strtolower( sanitize_key( $severity ) );
+			if ( 'critical' === $severity ) {
+				return 4;
+			}
+			if ( 'high' === $severity ) {
+				return 3;
+			}
+			if ( 'medium' === $severity ) {
+				return 2;
+			}
+			return 1;
+		}
+
+		/**
+		 * Get timestamp for unread comparisons.
+		 *
+		 * @since 1.3.5
+		 * @param array $item Insight row.
+		 * @return int
+		 */
+		private function get_smart_insights_notification_timestamp_impl( $item ) {
+			$value = $item['last_seen_at'] ?? $item['updated_at'] ?? $item['created_at'] ?? $item['date_to'] ?? '';
+			$time  = $value ? strtotime( (string) $value ) : 0;
+
+			return $time ? $time : 0;
+		}
+
+		/**
+		 * Verify notification AJAX nonce and capability.
+		 *
+		 * @since 1.3.5
+		 */
+		private function smart_insights_notifications_ajax_check() {
+			check_ajax_referer( 'opti_behavior_smart_insights_notifications', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+			}
+		}
+
+		/**
+		 * AJAX: list Smart Insights.
+		 *
+		 * @since 1.3.3
+		 */
+		private function ajax_smart_insights_list_impl() {
+			$this->smart_insights_ajax_check();
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insights are not available yet.', 'opti-behavior' ) ) );
+			}
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$period                = isset( $_POST['period'] ) ? sanitize_key( wp_unslash( $_POST['period'] ) ) : Opti_Behavior_Smart_Insights_Generator::DEFAULT_PERIOD;
+			$start_date            = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+			$end_date              = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+			$context               = isset( $_POST['context'] ) ? sanitize_key( wp_unslash( $_POST['context'] ) ) : 'center';
+			$auto_refresh_if_stale = ! empty( $_POST['auto_refresh_if_stale'] ) && 'center' === $context;
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			$range      = $generator->get_date_range_for_period( $period, $start_date, $end_date );
+			if ( is_wp_error( $range ) ) {
+				wp_send_json_error( array( 'message' => $range->get_error_message() ) );
+			}
+
+			$generation = $auto_refresh_if_stale
+				? $this->maybe_generate_smart_insights_for_request_impl( $generator, $period, $range, 'ajax_stale_refresh' )
+				: $this->get_smart_insights_read_only_generation_state_impl( $generator, $period, $range, 'ajax_list' );
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$limit       = isset( $_POST['limit'] ) ? absint( wp_unslash( $_POST['limit'] ) ) : 20;
+			$offset      = isset( $_POST['offset'] ) ? absint( wp_unslash( $_POST['offset'] ) ) : 0;
+			$status      = isset( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : '';
+			$category    = isset( $_POST['category'] ) ? sanitize_text_field( wp_unslash( $_POST['category'] ) ) : '';
+			$confidence  = isset( $_POST['confidence'] ) ? sanitize_key( wp_unslash( $_POST['confidence'] ) ) : '';
+			$search      = isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
+			$signal_id   = isset( $_POST['signal_id'] ) ? sanitize_key( wp_unslash( $_POST['signal_id'] ) ) : '';
+			$entity_type = isset( $_POST['entity_type'] ) ? sanitize_key( wp_unslash( $_POST['entity_type'] ) ) : '';
+			$top_only    = ! empty( $_POST['top_only'] ) || 'dashboard' === $context;
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+			$repository = $generator->get_repository();
+			$query_args = array(
+				'limit'     => 500,
+				'offset'    => $offset,
+				'date_from' => $range['from'],
+				'date_to'   => $range['to'],
+				'orderby'   => 'last_seen_at',
+				'order'     => 'DESC',
+			);
+			$requested_limit  = $limit ? min( 100, $limit ) : 20;
+			$requested_offset = $query_args['offset'];
+
+			if ( $status ) {
+				if ( 'active' === $status ) {
+					$query_args['status__in'] = array(
+						Opti_Behavior_Smart_Insights_Repository::STATUS_NEW,
+						Opti_Behavior_Smart_Insights_Repository::STATUS_VIEWED,
+						Opti_Behavior_Smart_Insights_Repository::STATUS_IN_PROGRESS,
+					);
+				} else {
+					$query_args['status'] = $status;
+				}
+			}
+			if ( $category ) {
+				$query_args['category'] = $category;
+			}
+			if ( $signal_id ) {
+				$query_args['signal_id'] = $signal_id;
+			}
+			if ( $entity_type ) {
+				$query_args['entity_type'] = $entity_type;
+			}
+			if ( $top_only ) {
+				$query_args['limit'] = $requested_limit;
+			}
+
+			$capabilities     = $this->get_smart_insights_capabilities_impl();
+			$matching_args    = $query_args;
+			$matching_args['offset'] = 0;
+			$matching_items   = $top_only ? $repository->get_top_insights( $matching_args ) : $repository->get_insights( $matching_args );
+			if ( method_exists( $repository, 'collapse_open_insights_by_group' ) ) {
+				$matching_items = $repository->collapse_open_insights_by_group( $matching_items );
+			}
+			$matching_items = $capabilities->filter_insights_for_viewer( $matching_items, $top_only ? 'dashboard' : 'list' );
+			$matching_items = array_map( array( $this, 'sanitize_smart_insights_entity_links_impl' ), $matching_items );
+			$matching_items = array_map( array( $this, 'localize_smart_insights_insight_impl' ), $matching_items );
+
+			if ( ! $top_only ) {
+				$matching_items = $this->filter_smart_insights_list_items_impl(
+					$matching_items,
+					array(
+						'confidence' => $confidence,
+						'search'     => $search,
+					)
+				);
+			}
+
+			$items = $top_only ? $matching_items : array_slice( $matching_items, $requested_offset, $requested_limit );
+
+			$filter_items = $items;
+			if ( ! $top_only ) {
+				$filter_query_args            = $query_args;
+				$filter_query_args['limit']   = 500;
+				$filter_query_args['offset']  = 0;
+				$filter_query_args['category'] = '';
+				$filter_query_args['entity_type'] = '';
+				$filter_items                 = $repository->get_insights( $filter_query_args );
+				if ( method_exists( $repository, 'collapse_open_insights_by_group' ) ) {
+					$filter_items = $repository->collapse_open_insights_by_group( $filter_items );
+				}
+				$filter_items                 = $capabilities->filter_insights_for_viewer( $filter_items, 'list' );
+				$filter_items                 = array_map( array( $this, 'sanitize_smart_insights_entity_links_impl' ), $filter_items );
+				$filter_items                 = array_map( array( $this, 'localize_smart_insights_insight_impl' ), $filter_items );
+			}
+
+			$total_query_args = array(
+				'limit'     => 500,
+				'offset'    => 0,
+				'date_from' => $range['from'],
+				'date_to'   => $range['to'],
+				'orderby'   => 'last_seen_at',
+				'order'     => 'DESC',
+			);
+			$total_count      = $this->get_smart_insights_scoped_count_impl( $repository, $total_query_args, false );
+			$matching_count   = $this->get_smart_insights_scoped_count_impl(
+				$repository,
+				$query_args,
+				! $top_only && ( '' !== $confidence || '' !== $search ),
+				$matching_items
+			);
+			if ( $top_only ) {
+				$matching_count = count( $matching_items );
+			}
+			$matching_counts = $this->get_smart_insights_counts_impl( $matching_items );
+
+			wp_send_json_success(
+				array(
+					'items'          => $items,
+					'insights'       => $items,
+					'counts'         => $matching_counts,
+					'visible_count'  => count( $items ),
+					'matching_count' => $matching_count,
+					'total_count'    => $total_count,
+					'filters'        => $this->get_smart_insights_filter_options_impl( $filter_items ),
+					'date_range'     => $range,
+					'generation'     => is_wp_error( $generation ) ? array( 'error' => $generation->get_error_message() ) : $generation,
+					'state'          => $this->get_smart_insights_response_state_impl( $items, $generation ),
+				)
+			);
+		}
+
+		/**
+		 * AJAX: get Smart Insight detail.
+		 *
+		 * @since 1.3.3
+		 */
+		private function ajax_smart_insights_detail_impl() {
+			$this->smart_insights_ajax_check();
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insights are not available yet.', 'opti-behavior' ) ) );
+			}
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$insight_id = isset( $_POST['insight_id'] ) ? absint( wp_unslash( $_POST['insight_id'] ) ) : 0;
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			$insight    = $generator->get_repository()->get_insight( $insight_id );
+			if ( ! $insight ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insight not found.', 'opti-behavior' ) ) );
+			}
+
+			$insight = $this->get_smart_insights_capabilities_impl()->filter_insight_for_viewer( $insight, 'detail' );
+			$insight = $this->sanitize_smart_insights_entity_links_impl( $insight );
+			$insight = $this->localize_smart_insights_insight_impl( $insight );
+
+			wp_send_json_success( array( 'insight' => $insight ) );
+		}
+
+		/**
+		 * AJAX: force Smart Insights refresh.
+		 *
+		 * @since 1.3.3
+		 */
+		private function ajax_smart_insights_refresh_impl() {
+			$this->smart_insights_ajax_check();
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insights are not available yet.', 'opti-behavior' ) ) );
+			}
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$period     = isset( $_POST['period'] ) ? sanitize_key( wp_unslash( $_POST['period'] ) ) : Opti_Behavior_Smart_Insights_Generator::DEFAULT_PERIOD;
+			$start_date = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+			$end_date   = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			$range      = $generator->get_date_range_for_period( $period, $start_date, $end_date );
+			if ( is_wp_error( $range ) ) {
+				wp_send_json_error( array( 'message' => $range->get_error_message() ) );
+			}
+
+			$result = $generator->generate_for_period(
+				$range['from'],
+				$range['to'],
+				array(
+					'force'           => true,
+					'source'          => 'ajax_refresh',
+					// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+					'candidate_limit' => isset( $_POST['candidate_limit'] ) ? absint( wp_unslash( $_POST['candidate_limit'] ) ) : 50,
+					// phpcs:enable WordPress.Security.NonceVerification.Missing
+				)
+			);
+
+			if ( is_wp_error( $result ) ) {
+				wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+			}
+
+			$items = $generator->get_repository()->get_top_insights(
+				array(
+					// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+					'limit'     => isset( $_POST['limit'] ) ? absint( wp_unslash( $_POST['limit'] ) ) : 5,
+					// phpcs:enable WordPress.Security.NonceVerification.Missing
+					'date_from' => $range['from'],
+					'date_to'   => $range['to'],
+				)
+			);
+			$items = $this->get_smart_insights_capabilities_impl()->filter_insights_for_viewer( $items, 'dashboard' );
+			$items = array_map( array( $this, 'sanitize_smart_insights_entity_links_impl' ), $items );
+			$items = array_map( array( $this, 'localize_smart_insights_insight_impl' ), $items );
+			$total_count = $this->get_smart_insights_scoped_count_impl(
+				$generator->get_repository(),
+				array(
+					'date_from' => $range['from'],
+					'date_to'   => $range['to'],
+				),
+				false
+			);
+
+			wp_send_json_success(
+				array(
+					'generation'     => $result,
+					'items'          => $items,
+					'insights'       => $items,
+					'counts'         => $this->get_smart_insights_counts_impl( $items ),
+					'visible_count'  => count( $items ),
+					'matching_count' => count( $items ),
+					'total_count'    => $total_count,
+					'date_range'     => $range,
+				)
+			);
+		}
+
+		/**
+		 * AJAX: update Smart Insight status.
+		 *
+		 * @since 1.3.3
+		 */
+		private function ajax_smart_insights_update_status_impl() {
+			$this->smart_insights_ajax_check();
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insights are not available yet.', 'opti-behavior' ) ) );
+			}
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$insight_id = isset( $_POST['insight_id'] ) ? absint( wp_unslash( $_POST['insight_id'] ) ) : 0;
+			$status     = isset( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : '';
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			if ( in_array( $status, array( 'reviewed', 'mark_reviewed' ), true ) ) {
+				$status = Opti_Behavior_Smart_Insights_Repository::STATUS_VIEWED;
+			}
+			$result     = $generator->get_repository()->update_status( $insight_id, $status );
+
+			if ( is_wp_error( $result ) ) {
+				wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+			}
+
+			$insight = $generator->get_repository()->get_insight( $insight_id );
+			$insight = $this->get_smart_insights_capabilities_impl()->filter_insight_for_viewer( $insight, 'list' );
+			$insight = $this->sanitize_smart_insights_entity_links_impl( $insight );
+			$insight = $this->localize_smart_insights_insight_impl( $insight );
+
+			wp_send_json_success(
+				array(
+					'updated' => true,
+					'insight' => $insight,
+				)
+			);
+		}
+
+		/**
+		 * AJAX: build Weekly CRO Summary from stored Smart Insights.
+		 *
+		 * @since 1.3.3
+		 */
+		private function ajax_smart_insights_summary_impl() {
+			$this->smart_insights_ajax_check();
+
+			$generator = $this->get_smart_insights_generator_impl();
+			if ( ! $generator || ! class_exists( 'Opti_Behavior_Smart_Insights_Weekly_Summary' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Smart Insights summary is not available yet.', 'opti-behavior' ) ) );
+			}
+
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+			$period     = isset( $_POST['period'] ) ? sanitize_key( wp_unslash( $_POST['period'] ) ) : Opti_Behavior_Smart_Insights_Generator::DEFAULT_PERIOD;
+			$start_date = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+			$end_date   = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+			$range      = $generator->get_date_range_for_period( $period, $start_date, $end_date );
+			if ( is_wp_error( $range ) ) {
+				wp_send_json_error( array( 'message' => $range->get_error_message() ) );
+			}
+
+			$generation      = $this->get_smart_insights_read_only_generation_state_impl( $generator, $period, $range, 'ajax_summary' );
+			$summary_builder = new Opti_Behavior_Smart_Insights_Weekly_Summary( $generator->get_repository(), $this->get_smart_insights_capabilities_impl() );
+			$summary         = $summary_builder->get_summary(
+				$range['from'],
+				$range['to'],
+				array(
+					// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by smart_insights_ajax_check() above.
+					'context' => isset( $_POST['context'] ) ? sanitize_key( wp_unslash( $_POST['context'] ) ) : 'center',
+					// phpcs:enable WordPress.Security.NonceVerification.Missing
+				)
+			);
+
+			wp_send_json_success(
+				array(
+					'summary'    => $summary,
+					'date_range' => $range,
+					'generation' => $generation,
+				)
+			);
+		}
+
+		/**
+		 * Apply UI-only Smart Insights filters after payload shaping.
+		 *
+		 * Confidence is stored inside scores JSON, and search spans multiple
+		 * decoded fields, so these filters run after the repository returns safe
+		 * bounded results.
+		 *
+		 * @since 1.3.3
+		 * @param array $items   Insight rows.
+		 * @param array $filters UI filters.
+		 * @return array Filtered rows.
+		 */
+		private function filter_smart_insights_list_items_impl( $items, $filters ) {
+			if ( ! is_array( $items ) ) {
+				return array();
+			}
+
+			$confidence   = isset( $filters['confidence'] ) ? sanitize_key( $filters['confidence'] ) : '';
+			$search       = isset( $filters['search'] ) ? strtolower( trim( sanitize_text_field( $filters['search'] ) ) ) : '';
+			$allowed_confidence = array( 'low', 'medium', 'high' );
+
+			return array_values(
+				array_filter(
+					$items,
+					function( $item ) use ( $confidence, $search, $allowed_confidence ) {
+						if ( ! is_array( $item ) ) {
+							return false;
+						}
+
+						if ( $confidence && in_array( $confidence, $allowed_confidence, true ) ) {
+							$item_confidence = isset( $item['scores']['confidence_label'] ) ? strtolower( sanitize_text_field( $item['scores']['confidence_label'] ) ) : '';
+							if ( $item_confidence !== $confidence ) {
+								return false;
+							}
+						}
+
+						if ( $search ) {
+							$haystack = strtolower(
+								wp_strip_all_tags(
+									implode(
+										' ',
+										array(
+											$item['signal_name'] ?? '',
+											$item['category'] ?? '',
+											$item['entity_type'] ?? '',
+											$item['entity_id'] ?? '',
+											$item['entity_label'] ?? '',
+											$item['interpretation'] ?? '',
+											$item['status'] ?? '',
+										)
+									)
+								)
+							);
+
+							if ( false === strpos( $haystack, $search ) ) {
+								return false;
+							}
+						}
+
+						return true;
+					}
+				)
+			);
+		}
+
+		/**
+		 * Count Smart Insights for an explicit response-count scope.
+		 *
+		 * When confidence/search post-filters are active, the repository cannot
+		 * count them directly because those fields live in decoded/shaped payloads.
+		 * In that case, use the already filtered bounded result set.
+		 *
+		 * @since 1.3.5
+		 * @param Opti_Behavior_Smart_Insights_Repository $repository      Repository instance.
+		 * @param array                                   $query_args      Repository query args.
+		 * @param bool                                    $use_items_count Whether to count supplied items.
+		 * @param array                                   $items           Optional filtered items.
+		 * @return int
+		 */
+		private function get_smart_insights_scoped_count_impl( $repository, $query_args, $use_items_count = false, $items = array() ) {
+			if ( $use_items_count ) {
+				return is_array( $items ) ? count( $items ) : 0;
+			}
+
+			if ( is_object( $repository ) && method_exists( $repository, 'count_insights' ) ) {
+				$count_args                    = is_array( $query_args ) ? $query_args : array();
+				$count_args['collapse_groups'] = true;
+				unset( $count_args['limit'], $count_args['offset'], $count_args['orderby'], $count_args['order'] );
+
+				return (int) $repository->count_insights( $count_args );
+			}
+
+			return is_array( $items ) ? count( $items ) : 0;
+		}
+
+		/**
+		 * Build counts from the same deduped and capability-filtered rows shown in the UI.
+		 *
+		 * Counts are matching-scoped for the current filters, not limited to the
+		 * visible paginated response slice.
+		 *
+		 * @since 1.3.4
+		 * @param array $items Insight rows.
+		 * @return array
+		 */
+		private function get_smart_insights_counts_impl( $items ) {
+			$counts = array(
+				'active'        => 0,
+				'high_priority' => 0,
+				'recurring'     => 0,
+			);
+
+			foreach ( is_array( $items ) ? $items : array() as $item ) {
+				if ( ! is_array( $item ) ) {
+					continue;
+				}
+
+				$status = isset( $item['status'] ) ? sanitize_key( $item['status'] ) : '';
+				if ( in_array( $status, array( 'new', 'viewed', 'in_progress' ), true ) ) {
+					$counts['active']++;
+				}
+
+				$priority = isset( $item['scores']['priority_score'] ) ? (int) $item['scores']['priority_score'] : 0;
+				if ( $priority >= 60 ) {
+					$counts['high_priority']++;
+				}
+
+				$recurrence = isset( $item['recurrence_count'] ) ? (int) $item['recurrence_count'] : ( isset( $item['detection']['recurrence_count'] ) ? (int) $item['detection']['recurrence_count'] : 0 );
+				if ( $recurrence > 1 || ! empty( $item['detection']['same_issue_previous_period'] ) ) {
+					$counts['recurring']++;
+				}
+			}
+
+			return $counts;
+		}
+
+		/**
+		 * Remove stale entity admin links before sending insight payloads to the browser.
+		 *
+		 * @since 1.3.4
+		 * @param array $insight Insight row.
+		 * @return array
+		 */
+		private function sanitize_smart_insights_entity_links_impl( $insight ) {
+			if ( ! is_array( $insight ) || empty( $insight['metrics']['entity_context'] ) || ! is_array( $insight['metrics']['entity_context'] ) ) {
+				return $insight;
+			}
+
+			$context   = $insight['metrics']['entity_context'];
+			$admin_url = isset( $context['admin_url'] ) ? esc_url_raw( (string) $context['admin_url'] ) : '';
+			if ( '' === $admin_url ) {
+				return $insight;
+			}
+
+			$post_id = 0;
+			$parts   = wp_parse_url( $admin_url );
+			if ( ! empty( $parts['query'] ) ) {
+				$query = array();
+				wp_parse_str( $parts['query'], $query );
+				if ( ! empty( $query['post'] ) ) {
+					$post_id = absint( $query['post'] );
+				}
+			}
+
+			if ( $post_id > 0 && ( ! get_post( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) ) {
+				$insight['metrics']['entity_context']['admin_url'] = '';
+				$insight['metrics']['entity_context']['admin_link_disabled_reason'] = __( 'The original WordPress item no longer exists or cannot be edited by this user.', 'opti-behavior' );
+			}
+
+			return $insight;
+		}
+
+		/**
+		 * Localize stored Smart Insights payloads before sending them to the browser.
+		 *
+		 * Insight rows persist copy at generation time. Without response-time
+		 * localization, rows generated under one locale keep showing those strings
+		 * after the admin switches language. Known Free signal payloads are rebuilt
+		 * from their stored aggregate metrics so titles, explanations, causes, and
+		 * recommendations use the current viewer locale without mutating stored rows.
+		 *
+		 * @since 1.4.1
+		 * @param array $insight Insight row.
+		 * @return array
+		 */
+		private function localize_smart_insights_insight_impl( $insight ) {
+			if ( ! is_array( $insight ) ) {
+				return $insight;
+			}
+
+			$signal_id = isset( $insight['signal_id'] ) ? sanitize_key( $insight['signal_id'] ) : '';
+			$signal_names = array(
+				'high_traffic_low_engagement'      => __( 'High Traffic, Low Engagement Page', 'opti-behavior' ),
+				'high_exit_rate_page'              => __( 'High Exit Rate Page', 'opti-behavior' ),
+				'low_scroll_depth_important_page'  => __( 'Low Scroll Depth on Important Page', 'opti-behavior' ),
+				'basic_bounce_alert'               => __( 'Basic Bounce Alert', 'opti-behavior' ),
+				'traffic_spike_observation'        => __( 'Traffic Spike Observation', 'opti-behavior' ),
+				'basic_mobile_bounce_warning'      => __( 'Basic Mobile Bounce Warning', 'opti-behavior' ),
+			);
+			if ( isset( $signal_names[ $signal_id ] ) ) {
+				$insight['signal_name'] = $signal_names[ $signal_id ];
+			}
+
+			if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Recommendations' ) ) {
+				return $insight;
+			}
+
+			$template_ids = array(
+				'high_traffic_low_engagement'      => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_PAGE_LOW_ENGAGEMENT,
+				'high_exit_rate_page'              => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_PAGE_HIGH_EXIT_RATE,
+				'low_scroll_depth_important_page'  => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_PAGE_LOW_SCROLL_DEPTH,
+				'basic_bounce_alert'               => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_PAGE_BASIC_BOUNCE_ALERT,
+				'traffic_spike_observation'        => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_PAGE_TRAFFIC_SPIKE,
+				'basic_mobile_bounce_warning'      => Opti_Behavior_Smart_Insights_Recommendations::TEMPLATE_DEVICE_BASIC_MOBILE_BOUNCE,
+			);
+			if ( empty( $template_ids[ $signal_id ] ) ) {
+				return $insight;
+			}
+
+			$metrics   = isset( $insight['metrics'] ) && is_array( $insight['metrics'] ) ? $insight['metrics'] : array();
+			$baselines = isset( $metrics['baseline'] ) && is_array( $metrics['baseline'] ) ? $metrics['baseline'] : array();
+			foreach ( array( 'site_sessions', 'site_avg_bounce_rate', 'site_avg_scroll_depth', 'site_avg_time_on_page', 'site_avg_exit_rate', 'site_avg_conversion_rate', 'site_avg_cta_click_rate', 'tracking_data_complete' ) as $baseline_key ) {
+				if ( isset( $metrics[ $baseline_key ] ) && ! isset( $baselines[ $baseline_key ] ) ) {
+					$baselines[ $baseline_key ] = $metrics[ $baseline_key ];
+				}
+			}
+
+			$recommendations = new Opti_Behavior_Smart_Insights_Recommendations();
+			$template = $recommendations->get_template(
+				$template_ids[ $signal_id ],
+				array(
+					'metrics'   => $metrics,
+					'baselines' => $baselines,
+					'detection' => isset( $insight['detection'] ) && is_array( $insight['detection'] ) ? $insight['detection'] : array(),
+					'scores'    => isset( $insight['scores'] ) && is_array( $insight['scores'] ) ? $insight['scores'] : array(),
+				)
+			);
+
+			foreach ( array( 'interpretation', 'why_it_matters', 'likely_causes', 'recommended_actions', 'related_reports', 'upgrade_preview' ) as $copy_key ) {
+				if ( array_key_exists( $copy_key, $template ) ) {
+					$insight[ $copy_key ] = $template[ $copy_key ];
+				}
+			}
+			if ( isset( $template['interpretation'] ) ) {
+				$insight['explanation'] = $template['interpretation'];
+			}
+
+			return $insight;
+		}
+
+		/**
+		 * Build capability-aware filter options from shaped insights.
+		 *
+		 * @since 1.3.4
+		 * @param array $items Shaped insight rows.
+		 * @return array
+		 */
+		private function get_smart_insights_filter_options_impl( $items ) {
+			$options = array(
+				'categories'   => array(
+					array(
+						'value' => '',
+						'label' => __( 'All categories', 'opti-behavior' ),
+					),
+				),
+				'entity_types' => array(
+					array(
+						'value' => '',
+						'label' => __( 'All entities', 'opti-behavior' ),
+					),
+				),
+			);
+
+			if ( ! is_array( $items ) ) {
+				return $options;
+			}
+
+			$categories   = array();
+			$entity_types = array();
+
+			foreach ( $items as $item ) {
+				if ( ! is_array( $item ) ) {
+					continue;
+				}
+
+				$category = isset( $item['category'] ) ? sanitize_text_field( $item['category'] ) : '';
+				if ( '' !== $category ) {
+					$categories[ $category ] = $this->get_smart_insights_category_label_impl( $category );
+				}
+
+				$entity_type = isset( $item['entity_type'] ) ? sanitize_key( $item['entity_type'] ) : '';
+				if ( '' !== $entity_type ) {
+					$entity_types[ $entity_type ] = $this->get_smart_insights_entity_type_label_impl( $entity_type );
+				}
+			}
+
+			if ( ! empty( $categories ) ) {
+				ksort( $categories, SORT_NATURAL | SORT_FLAG_CASE );
+				foreach ( $categories as $value => $label ) {
+					$options['categories'][] = array(
+						'value' => $value,
+						'label' => $label,
+					);
+				}
+			}
+
+			if ( ! empty( $entity_types ) ) {
+				asort( $entity_types, SORT_NATURAL | SORT_FLAG_CASE );
+				foreach ( $entity_types as $value => $label ) {
+					$options['entity_types'][] = array(
+						'value' => $value,
+						'label' => $label,
+					);
+				}
+			}
+
+			return $options;
+		}
+
+		/**
+		 * Get Smart Insights category labels for filter controls.
+		 *
+		 * @since 1.3.4
+		 * @param string $category Stored category value.
+		 * @return string
+		 */
+		private function get_smart_insights_category_label_impl( $category ) {
+			$labels = array(
+				'UX/CRO'               => __( 'UX / CRO', 'opti-behavior' ),
+				'Page Engagement'      => __( 'Engagement Issue', 'opti-behavior' ),
+				'Exit and Abandonment' => __( 'Exit / Abandonment', 'opti-behavior' ),
+				'Device Friction'      => __( 'Mobile Issue', 'opti-behavior' ),
+				'Trend and Anomaly'    => __( 'Traffic Quality', 'opti-behavior' ),
+				'Funnel Drop-off'      => __( 'Funnel Drop-off', 'opti-behavior' ),
+				'Form Friction'        => __( 'Form Friction', 'opti-behavior' ),
+				'Technical Issue'      => __( 'Technical Issue', 'opti-behavior' ),
+				'Campaign Issue'       => __( 'Campaign Issue', 'opti-behavior' ),
+				'Revenue Opportunity'  => __( 'Revenue Opportunity', 'opti-behavior' ),
+			);
+
+			return isset( $labels[ $category ] ) ? $labels[ $category ] : $category;
+		}
+
+		/**
+		 * Get Smart Insights entity labels for filter controls.
+		 *
+		 * @since 1.3.4
+		 * @param string $entity_type Stored entity type value.
+		 * @return string
+		 */
+		private function get_smart_insights_entity_type_label_impl( $entity_type ) {
+			$labels = array(
+				'page'   => __( 'Pages', 'opti-behavior' ),
+				'source' => __( 'Sources', 'opti-behavior' ),
+				'device' => __( 'Devices', 'opti-behavior' ),
+				'funnel' => __( 'Funnels', 'opti-behavior' ),
+				'form'   => __( 'Forms', 'opti-behavior' ),
+				'cta'    => __( 'CTAs', 'opti-behavior' ),
+				'site'   => __( 'Site', 'opti-behavior' ),
+			);
+
+			return isset( $labels[ $entity_type ] ) ? $labels[ $entity_type ] : ucfirst( str_replace( '_', ' ', $entity_type ) );
+		}
+
+		/**
+		 * Build a read-only generation state for passive Smart Insights AJAX reads.
+		 *
+		 * List, summary, dashboard, and notification polling endpoints must never
+		 * mutate global insight lifecycle state. This payload preserves the old
+		 * response contract for the UI while making the scope explicit and stable.
+		 *
+		 * @since 1.3.5
+		 * @param Opti_Behavior_Smart_Insights_Generator $generator Generator instance.
+		 * @param string                                 $period    Period slug.
+		 * @param array                                  $range     Normalized date range.
+		 * @param string                                 $source    Read source identifier.
+		 * @return array
+		 */
+		private function get_smart_insights_read_only_generation_state_impl( $generator, $period, $range, $source = 'ajax_list' ) {
+			$last_generated = 0;
+
+			if ( is_object( $generator ) && method_exists( $generator, 'get_generated_transient_key' ) && is_array( $range ) && ! empty( $range['from'] ) && ! empty( $range['to'] ) ) {
+				$last_run = get_transient( $generator->get_generated_transient_key( $range['from'], $range['to'] ) );
+				if ( $last_run ) {
+					$last_generated = (int) $last_run;
+				}
+			}
+
+			return array(
+				'skipped'        => true,
+				'reason'         => 'read_only_passive',
+				'source'         => sanitize_key( $source ),
+				'period'         => sanitize_key( $period ),
+				'date_range'     => $range,
+				'last_generated' => $last_generated,
+				'scope_note'     => __( 'Passive Smart Insights reads are read-only. Counts come from stored, deduplicated visible insight groups for the selected range; generation runs only from explicit refresh or scheduled cron.', 'opti-behavior' ),
+			);
+		}
+
+		/**
+		 * Maybe regenerate Smart Insights for an opted-in admin list request.
+		 *
+		 * The center opts in only on initial loads and range changes. The generator
+		 * still performs a range-aware freshness check and an attempt throttle so a
+		 * browser refresh cannot run expensive aggregate queries repeatedly.
+		 *
+		 * @since 1.3.7
+		 * @param Opti_Behavior_Smart_Insights_Generator $generator Generator instance.
+		 * @param string                                 $period    Period slug.
+		 * @param array                                  $range     Normalized date range.
+		 * @param string                                 $source    Generation source identifier.
+		 * @return array|WP_Error
+		 */
+		private function maybe_generate_smart_insights_for_request_impl( $generator, $period, $range, $source = 'ajax_stale_refresh' ) {
+			if ( ! is_object( $generator ) || ! method_exists( $generator, 'maybe_generate_if_stale' ) ) {
+				return $this->get_smart_insights_read_only_generation_state_impl( $generator, $period, $range, $source );
+			}
+
+			$stale_seconds = $this->get_smart_insights_auto_refresh_stale_seconds_impl( $range );
+
+			return $generator->maybe_generate_if_stale(
+				$period,
+				array(
+					'start_date'               => isset( $range['from'] ) ? $range['from'] : '',
+					'end_date'                 => isset( $range['to'] ) ? $range['to'] : '',
+					'source'                   => sanitize_key( $source ),
+					'stale_seconds'            => $stale_seconds,
+					'attempt_throttle_seconds' => $stale_seconds,
+					'candidate_limit'          => (int) apply_filters( 'opti_behavior_smart_insights_auto_refresh_candidate_limit', 25, $period, $range ),
+					'auto_resolve'             => false,
+				)
+			);
+		}
+
+		/**
+		 * Get a conservative auto-refresh freshness window for a Smart Insights range.
+		 *
+		 * Ranges that include today can refresh every 15 minutes. Historical ranges
+		 * change less often, so they use a one-hour window to avoid unnecessary DB
+		 * work while admins browse or reload the center.
+		 *
+		 * @since 1.3.7
+		 * @param array $range Normalized date range.
+		 * @return int
+		 */
+		private function get_smart_insights_auto_refresh_stale_seconds_impl( $range ) {
+			$today         = wp_date( 'Y-m-d', current_time( 'timestamp' ) );
+			$range_to      = is_array( $range ) && ! empty( $range['to'] ) ? sanitize_text_field( $range['to'] ) : $today;
+			$stale_seconds = ( $range_to >= $today ) ? 15 * MINUTE_IN_SECONDS : HOUR_IN_SECONDS;
+
+			return max(
+				5 * MINUTE_IN_SECONDS,
+				(int) apply_filters( 'opti_behavior_smart_insights_auto_refresh_stale_seconds', $stale_seconds, $range )
+			);
+		}
+
+		/**
+		 * Build front-end state hints for empty and low-data UI states.
+		 *
+		 * @since 1.3.3
+		 * @param array          $items      Shaped response items.
+		 * @param array|WP_Error $generation Generation result.
+		 * @return array Response state.
+		 */
+		private function get_smart_insights_response_state_impl( $items, $generation ) {
+			$state = array(
+				'has_items'     => ! empty( $items ),
+				'is_low_data'   => false,
+				'minimum_pages' => 0,
+				'minimum_page_sessions' => 0,
+			);
+
+			if ( is_wp_error( $generation ) || ! is_array( $generation ) ) {
+				return $state;
+			}
+
+			$state['minimum_page_sessions'] = isset( $generation['thresholds']['min_page_sessions'] ) ? (int) $generation['thresholds']['min_page_sessions'] : 0;
+			$state['minimum_pages']         = isset( $generation['evaluated_pages'] ) ? (int) $generation['evaluated_pages'] : 0;
+			$state['is_low_data']           = empty( $items ) && empty( $generation['skipped'] ) && 0 === $state['minimum_pages'];
+
+			return $state;
+		}
+
+		/**
+		 * Verify Smart Insights AJAX nonce and capability.
+		 *
+		 * @since 1.3.3
+		 */
+		private function smart_insights_ajax_check() {
+			check_ajax_referer( 'opti_behavior_dashboard_nonce', 'nonce' );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Unauthorized', 'opti-behavior' ) ) );
+			}
+		}
+
+		/**
+		 * Get Smart Insights generator for AJAX handlers.
+		 *
+		 * @since 1.3.3
+		 * @return Opti_Behavior_Smart_Insights_Generator|null
+		 */
+		private function get_smart_insights_generator_impl() {
+			if ( isset( $this->heatmap ) && is_object( $this->heatmap ) && method_exists( $this->heatmap, 'get_smart_insights_generator' ) ) {
+				return $this->heatmap->get_smart_insights_generator();
+			}
+
+			if ( class_exists( 'Opti_Behavior_Smart_Insights_Generator' ) ) {
+				return new Opti_Behavior_Smart_Insights_Generator();
+			}
+
+			return null;
+		}
+
+		/**
+		 * Get Smart Insights payload capability resolver.
+		 *
+		 * @since 1.3.3
+		 * @return Opti_Behavior_Smart_Insights_Capabilities
+		 */
+		private function get_smart_insights_capabilities_impl() {
+			if ( class_exists( 'Opti_Behavior_Smart_Insights_Capabilities' ) ) {
+				return new Opti_Behavior_Smart_Insights_Capabilities();
+			}
+
+			return new class() {
+				public function filter_insights_for_viewer( $insights, $context = 'list' ) {
+					return is_array( $insights ) ? $insights : array();
+				}
+
+				public function filter_insight_for_viewer( $insight, $context = 'detail' ) {
+					return is_array( $insight ) ? $insight : array();
+				}
+			};
 		}
 
 		/**

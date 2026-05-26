@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recordings, Funnels & A/B Testing
+ * Plugin Name: Opti-Behavior – Self-Hosted Heatmaps, Session Recordings, Funnels , A/B Testing & Smart Insights
  * Plugin URI:  https://optiuser.com/
- * Description: Self-hosted heatmaps, click tracking, session recordings & visitor analytics for WordPress. GDPR & CCPA Ready, no session limits, zero data sharing. The privacy-first Hotjar & Google Analytics alternative.
- * Version:     1.4.0
+ * Description: Self-hosted heatmaps, funnels, A/B WooCommerce testing , behavior analytics & Smart Insights for WordPress. Own your data and optimize what users do.
+ * Version:     1.5.0
  * Author:      OptiUser
  * Author URI:  https://optiuser.com/
  * License:     GPLv2 or later
@@ -14,7 +14,7 @@
  *
  * @package opti-behavior
  * @copyright 2025-2026 OptiUser
- * @version 1.4.0
+ * @version 1.5.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -80,7 +80,7 @@ if ( defined( 'OPTI_BEHAVIOR_HEATMAP' ) ) {
 }
 
 // Define plugin constants.
-define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.4.0' );
+define( 'OPTI_BEHAVIOR_HEATMAP_VERSION', '1.5.0' );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR', OPTI_BEHAVIOR_HEATMAP_PLUGIN_DIR . 'includes/' );
@@ -109,6 +109,9 @@ require_once __DIR__ . '/includes/tooltip-helper.php';
 
 // Load dashboard cache helpers (TTL + invalidation).
 require_once __DIR__ . '/includes/opti-behavior-dashboard-cache.php';
+
+// Load shared admin contact resolver early for welcome/trial and Pro registration flows.
+require_once __DIR__ . '/includes/class-opti-behavior-admin-email-resolver.php';
 
 // Load welcome/consent class early so its activation hook fires on plugin activation.
 require_once __DIR__ . '/includes/class-opti-behavior-welcome.php';

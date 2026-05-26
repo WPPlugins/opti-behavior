@@ -30,6 +30,23 @@
 	let selectedCountriesByFunnel = {}; // Object mapping funnel ID to array of selected country codes
 	let customStartDate = '';
 	let customEndDate = '';
+	const smartInsightsFunnelContext = getSmartInsightsFunnelContext();
+
+	function getSmartInsightsFunnelContext() {
+		const params = new URLSearchParams(window.location.search);
+		return {
+			funnelId: params.get('funnel_id') || '',
+			device: params.get('device') || params.get('device_type') || '',
+			source: params.get('source') || '',
+			campaign: params.get('campaign') || ''
+		};
+	}
+
+	function applySmartInsightsFunnelDefaults() {
+		if (smartInsightsFunnelContext.device) {
+			currentFilter = smartInsightsFunnelContext.device;
+		}
+	}
 
 	/**
 	 * Get selected countries for a specific funnel
@@ -49,6 +66,7 @@
 	 * Initialize funnel analytics
 	 */
 	function initFunnelAnalytics() {
+		applySmartInsightsFunnelDefaults();
 		// Setup event listeners
 		setupEventListeners();
 
@@ -1107,6 +1125,15 @@
 				</div>
 			`;
 			container.append(cardHtml);
+			if (String(funnel.id) === String(smartInsightsFunnelContext.funnelId)) {
+				const $card = container.find('.funnel-card[data-funnel-id="' + funnel.id + '"]');
+				$card.addClass('smart-insights-target-funnel');
+				$card.css({ boxShadow: '0 0 0 3px rgba(79,70,229,.22)', borderColor: '#4f46e5' });
+				$card.find('.funnel-card-header').prepend('<div class="smart-insights-context-chip" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#eef2ff;color:#3730a3;font-weight:600;">Smart Insights context: this funnel is the related issue.</div>');
+				setTimeout(function() {
+					$card[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+				}, 300);
+			}
 
 			// Load analytics data for this funnel
 			loadFunnelAnalytics(funnel.id);

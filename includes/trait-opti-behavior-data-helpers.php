@@ -75,6 +75,56 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		}
 
 		/**
+		 * Decide whether a dashboard widget should use transient cache.
+		 *
+		 * Small datasets are cheap to calculate and are often still changing during
+		 * QA or a new site's first visits. Bypassing cache below the threshold keeps
+		 * live widgets accurate while preserving cache protection for larger datasets.
+		 *
+		 * @since 1.3.8
+		 * @param string $start_date Start date (Y-m-d H:i:s).
+		 * @param string $end_date   End date (Y-m-d H:i:s).
+		 * @param string $widget_key Dashboard widget/cache key.
+		 * @return bool True when transient cache should be used.
+		 */
+		private function should_use_dashboard_cache( $start_date, $end_date, $widget_key ) {
+			global $wpdb;
+
+			$minimum_records = (int) apply_filters( 'opti_behavior_dashboard_cache_min_records', 100, $widget_key );
+			$minimum_records = max( 1, $minimum_records );
+			$sessions_table  = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name safely derived from $wpdb->prefix.
+			$session_count = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM {$sessions_table} WHERE start_time BETWEEN %s AND %s",
+					$start_date,
+					$end_date
+				)
+			);
+
+			return $session_count >= $minimum_records;
+		}
+
+		/**
+		 * Get adaptive cache TTL for dashboard widgets.
+		 *
+		 * @since 1.3.8
+		 * @param string $widget_key Dashboard widget/cache key.
+		 * @return int Cache TTL in seconds.
+		 */
+		private function get_dashboard_cache_ttl( $widget_key ) {
+			$default_ttls = array(
+				'traffic_classification' => 60,
+				'user_intent'            => 60,
+			);
+
+			$ttl = isset( $default_ttls[ $widget_key ] ) ? $default_ttls[ $widget_key ] : 300;
+
+			return max( 30, (int) apply_filters( 'opti_behavior_dashboard_cache_ttl', $ttl, $widget_key ) );
+		}
+
+		/**
 		 * Get dashboard data for specified period.
 		 *
 		 * @since 1.0.0
@@ -664,6 +714,11 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 					break;
 
+				case 'last14days':
+					$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-14 days', strtotime( $now ) ) );
+					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
+					break;
+
 				case 'last30days':
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-30 days', strtotime( $now ) ) );
 					$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
@@ -690,7 +745,7 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 
 			if ( $first_data_date && strtotime( $start ) < strtotime( $first_data_date ) ) {
 				// Only adjust for periods that show historical data (not fixed periods like 'yesterday' or 'lastmonth')
-				$adjustable_periods = array( 'last7days', 'last30days', 'today', 'thismonth' );
+				$adjustable_periods = array( 'last7days', 'last14days', 'last30days', 'today', 'thismonth' );
 
 				if ( in_array( $period, $adjustable_periods, true ) ) {
 					$start = gmdate( 'Y-m-d 00:00:00', strtotime( $first_data_date ) );
@@ -834,11 +889,17 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 		private function get_traffic_classification_data_impl( $start_date, $end_date ) {
 			global $wpdb;
 
-			// Check cache first (5-minute TTL)
+			$use_cache = $this->should_use_dashboard_cache( $start_date, $end_date, 'traffic_classification' );
+
+			// Check cache only when enough records exist to justify caching.
 			$cache_key = 'opti_behavior_traffic_class_' . md5( $start_date . $end_date );
-			$cached = get_transient( $cache_key );
-			if ( false !== $cached ) {
-				return $cached;
+			if ( $use_cache ) {
+				$cached = get_transient( $cache_key );
+				if ( false !== $cached ) {
+					return $cached;
+				}
+			} else {
+				delete_transient( $cache_key );
 			}
 
 			// Get traffic type counts (exclude bot traffic)
@@ -929,8 +990,9 @@ if ( ! trait_exists( 'opti_behavior_Data_Helpers_Trait' ) ) {
 				$data['change_percentage'] = $total > 0 ? 100 : 0;
 			}
 
-			// Cache for 5 minutes
-			set_transient( $cache_key, $data, 300 ); // 5 minutes
+			if ( $use_cache ) {
+				set_transient( $cache_key, $data, $this->get_dashboard_cache_ttl( 'traffic_classification' ) );
+			}
 
 			return $data;
 		}

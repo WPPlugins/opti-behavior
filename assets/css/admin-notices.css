@@ -70,10 +70,12 @@ div[class*="alert"]:not([class^="ob-"]),
 .update-nag,
 .updated-nag,
 
-/* Review/rating notices */
-div[class*="review"]:not(.ai-feedback-section):not(.feedback-card):not(.opti-ab-review-summary):not(.opti-ab-review-section),
-div[class*="rating"],
-div[class*="feedback"]:not(.ai-feedback-section):not(.feedback-card):not(.feedback-icon):not(.feedback-title):not(.feedback-description):not(.feedback-actions):not(.feedback-btn):not(.feedback-note),
+/* Review/rating notices.
+ * Keep Opti-Behavior internal `ob-*` elements visible; words like "preview"
+ * contain "review" and are valid product UI, not third-party notices. */
+div[class*="review"]:not([class^="ob-"]):not([class*=" ob-"]):not(.ai-feedback-section):not(.feedback-card):not(.opti-ab-review-summary):not(.opti-ab-review-section),
+div[class*="rating"]:not([class^="ob-"]):not([class*=" ob-"]),
+div[class*="feedback"]:not([class^="ob-"]):not([class*=" ob-"]):not(.ai-feedback-section):not(.feedback-card):not(.feedback-icon):not(.feedback-title):not(.feedback-description):not(.feedback-actions):not(.feedback-btn):not(.feedback-note),
 
 /* Newsletter/subscription notices */
 div[class*="newsletter"],

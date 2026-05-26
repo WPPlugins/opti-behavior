@@ -174,6 +174,13 @@ class Opti_Behavior_Heatmap_Core {
 	protected $data_archiver;
 
 	/**
+	 * Smart Insights generator.
+	 *
+	 * @var Opti_Behavior_Smart_Insights_Generator|null
+	 */
+	protected $smart_insights_generator = null;
+
+	/**
 	 * Is debug mode
 	 *
 	 * @var bool
@@ -485,6 +492,11 @@ class Opti_Behavior_Heatmap_Core {
 		add_action( 'opti_behavior_aggregate_daily_stats', array( $this, 'aggregate_daily_stats' ) );
 		add_action( 'opti_behavior_send_scheduled_reports', array( $this, 'process_scheduled_reports' ) );
 		add_action( 'opti_behavior_scheduled_smart_cleanup', array( $this, 'run_scheduled_smart_cleanup' ) );
+		add_action( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK, array( $this, 'process_smart_insights_daily' ) );
+		add_action( Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK, array( $this, 'process_smart_insights_scheduler_batch' ) );
+		add_filter( 'cron_schedules', array( 'Opti_Behavior_Smart_Insights_Scheduler', 'add_cron_schedules' ) );
+		add_action( 'load-toplevel_page_opti-behavior-analytics', array( $this, 'maybe_refresh_smart_insights_admin' ) );
+		add_action( 'load-opti-behavior_page_opti-behavior-smart-insights', array( $this, 'maybe_refresh_smart_insights_admin' ) );
 		add_filter( 'wp_is_mobile', array( $this, 'wp_is_mobile' ) );
 
 		// A/B testing cron hooks.
@@ -581,6 +593,7 @@ class Opti_Behavior_Heatmap_Core {
 				"{$wpdb->prefix}optibehavior_bot_visits",
 				"{$wpdb->prefix}optibehavior_heatmap_pages",
 				"{$wpdb->prefix}optibehavior_daily_stats",
+				"{$wpdb->prefix}optibehavior_insights",
 				"{$wpdb->prefix}optibehavior_errors",
 				"{$wpdb->prefix}optibehavior_error_types",
 				"{$wpdb->prefix}optibehavior_friction",
@@ -612,6 +625,11 @@ class Opti_Behavior_Heatmap_Core {
 			// ajax_save_recording() race-condition bug.  The migration is idempotent
 			// (guarded by an option flag) so it is safe to call on every admin_init.
 			$this->database->migrate_null_ip_to_anonymous();
+
+			// Existing installations may already have the newest tables but not the
+			// Smart Insights cron event. Ensure scheduling from admin only so public
+			// requests never run generation logic during upgrades.
+			$this->ensure_smart_insights_cron();
 
 		// Register scripts and styles
 		$this->register_assets();
@@ -661,6 +679,80 @@ class Opti_Behavior_Heatmap_Core {
 		if ( $this->debug_manager ) {
 			$this->debug_manager->cleanup_old_logs();
 		}
+	}
+
+	/**
+	 * Cron callback: generate default Smart Insights for the last 7 days.
+	 *
+	 * @since 1.3.3
+	 */
+	public function process_smart_insights_daily() {
+		$generator = $this->get_smart_insights_generator();
+		if ( ! $generator ) {
+			return;
+		}
+
+		$result = Opti_Behavior_Smart_Insights_Scheduler::kickoff( $generator );
+
+		if ( $this->debug_manager ) {
+			if ( is_wp_error( $result ) ) {
+				$this->debug_manager->log( 'Smart Insights scheduler kickoff failed: ' . $result->get_error_message(), 'warning', 'smart-insights' );
+			} else {
+				$this->debug_manager->log( 'Smart Insights scheduler kickoff completed: ' . wp_json_encode( $result ), 'info', 'smart-insights' );
+			}
+		}
+	}
+
+	/**
+	 * Cron callback: process a small Smart Insights scheduler batch.
+	 *
+	 * @since 1.3.6
+	 */
+	public function process_smart_insights_scheduler_batch() {
+		$generator = $this->get_smart_insights_generator();
+		if ( ! $generator ) {
+			return;
+		}
+
+		$result = Opti_Behavior_Smart_Insights_Scheduler::process_batch( $generator );
+
+		if ( $this->debug_manager ) {
+			if ( is_wp_error( $result ) ) {
+				$this->debug_manager->log( 'Smart Insights scheduler batch failed: ' . $result->get_error_message(), 'warning', 'smart-insights' );
+			} else {
+				$this->debug_manager->log( 'Smart Insights scheduler batch completed: ' . wp_json_encode( $result ), 'info', 'smart-insights' );
+			}
+		}
+	}
+
+	/**
+	 * Admin page-load callback: keep Smart Insights page loads read-only.
+	 *
+	 * Smart Insights generation mutates global insight lifecycle state by
+	 * upserting, suppressing, and auto-resolving rows. Running that generation
+	 * during passive admin page loads can make visible counts drift on a normal
+	 * browser refresh. Keep this load-* hook as a compatibility no-op and leave
+	 * mutation to explicit refresh requests and scheduled cron.
+	 *
+	 * @since 1.3.3
+	 */
+	public function maybe_refresh_smart_insights_admin() {
+		if ( ! is_admin() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		if ( $this->debug_manager ) {
+			$this->debug_manager->log( 'Smart Insights passive admin page load is read-only; generation is reserved for explicit refresh and cron.', 'debug', 'smart-insights' );
+		}
+	}
+
+	/**
+	 * Ensure the Smart Insights daily cron is scheduled.
+	 *
+	 * @since 1.3.3
+	 */
+	private function ensure_smart_insights_cron() {
+		Opti_Behavior_Smart_Insights_Scheduler::reschedule();
 	}
 
 	/**
@@ -1124,6 +1216,23 @@ class Opti_Behavior_Heatmap_Core {
 	}
 
 	/**
+	 * Get Smart Insights generator.
+	 *
+	 * @return Opti_Behavior_Smart_Insights_Generator|null
+	 */
+	public function get_smart_insights_generator() {
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Generator' ) ) {
+			return null;
+		}
+
+		if ( null === $this->smart_insights_generator ) {
+			$this->smart_insights_generator = new Opti_Behavior_Smart_Insights_Generator();
+		}
+
+		return $this->smart_insights_generator;
+	}
+
+	/**
 	 * Get dashboard handler
 	 *
 	 * @return Opti_Behavior_Heatmap_Dashboard
@@ -1220,6 +1329,8 @@ class Opti_Behavior_Heatmap_Core {
 		wp_clear_scheduled_hook( 'opti_behavior_aggregate_daily_stats' );
 		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
 		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
+		wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
+		wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK );
 	}
 
 	/**

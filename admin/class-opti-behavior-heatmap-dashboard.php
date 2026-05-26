@@ -71,6 +71,13 @@ class Opti_Behavior_Heatmap_Dashboard {
 	private $funnel_page;
 
 	/**
+	 * Smart Insights admin page instance.
+	 *
+	 * @var Opti_Behavior_Smart_Insights_Page|null
+	 */
+	private $smart_insights_page = null;
+
+	/**
 	 * Constructor
 	 *
 	 * @param Opti_Behavior_Heatmap_Core $heatmap opti-behavior Heatmap instance.
@@ -91,6 +98,7 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'admin_menu', array( $this, 'add_settings_menu' ), 20 );
 		add_action( 'admin_menu', array( $this, 'reorder_submenu' ), 999 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_dashboard_assets' ) );
+		add_action( 'admin_footer', array( $this, 'render_smart_insights_notifications_root' ) );
 		add_filter( 'script_loader_tag', array( $this, 'filter_script_loader_tag' ), 10, 3 );
 		add_action( 'wp_ajax_optibehavior_dashboard_data', array( $this, 'ajax_dashboard_data' ) );
 		add_action( 'wp_ajax_optibehavior_session_data', array( $this, 'ajax_session_data' ) );
@@ -133,6 +141,14 @@ class Opti_Behavior_Heatmap_Dashboard {
 		add_action( 'wp_ajax_optibehavior_test_report', array( $this, 'ajax_test_report' ) );
 		add_action( 'wp_ajax_optibehavior_save_email_settings', array( $this, 'ajax_save_email_settings' ) );
 		add_action( 'wp_ajax_optibehavior_test_email_connection', array( $this, 'ajax_test_email_connection' ) );
+		// Smart Insights AJAX handlers.
+		add_action( 'wp_ajax_optibehavior_smart_insights_list', array( $this, 'ajax_smart_insights_list' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_detail', array( $this, 'ajax_smart_insights_detail' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_refresh', array( $this, 'ajax_smart_insights_refresh' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_update_status', array( $this, 'ajax_smart_insights_update_status' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_summary', array( $this, 'ajax_smart_insights_summary' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_notifications', array( $this, 'ajax_smart_insights_notifications' ) );
+		add_action( 'wp_ajax_optibehavior_smart_insights_notification_state', array( $this, 'ajax_smart_insights_notification_state' ) );
 		// Export handlers (admin-post)
 		add_action( 'admin_post_opti_behavior_export', array( $this, 'handle_export' ) );
 		add_action( 'admin_post_opti_behavior_dashboard_export', array( $this, 'handle_dashboard_export' ) );
@@ -246,6 +262,17 @@ class Opti_Behavior_Heatmap_Dashboard {
 			array( $this, 'render_dashboard' )
 		);
 
+		// Lucide "lightbulb" icon for Smart Insights (20x20).
+		$smart_insights_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5A4.8 4.8 0 0 0 18 8 6 6 0 0 0 6 8c0 1.3.5 2.5 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg></span>';
+		add_submenu_page(
+			'opti-behavior-analytics',
+			__( 'Smart Insights', 'opti-behavior' ),
+			$smart_insights_icon . __( 'Insights', 'opti-behavior' ),
+			'manage_options',
+			'opti-behavior-smart-insights',
+			array( $this, 'render_smart_insights' )
+		);
+
 		// Lucide "flame" icon for Heatmaps (20x20)
 		$heatmaps_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span>';
 		add_submenu_page(
@@ -349,15 +376,15 @@ class Opti_Behavior_Heatmap_Dashboard {
 	}
 
 	/**
-	 * Add AI Insights menu
+	 * Add Roadmap menu
 	 */
 	public function add_ai_insights_menu() {
-		// Lucide "sparkles" icon for AI (20x20)
+		// Lucide "sparkles" icon for the roadmap item (20x20)
 		$ai_icon = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg></span>';
 		add_submenu_page(
 			'opti-behavior-analytics',
-			__( 'AI Insights', 'opti-behavior' ),
-			$ai_icon . __( 'AI Insights', 'opti-behavior' ),
+			__( 'Roadmap', 'opti-behavior' ),
+			$ai_icon . __( 'Roadmap', 'opti-behavior' ),
 			'manage_options',
 			'opti-behavior-ai-insights',
 			array( $this, 'render_ai_insights' )
@@ -369,8 +396,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 * Runs at priority 999 so all plugins (free + pro) have registered their items.
 	 *
 	 * Target order:
-	 * Dashboard → Heatmaps → Recordings → Funnels → User Journeys →
-	 * Errors Tracking → Forms → AI Insights → Settings
+	 * Dashboard -> Heatmaps -> Recordings -> Funnels -> A/B Testing ->
+	 * User Journeys -> Errors Tracking -> Forms -> Smart Insights ->
+	 * Settings -> Roadmap
 	 */
 	public function reorder_submenu() {
 		global $submenu;
@@ -390,8 +418,9 @@ class Opti_Behavior_Heatmap_Dashboard {
 			'opti-behavior-user-journey',    // User Journeys
 			'opti-behavior-errors',          // Errors Tracking
 			'opti-behavior-form-analytics',  // Forms
-			'opti-behavior-ai-insights',     // AI Insights
-			'opti-behavior-settings',        // Settings (last)
+			'opti-behavior-smart-insights',  // Smart Insights
+			'opti-behavior-settings',        // Settings
+			'opti-behavior-ai-insights',     // Roadmap (last)
 		);
 
 		$ordered  = array();
@@ -843,6 +872,42 @@ class Opti_Behavior_Heatmap_Dashboard {
 			</div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Render the Smart Insights admin center.
+	 *
+	 * @since 1.3.3
+	 */
+	public function render_smart_insights() {
+		$page = $this->get_smart_insights_page();
+
+		if ( $page && method_exists( $page, 'render' ) ) {
+			$page->render();
+			return;
+		}
+
+		wp_die( esc_html__( 'Smart Insights are not available yet. Please reload the admin page to complete the upgrade.', 'opti-behavior' ) );
+	}
+
+	/**
+	 * Get or create the Smart Insights page controller.
+	 *
+	 * @since 1.3.3
+	 * @return Opti_Behavior_Smart_Insights_Page|null
+	 */
+	private function get_smart_insights_page() {
+		if ( null !== $this->smart_insights_page ) {
+			return $this->smart_insights_page;
+		}
+
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Page' ) ) {
+			return null;
+		}
+
+		$this->smart_insights_page = new Opti_Behavior_Smart_Insights_Page( $this->heatmap );
+
+		return $this->smart_insights_page;
 	}
 
 	/**
@@ -2944,6 +3009,83 @@ class Opti_Behavior_Heatmap_Dashboard {
 	 */
 	public function ajax_top_users() {
 		return $this->ajax_top_users_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insights list.
+	 *
+	 * @since 1.3.3
+	 */
+	public function ajax_smart_insights_list() {
+		return $this->ajax_smart_insights_list_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insight detail.
+	 *
+	 * @since 1.3.3
+	 */
+	public function ajax_smart_insights_detail() {
+		return $this->ajax_smart_insights_detail_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insights refresh.
+	 *
+	 * @since 1.3.3
+	 */
+	public function ajax_smart_insights_refresh() {
+		return $this->ajax_smart_insights_refresh_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insight status updates.
+	 *
+	 * @since 1.3.3
+	 */
+	public function ajax_smart_insights_update_status() {
+		return $this->ajax_smart_insights_update_status_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insights weekly summary.
+	 *
+	 * @since 1.3.3
+	 */
+	public function ajax_smart_insights_summary() {
+		return $this->ajax_smart_insights_summary_impl();
+	}
+
+	/**
+	 * AJAX handler for compact Smart Insights notifications.
+	 *
+	 * @since 1.3.5
+	 */
+	public function ajax_smart_insights_notifications() {
+		return $this->ajax_smart_insights_notifications_payload_impl();
+	}
+
+	/**
+	 * AJAX handler for Smart Insights notification user state.
+	 *
+	 * @since 1.3.5
+	 */
+	public function ajax_smart_insights_notification_state() {
+		return $this->ajax_smart_insights_notification_state_impl();
+	}
+
+	/**
+	 * Render lightweight Smart Insights notification root in admin footer.
+	 *
+	 * @since 1.3.5
+	 */
+	public function render_smart_insights_notifications_root() {
+		if ( ! $this->should_load_smart_insights_notifications_impl() ) {
+			return;
+		}
+		?>
+		<div id="opti-behavior-smart-insights-notifications-root" class="ob-si-notification-root" aria-live="polite"></div>
+		<?php
 	}
 
 	/**

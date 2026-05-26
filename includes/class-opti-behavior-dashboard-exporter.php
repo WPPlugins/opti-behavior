@@ -111,7 +111,7 @@ class Opti_Behavior_Dashboard_Exporter {
 	 * @return array
 	 */
 	public static function get_dataset_headers() {
-		return array(
+		$headers = array(
 			'summary'                => array( 'metric', 'label', 'current_value', 'previous_value', 'change_percent', 'unit' ),
 			'daily_history'          => array( 'date', 'sessions', 'visitors', 'pageviews', 'bounce_sessions', 'bounce_rate', 'avg_session_time_seconds', 'avg_scroll_depth_percent', 'human_sessions', 'spam_sessions', 'automated_sessions', 'new_visitors', 'returning_visitors' ),
 			'top_pages'              => array( 'rank', 'page_id', 'title', 'url', 'sessions', 'pageviews', 'visitors', 'clicks', 'scroll_events', 'avg_scroll_depth_percent', 'avg_time_on_page_seconds', 'bounce_rate_percent', 'last_seen_at' ),
@@ -143,6 +143,8 @@ class Opti_Behavior_Dashboard_Exporter {
 			'form_analytics_fields'  => array( 'form_id', 'field_name', 'field_type', 'field_label', 'field_order', 'interactions', 'avg_time_spent_seconds', 'changed_count', 'error_count', 'refill_count', 'left_blank_count', 'abandonment_count' ),
 			'user_journeys'          => array( 'rank', 'path', 'sessions', 'percentage', 'avg_duration_seconds', 'entry_page', 'exit_page', 'completed_funnel_count' ),
 		);
+
+		return function_exists( 'apply_filters' ) ? apply_filters( 'opti_behavior_dashboard_export_dataset_headers', $headers, 'dashboard' ) : $headers;
 	}
 
 	/**
@@ -338,7 +340,7 @@ class Opti_Behavior_Dashboard_Exporter {
 			}
 		}
 
-		return $datasets;
+		return apply_filters( 'opti_behavior_dashboard_export_datasets', $datasets, $filters, $this );
 	}
 
 	/**
@@ -1870,6 +1872,9 @@ class Opti_Behavior_Dashboard_Exporter {
 					$zip->addFromString( 'truncated_datasets.csv', $this->csv_string( $report['meta']['truncated_datasets'], array( 'dataset', 'row_limit', 'truncated' ) ) );
 				}
 				foreach ( $report['datasets'] as $dataset => $rows ) {
+					if ( empty( $headers[ $dataset ] ) ) {
+						continue;
+					}
 					$zip->addFromString( $dataset . '.csv', $this->csv_string( $rows, $headers[ $dataset ] ) );
 				}
 				$zip->close();
@@ -1921,7 +1926,9 @@ class Opti_Behavior_Dashboard_Exporter {
 	 * @return array
 	 */
 	private function headers_for_scope( $scope ) {
-		return 'raw_traffic' === $scope ? self::get_raw_traffic_headers() : self::get_dataset_headers();
+		$headers = 'raw_traffic' === $scope ? self::get_raw_traffic_headers() : self::get_dataset_headers();
+
+		return apply_filters( 'opti_behavior_dashboard_export_headers_for_scope', $headers, $scope );
 	}
 
 	/**
@@ -1995,6 +2002,9 @@ class Opti_Behavior_Dashboard_Exporter {
 			$csv .= $this->csv_line( array( $this->escape_csv_cell( $row['key'] ), $this->escape_csv_cell( $row['value'] ) ) );
 		}
 		foreach ( $report['datasets'] as $dataset => $rows ) {
+			if ( empty( $headers[ $dataset ] ) ) {
+				continue;
+			}
 			$csv .= $this->csv_line( array() );
 			$csv .= $this->csv_line( array( '# dataset:' . $dataset ) );
 			$csv .= $this->csv_line( $headers[ $dataset ] );

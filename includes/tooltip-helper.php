@@ -1061,6 +1061,153 @@ function opti_behavior_get_funnels_tooltips() {
 }
 
 /**
+ * Get all Smart Insights tooltips.
+ *
+ * Returns user-friendly help copy for the Smart Insights center and settings tab.
+ *
+ * @return array
+ */
+function opti_behavior_get_smart_insights_tooltips() {
+	return array(
+		'center_heading' => array(
+			'title'   => __( 'What are Smart Insights?', 'opti-behavior' ),
+			'content' => __( 'Smart Insights scans your aggregate behavior data and turns important patterns into prioritized recommendations.', 'opti-behavior' ),
+			'simple'  => __( 'It tells you which pages or visitor patterns need attention first.', 'opti-behavior' ),
+		),
+		'refresh_insights' => array(
+			'title'   => __( 'Refresh Insights', 'opti-behavior' ),
+			'content' => __( 'Runs Smart Insights again for the selected period. Use this after new traffic has arrived or after changing the date range.', 'opti-behavior' ),
+			'simple'  => __( 'Update the recommendations using the latest stored analytics data.', 'opti-behavior' ),
+		),
+		'period_filter' => array(
+			'title'   => __( 'Analysis Period', 'opti-behavior' ),
+			'content' => __( 'Choose the date range Smart Insights should analyze. Longer periods provide more stable signals; shorter periods help spot recent changes.', 'opti-behavior' ),
+			'simple'  => __( 'The time window used to find behavior problems and opportunities.', 'opti-behavior' ),
+		),
+		'status_filter' => array(
+			'title'   => __( 'Insight Status', 'opti-behavior' ),
+			'content' => __( 'Filter insights by workflow status. Use New for fresh findings, In progress for items being fixed, and Resolved or Ignored to keep the list clean.', 'opti-behavior' ),
+			'simple'  => __( 'Helps you track what still needs action.', 'opti-behavior' ),
+		),
+		'search_filter' => array(
+			'title'   => __( 'Search Insights', 'opti-behavior' ),
+			'content' => __( 'Search by signal name, page, URL, source, form, or campaign to quickly find a specific behavior pattern.', 'opti-behavior' ),
+			'simple'  => __( 'Find one insight without scrolling through the full list.', 'opti-behavior' ),
+		),
+		'severity_filter' => array(
+			'title'   => __( 'Severity Filter', 'opti-behavior' ),
+			'content' => __( 'Severity reflects how important the signal is. Critical and High items usually deserve review before Medium or Low items.', 'opti-behavior' ),
+			'simple'  => __( 'Show only the most important recommendations.', 'opti-behavior' ),
+		),
+		'sort_filter' => array(
+			'title'   => __( 'Sort Insights', 'opti-behavior' ),
+			'content' => __( 'Newest detected shows the latest signals first. Priority first sorts by expected impact and confidence.', 'opti-behavior' ),
+			'simple'  => __( 'Choose whether to work by recency or by importance.', 'opti-behavior' ),
+		),
+		'advanced_filters' => array(
+			'title'   => __( 'Advanced Filters', 'opti-behavior' ),
+			'content' => __( 'Narrow the list by category, entity type, or confidence when you only want to review a specific type of optimization work.', 'opti-behavior' ),
+			'simple'  => __( 'Use these when the list is long and you want a focused view.', 'opti-behavior' ),
+		),
+		'category_filter' => array(
+			'title'   => __( 'Insight Category', 'opti-behavior' ),
+			'content' => __( 'Categories group related issues such as engagement problems, exit behavior, mobile issues, traffic quality, or CRO opportunities.', 'opti-behavior' ),
+			'simple'  => __( 'The type of problem or opportunity detected.', 'opti-behavior' ),
+		),
+		'entity_type_filter' => array(
+			'title'   => __( 'Entity Type', 'opti-behavior' ),
+			'content' => __( 'Entity type tells you what the insight is about, such as a page, form, funnel, traffic source, campaign, or device segment.', 'opti-behavior' ),
+			'simple'  => __( 'What object the insight is connected to.', 'opti-behavior' ),
+		),
+		'confidence_filter' => array(
+			'title'   => __( 'Confidence Filter', 'opti-behavior' ),
+			'content' => __( 'Confidence estimates how reliable the signal is based on available data and comparison strength.', 'opti-behavior' ),
+			'simple'  => __( 'Higher confidence means the recommendation is backed by stronger data.', 'opti-behavior' ),
+		),
+		'weekly_summary' => array(
+			'title'   => __( 'Weekly CRO Summary', 'opti-behavior' ),
+			'content' => __( 'A weekly briefing that groups recurring issues, biggest movers, and the next best optimization action. In Free mode, this remains a protected Pro preview.', 'opti-behavior' ),
+			'simple'  => __( 'A weekly summary of what changed and what to fix next.', 'opti-behavior' ),
+		),
+		'insight_cards' => array(
+			'title'   => __( 'Insight Cards', 'opti-behavior' ),
+			'content' => __( 'Each card shows the detected signal, the affected page or segment, supporting metrics, priority, confidence, and the recommended next action.', 'opti-behavior' ),
+			'simple'  => __( 'One card equals one behavior opportunity to review.', 'opti-behavior' ),
+		),
+		'scheduler_settings' => array(
+			'title'   => __( 'Automatic Generation', 'opti-behavior' ),
+			'content' => __( 'Automatic generation refreshes stored Smart Insights in small background batches so recommendations stay current without overloading low-resource hosting.', 'opti-behavior' ),
+			'simple'  => __( 'Keeps recommendations fresh automatically.', 'opti-behavior' ),
+		),
+		'enable_scheduler' => array(
+			'title'   => __( 'Enable Automatic Generation', 'opti-behavior' ),
+			'content' => __( 'Turn this on when you want Smart Insights to update on a safe schedule. Manual refresh still works even when this is off.', 'opti-behavior' ),
+			'simple'  => __( 'Let the plugin update insights in the background.', 'opti-behavior' ),
+		),
+		'generation_frequency' => array(
+			'title'   => __( 'Generation Frequency', 'opti-behavior' ),
+			'content' => __( 'Controls how often the background job starts. Daily is safest for most sites; more frequent runs are for higher traffic sites.', 'opti-behavior' ),
+			'simple'  => __( 'How often Smart Insights checks for new recommendations.', 'opti-behavior' ),
+		),
+		'scheduler_period' => array(
+			'title'   => __( 'Scheduled Analysis Period', 'opti-behavior' ),
+			'content' => __( 'The rolling date range used by automatic generation. This does not stop you from using a custom period in the Smart Insights center.', 'opti-behavior' ),
+			'simple'  => __( 'The default time window for background analysis.', 'opti-behavior' ),
+		),
+		'processing_profile' => array(
+			'title'   => __( 'Processing Profile', 'opti-behavior' ),
+			'content' => __( 'Controls how much work each scheduled run does. Gentle is safest for shared hosting; balanced is useful when the site has more traffic.', 'opti-behavior' ),
+			'simple'  => __( 'How slowly or quickly background processing runs.', 'opti-behavior' ),
+		),
+		'scheduler_status' => array(
+			'title'   => __( 'Scheduler Status', 'opti-behavior' ),
+			'content' => __( 'Shows the next scheduled run, current cycle status, queue progress, and the last completed job so you can confirm automation is healthy.', 'opti-behavior' ),
+			'simple'  => __( 'A quick health check for automatic generation.', 'opti-behavior' ),
+		),
+		'notification_settings' => array(
+			'title'   => __( 'Global Notification Launcher', 'opti-behavior' ),
+			'content' => __( 'The launcher shows important Smart Insights across WordPress admin pages so administrators can notice behavior signals without opening the full center.', 'opti-behavior' ),
+			'simple'  => __( 'A small admin reminder when important signals exist.', 'opti-behavior' ),
+		),
+		'enable_notifications' => array(
+			'title'   => __( 'Enable Notifications', 'opti-behavior' ),
+			'content' => __( 'When enabled, eligible administrators can see the Smart Insights launcher and unread badge on WordPress admin pages.', 'opti-behavior' ),
+			'simple'  => __( 'Show or hide the global Smart Insights launcher.', 'opti-behavior' ),
+		),
+		'launcher_behavior' => array(
+			'title'   => __( 'Default Launcher Behavior', 'opti-behavior' ),
+			'content' => __( 'Choose whether administrators start with the full launcher, a compact side point, or only see the launcher on Opti-Behavior pages.', 'opti-behavior' ),
+			'simple'  => __( 'Controls how visible the launcher is by default.', 'opti-behavior' ),
+		),
+		'priority_threshold' => array(
+			'title'   => __( 'Priority Threshold', 'opti-behavior' ),
+			'content' => __( 'Controls which insights can create global notifications. High and critical only keeps busy sites focused on the most urgent items.', 'opti-behavior' ),
+			'simple'  => __( 'Choose how important an insight must be before it notifies you.', 'opti-behavior' ),
+		),
+		'notification_period' => array(
+			'title'   => __( 'Notification Period', 'opti-behavior' ),
+			'content' => __( 'The date range used when counting notification-worthy insights for the global launcher.', 'opti-behavior' ),
+			'simple'  => __( 'How far back the notification badge looks.', 'opti-behavior' ),
+		),
+		'locked_previews' => array(
+			'title'   => __( 'Locked Pro Previews', 'opti-behavior' ),
+			'content' => __( 'Choose whether the global notification panel should include one grouped preview for protected Pro-only insights.', 'opti-behavior' ),
+			'simple'  => __( 'Show or hide one Pro preview in the global panel.', 'opti-behavior' ),
+		),
+		'personal_state' => array(
+			'title'   => __( 'Personal Launcher State', 'opti-behavior' ),
+			'content' => __( 'Your own launcher state can differ from the site default. Use this section to restore, compact, or clear your personal unread badge.', 'opti-behavior' ),
+			'simple'  => __( 'Controls only your admin account.', 'opti-behavior' ),
+		),
+		'recovery_controls' => array(
+			'title'   => __( 'Recovery Controls', 'opti-behavior' ),
+			'content' => __( 'Use these buttons if you hid the launcher, want to move it back to the side point, or want to clear your unread marker.', 'opti-behavior' ),
+			'simple'  => __( 'Quick fixes for your own launcher display.', 'opti-behavior' ),
+		),
+	);
+}
+
+/**
  * Get all post metabox tooltips
  *
  * Returns an array of tooltips for post/page editor analytics metabox

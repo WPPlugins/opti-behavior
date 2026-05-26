@@ -1,20 +1,20 @@
-=== Opti-Behavior – Self-Hosted Heatmaps, Session Recordings, Funnels & A/B Testing ===
+=== Opti-Behavior – Self-Hosted Heatmaps, Session Recordings, Funnels , A/B Testing & Smart Insights ===
 Contributors: optiuser
 Donate link: https://optiuser.com/
 Tags: heatmap, ab testing, click tracking, session recording, funnel
 
 Requires at least: 5.8
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Self-hosted heatmaps, funnels, A/B WooCommerce testing & behavior analytics for WordPress. Own your data and optimize what users do.
+Self-hosted heatmaps, funnels, A/B WooCommerce testing , behavior analytics & Smart Insights for WordPress. Own your data and optimize what users do.
 
 == Description ==
 
-**Opti-Behavior is a self-hosted behavior analytics and conversion optimization plugin for WordPress.**
+**Opti-Behavior is a self-hosted behavior analytics, smart insights and conversion optimization plugin for WordPress.**
 
 Visitors rarely explain why they leave. They click, scroll, hesitate, abandon forms, hit errors, ignore CTAs, or drop out of checkout. Opti-Behavior turns those silent behaviors into clear optimization signals inside your WordPress dashboard.
 
@@ -56,6 +56,7 @@ The goal is not more dashboards. The goal is better decisions.
 * Unlimited conversion funnels with multi-step drop-off analysis and device filtering.
 * A/B testing for page-split experiments, variant previews, conversion goals, and winner application.
 * Session and visitor tracking with duration, visited pages, referrers, outbound links, and engagement patterns.
+* Smart Insights dashboard.
 * Bot detection and filtering for cleaner decisions.
 * Scheduled email reports: daily, weekly, or monthly.
 * Hybrid Storage engine designed to reduce database bloat by storing high-volume analytics events in optimized files.
@@ -73,6 +74,7 @@ Upgrade when you want to move from analytics to deeper behavior diagnosis:
 * **User Journey Analytics** - use Sankey-style journey visualization to see common paths, exits, and opportunities.
 * **Advanced Heatmap Filtering** - segment heatmaps by country, browser, device, visitor type, and date.
 * **Advanced A/B Testing** - use visual edits, targeting, scheduling, WooCommerce tests, and revenue attribution.
+* **Advanced Smart Insights dashboard**. - Prioritize the clearest behavioral opportunities, evidence, and next actions in one analyst briefing.
 * **Priority Support** - get faster help when optimizing business-critical pages.
 
 **Try Pro FREE for 6 months** - no credit card required.
@@ -245,11 +247,11 @@ This plugin may connect to external services in limited circumstances:
 **Purpose:** Handles anonymous install tracking, plugin deactivation notifications, Pro trial license generation, license validation, update checks, and download access code generation for the Pro plugin.
 
 **When Used:**
-* **Install tracker:** Sends an anonymous heartbeat once every 24 hours after activation, containing only: site URL, WordPress version, PHP version, plugin version, and plugin type (free/pro). No visitor data or personal information is sent.
+* **Install tracker:** Sends a heartbeat once every 24 hours after activation, containing only: site URL, WordPress version, PHP version, plugin version, plugin type (free/pro), and one best available administrator contact email when a valid contact exists. No visitor data is sent.
 * **Deactivation:** Notifies the API when the plugin is deactivated so installation records stay up to date.
 * **Pro upgrade pages:** When an admin views a Pro feature upgrade page (Session Recordings, Error Tracking, User Journeys, Form Analytics), the plugin requests a one-time download access code from the API. This code is used to securely access the Pro download page on optiuser.com.
 
-**Data Sent:** Site URL, WordPress admin username, admin email address (only when requesting a Pro download access code). No visitor analytics data is ever sent to the API.
+**Data Sent:** Site URL, WordPress admin username when applicable, and one best available administrator contact email for install tracking, Pro trial/license management, and Pro download access code requests. The plugin selects a single valid contact email and does not send a list of administrator emails. No visitor analytics data is ever sent to the API.
 
 **Privacy:**
 * Service: https://api.optiuser.com/
@@ -302,8 +304,18 @@ This plugin may connect to external services in limited circumstances:
 27. A/B Testing dashboard with running tests, drafts, completed tests, impressions, search, filters, conversion rate, and test results actions.
 28. A/B Testing decision engine results with weighted goals, recommended winner, composite score by variant, per-goal breakdown, and Pro-only heatmap impact by variant.
 29. A/B Testing click-goal results with statistical significance, confidence, goal configuration, variant conversion rates, winner status, Pro-only Bayesian analysis, and conversion trend chart.
+30. Smart Insights dashboard
+31. Notification Smart Insights
 
 == Changelog ==
+
+= 1.5.0 - 2026-05-26 =
+* Feature: Added Smart Insights, a self-hosted recommendation engine that turns local behavior analytics into prioritized optimization signals.
+* Feature: Added a Smart Insights admin center with severity/status filters, search, detail views, reviewed/in-progress workflow, and dashboard summaries.
+* Feature: Added Smart Insights notifications, launcher behavior, scheduler refreshes, settings, tooltips, and multilingual admin copy coverage.
+* Enhancement: Improved dashboard exports, Roadmap placement/design, A/B welcome-gate behavior, and Settings data-reset handling.
+* Fix: Added a shared administrator contact resolver for install tracking, welcome/trial flows, and Pro registration compatibility.
+* Maintenance: Expanded Free QA coverage for Smart Insights, dashboard exports, A/B testing, settings, and admin-menu contracts.
 
 = 1.4.0 - 2026-05-14 =
 * Feature: Added file-based statistics and analytics exports that save Opti-Behavior data as CSV or JSON for use in external tools, reporting workflows, integrations, and AI-agent analysis.
@@ -642,7 +654,7 @@ Opti-Behavior collects user interaction data to provide analytics insights. This
 
 **External Services:** This plugin may make API calls to ip-api.com and ipwho.is for IP geolocation when CloudFlare headers are not available. ipwho.is is used as a secondary fallback when ip-api.com is rate-limited or unavailable. Only the visitor's IP address is sent to these services. See the "External Services" section above for complete details.
 
-**Usage Tracking:** With your explicit consent (granted via the first-run welcome screen), this plugin sends anonymous usage statistics to api.optiuser.com once every 24 hours. The data includes: site URL, plugin version, WordPress version, PHP version, and the site administrator email address. This data is used solely to understand plugin adoption and improve the product. Tracking only begins after you click "Accept & Continue" on the welcome page shown at first activation. You may review our full data practices at https://optiuser.com/privacy-policy/
+**Usage Tracking:** With your explicit consent (granted via the first-run welcome screen), this plugin sends usage statistics to api.optiuser.com once every 24 hours. The data includes: site URL, plugin version, WordPress version, PHP version, and one best available administrator contact email when a valid contact exists. This data is used solely to understand plugin adoption, support license/trial email flows, and improve the product. Tracking only begins after you click "Accept & Continue" on the welcome page shown at first activation. You may review our full data practices at https://optiuser.com/privacy-policy/
 
 **No Third-Party Data Sharing:** Unlike cloud-based analytics tools, Opti-Behavior does not share, sell, or transfer your visitors' data to any third party. You are the sole data controller.
 

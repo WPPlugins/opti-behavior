@@ -27,8 +27,8 @@ trait Opti_Behavior_Assets_Trait {
 	 * @param string $hook_suffix Current admin page hook suffix.
 	 */
 	private function enqueue_dashboard_assets_impl( $hook_suffix ) {
-        // Normalise $hook_suffix — on some edge-case admin page loads (activation screen,
-        // hidden pages, etc.) WordPress may pass null. PHP 8.2 deprecates strpos(null, …).
+        // Normalise $hook_suffix on edge-case admin page loads where WordPress may pass null.
+        // PHP 8.2 deprecates strpos(null, ...), so cast missing values to an empty string.
         $hook_suffix = $hook_suffix ?? '';
 
         // Enqueue admin menu styles globally on all admin pages (includes menu icon sizing)
@@ -38,6 +38,66 @@ trait Opti_Behavior_Assets_Trait {
             array(),
             '2.1.3' // Version bump - PRO badge in menu
         );
+
+        // Lightweight Smart Insights global notifications are allowed on non-Opti-Behavior admin pages.
+        if ( $this->should_load_smart_insights_notifications_impl( $hook_suffix ) ) {
+            wp_enqueue_style(
+                'opti-behavior-smart-insights-notifications',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/smart-insights-notifications.css',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-notifications-v8'
+            );
+
+            wp_enqueue_script(
+                'opti-behavior-smart-insights-notifications',
+                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/smart-insights-notifications.js',
+                array(),
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-notifications-v8',
+                true
+            );
+
+            wp_localize_script(
+                'opti-behavior-smart-insights-notifications',
+                'optiBehaviorSmartInsightNotifications',
+                array(
+                    'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
+                    'nonce'       => wp_create_nonce( 'opti_behavior_smart_insights_notifications' ),
+                    'payloadAction' => 'optibehavior_smart_insights_notifications',
+                    'stateAction' => 'optibehavior_smart_insights_notification_state',
+                    'i18n'        => array(
+                        'label'          => __( 'Smart Insights', 'opti-behavior' ),
+                        'shortLabel'     => __( 'Insights', 'opti-behavior' ),
+                        'subtitle'       => __( 'New behavior signals', 'opti-behavior' ),
+                        'allCaughtUp'    => __( 'All caught up', 'opti-behavior' ),
+                        'unread'         => __( 'unread', 'opti-behavior' ),
+                        'open'           => __( 'Open Smart Insights', 'opti-behavior' ),
+                        'openInsight'    => __( 'Open insight', 'opti-behavior' ),
+                        'openCenter'     => __( 'Open Smart Insights center', 'opti-behavior' ),
+                        'markSeen'       => __( 'Mark all as seen', 'opti-behavior' ),
+                        'settings'       => __( 'Settings', 'opti-behavior' ),
+                        'minimize'       => __( 'Minimize', 'opti-behavior' ),
+                        'compact'        => __( 'Hide to compact side point', 'opti-behavior' ),
+                        'compactLauncherAria' => __( 'Collapse Smart Insights to the compact side point', 'opti-behavior' ),
+                        'compactLauncherTitle' => __( 'Collapse to side point', 'opti-behavior' ),
+                        'launcherGroup'  => __( 'Smart Insights notification launcher', 'opti-behavior' ),
+                        'restore'        => __( 'Restore Smart Insights', 'opti-behavior' ),
+                        'restoreAria'    => __( 'Restore Smart Insights notifications from compact side mode', 'opti-behavior' ),
+                        'hide'           => __( 'Hide to side point', 'opti-behavior' ),
+                        'hideToSide'     => __( 'Hide to compact side point', 'opti-behavior' ),
+                        'close'          => __( 'Close notification panel', 'opti-behavior' ),
+                        'badgeOverflow'  => __( '99 or more unread Smart Insights', 'opti-behavior' ),
+                        'emptyTitle'     => __( 'No new Smart Insights signals right now.', 'opti-behavior' ),
+                        'emptyBody'      => __( 'Open the center any time to review the full behavior workbench.', 'opti-behavior' ),
+                        'loading'        => __( 'Checking Smart Insights...', 'opti-behavior' ),
+                        'loadingTitle'   => __( 'Checking Smart Insights...', 'opti-behavior' ),
+                        'loadingBody'    => __( 'Your notification list is loading. You can still collapse or restore the launcher now.', 'opti-behavior' ),
+                        'error'          => __( 'Unable to load Smart Insights notifications.', 'opti-behavior' ),
+                        'priority'       => __( 'Priority', 'opti-behavior' ),
+                        'status'         => __( 'Status', 'opti-behavior' ),
+                    ),
+                )
+            );
+        }
 
         // Only load plugin-specific assets on plugin pages
         if ( strpos( $hook_suffix, 'opti-behavior-' ) === false ) {
@@ -216,37 +276,14 @@ trait Opti_Behavior_Assets_Trait {
             );
         }
 
-        // Add AI Insights styles for AI Insights page
-        if ( strpos( $hook_suffix, 'opti-behavior-ai-insights' ) !== false ) {
+        // Add Roadmap styles for the legacy AI Insights page slug.
+        $is_roadmap_screen = strpos( $hook_suffix, 'opti-behavior-ai-insights' ) !== false;
+        if ( $is_roadmap_screen ) {
             wp_enqueue_style(
                 'opti-behavior-ai-insights',
                 OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/ai-insights-page.css',
-                array( 'opti-behavior-dashboard' ),
-                OPTI_BEHAVIOR_HEATMAP_VERSION
-            );
-
-            // Enqueue support form script
-            wp_enqueue_script(
-                'opti-behavior-support-form',
-                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/support-form.js',
-                array(),
-                OPTI_BEHAVIOR_HEATMAP_VERSION . '-v3',
-                true
-            );
-
-            // Pass AJAX URL, nonce, and translated strings to support form script
-            wp_localize_script(
-                'opti-behavior-support-form',
-                'optiBehaviorSupport',
-                array(
-                    'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-                    'nonce'   => wp_create_nonce( 'opti_behavior_support_email' ),
-                    'i18n'    => array(
-                        'sending'     => __( 'Sending...', 'opti-behavior' ),
-                        'sendMessage' => __( 'Send Message', 'opti-behavior' ),
-                        'error'       => __( 'An error occurred. Please try again.', 'opti-behavior' ),
-                    ),
-                )
+                array( 'opti-behavior-dashboard-styles' ),
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-roadmap-shared-header-v2'
             );
         }
 
@@ -304,14 +341,14 @@ trait Opti_Behavior_Assets_Trait {
                 'opti-behavior-settings',
                 OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/settings.css',
                 array( 'opti-behavior-dashboard' ),
-                OPTI_BEHAVIOR_HEATMAP_VERSION
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-settings-v2'
             );
             // Enqueue settings page scripts from external file
             wp_enqueue_script(
                 'opti-behavior-settings-js',
                 OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/settings.js',
                 array( 'jquery' ), // Depends on jQuery
-                OPTI_BEHAVIOR_HEATMAP_VERSION,
+                OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-settings-v2',
                 true
             );
             // Pass nonces to settings script
@@ -357,15 +394,256 @@ trait Opti_Behavior_Assets_Trait {
             )
         );
 
-        // Add dashboard-specific dynamic styles if on analytics page
-        if ( strpos( $hook_suffix, 'opti-behavior-analytics' ) !== false ) {
-            wp_enqueue_style(
-                'opti-behavior-dashboard-styles',
-                OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/dashboard_styles.css',
-                array( 'opti-behavior-dashboard' ),
-                OPTI_BEHAVIOR_HEATMAP_VERSION // Version bump: Removed fixed canvas dimensions to allow chart to fill widget height properly
-            );
+        $is_smart_insights_screen = strpos( $hook_suffix, 'opti-behavior-smart-insights' ) !== false;
+        $loads_smart_insights_ui  = $is_smart_insights_screen;
+        if ( $loads_smart_insights_ui ) {
+			wp_enqueue_script(
+				'opti-behavior-smart-insights',
+				OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/smart-insights.js',
+				array(),
+				OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-i18n-v1',
+				true
+			);
 
+            $smart_insights_has_pro_access = false;
+            if ( class_exists( 'Opti_Behavior_Smart_Insights_Capabilities' ) ) {
+                $smart_insights_capabilities = new Opti_Behavior_Smart_Insights_Capabilities();
+                if ( is_callable( array( $smart_insights_capabilities, 'has_pro_access' ) ) ) {
+                    $smart_insights_has_pro_access = (bool) $smart_insights_capabilities->has_pro_access();
+                }
+            } elseif ( function_exists( 'opti_behavior_pro_active' ) ) {
+                $smart_insights_has_pro_access = (bool) opti_behavior_pro_active();
+            }
+
+            wp_localize_script(
+                'opti-behavior-smart-insights',
+                'optiBehaviorSmartInsights',
+                array(
+                    'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+                    'nonce'        => wp_create_nonce( 'opti_behavior_dashboard_nonce' ),
+                    'hasProAccess' => $smart_insights_has_pro_access,
+                    'upgradeUrl'   => $this->get_pro_download_url_for_banner(),
+                    'deepOpenInsightId' => isset( $_GET['insight_id'] ) ? absint( wp_unslash( $_GET['insight_id'] ) ) : 0, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only deep-link state.
+                    'i18n'         => array(
+                        'loading'            => __( 'Loading Smart Insights...', 'opti-behavior' ),
+                        'refreshing'         => __( 'Refreshing Smart Insights...', 'opti-behavior' ),
+                        'noInsights'         => __( 'No Smart Insights found for this period.', 'opti-behavior' ),
+                        'lowData'            => __( 'Smart Insights appear once enough behavior data is available.', 'opti-behavior' ),
+                        'viewDetails'        => __( 'View details', 'opti-behavior' ),
+                        'markReviewed'       => __( 'Mark as reviewed', 'opti-behavior' ),
+                        'markInProgress'     => __( 'In progress', 'opti-behavior' ),
+                        'resolve'            => __( 'Resolve', 'opti-behavior' ),
+                        'ignore'             => __( 'Ignore', 'opti-behavior' ),
+                        'statusUpdated'      => __( 'Smart Insight status updated.', 'opti-behavior' ),
+                        'refreshComplete'    => __( 'Smart Insights refreshed.', 'opti-behavior' ),
+                        'error'              => __( 'Unable to load Smart Insights. Please try again.', 'opti-behavior' ),
+                        'sessions'           => __( 'Sessions', 'opti-behavior' ),
+                        'bounceRate'         => __( 'Bounce rate', 'opti-behavior' ),
+                        'scrollDepth'        => __( 'Avg. scroll depth', 'opti-behavior' ),
+                        'timeOnPage'         => __( 'Avg. time on page', 'opti-behavior' ),
+                        'exitRate'           => __( 'Exit rate', 'opti-behavior' ),
+                        'conversionRate'     => __( 'Conversion rate', 'opti-behavior' ),
+                        'ctaClickRate'       => __( 'CTA click rate', 'opti-behavior' ),
+                        'vsBaseline'         => __( 'vs', 'opti-behavior' ),
+                        'priority'           => __( 'Priority', 'opti-behavior' ),
+                        'confidence'         => __( 'Confidence', 'opti-behavior' ),
+                        'critical'           => __( 'Critical', 'opti-behavior' ),
+                        'high'               => __( 'High', 'opti-behavior' ),
+                        'medium'             => __( 'Medium', 'opti-behavior' ),
+                        'low'                => __( 'Low', 'opti-behavior' ),
+                        'status'             => __( 'Status', 'opti-behavior' ),
+                        'diagnosis'          => __( 'Diagnosis', 'opti-behavior' ),
+                        'evidence'           => __( 'Evidence', 'opti-behavior' ),
+                        'context'            => __( 'Context', 'opti-behavior' ),
+                        'category'           => __( 'Category', 'opti-behavior' ),
+                        'entity'             => __( 'Entity', 'opti-behavior' ),
+                        'recurrence'         => __( 'Recurrence', 'opti-behavior' ),
+                        'dateRange'          => __( 'Date range', 'opti-behavior' ),
+                        'lastSeen'           => __( 'Last seen', 'opti-behavior' ),
+                        'analysisWindow'     => __( 'Analysis window', 'opti-behavior' ),
+                        'page'               => __( 'Page', 'opti-behavior' ),
+                        'form'               => __( 'Form', 'opti-behavior' ),
+                        'funnel'             => __( 'Funnel', 'opti-behavior' ),
+                        'source'             => __( 'Source', 'opti-behavior' ),
+                        'campaign'           => __( 'Campaign', 'opti-behavior' ),
+                        'segment'            => __( 'Segment', 'opti-behavior' ),
+                        'cta'                => __( 'CTA', 'opti-behavior' ),
+                        'errorType'          => __( 'Error', 'opti-behavior' ),
+                        'recurring'          => __( 'Recurring', 'opti-behavior' ),
+                        'recurrenceHistory'  => __( 'Older overlapping detections are grouped into this card.', 'opti-behavior' ),
+                        'relatedUnavailable' => __( 'No deep link available', 'opti-behavior' ),
+                        'recommendedAction'  => __( 'Recommended action', 'opti-behavior' ),
+                        'recommendedActions' => __( 'Recommended actions', 'opti-behavior' ),
+                        'nextAction'         => __( 'Next action', 'opti-behavior' ),
+                        'defaultNextAction'  => __( 'Review the evidence, open the most relevant report, and decide whether this should move to In progress.', 'opti-behavior' ),
+                        'likelyCauses'       => __( 'Likely causes', 'opti-behavior' ),
+                        'whyItMatters'       => __( 'Why it matters', 'opti-behavior' ),
+                        'whatHappened'       => __( 'What happened', 'opti-behavior' ),
+                        'trendComparison'    => __( 'Trend comparison', 'opti-behavior' ),
+                        'segmentBreakdown'   => __( 'Segment breakdown', 'opti-behavior' ),
+                        'relatedReports'     => __( 'Related reports', 'opti-behavior' ),
+                        'relatedReport'      => __( 'Related report', 'opti-behavior' ),
+                        'proLocked'          => __( 'Pro preview', 'opti-behavior' ),
+                        'proDiagnosis'       => __( 'Pro diagnosis available', 'opti-behavior' ),
+                        'proDiagnosisDescription' => __( 'Unlock segment breakdowns, related recordings, and advanced CRO recommendations.', 'opti-behavior' ),
+                        'proEvidenceLocked'  => __( 'Detailed evidence is available in Pro.', 'opti-behavior' ),
+                        'proRelatedLocked'   => __( 'Related recordings, journeys, and segment reports unlock in Pro.', 'opti-behavior' ),
+                        'segmentLockedTitle' => __( 'Advanced segment insight available in Pro', 'opti-behavior' ),
+                        'segmentLockedBody'  => __( 'Upgrade to unlock device/source breakdowns, related session recordings, and advanced recommendations.', 'opti-behavior' ),
+                        'weeklyLockedAria'   => __( 'Weekly CRO Summary is locked in Free mode', 'opti-behavior' ),
+                        'weeklyPreviewAria'  => __( 'Protected Weekly CRO Summary preview', 'opti-behavior' ),
+                        'weeklyLockedHeadline' => __( 'Unlock your weekly CRO briefing.', 'opti-behavior' ),
+                        'weeklyLockedBody'   => __( 'Pro summarizes priority patterns and recommended actions across your Smart Insights without exposing protected report data in Free.', 'opti-behavior' ),
+                        'weeklyRecurringIssues' => __( 'Recurring issues', 'opti-behavior' ),
+                        'weeklyRecurringIssuesBody' => __( 'Patterns that keep returning across the week.', 'opti-behavior' ),
+                        'weeklyBiggestImprovement' => __( 'Biggest improvement', 'opti-behavior' ),
+                        'weeklyBiggestImprovementBody' => __( 'The strongest positive movement to learn from.', 'opti-behavior' ),
+                        'weeklyBiggestDecline' => __( 'Biggest decline', 'opti-behavior' ),
+                        'weeklyBiggestDeclineBody' => __( 'The highest-risk change needing review.', 'opti-behavior' ),
+                        'weeklyRecommendedNextAction' => __( 'Recommended next action', 'opti-behavior' ),
+                        'weeklyRecommendedNextActionBody' => __( 'One prioritized action for the next optimization step.', 'opti-behavior' ),
+                        'weeklyUpgradeCta'   => __( 'Upgrade to unlock summary', 'opti-behavior' ),
+                        'weeklyProtectedNote' => __( 'Pro-only metrics stay protected until Pro is active.', 'opti-behavior' ),
+                        'noSegmentData'      => __( 'No segment breakdown is available for this insight yet.', 'opti-behavior' ),
+                        'noTrendData'        => __( 'No previous-period trend data is available for this insight yet.', 'opti-behavior' ),
+                        'noCriticalSignals'  => __( 'No critical behavior signals detected for this period.', 'opti-behavior' ),
+                        'noCriticalSignalsBody' => __( 'Your key engagement metrics are within expected ranges. You can still review heatmaps, funnels, and source reports to look for optimization opportunities.', 'opti-behavior' ),
+                        'lowDataTitle'       => __( 'Not enough data yet to generate reliable Smart Insights.', 'opti-behavior' ),
+                        'lowDataBody'        => __( 'OptiUser needs more visitor activity before it can detect meaningful behavior patterns. Insights become more reliable after at least 100 sessions per page or segment.', 'opti-behavior' ),
+                        'noMatchingInsights' => __( 'No insights match these filters.', 'opti-behavior' ),
+                        'noMatchingInsightsBody' => __( 'Try broadening the filters or selecting a longer date range.', 'opti-behavior' ),
+                        'selectCustomRangeTitle' => __( 'Custom range requires dates', 'opti-behavior' ),
+                        'selectCustomRange'  => __( 'Select a start and end date to use a custom range.', 'opti-behavior' ),
+                        'statusNew'          => __( 'New', 'opti-behavior' ),
+                        'statusViewed'       => __( 'Reviewed', 'opti-behavior' ),
+                        'statusInProgress'   => __( 'In progress', 'opti-behavior' ),
+                        'statusResolved'     => __( 'Resolved', 'opti-behavior' ),
+                        'statusIgnored'      => __( 'Ignored', 'opti-behavior' ),
+                        'statusAutoResolved' => __( 'Auto-resolved', 'opti-behavior' ),
+                        'openInsight'        => __( 'Open insight', 'opti-behavior' ),
+                        'smartInsight'       => __( 'Smart Insight', 'opti-behavior' ),
+                        'close'              => __( 'Close', 'opti-behavior' ),
+                        'abTesting'                        => __( 'A/B testing', 'opti-behavior' ),
+                        'abandonmentRate'                  => __( 'Abandonment rate', 'opti-behavior' ),
+                        'activeInsights'                   => __( 'Active', 'opti-behavior' ),
+                        'adminEdit'                        => __( 'Admin edit', 'opti-behavior' ),
+                        'analystBriefing'                  => __( 'Analyst briefing', 'opti-behavior' ),
+                        'analytics'                        => __( 'Analytics', 'opti-behavior' ),
+                        'baselineUnavailable'              => __( 'Baseline unavailable', 'opti-behavior' ),
+                        'biggestMover'                     => __( 'Biggest mover', 'opti-behavior' ),
+                        'categoryCampaign'                 => __( 'Campaign Issue', 'opti-behavior' ),
+                        'categoryDevice'                   => __( 'Mobile Issue', 'opti-behavior' ),
+                        'categoryEngagement'               => __( 'Engagement Issue', 'opti-behavior' ),
+                        'categoryExit'                     => __( 'Exit / Abandonment', 'opti-behavior' ),
+                        'categoryForm'                     => __( 'Form Friction', 'opti-behavior' ),
+                        'categoryFunnel'                   => __( 'Funnel Drop-off', 'opti-behavior' ),
+                        'categoryRevenue'                  => __( 'Revenue Opportunity', 'opti-behavior' ),
+                        'categoryTechnical'                => __( 'Technical Issue', 'opti-behavior' ),
+                        'categoryTrend'                    => __( 'Traffic Quality', 'opti-behavior' ),
+                        'categoryUxCro'                    => __( 'UX / CRO', 'opti-behavior' ),
+                        'checkFriction'                    => __( 'Check friction', 'opti-behavior' ),
+                        'chooseStatus'                     => __( 'Choose status', 'opti-behavior' ),
+                        'cleanSessionConversionRate'       => __( 'Clean session conversion', 'opti-behavior' ),
+                        'createAbTest'                     => __( 'Create A/B test', 'opti-behavior' ),
+                        'ctaClicks'                        => __( 'CTA clicks', 'opti-behavior' ),
+                        'ctaExposures'                     => __( 'CTA exposures', 'opti-behavior' ),
+                        'current'                          => __( 'Current', 'opti-behavior' ),
+                        'deadClickRate'                    => __( 'Dead click rate', 'opti-behavior' ),
+                        'deadClicks'                       => __( 'Dead clicks', 'opti-behavior' ),
+                        'errorCount'                       => __( 'Errors', 'opti-behavior' ),
+                        'errorRate'                        => __( 'Error rate', 'opti-behavior' ),
+                        'errorSessionConversionRate'       => __( 'Error session conversion', 'opti-behavior' ),
+                        'errorSessions'                    => __( 'Error sessions', 'opti-behavior' ),
+                        'errorTracking'                    => __( 'Error tracking', 'opti-behavior' ),
+                        'errorsFormContextDescription'     => __( 'Error reports need page or error-type context before this form can be isolated.', 'opti-behavior' ),
+                        'errorsFormFilterUnsupported'      => __( 'Errors cannot be filtered by this form yet. Inspect form analytics for field errors tied to this form.', 'opti-behavior' ),
+                        'evidenceUnavailable'              => __( 'Evidence unavailable', 'opti-behavior' ),
+                        'exposedVisitors'                  => __( 'Exposed visitors', 'opti-behavior' ),
+                        'findPageInHeatmaps'               => __( 'Find page in heatmaps', 'opti-behavior' ),
+                        'findPageInHeatmapsDescription'    => __( 'Open the heatmap list filtered to this page URL.', 'opti-behavior' ),
+                        'formAnalytics'                    => __( 'Form analytics', 'opti-behavior' ),
+                        'formAnalyticsNeedsFormContext'    => __( 'Form analytics needs a specific form or field context for this insight.', 'opti-behavior' ),
+                        'formStarts'                       => __( 'Form starts', 'opti-behavior' ),
+                        'formSubmits'                      => __( 'Form submits', 'opti-behavior' ),
+                        'frictionEvents'                   => __( 'Friction events', 'opti-behavior' ),
+                        'frictionReport'                   => __( 'Friction report', 'opti-behavior' ),
+                        'funnelCompletionRate'             => __( 'Completion rate', 'opti-behavior' ),
+                        'funnelDropoffRate'                => __( 'Drop-off rate', 'opti-behavior' ),
+                        'funnelEntrants'                   => __( 'Funnel entrants', 'opti-behavior' ),
+                        'heatmap'                          => __( 'Heatmap', 'opti-behavior' ),
+                        'highPriority'                     => __( 'High priority', 'opti-behavior' ),
+                        'improving'                        => __( 'Improving', 'opti-behavior' ),
+                        'inspectFieldDropoff'              => __( 'Inspect field drop-off', 'opti-behavior' ),
+                        'inspectFieldDropoffDescription'   => __( 'Open this form with field-level abandonment and error context.', 'opti-behavior' ),
+                        'inspectForm'                      => __( 'Inspect form', 'opti-behavior' ),
+                        'journeyFormContextDescription'    => __( 'Journey filters need page or visitor context before this form can be isolated.', 'opti-behavior' ),
+                        'journeyFormFilterUnsupported'     => __( 'Journeys cannot be filtered by this form yet. Use form analytics to inspect the abandonment path.', 'opti-behavior' ),
+                        'loadingSummary'                   => __( 'Loading Weekly CRO Summary...', 'opti-behavior' ),
+                        'moreIssues'                       => __( 'more issues', 'opti-behavior' ),
+                        'movement'                         => __( 'Trend watch', 'opti-behavior' ),
+                        'noClearMover'                     => __( 'No clear movement detected.', 'opti-behavior' ),
+                        'noPreviousData'                   => __( 'No previous data', 'opti-behavior' ),
+                        'noRelatedReports'                 => __( 'No related reports are available for this insight yet.', 'opti-behavior' ),
+                        'noSummaryItems'                   => __( 'No notable items for this section yet.', 'opti-behavior' ),
+                        'noTrendBaseline'                  => __( 'No previous-period trend is available for this insight yet. Use the site baseline comparison in Evidence until enough previous-period data exists.', 'opti-behavior' ),
+                        'notRelated'                       => __( 'Not related', 'opti-behavior' ),
+                        'openAnalytics'                    => __( 'Open analytics', 'opti-behavior' ),
+                        'openAnalyticsForPage'             => __( 'Open analytics for this page', 'opti-behavior' ),
+                        'openAnalyticsForSegment'          => __( 'Open analytics for this segment', 'opti-behavior' ),
+                        'openFunnel'                       => __( 'Open funnel', 'opti-behavior' ),
+                        'openFunnelContext'                => __( 'Open this funnel report', 'opti-behavior' ),
+                        'openHeatmap'                      => __( 'Open heatmap', 'opti-behavior' ),
+                        'openHeatmapForPage'               => __( 'Open heatmap for this page', 'opti-behavior' ),
+                        'openReport'                       => __( 'Open report', 'opti-behavior' ),
+                        'openSupportingReport'             => __( 'Open supporting report', 'opti-behavior' ),
+                        'openingLinkedInsight'             => __( 'Opening the linked Smart Insight. It may be outside the current filters.', 'opti-behavior' ),
+                        'previous'                         => __( 'Previous', 'opti-behavior' ),
+                        'previousTrendUnavailable'         => __( 'Previous-period trend is not available yet; these comparisons use the current site baseline.', 'opti-behavior' ),
+                        'rageClicks'                       => __( 'Rage clicks', 'opti-behavior' ),
+                        'recordingsFormContextDescription' => __( 'Recordings need page or visitor context before this form can be isolated.', 'opti-behavior' ),
+                        'recordingsFormFilterUnsupported'  => __( 'Recordings cannot be filtered by this form yet. Inspect the form analytics report for field-level evidence.', 'opti-behavior' ),
+                        'recurringPatterns'                => __( 'Recurring patterns', 'opti-behavior' ),
+                        'reportDestination'                => __( 'Report destination', 'opti-behavior' ),
+                        'reviewErrors'                     => __( 'Review errors', 'opti-behavior' ),
+                        'reviewErrorsForForm'              => __( 'Review errors for this form', 'opti-behavior' ),
+                        'reviewErrorsForPage'              => __( 'Review errors for this page', 'opti-behavior' ),
+                        'reviewJourneys'                   => __( 'Review journeys', 'opti-behavior' ),
+                        'reviewJourneysForForm'            => __( 'Review journeys for this form', 'opti-behavior' ),
+                        'reviewJourneysForPage'            => __( 'Review journeys from this page', 'opti-behavior' ),
+                        'reviewJourneysForSegment'         => __( 'Review journeys for this segment', 'opti-behavior' ),
+                        'sessionRecordings'                => __( 'Session recordings', 'opti-behavior' ),
+                        'siteBaseline'                     => __( 'Site baseline', 'opti-behavior' ),
+                        'summaryScopeNote'                 => __( 'Counts use deduplicated active insight groups for the selected range.', 'opti-behavior' ),
+                        'topPriorities'                    => __( 'Top priorities', 'opti-behavior' ),
+                        'unavailable'                      => __( 'Unavailable', 'opti-behavior' ),
+                        'unknownEntity'                    => __( 'Unknown entity', 'opti-behavior' ),
+                        'updateStatus'                     => __( 'Update status', 'opti-behavior' ),
+                        'userJourneys'                     => __( 'User journeys', 'opti-behavior' ),
+                        'viewPage'                         => __( 'View page', 'opti-behavior' ),
+                        'viewRecordings'                   => __( 'View recordings', 'opti-behavior' ),
+                        'viewRecordingsForForm'            => __( 'View recordings for this form', 'opti-behavior' ),
+                        'viewRecordingsForPage'            => __( 'View recordings filtered to this page', 'opti-behavior' ),
+                        'viewRecordingsForSegment'         => __( 'View recordings for this segment', 'opti-behavior' ),
+                        'whereToInvestigate'               => __( 'Where to investigate', 'opti-behavior' ),
+                        'worsening'                        => __( 'Worsening', 'opti-behavior' ),
+                    ),
+                )
+            );
+        }
+
+        // Add shared dashboard design primitives on analytics and Smart Insights pages.
+        $is_dashboard_style_screen = strpos( $hook_suffix, 'opti-behavior-analytics' ) !== false || strpos( $hook_suffix, 'opti-behavior-smart-insights' ) !== false || $is_roadmap_screen;
+        if ( $is_dashboard_style_screen ) {
+			wp_enqueue_style(
+				'opti-behavior-dashboard-styles',
+				OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/dashboard_styles.css',
+				array( 'opti-behavior-dashboard' ),
+				OPTI_BEHAVIOR_HEATMAP_VERSION . '-smart-insights-tooltips-v1'
+			);
+		}
+
+        // Add dashboard-specific dynamic scripts if on analytics page.
+        if ( strpos( $hook_suffix, 'opti-behavior-analytics' ) !== false ) {
             // Enqueue dashboard page scripts from external file
             // Version 1.0.4: Top Pages now uses heatmap sessions count consistently (server + JS)
             wp_enqueue_script(
@@ -502,7 +780,7 @@ trait Opti_Behavior_Assets_Trait {
             'opti-behavior-admin-notices',
             OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'css/admin-notices.css',
             array(),
-            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v6'
+            OPTI_BEHAVIOR_HEATMAP_VERSION . '-admin-notices-v7'
         );
 
         // TECHNIQUE 3: JavaScript cleanup for dynamically added notices
@@ -602,7 +880,7 @@ trait Opti_Behavior_Assets_Trait {
             if ( class_exists( 'Opti_Behavior_Manifest_Manager' ) ) {
                 $manifest_mgr = Opti_Behavior_Manifest_Manager::get_instance();
 
-                // If trial expired → show expired banner so user can upgrade.
+                // If trial expired, show expired banner so user can upgrade.
                 // Guard with method_exists() for backward compatibility with older Pro versions.
                 if ( method_exists( $manifest_mgr, 'is_trial_expired' ) && $manifest_mgr->is_trial_expired() ) {
                     $result['display']      = 'expired';
@@ -610,13 +888,13 @@ trait Opti_Behavior_Assets_Trait {
                     return $result;
                 }
 
-                // If manifest confirms active Pro features → no banner needed.
+                // If manifest confirms active Pro features, no banner needed.
                 if ( method_exists( $manifest_mgr, 'is_pro' ) && $manifest_mgr->is_pro() ) {
                     return $result; // hidden
                 }
             } else {
                 // Manifest manager not available but Pro constant is defined.
-                // Assume Pro is legitimately active → hide banner.
+                // Assume Pro is legitimately active; hide banner.
                 return $result; // hidden
             }
 
@@ -643,7 +921,7 @@ trait Opti_Behavior_Assets_Trait {
             return $result;
         }
 
-        // Trial was started — check expiry
+        // Trial was started; check expiry
         $expires   = $trial_started + ( 180 * DAY_IN_SECONDS );
         $days_left = max( 0, (int) ceil( ( $expires - time() ) / DAY_IN_SECONDS ) );
 

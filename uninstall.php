@@ -125,6 +125,7 @@ $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_impressions" 
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_goals" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_variants" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_tests" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_decision_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_targeting_rules" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}optibehavior_ab_schedule" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 

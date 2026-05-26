@@ -129,6 +129,10 @@ class Opti_Behavior_Heatmap_Database {
 		$debug_manager->log( 'Creating/updating daily stats table', 'debug', 'database' );
 		$this->create_daily_stats_table( $charset_collate );
 
+		// Create Smart Insights table (for deterministic, aggregated insight storage)
+		$debug_manager->log( 'Creating/updating Smart Insights table', 'debug', 'database' );
+		$this->create_insights_table( $charset_collate );
+
 		// Create error tracking tables (PRO feature)
 		$debug_manager->log( 'Creating/updating errors table', 'debug', 'database' );
 		$this->create_errors_table( $charset_collate );
@@ -1349,6 +1353,63 @@ class Opti_Behavior_Heatmap_Database {
 	}
 
 	/**
+	 * Create Smart Insights table for aggregated, explainable recommendations.
+	 *
+	 * This table intentionally stores only aggregated insight payloads. It does
+	 * not store raw visitor events, replay payloads, or externally generated AI
+	 * data. `dbDelta()` makes this safe to run on activation and during admin
+	 * self-healing upgrades for existing installs.
+	 *
+	 * @param string $charset_collate Database charset collation.
+	 */
+	private function create_insights_table( $charset_collate ) {
+		global $wpdb;
+
+		dbDelta(
+			"CREATE TABLE " . $wpdb->prefix . "optibehavior_insights (
+			id                          bigint(20)  UNSIGNED NOT NULL AUTO_INCREMENT,
+			signal_id                   varchar(100)         NOT NULL,
+			signal_name                 varchar(191)         NOT NULL,
+			category                    varchar(100)         NOT NULL DEFAULT '',
+			entity_type                 varchar(50)          NOT NULL DEFAULT '',
+			entity_id                   text                 NOT NULL,
+			entity_label                text                 NOT NULL,
+			date_from                   date                 NOT NULL,
+			date_to                     date                 NOT NULL,
+			metrics_json                longtext             NOT NULL,
+			detection_json              longtext             NOT NULL,
+			scores_json                 longtext             NOT NULL,
+			segment_json                longtext             DEFAULT NULL,
+			trend_json                  longtext             DEFAULT NULL,
+			interpretation              text                 NOT NULL,
+			why_it_matters              text                 NOT NULL,
+			likely_causes_json          longtext             NOT NULL,
+			recommended_actions_json    longtext             NOT NULL,
+			related_reports_json        longtext             NOT NULL,
+			availability                varchar(50)          NOT NULL DEFAULT 'free',
+			group_key                   varchar(191)         NOT NULL DEFAULT '',
+			suppressed_until            datetime             DEFAULT NULL,
+			source_plugin               varchar(20)          NOT NULL DEFAULT 'free',
+			visibility_tier             varchar(50)          NOT NULL DEFAULT 'free',
+			status                      varchar(50)          NOT NULL DEFAULT 'new',
+			rule_version                varchar(50)          NOT NULL DEFAULT '',
+			created_at                  datetime             NOT NULL,
+			updated_at                  datetime             NOT NULL,
+			last_seen_at                datetime             NOT NULL,
+			resolved_at                 datetime             DEFAULT NULL,
+			PRIMARY KEY  (id),
+			KEY idx_signal_entity (signal_id, entity_type),
+			KEY idx_status_updated (status, updated_at),
+			KEY idx_date_range (date_from, date_to),
+			KEY idx_entity (entity_type, entity_id(191)),
+			KEY idx_group_key (group_key),
+			KEY idx_visibility_status (visibility_tier, status),
+			KEY idx_suppressed_until (suppressed_until)
+			) " . $charset_collate
+		);
+	}
+
+	/**
 	 * Create errors table for tracking JavaScript and other errors
 	 *
 	 * Stores individual error instances captured from sessions.
@@ -1818,6 +1879,20 @@ class Opti_Behavior_Heatmap_Database {
 			wp_schedule_event( $am4_ts, 'daily', 'opti_behavior_heatmap_cron_daily' );
 		}
 
+		// Schedule Smart Insights generation at 3:45 AM, after daily aggregation
+		// and before raw-data cleanup. This only schedules the job; generation is
+		// still run by cron/admin/AJAX paths, never by public page rendering.
+		$am345 = new DateTime( 'T0345', $tz );
+		if ( $am345 < $now ) {
+			$am345->add( new DateInterval( 'P1D' ) );
+		}
+		$smart_insights_hook = Opti_Behavior_Smart_Insights_Generator::CRON_HOOK;
+		if ( class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+			Opti_Behavior_Smart_Insights_Scheduler::reschedule();
+		} elseif ( ! wp_next_scheduled( $smart_insights_hook ) ) {
+			wp_schedule_event( $am345->getTimestamp(), 'daily', $smart_insights_hook );
+		}
+
 		// Schedule report sending (every 15 minutes)
 		if ( ! wp_next_scheduled( 'opti_behavior_send_scheduled_reports' ) ) {
 			// Add custom interval if not exists
@@ -2276,6 +2351,7 @@ class Opti_Behavior_Heatmap_Database {
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "optibehavior_friction" );
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "optibehavior_performance" );
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "optibehavior_broken_links" );
+		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "optibehavior_insights" );
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "opti_behavior_funnels" );
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "opti_behavior_funnel_tracking" );
 		$wpdb->query( "TRUNCATE TABLE " . $wpdb->prefix . "optibehavior_journey_groups" );

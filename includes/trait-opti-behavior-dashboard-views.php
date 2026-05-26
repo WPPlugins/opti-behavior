@@ -89,6 +89,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <option value="today" <?php selected($period,'today'); ?>><?php esc_html_e( 'Today', 'opti-behavior' ); ?></option>
                         <option value="yesterday" <?php selected($period,'yesterday'); ?>><?php esc_html_e( 'Yesterday', 'opti-behavior' ); ?></option>
                         <option value="last7days" <?php selected($period,'last7days'); ?>><?php esc_html_e( 'Last 7 Days', 'opti-behavior' ); ?></option>
+                        <option value="last14days" <?php selected($period,'last14days'); ?>><?php esc_html_e( 'Last 14 Days', 'opti-behavior' ); ?></option>
                         <option value="last30days" <?php selected($period,'last30days'); ?>><?php esc_html_e( 'Last 30 Days', 'opti-behavior' ); ?></option>
                         <option value="thismonth" <?php selected($period,'thismonth'); ?>><?php esc_html_e( 'This Month', 'opti-behavior' ); ?></option>
                         <option value="custom" <?php selected($period,'custom'); ?>><?php esc_html_e( 'Custom Range', 'opti-behavior' ); ?></option>
@@ -239,6 +240,90 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             </div>
             <?php
         }
+
+		/**
+		 * Render the dashboard Smart Insights summary section.
+		 *
+		 * Data is loaded asynchronously so the dashboard remains safe and fast on
+		 * upgrades where the insights table may not be available yet.
+		 *
+		 * @since 1.3.3
+		 * @param array $dashboard_data Initial dashboard data.
+		 * @return void
+		 */
+		private function render_smart_insights_dashboard_section( $dashboard_data ) {
+			$date_range = isset( $dashboard_data['date_range'] ) && is_array( $dashboard_data['date_range'] ) ? $dashboard_data['date_range'] : array();
+			$start_date = isset( $date_range['start'] ) ? substr( $date_range['start'], 0, 10 ) : '';
+			$end_date   = isset( $date_range['end'] ) ? substr( $date_range['end'], 0, 10 ) : '';
+			$period     = isset( $dashboard_data['period'] ) ? sanitize_key( $dashboard_data['period'] ) : 'last30days';
+			$center_url = admin_url( 'admin.php?page=opti-behavior-smart-insights' );
+			$has_pro    = $this->smart_insights_viewer_has_pro_access();
+			?>
+			<div class="dashboard-content ob-smart-insights-dashboard-wrap">
+			<section
+				class="ob-smart-insights ob-smart-insights-dashboard dashboard-widget"
+				data-ob-smart-insights-context="dashboard"
+				data-period="<?php echo esc_attr( $period ); ?>"
+				data-start-date="<?php echo esc_attr( $start_date ); ?>"
+				data-end-date="<?php echo esc_attr( $end_date ); ?>"
+			>
+				<div class="widget-header ob-smart-insights-header">
+					<div class="ob-smart-insights-heading ob-smart-insights-title-group">
+						<h3 class="widget-title ob-smart-insights-widget-title">
+							<span class="widget-icon ob-smart-insights-icon" aria-hidden="true"><i data-lucide="lightbulb"></i></span>
+							<span><?php esc_html_e( 'Smart Insights', 'opti-behavior' ); ?></span>
+						</h3>
+						<p class="ob-smart-insights-subtitle"><?php esc_html_e( 'Priority recommendations detected from local behavior analytics.', 'opti-behavior' ); ?></p>
+					</div>
+					<div class="ob-smart-insights-header-actions">
+						<button type="button" class="button button-small ob-smart-insights-refresh">
+							<i data-lucide="refresh-cw" aria-hidden="true"></i>
+							<?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
+						</button>
+						<a class="button button-small" href="<?php echo esc_url( $center_url ); ?>">
+							<?php esc_html_e( 'Open center', 'opti-behavior' ); ?>
+						</a>
+					</div>
+				</div>
+
+				<div class="widget-content ob-smart-insights-content">
+					<div class="ob-smart-insights-alert" role="status" hidden></div>
+					<div class="ob-smart-insights-list" aria-live="polite">
+						<div class="ob-smart-insights-loading">
+							<span class="ob-smart-insights-spinner" aria-hidden="true"></span>
+							<span><?php esc_html_e( 'Loading Smart Insights…', 'opti-behavior' ); ?></span>
+						</div>
+					</div>
+					<?php if ( ! $has_pro ) : ?>
+						<div class="ob-smart-insights-weekly-mini" aria-label="<?php esc_attr_e( 'Weekly CRO Summary Pro preview', 'opti-behavior' ); ?>">
+							<span class="ob-smart-insights-badge is-locked"><?php esc_html_e( 'Pro', 'opti-behavior' ); ?></span>
+							<strong><?php esc_html_e( 'Weekly CRO Summary', 'opti-behavior' ); ?></strong>
+							<span><?php esc_html_e( 'Unlock recurring issues, segment changes, and prioritized next actions.', 'opti-behavior' ); ?></span>
+						</div>
+					<?php endif; ?>
+				</div>
+			</section>
+			</div>
+			<?php
+		}
+
+		/**
+		 * Detect whether the dashboard viewer has Pro Smart Insights access.
+		 *
+		 * @since 1.3.3
+		 * @return bool
+		 */
+		private function smart_insights_viewer_has_pro_access() {
+			if ( class_exists( 'Opti_Behavior_Smart_Insights_Capabilities' ) ) {
+				$capabilities = new Opti_Behavior_Smart_Insights_Capabilities();
+				if ( is_callable( array( $capabilities, 'has_pro_access' ) ) ) {
+					return (bool) $capabilities->has_pro_access();
+				}
+			}
+
+			return (bool) apply_filters( 'opti_behavior_smart_insights_has_pro_access', false, 'smart_insights' );
+		}
+
         /**
          * Render dashboard content
          */
@@ -697,12 +782,18 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 $start_date = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
             }
 
-            // Check cache first (5-minute TTL for performance)
+            $use_cache = $this->should_use_dashboard_cache( $start_date, $end_date, 'user_intent' );
+
+            // Check cache only when enough records exist to justify caching.
             $exclude_spam = $this->is_spam_excluded();
             $cache_key = 'opti_behavior_user_intent_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
-            $cached = get_transient( $cache_key );
-            if ( false !== $cached ) {
-                return $cached;
+            if ( $use_cache ) {
+                $cached = get_transient( $cache_key );
+                if ( false !== $cached ) {
+                    return $cached;
+                }
+            } else {
+                delete_transient( $cache_key );
             }
 
             // Get spam exclusion clause
@@ -883,8 +974,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 'prev_high_sessions' => $prev_high_intent
             );
 
-            // Cache for 15 minutes for dashboard performance
-            set_transient( $cache_key, $result, 900 );
+            if ( $use_cache ) {
+                set_transient( $cache_key, $result, $this->get_dashboard_cache_ttl( 'user_intent' ) );
+            }
 
             return $result;
         }

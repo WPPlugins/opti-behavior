@@ -6,6 +6,29 @@
 		(function() {
 			'use strict';
 
+			function initSmartInsightsDashboardContext() {
+				const params = new URLSearchParams(window.location.search);
+				if (params.get('si_context') !== '1') {
+					return;
+				}
+				const contextLabel = params.get('page_url') || params.get('page_id') || params.get('device') || params.get('source') || params.get('campaign') || '';
+				if (!contextLabel) {
+					return;
+				}
+				const banner = document.createElement('div');
+				banner.className = 'smart-insights-context-chip';
+				banner.style.cssText = 'margin:12px 0;padding:10px 12px;border-radius:10px;background:#eef2ff;color:#3730a3;font-weight:600;';
+				banner.textContent = 'Smart Insights context: analytics opened for ' + contextLabel;
+				const target = document.querySelector('.wrap, .opti-behavior-dashboard, #wpbody-content') || document.body;
+				target.insertBefore(banner, target.firstChild);
+			}
+
+			if (document.readyState === 'loading') {
+				document.addEventListener('DOMContentLoaded', initSmartInsightsDashboardContext);
+			} else {
+				initSmartInsightsDashboardContext();
+			}
+
 			// Widget loader queue
 			const widgetLoaders = [];
 			let loadingInProgress = false;

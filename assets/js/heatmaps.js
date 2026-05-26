@@ -59,7 +59,7 @@
 	function getFrontendStatsDeepLink(){
 		var params = new URLSearchParams(window.location.search);
 		return {
-			pageUrl: params.get('page_url') || '',
+			pageUrl: params.get('page_url') || params.get('search') || '',
 			dateRange: params.get('date_range') || ''
 		};
 	}

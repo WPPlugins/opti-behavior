@@ -38,6 +38,7 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 */
 	private static $class_map = array(
 		'Opti_Behavior_Heatmap_Core'            => 'includes/class-opti-behavior-heatmap-core.php',
+		'Opti_Behavior_Heatmap_Admin_Email_Resolver' => 'includes/class-opti-behavior-admin-email-resolver.php',
 		'Opti_Behavior_Heatmap_Options'         => 'includes/class-opti-behavior-heatmap-options.php',
 		'Opti_Behavior_Heatmap_Database'        => 'includes/class-opti-behavior-heatmap-database.php',
 		'Opti_Behavior_Heatmap_Session'         => 'includes/class-opti-behavior-heatmap-session.php',
@@ -55,6 +56,30 @@ class Opti_Behavior_Heatmap_Autoloader {
 		'Opti_Behavior_Report_Scheduler'        => 'includes/class-opti-behavior-report-scheduler.php',
 		'Opti_Behavior_Report_Generator'        => 'includes/class-opti-behavior-report-generator.php',
 		'Opti_Behavior_Report_Mailer'           => 'includes/class-opti-behavior-report-mailer.php',
+		// Smart Insights classes.
+		'Opti_Behavior_Smart_Insights_Repository' => 'includes/class-opti-behavior-smart-insights-repository.php',
+		'Opti_Behavior_Smart_Insights_Metric_Aggregator' => 'includes/class-opti-behavior-smart-insights-metric-aggregator.php',
+		'Opti_Behavior_Smart_Insights_Source_Aggregator' => 'includes/class-opti-behavior-smart-insights-source-aggregator.php',
+		'Opti_Behavior_Smart_Insights_Device_Aggregator' => 'includes/class-opti-behavior-smart-insights-device-aggregator.php',
+		'Opti_Behavior_Smart_Insights_Funnel_Aggregator' => 'includes/class-opti-behavior-smart-insights-funnel-aggregator.php',
+		'Opti_Behavior_Smart_Insights_Heatmap_Aggregator' => 'includes/class-opti-behavior-smart-insights-heatmap-aggregator.php',
+		'Opti_Behavior_Smart_Insights_Trend_Calculator' => 'includes/class-opti-behavior-smart-insights-trend-calculator.php',
+		'Opti_Behavior_Smart_Insights_Baseline_Calculator' => 'includes/class-opti-behavior-smart-insights-baseline-calculator.php',
+		'Opti_Behavior_Smart_Insights_Scorer'   => 'includes/class-opti-behavior-smart-insights-scorer.php',
+		'Opti_Behavior_Smart_Insights_Recommendations' => 'includes/class-opti-behavior-smart-insights-recommendations.php',
+		'Opti_Behavior_Smart_Insights_Signal_Registry' => 'includes/class-opti-behavior-smart-insights-signal-registry.php',
+		'Opti_Behavior_Smart_Insights_Capabilities' => 'includes/class-opti-behavior-smart-insights-capabilities.php',
+		'Opti_Behavior_Smart_Insights_Weekly_Summary' => 'includes/class-opti-behavior-smart-insights-weekly-summary.php',
+		'Opti_Behavior_Smart_Insights_Generator' => 'includes/class-opti-behavior-smart-insights-generator.php',
+		'Opti_Behavior_Smart_Insights_Scheduler' => 'includes/class-opti-behavior-smart-insights-scheduler.php',
+		'Opti_Behavior_Smart_Insights_Page_Signal_Base' => 'includes/class-opti-behavior-smart-insights-page-signal-base.php',
+		'Opti_Behavior_Smart_Insights_Signal_High_Traffic_Low_Engagement' => 'includes/class-opti-behavior-smart-insights-signal-high-traffic-low-engagement.php',
+		'Opti_Behavior_Smart_Insights_Signal_High_Exit_Rate_Page' => 'includes/class-opti-behavior-smart-insights-signal-high-exit-rate-page.php',
+		'Opti_Behavior_Smart_Insights_Signal_Low_Scroll_Depth_Page' => 'includes/class-opti-behavior-smart-insights-signal-low-scroll-depth-page.php',
+		'Opti_Behavior_Smart_Insights_Signal_Basic_Bounce_Alert' => 'includes/class-opti-behavior-smart-insights-signal-basic-bounce-alert.php',
+		'Opti_Behavior_Smart_Insights_Signal_Traffic_Spike_Observation' => 'includes/class-opti-behavior-smart-insights-signal-traffic-spike-observation.php',
+		'Opti_Behavior_Smart_Insights_Signal_Basic_Mobile_Bounce_Warning' => 'includes/class-opti-behavior-smart-insights-signal-basic-mobile-bounce-warning.php',
+		'Opti_Behavior_Smart_Insights_Page'     => 'admin/class-opti-behavior-smart-insights-page.php',
 		// A/B Testing classes and traits.
 		'Opti_Behavior_AB_Tests_Ajax'           => 'includes/trait-opti-behavior-ab-tests-ajax.php',
 		'Opti_Behavior_AB_Test_Database'        => 'includes/class-opti-behavior-ab-test-database.php',
@@ -87,11 +112,12 @@ class Opti_Behavior_Heatmap_Autoloader {
 	 * @param string $class_name Class name to load.
 	 */
 	public static function autoload( $class_name ) {
-		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Dashboard_*, Opti_Behavior_Report_*, Opti_Behavior_Consent_*, and Opti_Behavior_AB_* classes/traits.
+		// Handle Opti_Behavior_Heatmap_*, Opti_Behavior_Dashboard_*, Opti_Behavior_Report_*, Opti_Behavior_Consent_*, Opti_Behavior_Smart_Insights_*, and Opti_Behavior_AB_* classes/traits.
 		if ( strpos( $class_name, 'Opti_Behavior_Heatmap_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Dashboard_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Report_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_Consent_' ) !== 0
+			&& strpos( $class_name, 'Opti_Behavior_Smart_Insights_' ) !== 0
 			&& strpos( $class_name, 'Opti_Behavior_AB_' ) !== 0
 		) {
 			return;
