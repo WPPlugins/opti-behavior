@@ -25,7 +25,7 @@ class Opti_Behavior_AB_Test_Database {
 	// -------------------------------------------------------------------------
 
 	/** Current DB schema version — bump when making breaking schema changes. */
-	const DB_VERSION = '1.2.1';
+	const DB_VERSION = '1.3.0';
 
 	/** WP option that stores the installed schema version. */
 	const DB_VERSION_OPTION = 'opti_behavior_ab_db_version';
@@ -183,7 +183,13 @@ class Opti_Behavior_AB_Test_Database {
 		self::create_impressions_table( $charset_collate );
 		self::create_conversions_table( $charset_collate );
 		self::create_daily_stats_table( $charset_collate );
-		self::create_decision_log_table( $charset_collate );
+
+		// The decision log only receives a row when a winner is declared,
+		// applied or reverted: on a fresh install it waits for that first write
+		// (OPT-3722). Existing installs keep the table they already have.
+		if ( ! self::decision_log_deferred() ) {
+			self::create_decision_log_table( $charset_collate );
+		}
 
 		// Bug #4 — Back-fill device_type / browser / country on rows inserted
 		// before the Bug #2 fix (which added UA parsing at insert time). Gated
@@ -253,18 +259,18 @@ class Opti_Behavior_AB_Test_Database {
 	public static function backfill_ab_impression_metadata( $batch_size = 500 ) {
 		global $wpdb;
 
-		$imp_table = $wpdb->prefix . 'optibehavior_ab_impressions';
-		$vis_table = $wpdb->prefix . 'optibehavior_visitors';
+		$imp_table = Opti_Behavior_DB::table( 'ab_impressions' );
+		$vis_table = Opti_Behavior_DB::table( 'visitors' );
 		$summary   = array( 'joined' => 0, 'unknown' => 0 );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$imp_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $imp_table ) );
+		$imp_exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $imp_table ) );
 		if ( ! $imp_exists ) {
 			return $summary;
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$vis_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $vis_table ) );
+		$vis_exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $vis_table ) );
 
 		$batch_size = max( 50, absint( $batch_size ) );
 
@@ -276,7 +282,7 @@ class Opti_Behavior_AB_Test_Database {
 			// explicit batching is required for the JOIN-able subset (which
 			// is usually small).
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$affected = $wpdb->query(
+			$affected = Opti_Behavior_DB::db()->query(
 				"UPDATE {$imp_table} i
 				 INNER JOIN {$vis_table} v ON v.id = i.visitor_id
 				 SET
@@ -302,7 +308,7 @@ class Opti_Behavior_AB_Test_Database {
 		// -------------------------------------------------------------------
 		do {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$affected = $wpdb->query(
+			$affected = Opti_Behavior_DB::db()->query(
 				$wpdb->prepare(
 					"UPDATE {$imp_table}
 					 SET device_type = 'unknown', browser = 'Unknown'
@@ -325,11 +331,11 @@ class Opti_Behavior_AB_Test_Database {
 	private static function migrate_dedupe_ab_impressions() {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_impressions';
+		$table = Opti_Behavior_DB::table( 'ab_impressions' );
 
 		// Skip silently if the table doesn't exist yet (fresh install path).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 		if ( ! $exists ) {
 			return;
 		}
@@ -339,7 +345,7 @@ class Opti_Behavior_AB_Test_Database {
 		// disallows DELETE with a subquery over the same table on some
 		// versions — the self-join form is portable.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query(
+		Opti_Behavior_DB::db()->query(
 			"DELETE dup FROM {$table} AS dup
 			 INNER JOIN (
 				SELECT test_id, visitor_id, MIN(id) AS keeper_id
@@ -365,16 +371,16 @@ class Opti_Behavior_AB_Test_Database {
 	private static function migrate_dedupe_ab_conversions() {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_conversions';
+		$table = Opti_Behavior_DB::table( 'ab_conversions' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 		if ( ! $exists ) {
 			return;
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query(
+		Opti_Behavior_DB::db()->query(
 			"DELETE dup FROM {$table} AS dup
 			 INNER JOIN (
 				SELECT test_id, goal_id, visitor_id, MIN(id) AS keeper_id
@@ -425,8 +431,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_tests_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_tests (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_tests' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			name            varchar(255)        NOT NULL,
 			description     text                DEFAULT NULL,
@@ -448,6 +454,7 @@ class Opti_Behavior_AB_Test_Database {
 			winner_variant_id bigint(20) UNSIGNED DEFAULT NULL,
 			applied_at      datetime            DEFAULT NULL,
 			applied_by      bigint(20) UNSIGNED DEFAULT NULL,
+			origin_insight_id bigint(20) UNSIGNED DEFAULT NULL,
 			created_at      datetime            NOT NULL,
 			updated_at      datetime            NOT NULL,
 			PRIMARY KEY  (id),
@@ -456,8 +463,9 @@ class Opti_Behavior_AB_Test_Database {
 			KEY target_post_id (target_post_id),
 			KEY status_type (status, test_type),
 			KEY started_at (started_at),
-			KEY created_at (created_at)
-			) " . $charset_collate
+			KEY created_at (created_at),
+			KEY origin_insight_id (origin_insight_id)
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -472,8 +480,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_variants_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_variants (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_variants' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id         bigint(20) UNSIGNED NOT NULL,
 			name            varchar(255)        NOT NULL,
@@ -485,7 +493,7 @@ class Opti_Behavior_AB_Test_Database {
 			PRIMARY KEY  (id),
 			KEY test_id (test_id),
 			KEY test_control (test_id, is_control)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -500,8 +508,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_goals_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_goals (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_goals' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id         bigint(20) UNSIGNED NOT NULL,
 			name            varchar(255)        NOT NULL,
@@ -511,7 +519,7 @@ class Opti_Behavior_AB_Test_Database {
 			created_at      datetime            NOT NULL,
 			PRIMARY KEY  (id),
 			KEY test_id (test_id)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -526,8 +534,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_impressions_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_impressions (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_impressions' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id         bigint(20) UNSIGNED NOT NULL,
 			variant_id      bigint(20) UNSIGNED NOT NULL,
@@ -546,7 +554,7 @@ class Opti_Behavior_AB_Test_Database {
 			KEY test_variant (test_id, variant_id),
 			UNIQUE KEY visitor_test_unique (test_id, visitor_id),
 			KEY created_at (created_at)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -561,8 +569,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_conversions_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_conversions (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_conversions' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id         bigint(20) UNSIGNED NOT NULL,
 			variant_id      bigint(20) UNSIGNED NOT NULL,
@@ -577,7 +585,7 @@ class Opti_Behavior_AB_Test_Database {
 			KEY test_variant_goal (test_id, variant_id, goal_id),
 			KEY visitor_test (visitor_id, test_id),
 			KEY created_at (created_at)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -599,8 +607,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_daily_stats_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_daily_stats (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_daily_stats' ) . " (
 			id              bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id         bigint(20) UNSIGNED NOT NULL,
 			variant_id      bigint(20) UNSIGNED NOT NULL,
@@ -614,7 +622,7 @@ class Opti_Behavior_AB_Test_Database {
 			UNIQUE KEY daily_unique (test_id, variant_id, goal_id, stat_date),
 			KEY stat_date (stat_date),
 			KEY test_id (test_id)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
@@ -632,8 +640,8 @@ class Opti_Behavior_AB_Test_Database {
 	private static function create_decision_log_table( $charset_collate ) {
 		global $wpdb;
 
-		dbDelta(
-			"CREATE TABLE " . $wpdb->prefix . "optibehavior_ab_decision_log (
+		Opti_Behavior_DB::create_table(
+			"CREATE TABLE " . Opti_Behavior_DB::table( 'ab_decision_log' ) . " (
 			id                  bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			test_id             bigint(20) UNSIGNED NOT NULL,
 			event               varchar(32)         NOT NULL,
@@ -650,13 +658,70 @@ class Opti_Behavior_AB_Test_Database {
 			KEY test_id (test_id),
 			KEY event_test (test_id, event),
 			KEY created_at (created_at)
-			) " . $charset_collate
+			) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate
 		);
 	}
 
 	// =========================================================================
 	// CRUD: Decision Log
 	// =========================================================================
+
+	/**
+	 * Whether this install defers the decision log table (OPT-3722).
+	 *
+	 * True only on an install that was created fresh with the deferral marker
+	 * AND does not have the table yet; anything else behaves as before.
+	 *
+	 * @since 1.11.2
+	 * @return bool
+	 */
+	public static function decision_log_deferred() {
+		if ( ! class_exists( 'Opti_Behavior_Heatmap_Database' ) || ! Opti_Behavior_Heatmap_Database::feature_tables_deferred() ) {
+			return false;
+		}
+
+		return ! Opti_Behavior_Heatmap_Database::feature_table_exists( 'optibehavior_ab_decision_log' );
+	}
+
+	/**
+	 * Does the decision log table exist? Cached per request.
+	 *
+	 * @since 1.11.2
+	 * @param bool $flush Re-read instead of using the cached answer.
+	 * @return bool
+	 */
+	public static function decision_log_ready( $flush = false ) {
+		if ( ! class_exists( 'Opti_Behavior_Heatmap_Database' ) ) {
+			return true;
+		}
+
+		// The answer is the table itself, deferred install or not: an existing
+		// install can also have lost it (partial restore, move to a separate
+		// database that did not carry it), and a write into a missing table is
+		// an SQL error in debug.log. One SHOW TABLES per request (OPT-3722).
+		return Opti_Behavior_Heatmap_Database::feature_table_exists( 'optibehavior_ab_decision_log', $flush );
+	}
+
+	/**
+	 * Create the decision log table just before the first row is written.
+	 *
+	 * @since 1.11.2
+	 * @return bool False only when it is still missing (dead-end database).
+	 */
+	public static function ensure_decision_log_table() {
+		if ( self::decision_log_ready() ) {
+			return true;
+		}
+
+		if ( ! function_exists( 'dbDelta' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		}
+		// First write, possibly while the tables are on a separate database: the
+		// clause must describe that connection (OPT-3748).
+		self::create_decision_log_table( Opti_Behavior_DB::charset_collate() );
+
+		return self::decision_log_ready( true );
+	}
 
 	/**
 	 * Insert a row into the decision log using INSERT IGNORE (idempotency guard).
@@ -698,10 +763,15 @@ class Opti_Behavior_AB_Test_Database {
 
 		$data = wp_parse_args( $data, $defaults );
 
-		$table = $wpdb->prefix . 'optibehavior_ab_decision_log';
+		// First write of this install: create the deferred table (OPT-3722).
+		if ( ! self::ensure_decision_log_table() ) {
+			return false;
+		}
+
+		$table = Opti_Behavior_DB::table( 'ab_decision_log' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$result = $wpdb->query(
+		$result = Opti_Behavior_DB::db()->query(
 			$wpdb->prepare(
 				'INSERT IGNORE INTO ' . $table . '
 				(test_id, event, actor_user_id, winner_variant_id, target_post_id,
@@ -729,7 +799,7 @@ class Opti_Behavior_AB_Test_Database {
 			return 0;
 		}
 
-		return (int) $wpdb->insert_id;
+		return (int) Opti_Behavior_DB::db()->insert_id;
 	}
 
 	/**
@@ -747,10 +817,15 @@ class Opti_Behavior_AB_Test_Database {
 	public static function update_decision_log( $log_id, $snapshot_json, $changed_fields_json ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_decision_log';
+		// No table = no row to update (deferred install, OPT-3722).
+		if ( ! self::decision_log_ready() ) {
+			return false;
+		}
+
+		$table = Opti_Behavior_DB::table( 'ab_decision_log' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		return (bool) $wpdb->update(
+		return (bool) Opti_Behavior_DB::db()->update(
 			$table,
 			array(
 				'snapshot_json'       => $snapshot_json,
@@ -773,10 +848,15 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_latest_decision_log( $test_id, $event ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_decision_log';
+		// No table = no decision logged yet (deferred install, OPT-3722).
+		if ( ! self::decision_log_ready() ) {
+			return null;
+		}
+
+		$table = Opti_Behavior_DB::table( 'ab_decision_log' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				'SELECT * FROM ' . $table . ' WHERE test_id = %d AND event = %s ORDER BY id DESC LIMIT 1',
 				absint( $test_id ),
@@ -788,6 +868,40 @@ class Opti_Behavior_AB_Test_Database {
 	// =========================================================================
 	// CRUD: Tests
 	// =========================================================================
+
+	/**
+	 * Check whether the Smart Insights link column exists on the tests table.
+	 *
+	 * `origin_insight_id` is created by the activation dbDelta only. On an
+	 * install that received the new plugin files without re-activating, writing
+	 * the column would abort the entire test insert/update, so every write path
+	 * asks here first. The answer is cached per request because it cannot change
+	 * mid-request.
+	 *
+	 * @since 1.3.9
+	 * @return bool
+	 */
+	public static function has_origin_insight_column() {
+		global $wpdb;
+
+		static $has_column = null;
+
+		if ( null !== $has_column ) {
+			return $has_column;
+		}
+
+		$table      = Opti_Behavior_DB::table( 'ab_tests' );
+		$has_column = (bool) Opti_Behavior_DB::db()->get_var(
+			$wpdb->prepare(
+				'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s',
+				Opti_Behavior_DB::name(),
+				$table,
+				'origin_insight_id'
+			)
+		);
+
+		return $has_column;
+	}
 
 	/**
 	 * Insert a new A/B test.
@@ -817,6 +931,7 @@ class Opti_Behavior_AB_Test_Database {
 			'target_selector'    => null,
 			'settings'           => null,
 			'created_by'         => get_current_user_id(),
+			'origin_insight_id'  => null,
 			'created_at'         => $now,
 			'updated_at'         => $now,
 		);
@@ -828,40 +943,52 @@ class Opti_Behavior_AB_Test_Database {
 			$data['settings'] = wp_json_encode( $data['settings'] );
 		}
 
-		$result = $wpdb->insert(
-			$wpdb->prefix . 'optibehavior_ab_tests',
-			array(
-				'name'               => sanitize_text_field( $data['name'] ),
-				'description'        => $data['description'] ? sanitize_textarea_field( $data['description'] ) : null,
-				'test_type'          => sanitize_key( $data['test_type'] ),
-				'status'             => sanitize_key( $data['status'] ),
-				'stat_engine'        => sanitize_key( $data['stat_engine'] ),
-				'optimization'       => sanitize_key( $data['optimization'] ),
-				'confidence_level'   => floatval( $data['confidence_level'] ),
-				'min_sample_size'    => absint( $data['min_sample_size'] ),
-				'min_duration_hours' => absint( $data['min_duration_hours'] ),
-				'traffic_percent'    => absint( $data['traffic_percent'] ),
-				'target_url'         => $data['target_url'] ? esc_url_raw( $data['target_url'] ) : null,
-				'target_post_id'     => $data['target_post_id'] ? absint( $data['target_post_id'] ) : null,
-				'target_selector'    => $data['target_selector'] ? sanitize_text_field( $data['target_selector'] ) : null,
-				'settings'           => $data['settings'],
-				'created_by'         => absint( $data['created_by'] ),
-				'created_at'         => $data['created_at'],
-				'updated_at'         => $data['updated_at'],
-			),
-			array(
-				'%s', '%s', '%s', '%s', '%s', '%s',
-				'%f', '%d', '%d', '%d',
-				'%s', '%d', '%s', '%s', '%d',
-				'%s', '%s',
-			)
+		$row = array(
+			'name'               => sanitize_text_field( $data['name'] ),
+			'description'        => $data['description'] ? sanitize_textarea_field( $data['description'] ) : null,
+			'test_type'          => sanitize_key( $data['test_type'] ),
+			'status'             => sanitize_key( $data['status'] ),
+			'stat_engine'        => sanitize_key( $data['stat_engine'] ),
+			'optimization'       => sanitize_key( $data['optimization'] ),
+			'confidence_level'   => floatval( $data['confidence_level'] ),
+			'min_sample_size'    => absint( $data['min_sample_size'] ),
+			'min_duration_hours' => absint( $data['min_duration_hours'] ),
+			'traffic_percent'    => absint( $data['traffic_percent'] ),
+			'target_url'         => $data['target_url'] ? esc_url_raw( $data['target_url'] ) : null,
+			'target_post_id'     => $data['target_post_id'] ? absint( $data['target_post_id'] ) : null,
+			'target_selector'    => $data['target_selector'] ? sanitize_text_field( $data['target_selector'] ) : null,
+			'settings'           => $data['settings'],
+			'created_by'         => absint( $data['created_by'] ),
 		);
+
+		// phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine -- Placeholder list is grouped to mirror the column order of $row above.
+		$format = array(
+			'%s', '%s', '%s', '%s', '%s', '%s',
+			'%f', '%d', '%d', '%d',
+			'%s', '%d', '%s', '%s', '%d',
+		);
+		// phpcs:enable WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine
+
+		// Smart Insights link column. It ships through activation dbDelta, so an
+		// install that has not re-activated since the upgrade would fail the whole
+		// insert on an unknown column. Guard the single field instead.
+		if ( self::has_origin_insight_column() ) {
+			$row['origin_insight_id'] = $data['origin_insight_id'] ? absint( $data['origin_insight_id'] ) : null;
+			$format[]                 = '%d';
+		}
+
+		$row['created_at'] = $data['created_at'];
+		$format[]          = '%s';
+		$row['updated_at'] = $data['updated_at'];
+		$format[]          = '%s';
+
+		$result = Opti_Behavior_DB::db()->insert( Opti_Behavior_DB::table( 'ab_tests' ), $row, $format );
 
 		if ( false === $result ) {
 			return false;
 		}
 
-		return (int) $wpdb->insert_id;
+		return (int) Opti_Behavior_DB::db()->insert_id;
 	}
 
 	/**
@@ -874,9 +1001,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_test( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_tests';
+		$table = Opti_Behavior_DB::table( 'ab_tests' );
 
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $test_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
 	}
@@ -899,7 +1026,7 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_tests( $args = array() ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_tests';
+		$table = Opti_Behavior_DB::table( 'ab_tests' );
 
 		$defaults = array(
 			'status'    => '',
@@ -951,7 +1078,7 @@ class Opti_Behavior_AB_Test_Database {
 			$sql = $wpdb->prepare( $sql, $prepare ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		}
 
-		return $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return Opti_Behavior_DB::db()->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/**
@@ -964,7 +1091,7 @@ class Opti_Behavior_AB_Test_Database {
 	public static function count_tests( $args = array() ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_tests';
+		$table = Opti_Behavior_DB::table( 'ab_tests' );
 
 		$where   = array( '1=1' );
 		$prepare = array();
@@ -992,7 +1119,7 @@ class Opti_Behavior_AB_Test_Database {
 			$sql = $wpdb->prepare( $sql, $prepare ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		}
 
-		return (int) $wpdb->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return (int) Opti_Behavior_DB::db()->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/**
@@ -1094,9 +1221,13 @@ class Opti_Behavior_AB_Test_Database {
 			$update['applied_by'] = $data['applied_by'] ? absint( $data['applied_by'] ) : null;
 			$format[]             = '%d';
 		}
+		if ( array_key_exists( 'origin_insight_id', $data ) && self::has_origin_insight_column() ) {
+			$update['origin_insight_id'] = $data['origin_insight_id'] ? absint( $data['origin_insight_id'] ) : null;
+			$format[]                    = '%d';
+		}
 
-		$result = $wpdb->update(
-			$wpdb->prefix . 'optibehavior_ab_tests',
+		$result = Opti_Behavior_DB::db()->update(
+			Opti_Behavior_DB::table( 'ab_tests' ),
 			$update,
 			array( 'id' => absint( $test_id ) ),
 			$format,
@@ -1118,17 +1249,30 @@ class Opti_Behavior_AB_Test_Database {
 
 		$test_id = absint( $test_id );
 
-		// Delete in dependency order: conversions, impressions, daily_stats, goals, variants, test.
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_conversions', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_impressions', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_daily_stats', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_goals', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_variants', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_tests', array( 'id' => $test_id ), array( '%d' ) );
+		// Delete in dependency order: conversions, impressions, daily_stats,
+		// decision_log, goals, variants, test.
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_conversions' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_impressions' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_daily_stats' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		// QA-B-AB-020d: the decision log is a child of the test and must cascade too,
+		// otherwise orphan rows survive and can be returned for a reused test id.
+		// A deferred install has no decision log at all (OPT-3722): nothing to cascade.
+		if ( self::decision_log_ready() ) {
+			Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_decision_log' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		}
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_goals' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_variants' ), array( 'test_id' => $test_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_tests' ), array( 'id' => $test_id ), array( '%d' ) );
 
-		// Delete Pro tables if they exist.
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_targeting_rules', array( 'test_id' => $test_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_schedule', array( 'test_id' => $test_id ), array( '%d' ) );
+		// Delete Pro tables if they exist (Pro defers them on a fresh install, OPT-3722).
+		foreach ( array( 'ab_targeting_rules', 'ab_schedule' ) as $pro_suffix ) {
+			if ( function_exists( 'opti_behavior_pro_table_missing' ) && opti_behavior_pro_table_missing( $pro_suffix ) ) {
+				continue;
+			}
+			Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( $pro_suffix ), array( 'test_id' => $test_id ), array( '%d' ) );
+		}
+
+		self::invalidate_goals_cache( $test_id );
 
 		return true;
 	}
@@ -1145,24 +1289,35 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_active_tests( $target_url = null ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_tests';
+		$table = Opti_Behavior_DB::table( 'ab_tests' );
 
 		if ( null === $target_url ) {
+			// OPT-3242: the frontend asks for the full list several times per
+			// request (tracker enqueue, renderer, heatmap config). The transient
+			// is not autoloaded, so each call was one more query: memo it for
+			// the current PHP request. Cleared by
+			// invalidate_active_tests_cache() (QA-B-AB-072).
+			if ( null !== self::$active_tests_memo ) {
+				return self::$active_tests_memo;
+			}
+
 			$cache_key = 'opti_behavior_ab_active_tests_all';
 			$cached    = get_transient( $cache_key );
 			if ( false !== $cached ) {
+				self::$active_tests_memo = $cached;
 				return $cached;
 			}
 
-			$results = $wpdb->get_results(
+			$results = Opti_Behavior_DB::db()->get_results(
 				$wpdb->prepare( "SELECT * FROM {$table} WHERE status = %s ORDER BY id ASC", 'running' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			);
 
 			set_transient( $cache_key, $results, 5 * MINUTE_IN_SECONDS );
+			self::$active_tests_memo = $results;
 			return $results;
 		}
 
-		return $wpdb->get_results(
+		return Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
 				"SELECT * FROM {$table} WHERE status = %s AND target_url = %s ORDER BY id ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				'running',
@@ -1180,6 +1335,93 @@ class Opti_Behavior_AB_Test_Database {
 	 */
 	public static function invalidate_active_tests_cache() {
 		delete_transient( 'opti_behavior_ab_active_tests_all' );
+		self::$active_tests_memo = null;
+	}
+
+	/**
+	 * Per-request memo of the running tests (null = not read yet).
+	 *
+	 * @since 1.11.1
+	 * @var array|null
+	 */
+	private static $active_tests_memo = null;
+
+	/**
+	 * Per-request goals cache: test_id => array of goal objects.
+	 *
+	 * @since 1.11.1
+	 * @var array<int,array>
+	 */
+	private static $goals_cache = array();
+
+	/**
+	 * Forget the cached goals (after any write on a goal or a test).
+	 *
+	 * @since 1.11.1
+	 * @param int|null $test_id Only that test, or null for all of them.
+	 * @return void
+	 */
+	public static function invalidate_goals_cache( $test_id = null ) {
+		if ( null === $test_id ) {
+			self::$goals_cache = array();
+			return;
+		}
+		unset( self::$goals_cache[ absint( $test_id ) ] );
+	}
+
+	/**
+	 * Load the goals of several tests in ONE query.
+	 *
+	 * OPT-3242: the frontend looped over every running test and called
+	 * get_goals() per test (one query each: ~200 queries per page view on a
+	 * site with leftover running tests). Callers that walk a list of tests
+	 * prime the cache first; get_goals() then answers from memory.
+	 *
+	 * @since 1.11.1
+	 * @param array $test_ids Test IDs.
+	 * @return void
+	 */
+	public static function prime_goals_cache( $test_ids ) {
+		global $wpdb;
+
+		if ( ! is_array( $test_ids ) ) {
+			return;
+		}
+
+		$missing = array();
+		foreach ( $test_ids as $test_id ) {
+			$test_id = absint( $test_id );
+			if ( $test_id > 0 && ! isset( self::$goals_cache[ $test_id ] ) ) {
+				$missing[ $test_id ] = $test_id;
+			}
+		}
+
+		if ( empty( $missing ) ) {
+			return;
+		}
+
+		$table = Opti_Behavior_DB::table( 'ab_goals' );
+		// Integers only (absint above), so the IN list is safe to interpolate.
+		$in_list = implode( ',', array_map( 'absint', $missing ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Table name and integer list built above; cached in self::$goals_cache.
+		$rows = Opti_Behavior_DB::db()->get_results( "SELECT * FROM {$table} WHERE test_id IN ({$in_list}) ORDER BY test_id ASC, is_primary DESC, id ASC" );
+
+		// A test without goals must be cached too, otherwise get_goals() would
+		// query it again for nothing.
+		foreach ( $missing as $test_id ) {
+			self::$goals_cache[ $test_id ] = array();
+		}
+
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$row_test = absint( $row->test_id );
+				if ( ! isset( self::$goals_cache[ $row_test ] ) ) {
+					self::$goals_cache[ $row_test ] = array();
+				}
+				self::$goals_cache[ $row_test ][] = $row;
+			}
+		}
 	}
 
 	// =========================================================================
@@ -1212,8 +1454,8 @@ class Opti_Behavior_AB_Test_Database {
 			$data['variant_data'] = wp_json_encode( $data['variant_data'] );
 		}
 
-		$result = $wpdb->insert(
-			$wpdb->prefix . 'optibehavior_ab_variants',
+		$result = Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'ab_variants' ),
 			array(
 				'test_id'        => absint( $data['test_id'] ),
 				'name'           => sanitize_text_field( $data['name'] ),
@@ -1226,7 +1468,7 @@ class Opti_Behavior_AB_Test_Database {
 			array( '%d', '%s', '%d', '%d', '%s', '%d', '%s' )
 		);
 
-		return false === $result ? false : (int) $wpdb->insert_id;
+		return false === $result ? false : (int) Opti_Behavior_DB::db()->insert_id;
 	}
 
 	/**
@@ -1239,9 +1481,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_variants( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_variants';
+		$table = Opti_Behavior_DB::table( 'ab_variants' );
 
-		return $wpdb->get_results(
+		return Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare( "SELECT * FROM {$table} WHERE test_id = %d ORDER BY sort_order ASC, id ASC", absint( $test_id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
 	}
@@ -1256,9 +1498,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_variant( $variant_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_variants';
+		$table = Opti_Behavior_DB::table( 'ab_variants' );
 
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", absint( $variant_id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
 	}
@@ -1278,8 +1520,8 @@ class Opti_Behavior_AB_Test_Database {
 			$data['variant_data'] = wp_json_encode( $data['variant_data'] );
 		}
 
-		$result = $wpdb->update(
-			$wpdb->prefix . 'optibehavior_ab_variants',
+		$result = Opti_Behavior_DB::db()->update(
+			Opti_Behavior_DB::table( 'ab_variants' ),
 			$data,
 			array( 'id' => absint( $variant_id ) ),
 			null,
@@ -1302,10 +1544,10 @@ class Opti_Behavior_AB_Test_Database {
 		$variant_id = absint( $variant_id );
 
 		// Also clean up impressions/conversions referencing this variant.
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_impressions', array( 'variant_id' => $variant_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_conversions', array( 'variant_id' => $variant_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_daily_stats', array( 'variant_id' => $variant_id ), array( '%d' ) );
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_variants', array( 'id' => $variant_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_impressions' ), array( 'variant_id' => $variant_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_conversions' ), array( 'variant_id' => $variant_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_daily_stats' ), array( 'variant_id' => $variant_id ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_variants' ), array( 'id' => $variant_id ), array( '%d' ) );
 
 		return true;
 	}
@@ -1313,6 +1555,36 @@ class Opti_Behavior_AB_Test_Database {
 	// =========================================================================
 	// CRUD: Goals
 	// =========================================================================
+
+	/**
+	 * Normalize a goal_config payload before persisting.
+	 *
+	 * Trims leading/trailing whitespace from the `url` key (page_visit goals).
+	 * A trailing space in the stored URL survives wp_parse_url() inside the
+	 * renderer's goal-URL match pass (untrailingslashit only strips slashes),
+	 * so the strict path comparison never matches and page_visit conversions
+	 * are silently never tracked. The JS tracker is immune (the WHATWG URL
+	 * parser trims), which made the asymmetry hard to spot — normalize at
+	 * write time so stored data is always clean.
+	 *
+	 * @since 1.7.2
+	 * @param array|string $config Goal config array or JSON string.
+	 * @return string JSON-encoded normalized config.
+	 */
+	private static function normalize_goal_config( $config ) {
+		$decoded = is_array( $config ) ? $config : json_decode( (string) $config, true );
+
+		if ( ! is_array( $decoded ) ) {
+			// Not decodable — persist unchanged to avoid data loss.
+			return is_string( $config ) ? $config : (string) wp_json_encode( $config );
+		}
+
+		if ( isset( $decoded['url'] ) && is_string( $decoded['url'] ) ) {
+			$decoded['url'] = trim( $decoded['url'] );
+		}
+
+		return (string) wp_json_encode( $decoded );
+	}
 
 	/**
 	 * Insert a goal.
@@ -1335,12 +1607,10 @@ class Opti_Behavior_AB_Test_Database {
 
 		$data = wp_parse_args( $data, $defaults );
 
-		if ( is_array( $data['goal_config'] ) ) {
-			$data['goal_config'] = wp_json_encode( $data['goal_config'] );
-		}
+		$data['goal_config'] = self::normalize_goal_config( $data['goal_config'] );
 
-		$result = $wpdb->insert(
-			$wpdb->prefix . 'optibehavior_ab_goals',
+		$result = Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'ab_goals' ),
 			array(
 				'test_id'     => absint( $data['test_id'] ),
 				'name'        => sanitize_text_field( $data['name'] ),
@@ -1352,7 +1622,9 @@ class Opti_Behavior_AB_Test_Database {
 			array( '%d', '%s', '%s', '%s', '%d', '%s' )
 		);
 
-		return false === $result ? false : (int) $wpdb->insert_id;
+		self::invalidate_goals_cache( $data['test_id'] );
+
+		return false === $result ? false : (int) Opti_Behavior_DB::db()->insert_id;
 	}
 
 	/**
@@ -1365,11 +1637,23 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_goals( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_goals';
+		$test_id = absint( $test_id );
 
-		return $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$table} WHERE test_id = %d ORDER BY is_primary DESC, id ASC", absint( $test_id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// OPT-3242: served from the per-request cache when prime_goals_cache()
+		// already read it (or when the same test is asked twice in a request).
+		if ( isset( self::$goals_cache[ $test_id ] ) ) {
+			return self::$goals_cache[ $test_id ];
+		}
+
+		$table = Opti_Behavior_DB::table( 'ab_goals' );
+
+		$rows = Opti_Behavior_DB::db()->get_results(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE test_id = %d ORDER BY is_primary DESC, id ASC", $test_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
+
+		self::$goals_cache[ $test_id ] = is_array( $rows ) ? $rows : array();
+
+		return self::$goals_cache[ $test_id ];
 	}
 
 	/**
@@ -1382,7 +1666,8 @@ class Opti_Behavior_AB_Test_Database {
 	public static function delete_goals_for_test( $test_id ) {
 		global $wpdb;
 
-		$wpdb->delete( $wpdb->prefix . 'optibehavior_ab_goals', array( 'test_id' => absint( $test_id ) ), array( '%d' ) );
+		Opti_Behavior_DB::db()->delete( Opti_Behavior_DB::table( 'ab_goals' ), array( 'test_id' => absint( $test_id ) ), array( '%d' ) );
+		self::invalidate_goals_cache( $test_id );
 		return true;
 	}
 
@@ -1400,7 +1685,7 @@ class Opti_Behavior_AB_Test_Database {
 	public static function record_impression( $data ) {
 		global $wpdb;
 
-		$table      = $wpdb->prefix . 'optibehavior_ab_impressions';
+		$table      = Opti_Behavior_DB::table( 'ab_impressions' );
 		$visitor_id = sanitize_text_field( $data['visitor_id'] );
 		$test_id    = absint( $data['test_id'] );
 
@@ -1420,7 +1705,7 @@ class Opti_Behavior_AB_Test_Database {
 		// it differs so stats track the visitor's CURRENT assignment. UNIQUE
 		// dedup still ensures one row per (test, visitor); we just keep its
 		// variant_id authoritative.
-		$existing_row = $wpdb->get_row(
+		$existing_row = Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT id, variant_id FROM {$table} WHERE visitor_id = %s AND test_id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$visitor_id,
@@ -1431,7 +1716,7 @@ class Opti_Behavior_AB_Test_Database {
 		if ( $existing_row ) {
 			$incoming_variant = absint( $data['variant_id'] );
 			if ( $incoming_variant > 0 && (int) $existing_row->variant_id !== $incoming_variant ) {
-				$wpdb->update(
+				Opti_Behavior_DB::db()->update(
 					$table,
 					array( 'variant_id' => $incoming_variant ),
 					array( 'id' => (int) $existing_row->id ),
@@ -1450,7 +1735,7 @@ class Opti_Behavior_AB_Test_Database {
 		// callers still get a valid impression id.
 		$previous_show_errors = $wpdb->hide_errors();
 
-		$result = $wpdb->insert(
+		$result = Opti_Behavior_DB::db()->insert(
 			$table,
 			array(
 				'test_id'         => $test_id,
@@ -1476,7 +1761,7 @@ class Opti_Behavior_AB_Test_Database {
 		}
 
 		if ( false !== $result ) {
-			return (int) $wpdb->insert_id;
+			return (int) Opti_Behavior_DB::db()->insert_id;
 		}
 
 		// INSERT failed — most likely a UNIQUE KEY collision from a concurrent
@@ -1484,7 +1769,7 @@ class Opti_Behavior_AB_Test_Database {
 		// impression id (idempotent behaviour). Apply the same Bug #R3
 		// drift-correction UPDATE here so the race-loser path also keeps
 		// variant_id authoritative.
-		$existing_row = $wpdb->get_row(
+		$existing_row = Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT id, variant_id FROM {$table} WHERE visitor_id = %s AND test_id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$visitor_id,
@@ -1495,7 +1780,7 @@ class Opti_Behavior_AB_Test_Database {
 		if ( $existing_row ) {
 			$incoming_variant = absint( $data['variant_id'] );
 			if ( $incoming_variant > 0 && (int) $existing_row->variant_id !== $incoming_variant ) {
-				$wpdb->update(
+				Opti_Behavior_DB::db()->update(
 					$table,
 					array( 'variant_id' => $incoming_variant ),
 					array( 'id' => (int) $existing_row->id ),
@@ -1525,7 +1810,7 @@ class Opti_Behavior_AB_Test_Database {
 	public static function record_conversion( $data ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_conversions';
+		$table = Opti_Behavior_DB::table( 'ab_conversions' );
 
 		if ( isset( $data['metadata'] ) && is_array( $data['metadata'] ) ) {
 			$data['metadata'] = wp_json_encode( $data['metadata'] );
@@ -1559,7 +1844,7 @@ class Opti_Behavior_AB_Test_Database {
 			$created_at
 		);
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$result = $wpdb->query( $sql );
+		$result = Opti_Behavior_DB::db()->query( $sql );
 
 		if ( false === $result ) {
 			return false;
@@ -1567,11 +1852,11 @@ class Opti_Behavior_AB_Test_Database {
 
 		// New row inserted: insert_id > 0. Existing row matched by ON DUPLICATE KEY:
 		// MySQL returns 0 — re-fetch the existing id so callers get a stable handle.
-		if ( $wpdb->insert_id ) {
-			return (int) $wpdb->insert_id;
+		if ( Opti_Behavior_DB::db()->insert_id ) {
+			return (int) Opti_Behavior_DB::db()->insert_id;
 		}
 
-		return (int) $wpdb->get_var(
+		return (int) Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				"SELECT id FROM {$table} WHERE test_id = %d AND goal_id = %d AND visitor_id = %s LIMIT 1",
@@ -1591,26 +1876,30 @@ class Opti_Behavior_AB_Test_Database {
 	 *
 	 * @since 1.3.0
 	 * @param int      $test_id Test ID.
-	 * @param int|null $goal_id Optional goal ID filter (null = primary goal).
+	 * @param int|null  $goal_id Optional goal ID filter (null = primary goal).
+	 * @param bool|null $exclude_spam Optional spam filter override.
 	 * @return array Array of variant stat objects.
 	 */
-	public static function get_test_stats( $test_id, $goal_id = null ) {
+	public static function get_test_stats( $test_id, $goal_id = null, $exclude_spam = null ) {
 		global $wpdb;
 
-		$impressions_table = $wpdb->prefix . 'optibehavior_ab_impressions';
-		$conversions_table = $wpdb->prefix . 'optibehavior_ab_conversions';
-		$variants_table    = $wpdb->prefix . 'optibehavior_ab_variants';
+		$impressions_table = Opti_Behavior_DB::table( 'ab_impressions' );
+		$conversions_table = Opti_Behavior_DB::table( 'ab_conversions' );
+		$variants_table    = Opti_Behavior_DB::table( 'ab_variants' );
 
 		// If no goal_id, get primary goal.
 		if ( null === $goal_id ) {
-			$goals_table = $wpdb->prefix . 'optibehavior_ab_goals';
-			$goal_id     = $wpdb->get_var(
+			$goals_table = Opti_Behavior_DB::table( 'ab_goals' );
+			$goal_id     = Opti_Behavior_DB::db()->get_var(
 				$wpdb->prepare(
 					"SELECT id FROM {$goals_table} WHERE test_id = %d AND is_primary = 1 LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					absint( $test_id )
 				)
 			);
 		}
+
+		$impression_spam_where = self::get_ab_spam_session_filter_sql( 'i', $exclude_spam );
+		$conversion_spam_where = self::get_ab_spam_session_filter_sql( 'c', $exclude_spam );
 
 		$sql = "SELECT
 				v.id AS variant_id,
@@ -1621,35 +1910,121 @@ class Opti_Behavior_AB_Test_Database {
 				COALESCE(imp.impression_count, 0) AS impressions,
 				COALESCE(imp.unique_visitors, 0) AS unique_visitors,
 				COALESCE(conv.conversion_count, 0) AS conversions,
+				COALESCE(conv.event_count, 0) AS conversion_events,
 				COALESCE(conv.total_revenue, 0) AS revenue
 			FROM {$variants_table} v
 			LEFT JOIN (
-				SELECT variant_id,
+				SELECT i.variant_id,
 					COUNT(*) AS impression_count,
-					COUNT(DISTINCT visitor_id) AS unique_visitors
-				FROM {$impressions_table}
-				WHERE test_id = %d
-				GROUP BY variant_id
+					COUNT(DISTINCT i.visitor_id) AS unique_visitors
+				FROM {$impressions_table} i
+				WHERE i.test_id = %d{$impression_spam_where}
+				GROUP BY i.variant_id
 			) imp ON imp.variant_id = v.id
 			LEFT JOIN (
-				SELECT variant_id,
-					COUNT(*) AS conversion_count,
-					COALESCE(SUM(revenue), 0) AS total_revenue
-				FROM {$conversions_table}
-				WHERE test_id = %d" . ( $goal_id ? " AND goal_id = %d" : "" ) . "
-				GROUP BY variant_id
+				SELECT c.variant_id,
+					COUNT(DISTINCT c.visitor_id) AS conversion_count,
+					COUNT(*) AS event_count,
+					COALESCE(SUM(c.revenue), 0) AS total_revenue
+				FROM {$conversions_table} c
+				WHERE c.test_id = %d{$conversion_spam_where}" . ( $goal_id ? " AND c.goal_id = %d" : "" ) . "
+				GROUP BY c.variant_id
 			) conv ON conv.variant_id = v.id
 			WHERE v.test_id = %d
 			ORDER BY v.sort_order ASC, v.id ASC";
 
 		if ( $goal_id ) {
-			return $wpdb->get_results(
+			return Opti_Behavior_DB::db()->get_results(
 				$wpdb->prepare( $sql, absint( $test_id ), absint( $test_id ), absint( $goal_id ), absint( $test_id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			);
 		}
 
-		return $wpdb->get_results(
+		return Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare( $sql, absint( $test_id ), absint( $test_id ), absint( $test_id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		);
+	}
+
+	/**
+	 * Conversions of every goal of a test (OPT-1941): visitors who converted
+	 * (unique) and conversion events, per goal. Lets the verdict tell "the
+	 * primary goal never fires" from "nobody converts".
+	 *
+	 * @param int       $test_id      Test ID.
+	 * @param bool|null $exclude_spam Optional spam filter override.
+	 * @return array Rows { goal_id, is_primary, converted, events }.
+	 */
+	public static function get_goal_conversion_totals( $test_id, $exclude_spam = null ) {
+		global $wpdb;
+
+		$conversions_table = Opti_Behavior_DB::table( 'ab_conversions' );
+		$goals_table       = Opti_Behavior_DB::table( 'ab_goals' );
+		$spam_where        = self::get_ab_spam_session_filter_sql( 'c', $exclude_spam );
+
+		// Table names from $wpdb->prefix, spam clause built by the plugin; values prepared (codes disabled at the top of the file).
+		$rows = Opti_Behavior_DB::db()->get_results(
+			$wpdb->prepare(
+				"SELECT g.id AS goal_id, g.is_primary,
+					COUNT(DISTINCT c.visitor_id) AS converted,
+					COUNT(c.id) AS events
+				FROM {$goals_table} g
+				LEFT JOIN {$conversions_table} c ON c.goal_id = g.id AND c.test_id = g.test_id{$spam_where}
+				WHERE g.test_id = %d
+				GROUP BY g.id, g.is_primary",
+				absint( $test_id )
+			)
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Whole-test counts with one name per unit (OB-15), over the life of the
+	 * test like get_test_stats(): impressions (rows), participants (unique
+	 * visitors shown a variant), visitors who reached the primary goal
+	 * (unique), visitors who reached any other goal (unique over ALL other
+	 * goals: one person reaching 3 goals = 1, never the sum per goal) and
+	 * the events of the other goals.
+	 *
+	 * @param int       $test_id      Test ID.
+	 * @param bool|null $exclude_spam Optional spam filter override.
+	 * @return array { impressions, participants, primary_converted, other_converted, other_events }.
+	 */
+	public static function get_test_participation( $test_id, $exclude_spam = null ) {
+		global $wpdb;
+
+		$impressions_table = Opti_Behavior_DB::table( 'ab_impressions' );
+		$conversions_table = Opti_Behavior_DB::table( 'ab_conversions' );
+		$goals_table       = Opti_Behavior_DB::table( 'ab_goals' );
+		$impression_spam   = self::get_ab_spam_session_filter_sql( 'i', $exclude_spam );
+		$conversion_spam   = self::get_ab_spam_session_filter_sql( 'c', $exclude_spam );
+
+		// Table names from $wpdb->prefix, spam clauses built by the plugin; values prepared (codes disabled at the top of the file).
+		$imp  = Opti_Behavior_DB::db()->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS impressions, COUNT(DISTINCT i.visitor_id) AS participants
+				FROM {$impressions_table} i
+				WHERE i.test_id = %d{$impression_spam}",
+				absint( $test_id )
+			)
+		);
+		$conv = Opti_Behavior_DB::db()->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT CASE WHEN g.is_primary = 1 THEN c.visitor_id END) AS primary_converted,
+					COUNT(DISTINCT CASE WHEN g.is_primary = 1 THEN NULL ELSE c.visitor_id END) AS other_converted,
+					COALESCE(SUM(CASE WHEN g.is_primary = 1 THEN 0 ELSE 1 END), 0) AS other_events
+				FROM {$conversions_table} c
+				INNER JOIN {$goals_table} g ON g.id = c.goal_id AND g.test_id = c.test_id
+				WHERE c.test_id = %d{$conversion_spam}",
+				absint( $test_id )
+			)
+		);
+
+		return array(
+			'impressions'       => is_object( $imp ) ? (int) $imp->impressions : 0,
+			'participants'      => is_object( $imp ) ? (int) $imp->participants : 0,
+			'primary_converted' => is_object( $conv ) ? (int) $conv->primary_converted : 0,
+			'other_converted'   => is_object( $conv ) ? (int) $conv->other_converted : 0,
+			'other_events'      => is_object( $conv ) ? (int) $conv->other_events : 0,
 		);
 	}
 
@@ -1661,14 +2036,15 @@ class Opti_Behavior_AB_Test_Database {
 	 * @param int|null $goal_id  Optional goal ID filter.
 	 * @param string   $from     Start date (Y-m-d). Default: 30 days ago.
 	 * @param string   $to       End date (Y-m-d). Default: today.
+	 * @param bool|null $exclude_spam Optional spam filter override.
 	 * @return array Array of daily stat objects.
 	 */
-	public static function get_daily_stats( $test_id, $goal_id = null, $from = null, $to = null ) {
+	public static function get_daily_stats( $test_id, $goal_id = null, $from = null, $to = null, $exclude_spam = null ) {
 		global $wpdb;
 
-		$impressions_table = $wpdb->prefix . 'optibehavior_ab_impressions';
-		$conversions_table = $wpdb->prefix . 'optibehavior_ab_conversions';
-		$variants_table    = $wpdb->prefix . 'optibehavior_ab_variants';
+		$impressions_table = Opti_Behavior_DB::table( 'ab_impressions' );
+		$conversions_table = Opti_Behavior_DB::table( 'ab_conversions' );
+		$variants_table    = Opti_Behavior_DB::table( 'ab_variants' );
 
 		if ( null === $from ) {
 			$from = gmdate( 'Y-m-d', strtotime( '-30 days' ) );
@@ -1679,8 +2055,8 @@ class Opti_Behavior_AB_Test_Database {
 
 		// If no goal_id provided, use the primary goal so the conversion rate is meaningful.
 		if ( null === $goal_id ) {
-			$goals_table = $wpdb->prefix . 'optibehavior_ab_goals';
-			$goal_id     = $wpdb->get_var(
+			$goals_table = Opti_Behavior_DB::table( 'ab_goals' );
+			$goal_id     = Opti_Behavior_DB::db()->get_var(
 				$wpdb->prepare(
 					"SELECT id FROM {$goals_table} WHERE test_id = %d AND is_primary = 1 LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					absint( $test_id )
@@ -1689,7 +2065,9 @@ class Opti_Behavior_AB_Test_Database {
 		}
 
 		// Build optional goal filter for the conversions sub-query.
-		$goal_clause = $goal_id ? ' AND goal_id = %d' : '';
+		$goal_clause = $goal_id ? ' AND c.goal_id = %d' : '';
+		$impression_spam_where = self::get_ab_spam_session_filter_sql( 'i', $exclude_spam );
+		$conversion_spam_where = self::get_ab_spam_session_filter_sql( 'c', $exclude_spam );
 
 		// Query raw tables in real time, grouped by date — same approach as get_test_stats()
 		// but with a DATE() grouping for the time-series chart.
@@ -1703,25 +2081,25 @@ class Opti_Behavior_AB_Test_Database {
 				FROM {$impressions_table} i
 				JOIN {$variants_table} v ON v.id = i.variant_id
 				LEFT JOIN (
-					SELECT variant_id,
-					       DATE(created_at)             AS conv_date,
-					       COUNT(*)                     AS conversions,
-					       COALESCE(SUM(revenue), 0.00) AS total_revenue
-					FROM {$conversions_table}
-					WHERE test_id = %d" . $goal_clause . "
-					  AND DATE(created_at) >= %s
-					  AND DATE(created_at) <= %s
-					GROUP BY variant_id, conv_date
+					SELECT c.variant_id,
+					       DATE(c.created_at)             AS conv_date,
+					       COUNT(*)                       AS conversions,
+					       COALESCE(SUM(c.revenue), 0.00) AS total_revenue
+					FROM {$conversions_table} c
+					WHERE c.test_id = %d{$conversion_spam_where}" . $goal_clause . "
+					  AND DATE(c.created_at) >= %s
+					  AND DATE(c.created_at) <= %s
+					GROUP BY c.variant_id, conv_date
 				) conv ON conv.variant_id = i.variant_id
 				       AND conv.conv_date = DATE(i.created_at)
-				WHERE i.test_id = %d
+				WHERE i.test_id = %d{$impression_spam_where}
 				  AND DATE(i.created_at) >= %s
 				  AND DATE(i.created_at) <= %s
 				GROUP BY v.id, DATE(i.created_at)
 				ORDER BY stat_date ASC, v.id ASC"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 
 		if ( $goal_id ) {
-			$rows = $wpdb->get_results(
+			$rows = Opti_Behavior_DB::db()->get_results(
 				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 					$sql,
 					absint( $test_id ), absint( $goal_id ), $from, $to,
@@ -1729,7 +2107,7 @@ class Opti_Behavior_AB_Test_Database {
 				)
 			);
 		} else {
-			$rows = $wpdb->get_results(
+			$rows = Opti_Behavior_DB::db()->get_results(
 				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 					$sql,
 					absint( $test_id ), $from, $to,
@@ -1824,12 +2202,12 @@ class Opti_Behavior_AB_Test_Database {
 			$date = gmdate( 'Y-m-d', strtotime( '-1 day' ) );
 		}
 
-		$impressions_table = $wpdb->prefix . 'optibehavior_ab_impressions';
-		$conversions_table = $wpdb->prefix . 'optibehavior_ab_conversions';
-		$daily_table       = $wpdb->prefix . 'optibehavior_ab_daily_stats';
+		$impressions_table = Opti_Behavior_DB::table( 'ab_impressions' );
+		$conversions_table = Opti_Behavior_DB::table( 'ab_conversions' );
+		$daily_table       = Opti_Behavior_DB::table( 'ab_daily_stats' );
 
 		// Aggregate impressions.
-		$impression_stats = $wpdb->get_results(
+		$impression_stats = Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
 				"SELECT test_id, variant_id, COUNT(*) AS impressions, COUNT(DISTINCT visitor_id) AS unique_visitors
 				FROM {$impressions_table}
@@ -1844,7 +2222,7 @@ class Opti_Behavior_AB_Test_Database {
 			// Using 0 (not NULL) ensures ON DUPLICATE KEY UPDATE fires correctly —
 			// MySQL treats two NULLs as non-equal in unique indexes.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->query(
+			Opti_Behavior_DB::db()->query(
 				$wpdb->prepare(
 					"INSERT INTO {$daily_table} (test_id, variant_id, goal_id, stat_date, impressions, unique_visitors, conversions, total_revenue)
 					VALUES (%d, %d, 0, %s, %d, %d, 0, 0.00)
@@ -1859,7 +2237,7 @@ class Opti_Behavior_AB_Test_Database {
 		}
 
 		// Aggregate conversions per goal.
-		$conversion_stats = $wpdb->get_results(
+		$conversion_stats = Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
 				"SELECT test_id, variant_id, goal_id, COUNT(*) AS conversions, COALESCE(SUM(revenue), 0) AS total_revenue
 				FROM {$conversions_table}
@@ -1871,7 +2249,7 @@ class Opti_Behavior_AB_Test_Database {
 
 		foreach ( $conversion_stats as $stat ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->query(
+			Opti_Behavior_DB::db()->query(
 				$wpdb->prepare(
 					"INSERT INTO {$daily_table} (test_id, variant_id, goal_id, stat_date, impressions, unique_visitors, conversions, total_revenue)
 					VALUES (%d, %d, %d, %s, 0, 0, %d, %f)
@@ -1895,25 +2273,50 @@ class Opti_Behavior_AB_Test_Database {
 	 * @return int Total rows deleted.
 	 */
 	public static function cleanup_old_data( $retention_days = 90 ) {
+		return array_sum( self::cleanup_old_data_by_table( $retention_days ) );
+	}
+
+	/**
+	 * Clean up old raw A/B data and report rows deleted per table.
+	 *
+	 * @since 1.9.x
+	 * @param int $retention_days Days to retain raw data.
+	 * @return array<string,int> Rows deleted keyed by table suffix.
+	 */
+	public static function cleanup_old_data_by_table( $retention_days = 90 ) {
 		global $wpdb;
+
+		// OPT-3554: a row deleted here after the table copy has read it would
+		// stay in the new database for ever. Wait for the switch.
+		if ( class_exists( 'Opti_Behavior_Heatmap_Database' )
+			&& method_exists( 'Opti_Behavior_Heatmap_Database', 'purge_suspended_for_migration' )
+			&& Opti_Behavior_Heatmap_Database::purge_suspended_for_migration() ) {
+			return array(
+				'optibehavior_ab_impressions' => 0,
+				'optibehavior_ab_conversions' => 0,
+			);
+		}
 
 		$cutoff = gmdate( 'Y-m-d H:i:s', strtotime( "-{$retention_days} days" ) );
 
-		$deleted_impressions = $wpdb->query(
+		$deleted_impressions = Opti_Behavior_DB::db()->query(
 			$wpdb->prepare(
-				"DELETE FROM " . $wpdb->prefix . "optibehavior_ab_impressions WHERE created_at < %s",
+				"DELETE FROM " . Opti_Behavior_DB::table( 'ab_impressions' ) . " WHERE created_at < %s",
 				$cutoff
 			)
 		);
 
-		$deleted_conversions = $wpdb->query(
+		$deleted_conversions = Opti_Behavior_DB::db()->query(
 			$wpdb->prepare(
-				"DELETE FROM " . $wpdb->prefix . "optibehavior_ab_conversions WHERE created_at < %s",
+				"DELETE FROM " . Opti_Behavior_DB::table( 'ab_conversions' ) . " WHERE created_at < %s",
 				$cutoff
 			)
 		);
 
-		return (int) $deleted_impressions + (int) $deleted_conversions;
+		return array(
+			'optibehavior_ab_impressions' => (int) $deleted_impressions,
+			'optibehavior_ab_conversions' => (int) $deleted_conversions,
+		);
 	}
 
 	/**
@@ -1939,7 +2342,8 @@ class Opti_Behavior_AB_Test_Database {
 		);
 
 		foreach ( $tables as $table ) {
-			$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}{$table}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			// OPT-4094: plugin tables live on the router database, with its prefix.
+			Opti_Behavior_DB::db()->query( 'DROP TABLE IF EXISTS ' . Opti_Behavior_DB::table( $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
 		}
 	}
 
@@ -1974,9 +2378,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_control_variant( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_variants';
+		$table = Opti_Behavior_DB::table( 'ab_variants' );
 
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM {$table} WHERE test_id = %d AND is_control = 1 LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				absint( $test_id )
@@ -1995,8 +2399,8 @@ class Opti_Behavior_AB_Test_Database {
 	 */
 	public static function delete_variants_for_test( $test_id ) {
 		global $wpdb;
-		return $wpdb->delete(
-			$wpdb->prefix . 'optibehavior_ab_variants',
+		return Opti_Behavior_DB::db()->delete(
+			Opti_Behavior_DB::table( 'ab_variants' ),
 			array( 'test_id' => absint( $test_id ) ),
 			array( '%d' )
 		);
@@ -2016,9 +2420,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_goal( $goal_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_goals';
+		$table = Opti_Behavior_DB::table( 'ab_goals' );
 
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM {$table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				absint( $goal_id )
@@ -2036,9 +2440,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_primary_goal( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_goals';
+		$table = Opti_Behavior_DB::table( 'ab_goals' );
 
-		return $wpdb->get_row(
+		return Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM {$table} WHERE test_id = %d AND is_primary = 1 LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				absint( $test_id )
@@ -2057,17 +2461,20 @@ class Opti_Behavior_AB_Test_Database {
 	public static function update_goal( $goal_id, $data ) {
 		global $wpdb;
 
-		if ( isset( $data['goal_config'] ) && is_array( $data['goal_config'] ) ) {
-			$data['goal_config'] = wp_json_encode( $data['goal_config'] );
+		if ( isset( $data['goal_config'] ) ) {
+			$data['goal_config'] = self::normalize_goal_config( $data['goal_config'] );
 		}
 
-		$result = $wpdb->update(
-			$wpdb->prefix . 'optibehavior_ab_goals',
+		$result = Opti_Behavior_DB::db()->update(
+			Opti_Behavior_DB::table( 'ab_goals' ),
 			$data,
 			array( 'id' => absint( $goal_id ) ),
 			null,
 			array( '%d' )
 		);
+
+		// The test the goal belongs to is not an argument here: drop everything.
+		self::invalidate_goals_cache();
 
 		return false !== $result;
 	}
@@ -2090,9 +2497,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function has_impression( $visitor_id, $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_impressions';
+		$table = Opti_Behavior_DB::table( 'ab_impressions' );
 
-		return (bool) $wpdb->get_var(
+		return (bool) Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$table} WHERE visitor_id = %s AND test_id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				sanitize_text_field( $visitor_id ),
@@ -2111,14 +2518,15 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_impression_counts( $test_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_impressions';
+		$table      = Opti_Behavior_DB::table( 'ab_impressions' );
+		$spam_where = self::get_ab_spam_session_filter_sql( 'i' );
 
-		return $wpdb->get_results(
+		return Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
-				"SELECT variant_id, COUNT(*) AS total, COUNT(DISTINCT visitor_id) AS unique_visitors
-				 FROM {$table}
-				 WHERE test_id = %d
-				 GROUP BY variant_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT i.variant_id, COUNT(*) AS total, COUNT(DISTINCT i.visitor_id) AS unique_visitors
+				 FROM {$table} i
+				 WHERE i.test_id = %d{$spam_where}
+				 GROUP BY i.variant_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				absint( $test_id )
 			),
 			ARRAY_A
@@ -2134,8 +2542,8 @@ class Opti_Behavior_AB_Test_Database {
 	 */
 	public static function delete_impressions_for_test( $test_id ) {
 		global $wpdb;
-		return $wpdb->delete(
-			$wpdb->prefix . 'optibehavior_ab_impressions',
+		return Opti_Behavior_DB::db()->delete(
+			Opti_Behavior_DB::table( 'ab_impressions' ),
 			array( 'test_id' => absint( $test_id ) ),
 			array( '%d' )
 		);
@@ -2157,9 +2565,9 @@ class Opti_Behavior_AB_Test_Database {
 	public static function has_conversion( $visitor_id, $test_id, $goal_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_conversions';
+		$table = Opti_Behavior_DB::table( 'ab_conversions' );
 
-		return (bool) $wpdb->get_var(
+		return (bool) Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$table} WHERE visitor_id = %s AND test_id = %d AND goal_id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				sanitize_text_field( $visitor_id ),
@@ -2180,22 +2588,23 @@ class Opti_Behavior_AB_Test_Database {
 	public static function get_conversion_counts( $test_id, $goal_id = null ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'optibehavior_ab_conversions';
+		$table      = Opti_Behavior_DB::table( 'ab_conversions' );
+		$spam_where = self::get_ab_spam_session_filter_sql( 'c' );
 
-		$where   = 'test_id = %d';
+		$where   = 'c.test_id = %d' . $spam_where;
 		$prepare = array( absint( $test_id ) );
 
 		if ( null !== $goal_id ) {
-			$where    .= ' AND goal_id = %d';
+			$where    .= ' AND c.goal_id = %d';
 			$prepare[] = absint( $goal_id );
 		}
 
-		return $wpdb->get_results(
+		return Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
-				"SELECT variant_id, goal_id, COUNT(*) AS total, COALESCE(SUM(revenue), 0.00) AS total_revenue
-				 FROM {$table}
+				"SELECT c.variant_id, c.goal_id, COUNT(*) AS total, COALESCE(SUM(c.revenue), 0.00) AS total_revenue
+				 FROM {$table} c
 				 WHERE {$where}
-				 GROUP BY variant_id, goal_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				 GROUP BY c.variant_id, c.goal_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 				$prepare
 			),
 			ARRAY_A
@@ -2211,11 +2620,102 @@ class Opti_Behavior_AB_Test_Database {
 	 */
 	public static function delete_conversions_for_test( $test_id ) {
 		global $wpdb;
-		return $wpdb->delete(
-			$wpdb->prefix . 'optibehavior_ab_conversions',
+		return Opti_Behavior_DB::db()->delete(
+			Opti_Behavior_DB::table( 'ab_conversions' ),
 			array( 'test_id' => absint( $test_id ) ),
 			array( '%d' )
 		);
+	}
+
+
+	/**
+	 * Determine whether global Traffic Behavior spam exclusion is enabled.
+	 *
+	 * Missing settings intentionally default to enabled because the settings UI
+	 * renders Spam Traffic Detection as enabled by default.
+	 *
+	 * @return bool
+	 */
+	private static function get_global_spam_exclusion_default() {
+		$settings = get_option( 'opti_behavior_traffic_settings', array() );
+
+		if ( ! is_array( $settings ) ) {
+			return true;
+		}
+
+		return ! array_key_exists( 'spam_detection_enabled', $settings ) || ! empty( $settings['spam_detection_enabled'] );
+	}
+
+	/**
+	 * Build the A/B table spam exclusion clause for tables that store session_id.
+	 *
+	 * @param string    $table_alias SQL alias for the A/B events table.
+	 * @param bool|null $exclude_spam Optional spam filter override.
+	 * @return string SQL fragment beginning with AND, or an empty string.
+	 */
+	public static function get_ab_spam_session_filter_sql( $table_alias, $exclude_spam = null ) {
+		global $wpdb;
+
+		$should_exclude_spam = null === $exclude_spam ? self::get_global_spam_exclusion_default() : (bool) $exclude_spam;
+
+		if ( ! $should_exclude_spam ) {
+			return '';
+		}
+
+		$settings  = get_option( 'opti_behavior_traffic_settings', array() );
+		$threshold = 3;
+
+		if ( is_array( $settings ) && isset( $settings['spam_duration_threshold'] ) ) {
+			$threshold = max( 0, absint( $settings['spam_duration_threshold'] ) );
+		}
+
+		$alias          = preg_replace( '/[^A-Za-z0-9_]/', '', (string) $table_alias );
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
+		$event_session  = "{$alias}.session_id";
+		$event_visitor  = "{$alias}.visitor_id";
+		$event_created  = "{$alias}.created_at";
+		$traffic_sql    = "(s.traffic_type IS NULL OR s.traffic_type = '' OR s.traffic_type NOT IN ('spam', 'bot', 'automated'))";
+		$duration_sql   = '(CASE WHEN s.duration > 0 THEN s.duration ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time)) END)';
+		// A visit referred by another site passes the duration floor (OPT-562).
+		$policy_sql     = "{$traffic_sql} AND " . Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( "{$duration_sql} >= {$threshold}", 's' );
+
+		return " AND (
+			EXISTS (
+				SELECT 1
+				FROM {$sessions_table} s
+				WHERE s.id = {$event_session}
+				  AND {$policy_sql}
+			)
+			OR (
+				({$event_session} IS NULL OR {$event_session} = '')
+				AND NOT EXISTS (
+					SELECT 1
+					FROM {$sessions_table} s_any
+					WHERE s_any.visitor_id = {$event_visitor}
+					  AND s_any.start_time <= {$event_created}
+				)
+			)
+			OR (
+				({$event_session} IS NULL OR {$event_session} = '' OR NOT EXISTS (
+					SELECT 1
+					FROM {$sessions_table} s_known
+					WHERE s_known.id = {$event_session}
+				))
+				AND EXISTS (
+					SELECT 1
+					FROM {$sessions_table} s
+					WHERE s.id = (
+						SELECT s_latest.id
+						FROM {$sessions_table} s_latest
+						WHERE s_latest.visitor_id = {$event_visitor}
+						  AND s_latest.start_time <= {$event_created}
+						ORDER BY s_latest.start_time DESC, s_latest.id DESC
+						LIMIT 1
+					)
+					  AND {$policy_sql}
+				)
+			)
+		)";
 	}
 
 	// =========================================================================
@@ -2231,8 +2731,8 @@ class Opti_Behavior_AB_Test_Database {
 	 */
 	public static function delete_daily_stats_for_test( $test_id ) {
 		global $wpdb;
-		return $wpdb->delete(
-			$wpdb->prefix . 'optibehavior_ab_daily_stats',
+		return Opti_Behavior_DB::db()->delete(
+			Opti_Behavior_DB::table( 'ab_daily_stats' ),
 			array( 'test_id' => absint( $test_id ) ),
 			array( '%d' )
 		);

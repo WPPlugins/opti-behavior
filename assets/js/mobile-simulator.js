@@ -7,6 +7,7 @@
 
 // Mobile simulator functionality - defined at global scope
 function openMobileSimulator(url) {
+	var S = (window.optiBehaviorMobileSimulator && window.optiBehaviorMobileSimulator.strings) ? window.optiBehaviorMobileSimulator.strings : {};
 	// Remove mobile_view, vw, and vh parameters from URL since the popup provides the frame
 	let cleanUrl = url.replace(/&mobile_view=1/g, '')
 	                  .replace(/&vw=\d+/g, '')
@@ -30,7 +31,7 @@ function openMobileSimulator(url) {
 			<head>
 				<meta charset="UTF-8">
 				<meta name="viewport" content="width=device-width, initial-scale=1.0">
-				<title>📱 Mobile Device Simulator</title>
+				<title>📱 ${S.mobileDeviceSimulator || 'Mobile Device Simulator'}</title>
 				<style>
 					* {
 						margin: 0;
@@ -150,17 +151,17 @@ function openMobileSimulator(url) {
 			</head>
 			<body>
 				<div class="simulator-controls">
-					📱 Mobile Device Simulator<br>
+					📱 ${S.mobileDeviceSimulator || 'Mobile Device Simulator'}<br>
 					<small>375 × 667px</small>
 				</div>
 
-				<button class="close-button" onclick="window.close()">✕ Close</button>
+				<button class="close-button" onclick="window.close()">✕ ${S.close || 'Close'}</button>
 
 				<div class="device-container">
 					<div class="device-info">iPhone 12 Pro</div>
 					<div class="device-screen">
 						<div class="device-notch"></div>
-						<iframe class="mobile-iframe" src="${cleanUrl}" title="Mobile Heatmap"></iframe>
+						<iframe class="mobile-iframe" src="${cleanUrl}" title="${S.mobileHeatmap || 'Mobile Heatmap'}"></iframe>
 						<div class="device-home-indicator"></div>
 					</div>
 				</div>

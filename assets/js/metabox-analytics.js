@@ -18,9 +18,52 @@
 
 		if (!ajax || !pid || !nonce) return;
 
+		/* --------------------------------------------------------------
+		   Period selector — shared standard options, default "All time".
+		   Persisted per user in the same localStorage key the frontend
+		   stats bar uses, so one selector value follows the user across
+		   surfaces. One selection drives every block in this widget.
+		   -------------------------------------------------------------- */
+		var STATS_PERIOD_KEY = 'opti_behavior_stats_period';
+		var periods = (data.periods && typeof data.periods === 'object') ? data.periods : null;
+
+		function isValidPeriod(p) {
+			if (periods) {
+				return Object.prototype.hasOwnProperty.call(periods, p);
+			}
+			return ['today', 'last7days', 'last30days', 'all'].indexOf(p) !== -1;
+		}
+
+		function defaultPeriod() {
+			if (data.defaultPeriod && isValidPeriod(data.defaultPeriod)) {
+				return data.defaultPeriod;
+			}
+			return (data.period && isValidPeriod(data.period)) ? data.period : 'all';
+		}
+
+		function readPersistedPeriod() {
+			try {
+				var stored = localStorage.getItem(STATS_PERIOD_KEY);
+				if (stored && isValidPeriod(stored)) {
+					return stored;
+				}
+			} catch (e) {}
+			return defaultPeriod();
+		}
+
+		function persistPeriod(p) {
+			try { localStorage.setItem(STATS_PERIOD_KEY, p); } catch (e) {}
+		}
+
+		function rangeForPeriod(p) {
+			return (p === 'today') ? '24h' : (p === 'last7days' ? '7d' : (p === 'last30days' ? '30d' : 'all'));
+		}
+
+		var currentPeriod = readPersistedPeriod();
+
 		var fmt = function(n) {
 			try {
-				return new Intl.NumberFormat().format(n);
+				return (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(n) : String(n));
 			} catch (e) {
 				return n;
 			}
@@ -57,18 +100,35 @@
 			} catch (e) {}
 		}
 
-		// Calculate post age and determine appropriate time range
-		var postDate = new Date(data.postDate);
-		var now = new Date();
-		var ageInHours = (now - postDate) / (1000 * 60 * 60);
-		var defaultRange = '24h'; // Default to Last 24 Hours
+		var S = (window.optiBehaviorMetaboxData && window.optiBehaviorMetaboxData.i18n) || {};
 
-		// Load initial analytics data with minimal delay for async performance
-		setTimeout(function() {
+		// Every value below comes from visitor-supplied tracking data: escape it
+		// before it is concatenated into an innerHTML string (text or attribute).
+		function escHtml(value) {
+			return String(value === null || value === undefined ? '' : value)
+				.replace(/&/g, '&amp;')
+				.replace(/</g, '&lt;')
+				.replace(/>/g, '&gt;')
+				.replace(/"/g, '&quot;')
+				.replace(/'/g, '&#39;');
+		}
+
+		// Only http(s) / mailto / tel URLs become links; anything else
+		// (javascript:, data:, garbage) is shown as plain text.
+		function isHttpUrl(value) {
+			return typeof value === 'string' && /^(https?:\/\/|mailto:|tel:)[^\s"'<>`]+$/i.test(value);
+		}
+
+		// Load the top-line + Session Type block for the active period. Chart
+		// default range follows the selected period.
+		function loadPrimary() {
+			var defaultRange = rangeForPeriod(currentPeriod);
+			var loadingEl = qs('#optibehavior-chart-loading');
+			if (loadingEl) { loadingEl.style.display = 'flex'; }
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_analytics&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_analytics&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -78,7 +138,7 @@
 					// Show a message indicating the post needs to be published first
 					if (qs('#optibehavior-chart-loading')) qs('#optibehavior-chart-loading').style.display = 'none';
 					var emptyEl = qs('#optibehavior-empty');
-					emptyEl.textContent = 'Analytics will be available after this post is published.';
+					emptyEl.textContent = S.analytics_not_published || 'Analytics will be available after this post is published.';
 					emptyEl.style.display = 'block';
 					qs('#optibehavior-chart').style.display = 'none';
 					return;
@@ -105,17 +165,28 @@
 			if (qs('#optibehavior-mobile-events')) {
 				qs('#optibehavior-mobile-events').textContent = fmt(resp.data.mobile_clicks || 0);
 			}
-			// Visitor type: New vs Returning with Lucide icons and tooltips
-			var visitorTypeEl = qs('#optibehavior-visitor-type');
-			var newPct = (100 - (resp.data.returning_pct || 0));
-			var newCount = resp.data.new_visitors || 0;
-			var returningCount = resp.data.returning_visitors || 0;
-			visitorTypeEl.innerHTML = '<span title="New Visitors: ' + fmt(newCount) + ' visitors (first time on your site)" style="cursor:help;">' + fmt(newCount) + ' <i data-lucide="user-plus" style="width:14px;height:14px;vertical-align:middle;"></i></span> / <span title="Returning Visitors: ' + fmt(returningCount) + ' visitors (came back to your site)" style="cursor:help;">' + fmt(returningCount) + ' <i data-lucide="user-check" style="width:14px;height:14px;vertical-align:middle;"></i></span>';
+			// Session type: New vs Returning sessions. This is session-based so
+			// the two counts match the page session total instead of unique visitors.
+			var sessionTypeEl = qs('#optibehavior-session-type') || qs('#optibehavior-visitor-type');
+			var newSessionCount = resp.data.new_sessions || resp.data.new_visitors || 0;
+			var returningSessionCount = resp.data.returning_sessions || resp.data.returning_visitors || 0;
+			if (sessionTypeEl) {
+				var newTitle = (S.new_sessions_tooltip || 'New Sessions: %s sessions (first session for that visitor)').replace('%s', fmt(newSessionCount));
+			var retTitle = (S.returning_sessions_tooltip || 'Returning Sessions: %s sessions (visitor had an earlier session)').replace('%s', fmt(returningSessionCount));
+			sessionTypeEl.innerHTML = '<span title="' + newTitle + '" style="cursor:help;">' + fmt(newSessionCount) + ' <i data-lucide="user-plus" style="width:14px;height:14px;vertical-align:middle;"></i></span> / <span title="' + retTitle + '" style="cursor:help;">' + fmt(returningSessionCount) + ' <i data-lucide="rotate-ccw" style="width:14px;height:14px;vertical-align:middle;"></i></span>';
+			}
 			// Re-initialize Lucide icons for the new elements
 			if (typeof lucide !== 'undefined') {
 				lucide.createIcons();
 			}
 			qs('#optibehavior-upd').textContent = resp.data.last_updated || '—';
+			var periodEl = document.querySelector('.optibehavior-active-period');
+			if (periodEl && resp.data.period_label) {
+				periodEl.textContent = '';
+				periodEl.setAttribute('aria-label', 'Analytics period: ' + resp.data.period_label);
+				periodEl.setAttribute('data-period', resp.data.period || period);
+				periodEl.setAttribute('data-traffic-scope', resp.data.traffic_scope || 'human');
+			}
 			var pc = qs('#optibehavior-view-pc');
 			var mb = qs('#optibehavior-view-mob');
 			if (resp.data.view_pc_url) {
@@ -148,7 +219,19 @@
 			qs('#optibehavior-empty').style.display = 'block';
 			qs('#optibehavior-chart').style.display = 'none';
 		});
-		}, 50); // 50ms delay to allow page to render first
+		}
+
+		// Reload every period-scoped block in the widget for the active period.
+		function reloadAll() {
+			loadPrimary();
+			loadReferrerData();
+			loadOutboundClickData();
+			loadCountriesData();
+			loadBrowsersData();
+			loadDevicesData();
+		}
+
+		setTimeout(loadPrimary, 50); // 50ms delay to allow page to render first
 
 		function buildChart(range) {
 			var body = 'action=optibehavior_post_analytics_chart&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&range=' + encodeURIComponent(range);
@@ -172,18 +255,17 @@
 				if (window.optibehaviorChart) {
 					window.optibehaviorChart.destroy();
 				}
-				const i18n = (window.optiBehaviorMetaboxData && window.optiBehaviorMetaboxData.i18n) || {};
-				const desktopLabel = i18n.desktop || 'Desktop';
-				const mobileLabel = i18n.mobile || 'Mobile';
+				var desktopLabel = S.desktop || 'Desktop';
+				var mobileLabel = S.mobile || 'Mobile';
 
 				window.optibehaviorChart = new Chart(ctx, {
 					type: 'line',
 					data: {
 						labels: data.labels,
 						datasets: [
-							// Total Visitors
+							// Total Sessions
 							{
-								label: 'Visitors',
+								label: S.sessions || 'Sessions',
 								data: data.total_visitors,
 								backgroundColor: 'rgba(249, 115, 22, 0.1)',
 								borderColor: 'rgb(249, 115, 22)',
@@ -199,7 +281,7 @@
 							},
 							// Desktop metrics
 							{
-								label: desktopLabel + ' Visitors',
+								label: desktopLabel + ' Sessions',
 								data: data.desktop_visitors,
 								backgroundColor: 'rgba(59, 130, 246, 0.1)',
 								borderColor: 'rgb(59, 130, 246)',
@@ -230,7 +312,7 @@
 							},
 							// Mobile metrics
 							{
-								label: mobileLabel + ' Visitors',
+								label: mobileLabel + ' Sessions',
 								data: data.mobile_visitors,
 								backgroundColor: 'rgba(34, 197, 94, 0.1)',
 								borderColor: 'rgb(34, 197, 94)',
@@ -345,7 +427,7 @@
 			});
 		}
 
-		// Time filter buttons
+		// Time filter buttons (chart granularity — independent of the period).
 		Array.prototype.forEach.call(document.querySelectorAll('.optibehavior-time-filter'), function(btn) {
 			btn.addEventListener('click', function(e) {
 				e.preventDefault();
@@ -361,6 +443,21 @@
 			});
 		});
 
+		// Period selector — one control drives every block in this widget.
+		var periodSelect = document.querySelector('.optibehavior-period-select');
+		if (periodSelect) {
+			periodSelect.value = currentPeriod;
+			periodSelect.addEventListener('change', function() {
+				if (!isValidPeriod(this.value)) {
+					this.value = currentPeriod;
+					return;
+				}
+				currentPeriod = this.value;
+				persistPeriod(currentPeriod);
+				reloadAll();
+			});
+		}
+
 		// Load secondary data with staggered delays for better performance
 		// This prevents all AJAX requests from firing simultaneously
 		setTimeout(loadReferrerData, 100);
@@ -373,7 +470,7 @@
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_referrers&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_referrers&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -393,17 +490,17 @@
 							var typeIcon = item.referrer_type === 'direct' ? '<i data-lucide="link" style="width:16px;height:16px;"></i>' : (item.referrer_type === 'internal' ? '<i data-lucide="home" style="width:16px;height:16px;"></i>' : '<i data-lucide="globe" style="width:16px;height:16px;"></i>');
 							var fullUrl = item.referrer_url || '';
 							var isDirect = item.referrer_type === 'direct' || !fullUrl;
-							var displayUrl = isDirect ? 'Direct Visit' : fullUrl;
+							var displayUrl = isDirect ? (S.direct_visit || 'Direct Visit') : fullUrl;
 
 							html += '<div class="optibehavior-list-item optibehavior-entry-item" style="display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:2px;padding:8px 2px 8px 2px;background:#f8fafc;border-radius:6px;border-left:3px solid #3b82f6;">';
 							html += '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;"><span style="margin-right:6px;">' + typeIcon + '</span>';
-							if (isDirect) {
-								html += '<strong style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + displayUrl + '</strong>';
+							if (isDirect || !isHttpUrl(fullUrl)) {
+								html += '<strong style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + escHtml(displayUrl) + '</strong>';
 							} else {
-								html += '<a href="' + fullUrl + '" target="_blank" rel="noopener" class="optibehavior-url" title="' + fullUrl + '" style="font-weight:600;font-size:10px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + displayUrl + '</a>';
+								html += '<a href="' + escHtml(fullUrl) + '" target="_blank" rel="noopener" class="optibehavior-url" title="' + escHtml(fullUrl) + '" style="font-weight:600;font-size:10px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + escHtml(displayUrl) + '</a>';
 							}
 							html += '</div>';
-							html += '<div style="text-align:right;white-space:nowrap;flex:0 0 48px;min-width:48px;width:48px;margin-left:8px;"><span style="font-weight:600;color:#1e40af;">' + item.count + '</span><br><small style="color:#64748b;">visits</small></div>';
+							html += '<div style="text-align:right;white-space:nowrap;flex:0 0 48px;min-width:48px;width:48px;margin-left:8px;"><span style="font-weight:600;color:#1e40af;">' + escHtml(item.count) + '</span><br><small style="color:#64748b;">' + (S.visits || 'visits') + '</small></div>';
 							html += '</div>';
 						});
 						html += '</div>';
@@ -417,14 +514,14 @@
 						}
 					} else {
 						// Empty data array means no visitors yet - show friendly message
-						empty.innerHTML = '<i data-lucide="link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">No referrer data available</div><div class="optibehavior-empty-sub">Data will appear once visitors access this page.</div>';
+						empty.innerHTML = '<i data-lucide="link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.no_referrer_data || 'No referrer data available') + '</div><div class="optibehavior-empty-sub">' + (S.data_appears_after_visit || 'Data will appear once visitors access this page.') + '</div>';
 						empty.className = 'optibehavior-empty-state is-visible';
 						list.style.display = 'none';
 						if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 					}
 				} else {
 					// Error response - show generic error message
-					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load referrer data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.unable_load_referrer || 'Unable to load referrer data') + '</div><div class="optibehavior-empty-sub">' + (S.try_refreshing || 'Please try refreshing the page.') + '</div>';
 					empty.className = 'optibehavior-empty-state is-visible';
 					list.style.display = 'none';
 					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
@@ -433,7 +530,7 @@
 			.catch(function() {
 				document.getElementById('optibehavior-referrers-loading').style.display = 'none';
 				var empty = document.getElementById('optibehavior-referrers-empty');
-				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load referrer data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.unable_load_referrer || 'Unable to load referrer data') + '</div><div class="optibehavior-empty-sub">' + (S.try_refreshing || 'Please try refreshing the page.') + '</div>';
 				empty.className = 'optibehavior-empty-state is-visible';
 				if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 			});
@@ -443,7 +540,7 @@
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_outbound_clicks&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_outbound_clicks&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -463,17 +560,17 @@
 							var typeIcon = (item.click_type === 'external') ? '<i data-lucide="external-link" style="width:16px;height:16px;"></i>' : (item.click_type === 'left' ? '<i data-lucide="log-out" style="width:16px;height:16px;"></i>' : '<i data-lucide="link" style="width:16px;height:16px;"></i>');
 							var fullUrl = item.target_url || '';
 							var isLeft = item.click_type === 'left' || !fullUrl;
-							var displayUrl = isLeft ? 'Left page' : fullUrl;
+							var displayUrl = isLeft ? (S.left_page || 'Left page') : fullUrl;
 
 							html += '<div class="optibehavior-list-item optibehavior-exit-item" style="display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:2px;padding:8px 2px 8px 2px;background:#f8fafc;border-radius:6px;border-left:3px solid #10b981;">';
 							html += '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;"><span style="margin-right:6px;">' + typeIcon + '</span>';
-							if (isLeft) {
-								html += '<strong style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + displayUrl + '</strong>';
+							if (isLeft || !isHttpUrl(fullUrl)) {
+								html += '<strong style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + escHtml(displayUrl) + '</strong>';
 							} else {
-								html += '<a href="' + fullUrl + '" target="_blank" rel="noopener" class="optibehavior-url" title="' + fullUrl + '" style="font-weight:600;font-size:10px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + displayUrl + '</a>';
+								html += '<a href="' + escHtml(fullUrl) + '" target="_blank" rel="noopener" class="optibehavior-url" title="' + escHtml(fullUrl) + '" style="font-weight:600;font-size:10px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;display:block;box-sizing:border-box;max-width:calc(100% - 12px);padding-right:12px;">' + escHtml(displayUrl) + '</a>';
 							}
 							html += '</div>';
-							html += '<div style="text-align:right;white-space:nowrap;flex:0 0 64px;min-width:64px;width:64px;margin-left:8px;"><span style="font-weight:600;color:#059669;">' + item.count + '</span><br><small style="color:#64748b;">clicks</small></div>';
+							html += '<div style="text-align:right;white-space:nowrap;flex:0 0 64px;min-width:64px;width:64px;margin-left:8px;"><span style="font-weight:600;color:#059669;">' + escHtml(item.count) + '</span><br><small style="color:#64748b;">' + (S.clicks || 'clicks') + '</small></div>';
 							html += '</div>';
 						});
 						html += '</div>';
@@ -487,14 +584,14 @@
 						}
 					} else {
 						// Empty data array means no outbound clicks yet - show friendly message
-						empty.innerHTML = '<i data-lucide="external-link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">No outbound clicks recorded</div><div class="optibehavior-empty-sub">Data will appear once visitors click links on this page.</div>';
+						empty.innerHTML = '<i data-lucide="external-link" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.no_outbound_clicks || 'No outbound clicks recorded') + '</div><div class="optibehavior-empty-sub">' + (S.data_appears_after_click || 'Data will appear once visitors click links on this page.') + '</div>';
 						empty.className = 'optibehavior-empty-state is-visible';
 						list.style.display = 'none';
 						if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 					}
 				} else {
 					// Error response - show generic error message
-					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load outbound click data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+					empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.unable_load_outbound || 'Unable to load outbound click data') + '</div><div class="optibehavior-empty-sub">' + (S.try_refreshing || 'Please try refreshing the page.') + '</div>';
 					empty.className = 'optibehavior-empty-state is-visible';
 					list.style.display = 'none';
 					if (typeof lucide !== 'undefined') { lucide.createIcons(); }
@@ -503,7 +600,7 @@
 			.catch(function() {
 				document.getElementById('optibehavior-outbound-loading').style.display = 'none';
 				var empty = document.getElementById('optibehavior-outbound-empty');
-				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">Unable to load outbound click data</div><div class="optibehavior-empty-sub">Please try refreshing the page.</div>';
+				empty.innerHTML = '<i data-lucide="alert-circle" style="width:48px;height:48px;color:#9ca3af;stroke-width:1.5;"></i><div class="optibehavior-empty-title">' + (S.unable_load_outbound || 'Unable to load outbound click data') + '</div><div class="optibehavior-empty-sub">' + (S.try_refreshing || 'Please try refreshing the page.') + '</div>';
 				empty.className = 'optibehavior-empty-state is-visible';
 				if (typeof lucide !== 'undefined') { lucide.createIcons(); }
 			});
@@ -560,7 +657,7 @@
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_countries&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_countries&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -576,7 +673,7 @@
 
 					var html = '<table class="countries-table" style="width:100%;border-collapse:collapse;"><tbody>';
 					resp.data.forEach(function(item) {
-						var countryName = item.country_name || 'Unknown';
+						var countryName = item.country_name || (S.unknown || 'Unknown');
 						var countryCode = item.country || '';
 						var count = item.count || 0;
 						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
@@ -585,12 +682,12 @@
 
 						html += '<tr style="border-bottom:1px solid #e5e7eb;">';
 						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
-						html += '<img src="' + flagUrl + '" alt="' + countryName + '" style="width:20px;height:15px;margin-right:8px;vertical-align:middle;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">';
-						html += countryName;
+						html += '<img src="' + flagUrl + '" alt="' + escHtml(countryName) + '" style="width:20px;height:15px;margin-right:8px;vertical-align:middle;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">';
+						html += escHtml(countryName);
 						html += '</td>';
 						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
 						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
-						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + escHtml(count) + '</span>';
 						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
 						html += '</span>';
 						html += '</td>';
@@ -634,21 +731,34 @@
 			};
 
 			// Check if we have a predefined icon for this browser
+			var iconSvg = null;
 			for (var key in browserIcons) {
 				if (name.indexOf(key) !== -1) {
-					return browserIcons[key];
+					iconSvg = browserIcons[key];
+					break;
 				}
 			}
 
 			// Default browser icon
-			return '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
+			if (!iconSvg) {
+				iconSvg = '<svg viewBox="0 0 24 24" style="width:18px;height:18px;"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
+			}
+
+			// Uniquify gradient/defs IDs per rendered copy: inline SVG IDs are
+			// document-global, and duplicate IDs (especially inside hidden
+			// containers) make url(#grad) fills render blank.
+			window.optiBehaviorSvgUid = (window.optiBehaviorSvgUid || 0) + 1;
+			var obSvgSuffix = '-ob' + window.optiBehaviorSvgUid;
+			return iconSvg
+				.replace(/id="([^"]+)"/g, 'id="$1' + obSvgSuffix + '"')
+				.replace(/url\(#([^)]+)\)/g, 'url(#$1' + obSvgSuffix + ')');
 		}
 
 		function loadBrowsersData() {
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_browsers&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_browsers&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -664,7 +774,7 @@
 
 					var html = '<table class="browsers-table" style="width:100%;border-collapse:collapse;"><tbody>';
 					resp.data.forEach(function(item) {
-						var browserName = item.name || 'Unknown';
+						var browserName = item.name || (S.unknown || 'Unknown');
 						var count = item.count || 0;
 						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
 						var browserIconSVG = getBrowserIconSVG(browserName);
@@ -673,12 +783,12 @@
 						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
 						html += '<span style="display:inline-flex;align-items:center;gap:8px;">';
 						html += '<span style="display:inline-block;vertical-align:middle;">' + browserIconSVG + '</span>';
-						html += '<span>' + browserName + '</span>';
+						html += '<span>' + escHtml(browserName) + '</span>';
 						html += '</span>';
 						html += '</td>';
 						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
 						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
-						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + escHtml(count) + '</span>';
 						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
 						html += '</span>';
 						html += '</td>';
@@ -727,7 +837,7 @@
 			fetch(ajax, {
 				method: 'POST',
 				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-				body: 'action=optibehavior_post_devices&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce)
+				body: 'action=optibehavior_post_devices&post_id=' + encodeURIComponent(pid) + '&nonce=' + encodeURIComponent(nonce) + '&period=' + encodeURIComponent(currentPeriod)
 			})
 			.then(function(r) { return r.json(); })
 			.then(function(resp) {
@@ -743,7 +853,7 @@
 
 					var html = '<table class="devices-table" style="width:100%;border-collapse:collapse;"><tbody>';
 					resp.data.forEach(function(item) {
-						var deviceName = item.name || 'Unknown';
+						var deviceName = item.name || (S.unknown || 'Unknown');
 						var count = item.count || 0;
 						var percentage = total > 0 ? Math.round((count / total) * 100) : 0;
 						var deviceIconSVG = getDeviceIconSVG(deviceName);
@@ -752,12 +862,12 @@
 						html += '<td style="padding:8px 4px;font-size:11px;font-weight:600;color:#1e293b;">';
 						html += '<span style="display:inline-flex;align-items:center;gap:8px;">';
 						html += '<span style="display:inline-block;vertical-align:middle;">' + deviceIconSVG + '</span>';
-						html += '<span>' + deviceName + '</span>';
+						html += '<span>' + escHtml(deviceName) + '</span>';
 						html += '</span>';
 						html += '</td>';
 						html += '<td style="padding:8px 4px;text-align:right;font-size:11px;font-weight:600;">';
 						html += '<span style="display:inline-flex;align-items:center;gap:6px;">';
-						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + count + '</span>';
+						html += '<span style="background:#10b981;color:#fff;padding:4px 8px;border-radius:12px;font-size:11px;min-width:32px;text-align:center;">' + escHtml(count) + '</span>';
 						html += '<span style="color:#64748b;font-size:11px;">' + percentage + '%</span>';
 						html += '</span>';
 						html += '</td>';

@@ -70,9 +70,9 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 		$limit        = max( 1, min( 500, absint( $args['limit'] ) ) );
 		$min_sessions = max( 0, absint( $args['min_sessions'] ) );
 
-		$pageviews_table = $wpdb->prefix . 'optibehavior_pageviews';
-		$sessions_table  = $wpdb->prefix . 'optibehavior_sessions';
-		$pages_table     = $wpdb->prefix . 'optibehavior_pages';
+		$pageviews_table = Opti_Behavior_DB::table( 'pageviews' );
+		$sessions_table  = Opti_Behavior_DB::table( 'sessions' );
+		$pages_table     = Opti_Behavior_DB::table( 'pages' );
 
 		if ( ! $this->table_exists( $pageviews_table ) || ! $this->table_exists( $sessions_table ) ) {
 			return array();
@@ -102,10 +102,18 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 		$scroll_samples_expr      = $has_scroll_depth ? 'COUNT(NULLIF(pv.scroll_depth, 0))' : '0';
 		$avg_time_expr            = $has_time_on_page ? 'AVG(NULLIF(pv.time_on_page, 0))' : 'NULL';
 		$time_samples_expr        = $has_time_on_page ? 'COUNT(NULLIF(pv.time_on_page, 0))' : '0';
+		// Dispersion for the average metrics: sum and sum of squares over the same
+		// non-zero samples AVG()/COUNT() already use. They cost nothing extra (same
+		// grouped scan) and are what a Welch t test needs to say whether a
+		// before/after change in scroll depth or time on page is real.
+		$scroll_sum_expr          = $has_scroll_depth ? 'SUM(NULLIF(pv.scroll_depth, 0))' : 'NULL';
+		$scroll_sum_sq_expr       = $has_scroll_depth ? 'SUM(POW(NULLIF(pv.scroll_depth, 0), 2))' : 'NULL';
+		$time_sum_expr            = $has_time_on_page ? 'SUM(NULLIF(pv.time_on_page, 0))' : 'NULL';
+		$time_sum_sq_expr         = $has_time_on_page ? 'SUM(POW(NULLIF(pv.time_on_page, 0), 2))' : 'NULL';
 		$session_duration_expr    = $has_duration ? 'AVG(NULLIF(s.duration, 0))' : 'NULL';
 		$spam_clause              = ! empty( $args['exclude_spam'] ) ? $this->get_spam_exclusion_clause( 's' ) : '';
 
-		$sql = "SELECT
+		$sql = "SELECT {$this->agg_budget_hint( 'pv idx_pv_time_session' )}
 				{$page_key_expr} AS page_key,
 				MAX({$page_id_expr}) AS page_id,
 				MIN({$url_expr}) AS page_url,
@@ -117,12 +125,16 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 				{$exit_sessions_expr} AS exit_sessions,
 				{$avg_scroll_expr} AS avg_scroll_depth,
 				{$scroll_samples_expr} AS scroll_depth_samples,
+				{$scroll_sum_expr} AS scroll_depth_sum,
+				{$scroll_sum_sq_expr} AS scroll_depth_sum_squares,
 				{$avg_time_expr} AS avg_time_on_page,
 				{$time_samples_expr} AS time_on_page_samples,
+				{$time_sum_expr} AS time_on_page_sum,
+				{$time_sum_sq_expr} AS time_on_page_sum_squares,
 				{$session_duration_expr} AS avg_session_duration_fallback,
 				MAX(pv.view_time) AS last_seen_at
 			FROM {$pageviews_table} pv
-			INNER JOIN {$sessions_table} s ON pv.session_id = s.id
+			STRAIGHT_JOIN {$sessions_table} s ON pv.session_id = s.id
 			{$page_join}
 			WHERE pv.view_time BETWEEN %s AND %s{$spam_clause}
 			GROUP BY page_key
@@ -130,7 +142,18 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			ORDER BY sessions DESC, pageviews DESC
 			LIMIT %d";
 
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $start_date, $end_date, $min_sessions, $limit ), ARRAY_A );
+		// OPT-3544: on a 3.6 GB `pageviews` table this grouped aggregate measured
+		// 9.5 min, and nothing stopped three screens on the same period from
+		// starting it three times in parallel. One process computes it, the
+		// others wait on an advisory lock and read its copy.
+		$prepared = $wpdb->prepare( $sql, $start_date, $end_date, $min_sessions, $limit );
+		$rows     = $this->aggregate_once(
+			'ob_si_pm_' . md5( $prepared ),
+			function () use ( $prepared ) {
+				return Opti_Behavior_DB::db()->get_results( $prepared, ARRAY_A );
+			},
+			array()
+		);
 		if ( ! $rows ) {
 			return array();
 		}
@@ -172,14 +195,30 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 				'exit_rate_reliability'      => $this->get_exit_rate_reliability( $has_exit_page, $pageviews, $exit_sessions ),
 				'avg_scroll_depth'           => $scroll_depth_samples > 0 ? round( (float) $row['avg_scroll_depth'], 2 ) : null,
 				'scroll_depth_samples'       => $scroll_depth_samples,
+				// Dispersion pair (sum, sum of squares) over the same samples the
+				// average was computed on. Null when the column or the samples are
+				// missing, which is what the outcome loop reads as "no Welch t".
+				'scroll_depth_sum'           => $scroll_depth_samples > 0 && isset( $row['scroll_depth_sum'] ) ? (float) $row['scroll_depth_sum'] : null,
+				'scroll_depth_sum_squares'   => $scroll_depth_samples > 0 && isset( $row['scroll_depth_sum_squares'] ) ? (float) $row['scroll_depth_sum_squares'] : null,
 				'scroll_depth_coverage'      => $scroll_coverage,
 				'scroll_depth_complete'      => $scroll_coverage >= 50,
 				'avg_time_on_page'           => $avg_time_on_page > 0 ? round( $avg_time_on_page, 2 ) : null,
 				'time_on_page_samples'       => $time_samples,
+				// Only real time-on-page samples carry dispersion; the session-duration
+				// fallback used when $time_samples is 0 has none.
+				'time_on_page_sum'           => $time_samples > 0 && isset( $row['time_on_page_sum'] ) ? (float) $row['time_on_page_sum'] : null,
+				'time_on_page_sum_squares'   => $time_samples > 0 && isset( $row['time_on_page_sum_squares'] ) ? (float) $row['time_on_page_sum_squares'] : null,
 				'time_on_page_coverage'      => $time_coverage,
 				'time_on_page_complete'      => $time_coverage >= 50,
 				'time_on_page_fallback_used' => 0 === $time_samples && $avg_time_on_page > 0,
 				'top_page_sessions'          => $top_page_sessions,
+				// Bug 1 — neutral placeholders. The Free plugin owns no conversion
+				// definition, so both stay null here and the layer that does own one
+				// (Pro, via `opti_behavior_smart_insights_page_metrics`) fills them.
+				// null means "no conversion source at all"; a layer that HAS a source
+				// must emit 0 / 0.0 for zero-conversion pages, never null, or the
+				// worst pages stay invisible to detect_poor_conversion_rate().
+				'conversions'                => null,
 				'conversion_rate'            => null,
 				'cta_click_rate'             => null,
 				'click_count'                => 0,
@@ -191,8 +230,26 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 		}
 
 		if ( ! empty( $args['include_event_counts'] ) ) {
-			$metrics = $this->append_page_event_metrics( $metrics, $start_date, $end_date );
+			$metrics = $this->append_page_event_metrics( $metrics, $start_date, $end_date, $args );
 		}
+
+		// The enrichment filter runs BEFORE the trend snapshot, never after.
+		// attach_entity_trends() freezes current-vs-previous pairs for every metric
+		// key it is given; the previous rows are already enriched (they come from the
+		// recursive get_page_metrics() call below, which re-applies this filter), so
+		// applying it here is what makes the CURRENT side of every pair enriched too.
+		// Applying it afterwards left trend[<filtered key>]['current'] permanently
+		// null for every key a filtering layer owns — conversions/conversion_rate in
+		// practice, but the ordering is wrong for any such key.
+		$metrics = apply_filters(
+			'opti_behavior_smart_insights_page_metrics',
+			$metrics,
+			array(
+				'start' => $start_date,
+				'end'   => $end_date,
+			),
+			$args
+		);
 
 		if ( ! empty( $args['include_previous'] ) ) {
 			$previous_args = $args;
@@ -201,14 +258,7 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			$metrics = $this->append_previous_period_metrics( $metrics, $start_date, $end_date, $previous_args );
 		}
 
-		return apply_filters(
-			'opti_behavior_smart_insights_page_metrics',
-			$metrics,
-			array(
-				'start' => $start_date,
-				'end'   => $end_date,
-			)
-		);
+		return $metrics;
 	}
 
 	/**
@@ -229,9 +279,10 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 	 * @param array  $metrics    Page metrics.
 	 * @param string $start_date Start datetime.
 	 * @param string $end_date   End datetime.
+	 * @param array  $args       Aggregation args.
 	 * @return array
 	 */
-	private function append_page_event_metrics( $metrics, $start_date, $end_date ) {
+	private function append_page_event_metrics( $metrics, $start_date, $end_date, $args = array() ) {
 		if ( empty( $metrics ) || ! class_exists( 'Opti_Behavior_Smart_Insights_Heatmap_Aggregator' ) ) {
 			return $metrics;
 		}
@@ -249,7 +300,14 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 		}
 
 		$heatmap_aggregator = new Opti_Behavior_Smart_Insights_Heatmap_Aggregator();
-		$event_counts       = $heatmap_aggregator->get_page_event_counts( $start_date, $end_date, $page_ids );
+		$event_counts       = $heatmap_aggregator->get_page_event_counts(
+			$start_date,
+			$end_date,
+			$page_ids,
+			array(
+				'exclude_spam' => isset( $args['exclude_spam'] ) ? $args['exclude_spam'] : $this->is_spam_excluded(),
+			)
+		);
 
 		foreach ( $metrics as $index => $row ) {
 			$page_id = isset( $row['page_id'] ) ? (int) $row['page_id'] : 0;
@@ -288,7 +346,20 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			return $metrics;
 		}
 
-		$previous_metrics = $this->get_page_metrics( $previous_range['from'], $previous_range['to'], $args );
+		// The current period's candidate filters must not be re-applied to the
+		// previous period. `min_sessions` is a *detection* threshold ("is this page
+		// worth evaluating now"), and `limit` is a candidate cap; carrying either
+		// into the lookup window silently dropped the previous row of every page
+		// whose traffic was below the threshold back then, which is exactly the
+		// page a trend is interesting for. The result was `previous: null` on every
+		// metric and "Previous-period trend is not available yet" in the modal.
+		// The current period already decided WHICH pages matter; the previous
+		// period only has to answer WHAT they measured.
+		$previous_args                 = $args;
+		$previous_args['min_sessions'] = 0;
+		$previous_args['limit']        = max( 1, min( 500, absint( $args['limit'] ) * 2 ) );
+
+		$previous_metrics = $this->get_page_metrics( $previous_range['from'], $previous_range['to'], $previous_args );
 
 		foreach ( $metrics as $index => $row ) {
 			$metrics[ $index ]['previous_period_range'] = $previous_range;
@@ -298,7 +369,13 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			$metrics,
 			$previous_metrics,
 			'page_key',
-			array( 'sessions', 'users', 'pageviews', 'bounce_rate', 'exit_rate', 'avg_scroll_depth', 'avg_time_on_page', 'click_count', 'cta_click_count', 'cta_click_rate' ),
+			// Bug 1 — 'conversions'/'conversion_rate' are listed so trend_pair() takes
+			// the fast path instead of falling back to previous_period_metrics. Both
+			// sides are enriched by the time this runs: the previous rows by the
+			// recursive get_page_metrics() call above, the current rows by the
+			// page-metrics filter that get_page_metrics() now applies before calling
+			// this method.
+			array( 'sessions', 'users', 'pageviews', 'bounce_rate', 'exit_rate', 'avg_scroll_depth', 'avg_time_on_page', 'click_count', 'cta_click_count', 'cta_click_rate', 'conversions', 'conversion_rate' ),
 			array( 'bounce_rate', 'exit_rate', 'avg_scroll_depth', 'cta_click_rate' )
 		);
 	}
@@ -328,6 +405,129 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 	}
 
 	/**
+	 * Time budget (ms) the page aggregate may hold the MySQL connection.
+	 *
+	 * OPT-3544: 9.5 min measured on a 3.6 GB `pageviews` table. A budget does not
+	 * make it fast, it keeps a screen answering (last good figures) instead of
+	 * hanging. CLI and cron run unhinted: the Smart Insights aggregation pass
+	 * must be allowed to finish.
+	 *
+	 * @since 1.11.1
+	 * @return int Milliseconds; 0 = no budget.
+	 */
+	private function agg_budget_ms() {
+		$ms = ( defined( 'WP_CLI' ) && WP_CLI ) || 'cli' === PHP_SAPI || ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) ? 0 : 30000;
+
+		return max( 0, (int) apply_filters( 'opti_behavior_si_sql_budget_ms', $ms ) );
+	}
+
+	/**
+	 * Optimizer hint carrying that budget, to paste right after SELECT.
+	 *
+	 * MySQL 5.7.8+ reads `MAX_EXECUTION_TIME` and interrupts the statement
+	 * itself; MariaDB and MySQL 5.6 see a plain comment, so it is always safe.
+	 *
+	 * @since 1.11.1
+	 * @return string Hint with a trailing space, or ''.
+	 */
+	private function agg_budget_hint( $index = '' ) {
+		$hints = array();
+		$ms    = $this->agg_budget_ms();
+		if ( $ms > 0 ) {
+			$hints[] = 'MAX_EXECUTION_TIME(' . $ms . ')';
+		}
+		if ( '' !== $index ) {
+			// An unknown index name degrades to a warning (MySQL) or a plain
+			// comment (MariaDB): safe on an install whose index worker has not run.
+			$hints[] = 'INDEX(' . $index . ')';
+		}
+
+		return empty( $hints ) ? '' : '/*+ ' . implode( ' ', $hints ) . ' */ ';
+	}
+
+	/**
+	 * Whether the last query was stopped because it ran past the budget.
+	 *
+	 * @since 1.11.1
+	 * @return bool
+	 */
+	private function agg_budget_exceeded() {
+		$db    = Opti_Behavior_DB::db();
+		$error = (string) ( isset( $db->last_error ) ? $db->last_error : '' );
+
+		return '' !== $error && false !== stripos( $error, 'maximum statement execution time' );
+	}
+
+	/**
+	 * Compute one heavy aggregate at most once, whoever asks (OPT-3544).
+	 *
+	 * Same shape as the X-Ray aggregates in Pro: the answer is cached for every
+	 * reader, a MySQL advisory lock makes one process compute while the others
+	 * wait and then read that cache, and a run stopped by the SQL budget opens a
+	 * cool-down instead of being restarted by every reload (the last good answer
+	 * is served meanwhile). Cache off under CLI and cron: tests and the
+	 * aggregation pass must see the live rows.
+	 *
+	 * @since 1.11.1
+	 * @param string   $key      Transient key of this aggregate.
+	 * @param callable $compute  Returns the aggregate.
+	 * @param mixed    $fallback Returned when no figure is available.
+	 * @return mixed
+	 */
+	private function aggregate_once( $key, $compute, $fallback = null ) {
+		$default = 0 === $this->agg_budget_ms() ? 0 : 300;
+		$ttl     = max( 0, (int) apply_filters( 'opti_behavior_si_agg_cache_ttl', $default, $key ) );
+		if ( 0 === $ttl ) {
+			return call_user_func( $compute );
+		}
+
+		$cached = get_transient( $key );
+		if ( is_array( $cached ) && array_key_exists( 'v', $cached ) ) {
+			return $cached['v'];
+		}
+
+		$kept = get_transient( $key . '_lg' );
+		$last = is_array( $kept ) && array_key_exists( 'v', $kept ) ? $kept['v'] : $fallback;
+		if ( get_transient( $key . '_slow' ) ) {
+			return $last;
+		}
+
+		$has_lock = class_exists( 'Opti_Behavior_Heatmap_DB_Lock' );
+		$lock     = 'ob_si_agg_' . substr( md5( $key ), 0, 22 );
+		$wait     = max( 0, (int) apply_filters( 'opti_behavior_si_agg_lock_wait', 20 ) );
+		$state    = $has_lock ? Opti_Behavior_Heatmap_DB_Lock::acquire( $lock, $wait ) : 'unsupported';
+		if ( $has_lock && Opti_Behavior_Heatmap_DB_Lock::BUSY === $state ) {
+			// Another process is on it and we waited for nothing: read what it
+			// wrote, never run the same aggregate a second time.
+			$cached = get_transient( $key );
+
+			return is_array( $cached ) && array_key_exists( 'v', $cached ) ? $cached['v'] : $last;
+		}
+
+		try {
+			// The holder may have finished while we waited for the lock.
+			$cached = get_transient( $key );
+			if ( is_array( $cached ) && array_key_exists( 'v', $cached ) ) {
+				return $cached['v'];
+			}
+			$value = call_user_func( $compute );
+			if ( $this->agg_budget_exceeded() ) {
+				set_transient( $key . '_slow', 1, (int) apply_filters( 'opti_behavior_si_agg_cooldown', 5 * MINUTE_IN_SECONDS ) );
+
+				return $last;
+			}
+			set_transient( $key, array( 'v' => $value ), $ttl );
+			set_transient( $key . '_lg', array( 'v' => $value ), DAY_IN_SECONDS );
+
+			return $value;
+		} finally {
+			if ( $has_lock ) {
+				Opti_Behavior_Heatmap_DB_Lock::release( $lock, $state );
+			}
+		}
+	}
+
+	/**
 	 * Check whether a table exists.
 	 *
 	 * @param string $table Table name.
@@ -340,7 +540,7 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			return $this->table_exists[ $table ];
 		}
 
-		$this->table_exists[ $table ] = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$this->table_exists[ $table ] = (bool) Opti_Behavior_DB::db_for( $table )->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 
 		return $this->table_exists[ $table ];
 	}
@@ -360,10 +560,10 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 			return $this->column_exists[ $key ];
 		}
 
-		$this->column_exists[ $key ] = (bool) $wpdb->get_var(
+		$this->column_exists[ $key ] = (bool) Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s",
-				DB_NAME,
+				Opti_Behavior_DB::name(),
 				$table,
 				$column
 			)
@@ -381,12 +581,18 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 	private function get_spam_exclusion_clause( $table_alias = 's' ) {
 		global $wpdb;
 
-		$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			// One counting universe with Traffic (OPT-568 / OPT-588): the stored
+			// verdict of the session, never a second duration floor at query time.
+			return Opti_Behavior_Stats_Spam_Filter::session_sql( $table_alias, 'AND', true );
+		}
+
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
 		$prefix         = $table_alias ? $table_alias . '.' : '';
 		$conditions     = array();
 
 		if ( $this->column_exists( $sessions_table, 'traffic_type' ) ) {
-			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type != 'spam')";
+			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type = '' OR " . $prefix . "traffic_type NOT IN ('spam', 'bot', 'automated'))";
 		}
 
 		if ( $this->column_exists( $sessions_table, 'duration' ) ) {
@@ -394,12 +600,17 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 				'opti_behavior_traffic_settings',
 				array(
 					'spam_detection_enabled'  => true,
-					'spam_duration_threshold' => 10,
+					'spam_duration_threshold' => 3,
 				)
 			) : array();
-			if ( ! empty( $traffic_settings['spam_detection_enabled'] ) ) {
-				$spam_duration = isset( $traffic_settings['spam_duration_threshold'] ) ? absint( $traffic_settings['spam_duration_threshold'] ) : 10;
-				$conditions[]  = $prefix . 'duration >= ' . max( 0, $spam_duration );
+			if ( ! array_key_exists( 'spam_detection_enabled', $traffic_settings ) || ! empty( $traffic_settings['spam_detection_enabled'] ) ) {
+				$spam_duration = isset( $traffic_settings['spam_duration_threshold'] ) ? absint( $traffic_settings['spam_duration_threshold'] ) : 3;
+				$duration_condition = $prefix . 'duration >= ' . max( 0, $spam_duration );
+				if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) && $this->column_exists( $sessions_table, 'referrer' ) ) {
+					// A visit referred by another site passes the duration floor (OPT-562).
+					$duration_condition = Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( $duration_condition, $table_alias );
+				}
+				$conditions[] = $duration_condition;
 			}
 		}
 
@@ -412,7 +623,22 @@ class Opti_Behavior_Smart_Insights_Metric_Aggregator {
 	 * @return bool
 	 */
 	private function is_spam_excluded() {
-		return isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
+		if ( isset( $GLOBALS['opti_behavior_exclude_spam'] ) ) {
+			return (bool) $GLOBALS['opti_behavior_exclude_spam'];
+		}
+
+		$traffic_settings = function_exists( 'get_option' ) ? get_option(
+			'opti_behavior_traffic_settings',
+			array(
+				'spam_detection_enabled' => true,
+			)
+		) : array();
+
+		if ( ! is_array( $traffic_settings ) ) {
+			return true;
+		}
+
+		return ! array_key_exists( 'spam_detection_enabled', $traffic_settings ) || ! empty( $traffic_settings['spam_detection_enabled'] );
 	}
 
 	/**

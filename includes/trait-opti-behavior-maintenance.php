@@ -30,6 +30,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait Opti_Behavior_Maintenance_Trait {
 
 	/**
+	 * Smart Cleanup service instance.
+	 *
+	 * @since 1.2.7
+	 * @var Opti_Behavior_Smart_Cleanup_Service|null
+	 */
+	private $smart_cleanup_service = null;
+
+	/**
 	 * Delete all analytics data across plugin tables.
 	 *
 	 * @since 1.0.0
@@ -40,14 +48,14 @@ trait Opti_Behavior_Maintenance_Trait {
 		$prefix = $wpdb->prefix;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$tables = $wpdb->get_col( "SHOW TABLES LIKE '" . $prefix . "optibehavior_%'" );
+		$tables = Opti_Behavior_DB::db()->get_col( "SHOW TABLES LIKE '" . $prefix . "optibehavior_%'" );
 		if ( ! is_array( $tables ) ) {
 			$tables = array();
 		}
 
 		// Also get tables with opti_behavior_ pattern (for funnels and other features)
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$tables_underscore = $wpdb->get_col( "SHOW TABLES LIKE '" . $prefix . "opti\_behavior\_%'" );
+		$tables_underscore = Opti_Behavior_DB::db()->get_col( "SHOW TABLES LIKE '" . $prefix . "opti\_behavior\_%'" );
 		if ( is_array( $tables_underscore ) ) {
 			$tables = array_merge( $tables, $tables_underscore );
 		}
@@ -55,7 +63,7 @@ trait Opti_Behavior_Maintenance_Trait {
 		foreach ( array( 'optibehavior_norm', 'optibehavior_unread' ) as $legacy ) {
 			$full = $prefix . $legacy;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB access.
-			$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
+			$exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
 			if ( $exists ) {
 				$tables[] = $full;
 			}
@@ -78,13 +86,13 @@ trait Opti_Behavior_Maintenance_Trait {
 		foreach ( $tables as $table ) {
 			$safe_table = esc_sql( $table );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$wpdb->query( "TRUNCATE TABLE `" . $safe_table . "`" );
+			Opti_Behavior_DB::db_for( $safe_table )->query( "TRUNCATE TABLE `" . $safe_table . "`" );
 		}
 
 		$like_key     = $wpdb->esc_like( '_transient_optibehavior_top_users_' ) . '%';
 		$like_timeout = $wpdb->esc_like( '_transient_timeout_optibehavior_top_users_' ) . '%';
 		$options_table = esc_sql( $wpdb->prefix . 'options' );
-		$wpdb->query(
+		Opti_Behavior_DB::db_for( $options_table )->query(
 			$wpdb->prepare(
 				"DELETE FROM " . $options_table . " WHERE option_name LIKE %s OR option_name LIKE %s",
 				$like_key,
@@ -100,8 +108,7 @@ trait Opti_Behavior_Maintenance_Trait {
 			$debug_manager->log( 'Deleting file storage data', 'info', 'maintenance' );
 
 			// Get storage directory
-			$upload_dir = wp_upload_dir();
-			$storage_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
+			$storage_dir = Opti_Behavior_Storage_Location::base_dir();
 
 			if ( file_exists( $storage_dir ) ) {
 				// Delete all files in events and recordings directories
@@ -119,6 +126,13 @@ trait Opti_Behavior_Maintenance_Trait {
 				}
 
 				$debug_manager->log( 'File storage data deleted (including heatmap hash folders)', 'info', 'maintenance' );
+
+				// Deletion hook (spec P4.1): every heatmap session file is gone
+				// (tables were truncated above too) - zero the adaptive-mode
+				// total-files estimate so the dashboard starts from live mode.
+				if ( class_exists( 'Opti_Behavior_Heatmap_Storage' ) ) {
+					Opti_Behavior_Heatmap_Storage::get_instance()->set_total_files_estimate( 0 );
+				}
 			}
 		}
 
@@ -149,28 +163,48 @@ trait Opti_Behavior_Maintenance_Trait {
 		$start = gmdate( 'Y-m-d 00:00:00', strtotime( $start ) );
 		$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $end ) );
 
-		$events_table     = esc_sql( $wpdb->prefix . 'optibehavior_events' );
-		$pageviews_table  = esc_sql( $wpdb->prefix . 'optibehavior_pageviews' );
-		$sessions_table   = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		$recordings_table = esc_sql( $wpdb->prefix . 'optibehavior_recordings' );
-		$referrers_table  = esc_sql( $wpdb->prefix . 'optibehavior_referrers' );
-		$outbound_table   = esc_sql( $wpdb->prefix . 'optibehavior_outbound_clicks' );
+		$events_table     = esc_sql( Opti_Behavior_DB::table( 'events' ) );
+		$pageviews_table  = esc_sql( Opti_Behavior_DB::table( 'pageviews' ) );
+		$sessions_table   = esc_sql( Opti_Behavior_DB::table( 'sessions' ) );
+		$recordings_table = esc_sql( Opti_Behavior_DB::table( 'recordings' ) );
+		$referrers_table  = esc_sql( Opti_Behavior_DB::table( 'referrers' ) );
+		$outbound_table   = esc_sql( Opti_Behavior_DB::table( 'outbound_clicks' ) );
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $events_table . " WHERE insert_at BETWEEN %s AND %s", $start, $end ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $pageviews_table . " WHERE view_time BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $events_table . " WHERE insert_at BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $pageviews_table . " WHERE view_time BETWEEN %s AND %s", $start, $end ) );
+
+		// File/DB synchro (2026-08-13): this date-range purge deletes sessions
+		// directly (not via cascade_delete_sessions), so the heatmap interaction
+		// files (clicks/moves/scrolls JSON) of the purged sessions would be left
+		// behind as orphans and keep inflating the file-derived heatmap surfaces
+		// above the canonical pageview-session count. Resolve + delete those files
+		// (and mark the affected heatmap pages stale + flush caches) BEFORE the
+		// session_pages rows are removed, since file resolution needs page_id.
+		$purge_session_ids = Opti_Behavior_DB::db()->get_col( $wpdb->prepare(
+			"SELECT id FROM " . $sessions_table . " WHERE start_time BETWEEN %s AND %s",
+			$start,
+			$end
+		) );
+		if ( ! empty( $purge_session_ids )
+			&& method_exists( $this, 'get_smart_cleanup_service' ) ) {
+			$_cleanup_svc = $this->get_smart_cleanup_service();
+			if ( $_cleanup_svc && method_exists( $_cleanup_svc, 'sync_heatmap_files_for_deleted_sessions' ) ) {
+				$_cleanup_svc->sync_heatmap_files_for_deleted_sessions( $purge_session_ids );
+			}
+		}
 
 		// Bug 4: Delete session-linked tables that lack a direct date column via JOIN.
 		// Must run BEFORE sessions are deleted so the JOIN resolves correctly.
-		$session_pages_tbl = esc_sql( $wpdb->prefix . 'optibehavior_session_pages' );
-		$friction_tbl      = esc_sql( $wpdb->prefix . 'optibehavior_friction' );
-		$errors_tbl        = esc_sql( $wpdb->prefix . 'optibehavior_errors' );
-		$performance_tbl   = esc_sql( $wpdb->prefix . 'optibehavior_performance' );
+		$session_pages_tbl = esc_sql( Opti_Behavior_DB::table( 'session_pages' ) );
+		$friction_tbl      = esc_sql( Opti_Behavior_DB::table( 'friction' ) );
+		$errors_tbl        = esc_sql( Opti_Behavior_DB::table( 'errors' ) );
+		$performance_tbl   = esc_sql( Opti_Behavior_DB::table( 'performance' ) );
 		foreach ( array( $session_pages_tbl, $friction_tbl, $errors_tbl, $performance_tbl ) as $_dr_tbl ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$_dr_tbl_name    = str_replace( esc_sql( $wpdb->prefix ), '', $_dr_tbl );
-			$_dr_tbl_exists  = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $_dr_tbl_name ) );
+			// OPT-4094: $_dr_tbl is already the full router name; check it on the plugin database.
+			$_dr_tbl_exists  = Opti_Behavior_DB::table_exists( $_dr_tbl );
 			if ( $_dr_tbl_exists ) {
-				$wpdb->query( $wpdb->prepare(
+				Opti_Behavior_DB::db()->query( $wpdb->prepare(
 					"DELETE t FROM " . $_dr_tbl . " t
 					INNER JOIN " . $sessions_table . " s ON s.id = t.session_id
 					WHERE s.start_time BETWEEN %s AND %s",
@@ -180,41 +214,39 @@ trait Opti_Behavior_Maintenance_Trait {
 			}
 		}
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $sessions_table . " WHERE start_time BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $sessions_table . " WHERE start_time BETWEEN %s AND %s", $start, $end ) );
 
 		// Bug 6: Collect recording file paths from DB before deleting DB rows,
 		// so files are deleted by session start_time (not filesystem mtime).
-		$recording_file_paths = $wpdb->get_col( $wpdb->prepare(
+		$recording_file_paths = Opti_Behavior_DB::db()->get_col( $wpdb->prepare(
 			"SELECT file_path FROM " . $recordings_table . " WHERE start_time BETWEEN %s AND %s AND file_path IS NOT NULL AND file_path != ''",
 			$start,
 			$end
 		) );
 		if ( ! empty( $recording_file_paths ) ) {
-			$rec_upload_dir = wp_upload_dir();
-			$rec_base_dir   = trailingslashit( $rec_upload_dir['basedir'] ) . 'opti-behavior-data/';
 			foreach ( $recording_file_paths as $_rec_path ) {
 				if ( ! empty( $_rec_path ) ) {
-					$_rec_full = $rec_base_dir . ltrim( $_rec_path, '/\\' );
+					$_rec_full = Opti_Behavior_Storage_Location::resolve_read_path( $_rec_path );
 					if ( file_exists( $_rec_full ) ) {
 						wp_delete_file( $_rec_full );
 					}
 				}
 			}
 		}
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $recordings_table . " WHERE start_time BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $recordings_table . " WHERE start_time BETWEEN %s AND %s", $start, $end ) );
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $referrers_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $outbound_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $referrers_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $outbound_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
 
-		$form_interactions_table = esc_sql( $wpdb->prefix . 'optibehavior_form_interactions' );
-		$form_submissions_table  = esc_sql( $wpdb->prefix . 'optibehavior_form_submissions' );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $form_interactions_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM " . $form_submissions_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
+		$form_interactions_table = esc_sql( Opti_Behavior_DB::table( 'form_interactions' ) );
+		$form_submissions_table  = esc_sql( Opti_Behavior_DB::table( 'form_submissions' ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $form_interactions_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
+		Opti_Behavior_DB::db()->query( $wpdb->prepare( "DELETE FROM " . $form_submissions_table . " WHERE created_at BETWEEN %s AND %s", $start, $end ) );
 
 		$like_key      = $wpdb->esc_like( '_transient_optibehavior_top_users_' ) . '%';
 		$like_timeout  = $wpdb->esc_like( '_transient_timeout_optibehavior_top_users_' ) . '%';
 		$options_table = esc_sql( $wpdb->prefix . 'options' );
-		$wpdb->query(
+		Opti_Behavior_DB::db_for( $options_table )->query(
 			$wpdb->prepare(
 				"DELETE FROM " . $options_table . " WHERE option_name LIKE %s OR option_name LIKE %s",
 				$like_key,
@@ -248,8 +280,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @param string $end   End date in MySQL format.
 	 */
 	private function delete_file_storage_in_date_range( $start, $end ) {
-		$upload_dir = wp_upload_dir();
-		$storage_dir = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
+		$storage_dir = Opti_Behavior_Storage_Location::base_dir();
 
 		if ( ! file_exists( $storage_dir ) ) {
 			return;
@@ -467,30 +498,38 @@ trait Opti_Behavior_Maintenance_Trait {
 	 */
 	private function ensure_db_indexes_impl() {
 		global $wpdb;
-		$prefix = $wpdb->prefix;
+		// OPT-3199: the table names and the DDL must follow the database the
+		// tables really live in (a separate database has its own prefix), so
+		// everything here goes through the router, never $wpdb->prefix.
 		$defs   = array(
-			$prefix . "optibehavior_events"    => array(
+			Opti_Behavior_DB::table( 'events' )    => array(
 				'idx_events_page_event_time' => 'CREATE INDEX idx_events_page_event_time ON %s (page_id2, event, insert_at)',
 				'idx_events_event_time'      => 'CREATE INDEX idx_events_event_time ON %s (event, insert_at)',
 			),
-			$prefix . "optibehavior_pages"     => array(
-				'idx_pages_url' => 'CREATE INDEX idx_pages_url ON %s (url(191))',
-			),
-			$prefix . "optibehavior_pageviews" => array(
-				'idx_pv_url'        => 'CREATE INDEX idx_pv_url ON %s (url(191))',
-				'idx_pv_session_id' => 'CREATE INDEX idx_pv_session_id ON %s (session_id)',
-				'idx_pv_view_time'  => 'CREATE INDEX idx_pv_view_time ON %s (view_time)',
-			),
-			$prefix . "optibehavior_sessions"  => array(
-				'idx_sessions_start_time' => 'CREATE INDEX idx_sessions_start_time ON %s (start_time)',
-				'idx_sessions_visitor'    => 'CREATE INDEX idx_sessions_visitor ON %s (visitor_id)',
+			Opti_Behavior_DB::table( 'pageviews' ) => array(
+				// OPT-3554: a 64-character prefix, not the old wider one — see
+				// get_prefix_index_map().
+				'idx_pv_url'        => 'CREATE INDEX idx_pv_url ON %s (url(64))',
 			),
 		);
+		// PRODUCTION SAFETY (C2-3): CREATE INDEX on a multi-million-row table
+		// measured 7-12+ minutes at customer scale — never run it inline in an
+		// admin request. Large-table builds are deferred to the shared
+		// heavy-migrations background worker (all defs below are part of its
+		// managed index list); only small (fast) tables build inline here.
+		$db = null;
+		if ( class_exists( 'Opti_Behavior_Heatmap_Core' ) ) {
+			$core_instance = Opti_Behavior_Heatmap_Core::get_instance();
+			if ( $core_instance && method_exists( $core_instance, 'get_database' ) ) {
+				$db = $core_instance->get_database();
+			}
+		}
+
 		foreach ( $defs as $table => $idxs ) {
 			foreach ( $idxs as $name => $tpl ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Analytics data requires direct DB access.
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$exists = $wpdb->get_var(
+				$exists = Opti_Behavior_DB::db_for( $table )->get_var(
 					$wpdb->prepare(
 						'SELECT COUNT(1) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND INDEX_NAME = %s',
 						$table,
@@ -498,10 +537,18 @@ trait Opti_Behavior_Maintenance_Trait {
 					)
 				);
 				if ( (int) $exists === 0 ) {
+					// Missing index on a LARGE table: defer to the background
+					// worker instead of blocking this admin request with DDL.
+					if ( $db && method_exists( $db, 'is_large_table' ) && $db->is_large_table( $table ) ) {
+						if ( method_exists( $db, 'schedule_heavy_migrations' ) ) {
+							$db->schedule_heavy_migrations();
+						}
+						continue;
+					}
 					$safe_table = esc_sql( $table );
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query built from prepared parts.
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-					$wpdb->query( sprintf( $tpl, $safe_table ) );
+					Opti_Behavior_DB::db_for( $table )->query( sprintf( $tpl, $safe_table ) );
 				}
 			}
 		}
@@ -543,9 +590,9 @@ trait Opti_Behavior_Maintenance_Trait {
 			return;
 		}
 		$since = gmdate( 'Y-m-d H:i:s', time() - $days * 86400 );
-		$table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
+		$table = esc_sql( Opti_Behavior_DB::table( 'sessions' ) );
 		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- Intentional literal LIKE wildcards for utm_source matching.
-		$rows = $wpdb->get_results(
+		$rows = Opti_Behavior_DB::db()->get_results(
 			$wpdb->prepare(
 				"SELECT id, entry_page FROM " . $table . "
 				 WHERE start_time >= %s AND (utm_source IS NULL OR utm_source='')
@@ -574,7 +621,7 @@ trait Opti_Behavior_Maintenance_Trait {
 				continue;
 			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->update( $table, array( 'utm_source' => $src ), array( 'id' => $r->id ) );
+			Opti_Behavior_DB::db()->update( $table, array( 'utm_source' => $src ), array( 'id' => $r->id ) );
 		}
 	}
 
@@ -591,9 +638,9 @@ trait Opti_Behavior_Maintenance_Trait {
 
 		// Find all visitors where os='Linux' and device_type='mobile' or 'tablet'
 		// These are very likely Android devices that were misclassified
-		$table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
+		$table = esc_sql( Opti_Behavior_DB::table( 'visitors' ) );
 
-		$updated = $wpdb->query(
+		$updated = Opti_Behavior_DB::db()->query(
 			"UPDATE " . $table . "
 			 SET os = 'Android'
 			 WHERE LOWER(os) = 'linux'
@@ -639,13 +686,13 @@ trait Opti_Behavior_Maintenance_Trait {
 	public function update_visitor_daily_stats( $date = null ) {
 		global $wpdb;
 
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		$summary_table = esc_sql( $wpdb->prefix . 'optibehavior_visitor_daily_stats' );
+		$sessions_table = esc_sql( Opti_Behavior_DB::table( 'sessions' ) );
+		$summary_table = esc_sql( Opti_Behavior_DB::table( 'visitor_daily_stats' ) );
 
 		// Check if summary table exists, create if not
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '" . $summary_table . "'" );
+		$table_exists = Opti_Behavior_DB::db()->get_var( "SHOW TABLES LIKE '" . $summary_table . "'" );
 		if ( ! $table_exists ) {
 			$this->create_visitor_daily_stats_table();
 		}
@@ -665,7 +712,7 @@ trait Opti_Behavior_Maintenance_Trait {
 		$inserted = 0;
 
 		foreach ( $dates as $stat_date ) {
-			$result = $wpdb->query( $wpdb->prepare(
+			$result = Opti_Behavior_DB::db()->query( $wpdb->prepare(
 				"INSERT INTO " . $summary_table . "
 					(visitor_id, stat_date, sessions, total_duration, total_page_views, user_id, last_seen, traffic_type, country_code)
 				SELECT
@@ -710,10 +757,10 @@ trait Opti_Behavior_Maintenance_Trait {
 	private function create_visitor_daily_stats_table() {
 		global $wpdb;
 
-		$table_name = $wpdb->prefix . 'optibehavior_visitor_daily_stats';
+		$table_name = Opti_Behavior_DB::table( 'visitor_daily_stats' );
 		$charset_collate = $wpdb->get_charset_collate();
 
-		$sql = "CREATE TABLE IF NOT EXISTS " . $table_name . " (
+		$sql = "CREATE TABLE " . $table_name . " (
 			id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 			visitor_id VARCHAR(64) NOT NULL,
 			stat_date DATE NOT NULL,
@@ -729,10 +776,10 @@ trait Opti_Behavior_Maintenance_Trait {
 			KEY idx_stat_date (stat_date),
 			KEY idx_total_duration (stat_date, traffic_type, total_duration DESC),
 			KEY idx_traffic_date (traffic_type, stat_date)
-		) " . $charset_collate . ";";
+		) " . Opti_Behavior_Heatmap_Database::engine_clause() . " " . $charset_collate . ";";
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
+		Opti_Behavior_DB::create_table( $sql );
 	}
 
 	/**
@@ -745,18 +792,18 @@ trait Opti_Behavior_Maintenance_Trait {
 	public function rebuild_visitor_daily_stats() {
 		global $wpdb;
 
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		$summary_table = esc_sql( $wpdb->prefix . 'optibehavior_visitor_daily_stats' );
+		$sessions_table = esc_sql( Opti_Behavior_DB::table( 'sessions' ) );
+		$summary_table = esc_sql( Opti_Behavior_DB::table( 'visitor_daily_stats' ) );
 
 		// Create table if needed
 		$this->create_visitor_daily_stats_table();
 
 		// Truncate existing data
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$wpdb->query( "TRUNCATE TABLE " . $summary_table );
+		Opti_Behavior_DB::db()->query( "TRUNCATE TABLE " . $summary_table );
 
 		// Rebuild from sessions
-		$result = $wpdb->query(
+		$result = Opti_Behavior_DB::db()->query(
 			"INSERT INTO " . $summary_table . "
 				(visitor_id, stat_date, sessions, total_duration, total_page_views, user_id, last_seen, traffic_type, country_code)
 			SELECT
@@ -783,6 +830,24 @@ trait Opti_Behavior_Maintenance_Trait {
 	// =========================================================================
 
 	/**
+	 * Lazily instantiate the Smart Cleanup service.
+	 *
+	 * @since 1.2.7
+	 * @return Opti_Behavior_Smart_Cleanup_Service
+	 */
+	private function get_smart_cleanup_service() {
+		if ( null === $this->smart_cleanup_service ) {
+			if ( ! class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+				require_once __DIR__ . '/class-opti-behavior-smart-cleanup-service.php';
+			}
+
+			$this->smart_cleanup_service = new Opti_Behavior_Smart_Cleanup_Service();
+		}
+
+		return $this->smart_cleanup_service;
+	}
+
+	/**
 	 * Count sessions matching the given conditions (for preview).
 	 *
 	 * @since 1.0.9
@@ -790,21 +855,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return int Number of matching sessions.
 	 */
 	public function count_sessions_by_conditions( $conditions ) {
-		global $wpdb;
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-
-		$where_clauses = $this->build_session_condition_clauses( $conditions );
-		if ( empty( $where_clauses ) ) {
-			return 0;
-		}
-
-		$where_sql = implode( ' OR ', $where_clauses );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$count = $wpdb->get_var( "SELECT COUNT(*) FROM " . $sessions_table . " WHERE " . $where_sql );
-
-		return absint( $count );
+		return $this->get_smart_cleanup_service()->count_sessions_by_conditions( $conditions );
 	}
 
 	/**
@@ -814,18 +865,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return int Number of bot sessions.
 	 */
 	public function count_bot_sessions() {
-		global $wpdb;
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		$bot_visits_table = esc_sql( $wpdb->prefix . 'optibehavior_bot_visits' );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$session_count = $wpdb->get_var( "SELECT COUNT(*) FROM " . $sessions_table . " WHERE traffic_type = 'bot'" );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$bot_count = $wpdb->get_var( "SELECT COUNT(*) FROM " . $bot_visits_table );
-
-		return absint( $session_count ) + absint( $bot_count );
+		return $this->get_smart_cleanup_service()->count_bot_sessions();
 	}
 
 	/**
@@ -838,26 +878,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return array Array of session IDs.
 	 */
 	private function get_matching_session_ids( $conditions, $limit = 500, $offset = 0 ) {
-		global $wpdb;
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-
-		$where_clauses = $this->build_session_condition_clauses( $conditions );
-		if ( empty( $where_clauses ) ) {
-			return array();
-		}
-
-		$where_sql = implode( ' OR ', $where_clauses );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$ids = $wpdb->get_col( $wpdb->prepare(
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			"SELECT id FROM " . $sessions_table . " WHERE " . $where_sql . " LIMIT %d OFFSET %d",
-			$limit,
-			$offset
-		) );
-
-		return $ids ? $ids : array();
+		return $this->get_smart_cleanup_service()->get_matching_session_ids( $conditions, $limit, $offset );
 	}
 
 	/**
@@ -869,108 +890,18 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return array Array of SQL WHERE clause strings.
 	 */
 	private function build_session_condition_clauses( $conditions ) {
-		global $wpdb;
-		$clauses = array();
+		return $this->get_smart_cleanup_service()->build_session_condition_clauses( $conditions );
+	}
 
-		// Time-based: sessions older than X days
-		$older_than_days = isset( $conditions['older_than_days'] ) ? absint( $conditions['older_than_days'] ) : 0;
-		if ( $older_than_days > 0 ) {
-			$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $older_than_days * DAY_IN_SECONDS ) );
-			$clauses[] = $wpdb->prepare( 'start_time < %s', $cutoff );
-		}
-
-		// Time-based: inactive visitors (no return in X days)
-		$inactive_days = isset( $conditions['inactive_visitor_days'] ) ? absint( $conditions['inactive_visitor_days'] ) : 0;
-		if ( $inactive_days > 0 ) {
-			$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $inactive_days * DAY_IN_SECONDS ) );
-			$visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
-			$clauses[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"visitor_id IN (SELECT id FROM " . $visitors_table . " WHERE last_visit < %s)",
-				$cutoff
-			);
-		}
-
-		// Quality: session duration < X seconds, older than Y days
-		$min_duration = isset( $conditions['min_duration'] ) ? absint( $conditions['min_duration'] ) : 0;
-		if ( $min_duration > 0 ) {
-			$age_days = isset( $conditions['min_duration_age_days'] ) ? absint( $conditions['min_duration_age_days'] ) : 0;
-			$clause = $wpdb->prepare( 'duration < %d', $min_duration );
-			if ( $age_days > 0 ) {
-				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $age_days * DAY_IN_SECONDS ) );
-				$clause .= $wpdb->prepare( ' AND start_time < %s', $cutoff );
-			}
-			$clauses[] = '(' . $clause . ')';
-		}
-
-		// Quality: session duration > X seconds, older than Y days
-		$max_duration = isset( $conditions['max_duration'] ) ? absint( $conditions['max_duration'] ) : 0;
-		if ( $max_duration > 0 ) {
-			$age_days = isset( $conditions['max_duration_age_days'] ) ? absint( $conditions['max_duration_age_days'] ) : 0;
-			$clause = $wpdb->prepare( 'duration > %d', $max_duration );
-			if ( $age_days > 0 ) {
-				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $age_days * DAY_IN_SECONDS ) );
-				$clause .= $wpdb->prepare( ' AND start_time < %s', $cutoff );
-			}
-			$clauses[] = '(' . $clause . ')';
-		}
-
-		// Quality: events < X, older than Y days
-		$min_events = isset( $conditions['min_events'] ) ? absint( $conditions['min_events'] ) : 0;
-		if ( $min_events > 0 ) {
-			$age_days = isset( $conditions['min_events_age_days'] ) ? absint( $conditions['min_events_age_days'] ) : 0;
-			$clause = $wpdb->prepare( 'events_count < %d', $min_events );
-			if ( $age_days > 0 ) {
-				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $age_days * DAY_IN_SECONDS ) );
-				$clause .= $wpdb->prepare( ' AND start_time < %s', $cutoff );
-			}
-			$clauses[] = '(' . $clause . ')';
-		}
-
-		// Quality: events > X
-		$max_events = isset( $conditions['max_events'] ) ? absint( $conditions['max_events'] ) : 0;
-		if ( $max_events > 0 ) {
-			$clauses[] = $wpdb->prepare( 'events_count > %d', $max_events );
-		}
-
-		// Quality: page views < X
-		$min_page_views = isset( $conditions['min_page_views'] ) ? absint( $conditions['min_page_views'] ) : 0;
-		if ( $min_page_views > 0 ) {
-			$clauses[] = $wpdb->prepare( 'page_views < %d', $min_page_views );
-		}
-
-		// Quality: bounce only, older than Y days
-		$bounce_only = isset( $conditions['bounce_only'] ) ? (bool) $conditions['bounce_only'] : false;
-		if ( $bounce_only ) {
-			$age_days = isset( $conditions['bounce_age_days'] ) ? absint( $conditions['bounce_age_days'] ) : 0;
-			$clause = 'is_bounce = 1 AND page_views <= 1';
-			if ( $age_days > 0 ) {
-				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $age_days * DAY_IN_SECONDS ) );
-				$clause .= $wpdb->prepare( ' AND start_time < %s', $cutoff );
-			}
-			$clauses[] = '(' . $clause . ')';
-		}
-
-		// Bot/Spam sessions
-		$include_bots = isset( $conditions['include_bots'] ) ? (bool) $conditions['include_bots'] : false;
-		if ( $include_bots ) {
-			$clauses[] = "traffic_type = 'bot'";
-		}
-
-		// Visitor behavior: single-visit visitors inactive for X days
-		$single_visit = isset( $conditions['single_visit_only'] ) ? (bool) $conditions['single_visit_only'] : false;
-		if ( $single_visit ) {
-			$age_days = isset( $conditions['single_visit_age_days'] ) ? absint( $conditions['single_visit_age_days'] ) : 30;
-			$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $age_days * DAY_IN_SECONDS ) );
-			$visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
-			$clauses[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"visitor_id IN (SELECT id FROM " . $visitors_table . " WHERE visit_count = 1 AND last_visit < %s)",
-				$cutoff
-			);
-		}
-
-		return $clauses;
+	/**
+	 * Build the Smart Cleanup impact summary.
+	 *
+	 * @since 1.2.7
+	 * @param array $conditions Cleanup conditions.
+	 * @return array Impact summary.
+	 */
+	public function get_smart_cleanup_impact_summary( $conditions ) {
+		return $this->get_smart_cleanup_service()->build_impact_summary( $conditions );
 	}
 
 	/**
@@ -982,86 +913,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return array Result with status, progress, and counts.
 	 */
 	public function delete_bot_sessions_impl( $step = 0 ) {
-		global $wpdb;
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		$bot_visits_table = esc_sql( $wpdb->prefix . 'optibehavior_bot_visits' );
-		$batch_size = 500;
-
-		if ( $step === 0 ) {
-			// Step 0: Get total count and store for progress tracking
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$total = $wpdb->get_var( "SELECT COUNT(*) FROM " . $sessions_table . " WHERE traffic_type = 'bot'" );
-			update_option( 'optibehavior_bot_cleanup_total', absint( $total ), false );
-			update_option( 'optibehavior_bot_cleanup_deleted', 0, false );
-		}
-
-		// Get batch of bot session IDs
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$session_ids = $wpdb->get_col( $wpdb->prepare(
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			"SELECT id FROM " . $sessions_table . " WHERE traffic_type = 'bot' LIMIT %d",
-			$batch_size
-		) );
-
-		if ( empty( $session_ids ) ) {
-			// No more bot sessions - also truncate bot_visits table
-			// Bug 9: Guard against missing bot_visits table before TRUNCATE.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$bot_tbl_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_bot_visits' ) );
-			if ( $bot_tbl_exists ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$wpdb->query( "TRUNCATE TABLE " . $bot_visits_table );
-			}
-
-			// Clean orphaned visitors
-			$this->delete_orphaned_visitors();
-
-			// Clear caches
-			$this->clear_analytics_caches();
-
-			$total = get_option( 'optibehavior_bot_cleanup_total', 0 );
-			$deleted = get_option( 'optibehavior_bot_cleanup_deleted', 0 );
-
-			// Log the cleanup
-			$this->add_cleanup_log( 'manual', $deleted, 0, 0 );
-
-			delete_option( 'optibehavior_bot_cleanup_total' );
-			delete_option( 'optibehavior_bot_cleanup_deleted' );
-
-			return array(
-				'status'   => 'completed',
-				'total'    => $total,
-				'deleted'  => $deleted,
-				'progress' => 100,
-			);
-		}
-
-		// Cascading delete for this batch
-		$deleted_count = $this->cascade_delete_sessions( $session_ids );
-
-		// Update progress
-		$prev_deleted = get_option( 'optibehavior_bot_cleanup_deleted', 0 );
-		update_option( 'optibehavior_bot_cleanup_deleted', $prev_deleted + $deleted_count, false );
-
-		$total = get_option( 'optibehavior_bot_cleanup_total', 1 );
-		$current_deleted = $prev_deleted + $deleted_count;
-		$progress = $total > 0 ? min( 95, round( ( $current_deleted / $total ) * 100 ) ) : 50;
-
-		return array(
-			'status'   => 'processing',
-			'step'     => $step + 1,
-			'deleted'  => $current_deleted,
-			'total'    => $total,
-			'progress' => $progress,
-			'message'  => sprintf(
-				/* translators: 1: number deleted, 2: total */
-				__( 'Deleted %1$d of %2$d bot sessions...', 'opti-behavior' ),
-				$current_deleted,
-				$total
-			),
-		);
+		return $this->get_smart_cleanup_service()->delete_bot_sessions( $step );
 	}
 
 	/**
@@ -1073,69 +925,8 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @param int   $step       Current step (0-based).
 	 * @return array Result with status, progress, and counts.
 	 */
-	public function delete_sessions_by_conditions_impl( $conditions, $step = 0 ) {
-		global $wpdb;
-		$batch_size = 500;
-
-		if ( $step === 0 ) {
-			// Step 0: Count total matching and store
-			$total = $this->count_sessions_by_conditions( $conditions );
-			update_option( 'optibehavior_smart_cleanup_total', $total, false );
-			update_option( 'optibehavior_smart_cleanup_deleted', 0, false );
-		}
-
-		// Get batch of matching session IDs
-		$session_ids = $this->get_matching_session_ids( $conditions, $batch_size, 0 );
-
-		if ( empty( $session_ids ) ) {
-			// No more matching sessions
-			$delete_orphans = isset( $conditions['delete_orphaned_visitors'] ) ? (bool) $conditions['delete_orphaned_visitors'] : true;
-			if ( $delete_orphans ) {
-				$this->delete_orphaned_visitors();
-			}
-
-			$this->clear_analytics_caches();
-
-			$total = get_option( 'optibehavior_smart_cleanup_total', 0 );
-			$deleted = get_option( 'optibehavior_smart_cleanup_deleted', 0 );
-
-			$this->add_cleanup_log( 'manual', $deleted, 0, 0 );
-
-			delete_option( 'optibehavior_smart_cleanup_total' );
-			delete_option( 'optibehavior_smart_cleanup_deleted' );
-
-			return array(
-				'status'   => 'completed',
-				'total'    => $total,
-				'deleted'  => $deleted,
-				'progress' => 100,
-			);
-		}
-
-		// Cascading delete for this batch
-		$deleted_count = $this->cascade_delete_sessions( $session_ids );
-
-		// Update progress
-		$prev_deleted = get_option( 'optibehavior_smart_cleanup_deleted', 0 );
-		update_option( 'optibehavior_smart_cleanup_deleted', $prev_deleted + $deleted_count, false );
-
-		$total = get_option( 'optibehavior_smart_cleanup_total', 1 );
-		$current_deleted = $prev_deleted + $deleted_count;
-		$progress = $total > 0 ? min( 95, round( ( $current_deleted / $total ) * 100 ) ) : 50;
-
-		return array(
-			'status'   => 'processing',
-			'step'     => $step + 1,
-			'deleted'  => $current_deleted,
-			'total'    => $total,
-			'progress' => $progress,
-			'message'  => sprintf(
-				/* translators: 1: number deleted, 2: total */
-				__( 'Deleted %1$d of %2$d sessions...', 'opti-behavior' ),
-				$current_deleted,
-				$total
-			),
-		);
+	public function delete_sessions_by_conditions_impl( $conditions, $step = 0, $options = array() ) {
+		return $this->get_smart_cleanup_service()->delete_sessions_by_conditions( $conditions, $step, $options );
 	}
 
 	/**
@@ -1146,81 +937,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return int Number of sessions deleted.
 	 */
 	private function cascade_delete_sessions( $session_ids ) {
-		global $wpdb;
-
-		if ( empty( $session_ids ) ) {
-			return 0;
-		}
-
-		// Build safe IN clause
-		$placeholders = implode( ',', array_fill( 0, count( $session_ids ), '%s' ) );
-
-		$related_tables = array(
-			'optibehavior_events'            => 'session_id',
-			'optibehavior_pageviews'         => 'session_id',
-			'optibehavior_recordings'        => 'session_id',
-			'optibehavior_session_pages'     => 'session_id',
-			'optibehavior_referrers'         => 'session_id',
-			'optibehavior_outbound_clicks'   => 'session_id',
-			'optibehavior_friction'          => 'session_id',
-			'optibehavior_errors'            => 'session_id',
-			'optibehavior_performance'       => 'session_id',
-			'optibehavior_form_interactions' => 'session_id', // Bug 2: form analytics cascade
-			'optibehavior_form_submissions'  => 'session_id', // Bug 2: form analytics cascade
-		);
-
-		// Delete recording files before removing DB records
-		$recordings_table = esc_sql( $wpdb->prefix . 'optibehavior_recordings' );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$file_paths = $wpdb->get_col( $wpdb->prepare(
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			"SELECT file_path FROM " . $recordings_table . " WHERE session_id IN (" . $placeholders . ") AND file_path IS NOT NULL AND file_path != ''",
-			...$session_ids
-		) );
-
-		if ( ! empty( $file_paths ) ) {
-			// Bug 1: recording file_path is relative; prepend absolute base dir.
-			$upload_dir = wp_upload_dir();
-			$base_dir   = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data/';
-			foreach ( $file_paths as $path ) {
-				if ( ! empty( $path ) ) {
-					$full_path = $base_dir . ltrim( $path, '/\\' );
-					if ( file_exists( $full_path ) ) {
-						wp_delete_file( $full_path );
-					}
-				}
-			}
-		}
-
-		// Delete from all related tables
-		foreach ( $related_tables as $table_suffix => $column ) {
-			$table = esc_sql( $wpdb->prefix . $table_suffix );
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $table_suffix ) );
-			if ( $exists ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$wpdb->query( $wpdb->prepare(
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					"DELETE FROM " . $table . " WHERE " . $column . " IN (" . $placeholders . ")",
-					...$session_ids
-				) );
-			}
-		}
-
-		// Delete the sessions themselves
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->query( $wpdb->prepare(
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			"DELETE FROM " . $sessions_table . " WHERE id IN (" . $placeholders . ")",
-			...$session_ids
-		) );
-
-		return $deleted !== false ? $deleted : 0;
+		return $this->get_smart_cleanup_service()->cascade_delete_sessions( $session_ids );
 	}
 
 	/**
@@ -1230,20 +947,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return int Number of visitors deleted.
 	 */
 	private function delete_orphaned_visitors() {
-		global $wpdb;
-		$visitors_table = esc_sql( $wpdb->prefix . 'optibehavior_visitors' );
-		$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- No user input, table names from esc_sql()
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->query(
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			"DELETE v FROM " . $visitors_table . " v
-			 LEFT JOIN " . $sessions_table . " s ON s.visitor_id = v.id
-			 WHERE s.id IS NULL"
-		);
-
-		return $deleted !== false ? $deleted : 0;
+		return $this->get_smart_cleanup_service()->delete_orphaned_visitors();
 	}
 
 	/**
@@ -1252,41 +956,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @since 1.0.9
 	 */
 	private function clear_analytics_caches() {
-		global $wpdb;
-		$options_table = esc_sql( $wpdb->prefix . 'options' );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( "DELETE FROM " . $options_table . " WHERE option_name LIKE '_transient_optibehavior_%'" );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( "DELETE FROM " . $options_table . " WHERE option_name LIKE '_transient_timeout_optibehavior_%'" );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( "DELETE FROM " . $options_table . " WHERE option_name LIKE '_transient_opti_behavior_%'" );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( "DELETE FROM " . $options_table . " WHERE option_name LIKE '_transient_timeout_opti_behavior_%'" );
-
-		// Bug 3: Remove visitor_daily_stats rows with no matching sessions (orphaned summary data).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$vds_tbl_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'optibehavior_visitor_daily_stats' ) );
-		if ( $vds_tbl_exists ) {
-			$summary_table  = esc_sql( $wpdb->prefix . 'optibehavior_visitor_daily_stats' );
-			$sessions_table = esc_sql( $wpdb->prefix . 'optibehavior_sessions' );
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$wpdb->query(
-				"DELETE vds FROM " . $summary_table . " vds
-				 LEFT JOIN " . $sessions_table . " s
-				   ON s.visitor_id = vds.visitor_id
-				   AND DATE(s.start_time) = vds.stat_date
-				 WHERE s.id IS NULL"
-			);
-		}
-
-		if ( function_exists( 'wp_cache_flush' ) ) {
-			wp_cache_flush();
-		}
+		$this->get_smart_cleanup_service()->clear_analytics_caches();
 	}
 
 	/**
@@ -1295,69 +965,7 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @since 1.0.9
 	 */
 	public function run_scheduled_cleanup() {
-		$settings = get_option( 'opti_behavior_auto_cleanup_settings', array() );
-
-		if ( empty( $settings['enabled'] ) ) {
-			return;
-		}
-
-		// Bug 7: Monthly frequency is scheduled as 'daily' by WordPress; check elapsed time ourselves.
-		if ( isset( $settings['frequency'] ) && $settings['frequency'] === 'monthly' ) {
-			$last_run = ! empty( $settings['last_run'] ) ? intval( $settings['last_run'] ) : 0;
-			if ( $last_run && ( time() - $last_run ) < 30 * DAY_IN_SECONDS ) {
-				return; // Not yet 30 days since last monthly cleanup.
-			}
-		}
-
-		$conditions = isset( $settings['conditions'] ) ? $settings['conditions'] : array();
-		if ( empty( $conditions ) ) {
-			return;
-		}
-
-		// Add orphan setting to conditions
-		$conditions['delete_orphaned_visitors'] = ! empty( $settings['delete_orphaned_visitors'] );
-
-		// Count before deletion for logging
-		$total_to_delete = $this->count_sessions_by_conditions( $conditions );
-
-		if ( $total_to_delete === 0 ) {
-			// Update last_run even if nothing to delete
-			$settings['last_run'] = current_time( 'timestamp' );
-			update_option( 'opti_behavior_auto_cleanup_settings', $settings );
-			return;
-		}
-
-		// Process all matching sessions (non-batched since this is cron)
-		$total_deleted = 0;
-		$batch_size = 500;
-
-		while ( true ) {
-			$session_ids = $this->get_matching_session_ids( $conditions, $batch_size, 0 );
-			if ( empty( $session_ids ) ) {
-				break;
-			}
-			$deleted = $this->cascade_delete_sessions( $session_ids );
-			$total_deleted += $deleted;
-
-			// Safety: prevent infinite loop if deletion fails
-			if ( $deleted === 0 ) {
-				break;
-			}
-		}
-
-		// Clean orphaned visitors
-		if ( ! empty( $conditions['delete_orphaned_visitors'] ) ) {
-			$this->delete_orphaned_visitors();
-		}
-
-		$this->clear_analytics_caches();
-
-		// Update last_run
-		$settings['last_run'] = current_time( 'timestamp' );
-		update_option( 'opti_behavior_auto_cleanup_settings', $settings );
-
-		// Log the cleanup
-		$this->add_cleanup_log( 'scheduled', $total_deleted, 0, 0 );
+		$this->get_smart_cleanup_service()->run_scheduled_cleanup();
 	}
 
 	/**
@@ -1369,24 +977,8 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @param int    $events_deleted    Number of events deleted.
 	 * @param int    $files_deleted     Number of files deleted.
 	 */
-	public function add_cleanup_log( $type, $sessions_deleted, $events_deleted = 0, $files_deleted = 0 ) {
-		$logs = get_option( 'opti_behavior_cleanup_logs', array() );
-		if ( ! is_array( $logs ) ) {
-			$logs = array();
-		}
-
-		array_unshift( $logs, array(
-			'timestamp'        => current_time( 'mysql' ),
-			'type'             => sanitize_text_field( $type ),
-			'sessions_deleted' => absint( $sessions_deleted ),
-			'events_deleted'   => absint( $events_deleted ),
-			'files_deleted'    => absint( $files_deleted ),
-		) );
-
-		// Keep only last 20 entries
-		$logs = array_slice( $logs, 0, 20 );
-
-		update_option( 'opti_behavior_cleanup_logs', $logs, false );
+	public function add_cleanup_log( $type, $sessions_deleted, $events_deleted = 0, $files_deleted = 0, $details = array() ) {
+		$this->get_smart_cleanup_service()->add_cleanup_log( $type, $sessions_deleted, $events_deleted, $files_deleted, $details );
 	}
 
 	/**
@@ -1397,11 +989,8 @@ trait Opti_Behavior_Maintenance_Trait {
 	 * @return array Array of log entries.
 	 */
 	public function get_cleanup_logs( $limit = 10 ) {
-		$logs = get_option( 'opti_behavior_cleanup_logs', array() );
-		if ( ! is_array( $logs ) ) {
-			return array();
-		}
-		return array_slice( $logs, 0, $limit );
+		return $this->get_smart_cleanup_service()->get_cleanup_logs( $limit );
 	}
+
 }
 

@@ -50,11 +50,38 @@ class Opti_Behavior_AB_Test_Renderer {
 	private $current_variants = array();
 
 	/**
+	 * Whether full-page caching was already disabled for this request.
+	 *
+	 * @since 1.7.1
+	 * @var bool
+	 */
+	private $page_cache_disabled = false;
+
+	/**
 	 * Whether output buffering is active.
 	 *
 	 * @var bool
 	 */
 	private $ob_active = false;
+
+	/**
+	 * Whether this request is an ADMIN PREVIEW of a variant rather than a real
+	 * visit — i.e. the visual editor iframe (`opti_ab_visual_editor=1`) or the
+	 * heatmap variant preview (`opti_ab_preview_variant`).
+	 *
+	 * Both preview handlers force a specific variant into $current_variants,
+	 * bypassing the bucketer. The server therefore records no impression, but
+	 * without this flag output_variant_data_script() still emits a normal
+	 * `window.optiBehaviorAB` entry and ab-test-tracker.js records the
+	 * impression (and binds goal trackers) client-side — inflating the
+	 * previewed variant's audience with phantom admin rows, on running AND
+	 * draft tests alike. When true the emitted entries carry `preview: true`
+	 * so the tracker skips impression recording and goal binding.
+	 *
+	 * @since 1.9.0
+	 * @var bool
+	 */
+	private $preview_mode = false;
 
 	/**
 	 * Guards against re-running load_active_tests() on requests that produced
@@ -92,6 +119,11 @@ class Opti_Behavior_AB_Test_Renderer {
 	 * @since 1.3.0
 	 */
 	public function init() {
+		// Admin preview iframes (builder + results variant cards): suppress
+		// client-side impression/goal tracking. Must run before every other
+		// template_redirect handler so the flag is set whatever path renders.
+		add_action( 'template_redirect', array( $this, 'flag_admin_preview_request' ), 0 );
+
 		// Heatmap variant preview: force-apply a specific variant in the heatmap iframe.
 		add_action( 'template_redirect', array( $this, 'handle_heatmap_variant_preview' ), 0 );
 
@@ -143,6 +175,48 @@ class Opti_Behavior_AB_Test_Renderer {
 	 *
 	 * @since 1.3.1
 	 */
+	/**
+	 * Flag the request as an ADMIN PREVIEW iframe (`opti_ab_admin_preview=1`).
+	 *
+	 * The A/B builder (step 3 variant cards) and the results page variant cards
+	 * embed the live target page in <iframe>s. The CONTROL card — and any card
+	 * whose variant has no stored changes — used to load the bare target URL,
+	 * i.e. an ordinary, fully tracked frontend request made from inside
+	 * wp-admin. The bucketer assigned the admin a variant and
+	 * ab-test-tracker.js recorded an impression; because the iframe then stays
+	 * open on the results screen, its time-based goals (time_on_page,
+	 * bounce_rate, and scroll_depth once the admin scrolled) fired conversions
+	 * too. Every visit to the results page therefore mutated the very numbers
+	 * it was displaying.
+	 *
+	 * Unlike the forced-variant previews this path must keep NORMAL bucketing
+	 * (the control card has to show the unmodified page as any visitor sees
+	 * it), so it only raises the preview flag: rendering is untouched, but
+	 * output_variant_data_script() marks the emitted entries and the tracker
+	 * records nothing.
+	 *
+	 * Capability-gated like the other preview handlers: a logged-out visitor
+	 * appending the parameter must not be able to opt out of being measured.
+	 *
+	 * @since 1.9.0
+	 */
+	public function flag_admin_preview_request() {
+		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( empty( $_GET['opti_ab_admin_preview'] ) ) {
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$this->preview_mode = true;
+	}
+
 	public function handle_heatmap_variant_preview() {
 		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
 			return;
@@ -194,6 +268,10 @@ class Opti_Behavior_AB_Test_Renderer {
 
 		// Force this variant into current_variants — bypasses the bucketer.
 		$this->current_variants[ $test_id ] = $target_variant;
+
+		// Admin preview, not a real visit: the frontend tracker must not record
+		// an impression or bind goal trackers for this forced assignment.
+		$this->preview_mode = true;
 
 		// Ensure the test is in the active_tests array.
 		$opti_behavior_found = false;
@@ -278,6 +356,12 @@ class Opti_Behavior_AB_Test_Renderer {
 		// Pre-populate current_variants — get_current_variant() returns this
 		// immediately without calling the bucketer, so no impression is recorded.
 		$this->current_variants[ $test_id ] = $target_variant;
+
+		// ...but the CLIENT-side tracker would still record one from the
+		// emitted window.optiBehaviorAB entry. Flag the request as a preview so
+		// output_variant_data_script() marks the entry and ab-test-tracker.js
+		// skips impression recording and goal binding inside the editor iframe.
+		$this->preview_mode = true;
 
 		// Ensure this test is in active_tests so content filters apply correctly.
 		$opti_behavior_found = false;
@@ -401,8 +485,8 @@ class Opti_Behavior_AB_Test_Renderer {
 		$tests     = wp_cache_get( $cache_key, 'opti_behavior_ab' );
 
 		if ( false === $tests ) {
-			$table = esc_sql( $wpdb->prefix . 'optibehavior_ab_tests' );
-			$tests = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$table = esc_sql( Opti_Behavior_DB::table( 'ab_tests' ) );
+			$tests = Opti_Behavior_DB::db()->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 				$wpdb->prepare(
 					"SELECT id, target_url FROM {$table} WHERE status = %s AND test_type = %s ORDER BY id ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					'applied',
@@ -556,6 +640,17 @@ class Opti_Behavior_AB_Test_Renderer {
 
 		$this->load_active_tests();
 
+		// Page-cache compatibility: a page with an active A/B test must NOT be
+		// served from (or stored in) a full-page cache. Variant bucketing,
+		// element/headline rendering and page_split redirects all happen
+		// server-side, so a cached copy freezes the first visitor's variant
+		// assignment into the HTML and every subsequent visitor silently
+		// receives that same variant (100%/0% split instead of the configured
+		// weights).
+		if ( ! empty( $this->active_tests ) ) {
+			$this->disable_page_cache_for_active_tests();
+		}
+
 		$needs_ob = false;
 		foreach ( $this->active_tests as $test ) {
 			if ( in_array( $test->test_type, array( 'element', 'css' ), true ) ) {
@@ -570,6 +665,39 @@ class Opti_Behavior_AB_Test_Renderer {
 		if ( $needs_ob && ! $this->ob_active ) {
 			$this->ob_active = true;
 			ob_start( array( $this, 'process_output_buffer' ) );
+		}
+	}
+
+	/**
+	 * Disable full-page caching for the current request.
+	 *
+	 * Called when at least one active A/B test matches the current page.
+	 * Server-side bucketing means the generated HTML is visitor-specific,
+	 * so page caches (WP Rocket, LiteSpeed, W3TC, WP Super Cache, ...)
+	 * must neither store nor serve this page.
+	 *
+	 * @since 1.7.1
+	 */
+	private function disable_page_cache_for_active_tests() {
+		if ( $this->page_cache_disabled ) {
+			return;
+		}
+		$this->page_cache_disabled = true;
+
+		// Generic constant honored by WP Rocket, W3TC, WP Super Cache, etc.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Cross-plugin standard constant honoured by WP Super Cache, W3TC, WP Rocket, etc.; must keep this exact name.
+		}
+
+		// WP Rocket: explicit belt-and-braces on top of DONOTCACHEPAGE.
+		add_filter( 'do_rocket_generate_caching_files', '__return_false', PHP_INT_MAX );
+
+		// LiteSpeed Cache.
+		do_action( 'litespeed_control_set_nocache', 'opti-behavior: active A/B test on this page' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook owned by LiteSpeed Cache (its documented no-cache API); not a hook defined by this plugin.
+
+		// Prevent browser/CDN caching of visitor-specific HTML.
+		if ( ! headers_sent() ) {
+			nocache_headers();
 		}
 	}
 
@@ -891,7 +1019,33 @@ class Opti_Behavior_AB_Test_Renderer {
 				// Pass the ORIGINAL change object so the JS can access hide,
 				// css, attributes, classes_add/remove, js, image_src — not
 				// just the flattened action/value pair.
-				$opti_behavior_js_changes[] = $change;
+				//
+				// BUT: the inline JS applier only reads the visual-editor keys
+				// (ch.text / ch.html / ch.css / ch.hide / ch.attributes). Wizard
+				// element-test changes are stored in the flattened
+				// { action, value } format instead, which the applier would
+				// silently ignore — the variant then never renders for any
+				// non-#id selector (e.g. "h1.wp-block-post-title"). Merge the
+				// already-normalised action/value into the applier's keys
+				// without overwriting explicit visual-editor keys.
+				$opti_behavior_js_change = $change;
+				if ( 'text' === $action && '' !== $value && ( ! isset( $opti_behavior_js_change['text'] ) || '' === $opti_behavior_js_change['text'] ) ) {
+					$opti_behavior_js_change['text'] = $value;
+				} elseif ( 'html' === $action && '' !== $value && ( ! isset( $opti_behavior_js_change['html'] ) || '' === $opti_behavior_js_change['html'] ) ) {
+					$opti_behavior_js_change['html'] = $value;
+				} elseif ( 'css' === $action && '' !== $value && ( ! isset( $opti_behavior_js_change['css'] ) || '' === $opti_behavior_js_change['css'] ) ) {
+					$opti_behavior_js_change['css'] = $value;
+				} elseif ( 'visibility' === $action && ( 'hidden' === $value || '0' === $value || false === $value ) && empty( $opti_behavior_js_change['hide'] ) ) {
+					$opti_behavior_js_change['hide'] = true;
+				} elseif ( 'attribute' === $action && ! empty( $change['attr_name'] ) ) {
+					if ( ! isset( $opti_behavior_js_change['attributes'] ) || ! is_array( $opti_behavior_js_change['attributes'] ) ) {
+						$opti_behavior_js_change['attributes'] = array();
+					}
+					if ( ! array_key_exists( $change['attr_name'], $opti_behavior_js_change['attributes'] ) ) {
+						$opti_behavior_js_change['attributes'][ $change['attr_name'] ] = $value;
+					}
+				}
+				$opti_behavior_js_changes[] = $opti_behavior_js_change;
 			}
 		}
 
@@ -1111,12 +1265,26 @@ class Opti_Behavior_AB_Test_Renderer {
 
 		$data = array();
 		foreach ( $this->current_variants as $test_id => $variant ) {
-			$data[] = array(
+			$opti_behavior_entry = array(
 				'test_id'    => (int) $test_id,
 				'variant_id' => (int) $variant->id,
 				'is_control' => (bool) $variant->is_control,
 				'sort_order' => (int) $variant->sort_order,
 			);
+
+			// Admin preview (visual editor iframe / heatmap variant preview):
+			// the variant was FORCED, not bucketed. Mark the entry so
+			// ab-test-tracker.js skips the impression and the goal trackers.
+			// Without this, every visual-editor session adds a phantom
+			// impression for the edited variant only — never for Control —
+			// which permanently skews the element test's audience and
+			// conversion rate (and pollutes DRAFT tests too, since the preview
+			// handlers load the test regardless of status).
+			if ( $this->preview_mode ) {
+				$opti_behavior_entry['preview'] = true;
+			}
+
+			$data[] = $opti_behavior_entry;
 		}
 
 		// DEF-AB-PV-FIX: Emit a "goal_only" entry for each test whose
@@ -1140,10 +1308,27 @@ class Opti_Behavior_AB_Test_Renderer {
 				}
 
 				$opti_behavior_cookie_name = 'opti_ab_' . $opti_behavior_gtest_id;
-				if ( empty( $_COOKIE[ $opti_behavior_cookie_name ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-					continue;
+				$opti_behavior_cookie_vid  = 0;
+				if ( ! empty( $_COOKIE[ $opti_behavior_cookie_name ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+					$opti_behavior_cookie_vid = absint( wp_unslash( $_COOKIE[ $opti_behavior_cookie_name ] ) );
 				}
-				$opti_behavior_cookie_vid = absint( wp_unslash( $_COOKIE[ $opti_behavior_cookie_name ] ) );
+
+				// Cookieless Anonymous Mode: the opti_ab_<test_id> assignment
+				// cookie is never written, so fall back to the RECORDED
+				// impression for this visitor's server daily hash. Read-only —
+				// a first-time visitor landing directly on the goal URL has no
+				// impression row and still produces no entry (and therefore no
+				// spurious conversion), preserving DEF-AB-PV-FIX semantics.
+				if ( $opti_behavior_cookie_vid <= 0 && class_exists( 'Opti_Behavior_AB_Test_Bucketer' ) ) {
+					$opti_behavior_db_assignment = Opti_Behavior_AB_Test_Bucketer::get_instance()->get_recorded_assignment(
+						$opti_behavior_gtest_id,
+						$this->get_visitor_id()
+					);
+					if ( $opti_behavior_db_assignment ) {
+						$opti_behavior_cookie_vid = (int) $opti_behavior_db_assignment;
+					}
+				}
+
 				if ( $opti_behavior_cookie_vid <= 0 ) {
 					continue;
 				}
@@ -1257,6 +1442,20 @@ class Opti_Behavior_AB_Test_Renderer {
 			}
 
 			if ( $matches ) {
+				/**
+				 * Last-chance veto before a matched test is served on this request.
+				 *
+				 * Pro hooks this to apply audience targeting rules and the
+				 * schedule active-window to EVERY test type (element,
+				 * page_split, shortcode) — not only WooCommerce tests.
+				 *
+				 * @since 1.9.5
+				 * @param bool   $should_serve Whether the test may be served.
+				 * @param object $test         Test row.
+				 */
+				if ( ! apply_filters( 'opti_behavior_ab_should_serve_test', true, $test ) ) {
+					continue;
+				}
 				$this->active_tests[] = $test;
 			}
 		}
@@ -1281,6 +1480,14 @@ class Opti_Behavior_AB_Test_Renderer {
 		// on goal-only pages, otherwise a first-time visitor landing directly
 		// on the goal URL would be assigned a variant they never saw, which
 		// would inflate the variant audience and corrupt conversion math.
+		// OPT-3242: the goals of every running test in ONE query, instead of one
+		// query per test inside the loop below.
+		$opti_behavior_goal_ids = array();
+		foreach ( $all_active as $opti_behavior_goal_test ) {
+			$opti_behavior_goal_ids[] = (int) $opti_behavior_goal_test->id;
+		}
+		Opti_Behavior_AB_Test_Database::prime_goals_cache( $opti_behavior_goal_ids );
+
 		foreach ( $all_active as $opti_behavior_goal_test ) {
 			// Skip tests already matched above.
 			$opti_behavior_already_matched = false;
@@ -1311,7 +1518,15 @@ class Opti_Behavior_AB_Test_Renderer {
 				// Resolve relative / path-only URLs against home_url() so that
 				// "/thank-you/" on a /wordpress/ subdir install resolves to
 				// /wordpress/thank-you (mirrors trackPageVisitGoal in the JS).
-				$opti_behavior_goal_url_raw = (string) $opti_behavior_gcfg['url'];
+				//
+				// trim(): a goal URL saved with leading/trailing whitespace
+				// (e.g. "http://host/thank-you/ ") would keep the space inside
+				// the parsed path — untrailingslashit() only strips slashes —
+				// so the strict path comparison below could never match and
+				// page_visit conversions were silently never tracked. The JS
+				// side is immune (the WHATWG URL parser trims), so mirror that
+				// behavior here.
+				$opti_behavior_goal_url_raw = trim( (string) $opti_behavior_gcfg['url'] );
 				if ( ! preg_match( '#^https?://#i', $opti_behavior_goal_url_raw ) ) {
 					$opti_behavior_goal_url_raw = trailingslashit( home_url( '/' ) ) . ltrim( $opti_behavior_goal_url_raw, '/' );
 				}
@@ -1473,7 +1688,10 @@ class Opti_Behavior_AB_Test_Renderer {
 	/**
 	 * Get visitor ID from existing Opti-Behavior session system.
 	 *
-	 * Falls back to a cookie-based ID if the session system isn't available.
+	 * In anonymous mode (and full mode before consent) the id is the server
+	 * daily-rotating hash (get_anonymous_hash()); in full mode after consent it
+	 * is the optibehavior_vid cookie. Falls back to a generated id only when the
+	 * session system isn't available.
 	 *
 	 * @return string Visitor ID hash.
 	 */
@@ -1487,20 +1705,18 @@ class Opti_Behavior_AB_Test_Renderer {
 
 		// Bug (Visitors-double-count): the server-side bucketer and the
 		// client-side ab-test-tracker must use the SAME visitor_id, otherwise
-		// they insert two separate impression rows for one physical visitor
-		// (bucketer row with PHP-session id + tracker row with JS-cookie id).
+		// they insert two separate impression rows for one physical visitor.
 		//
 		// The tracker's JS resolution order is:
-		//   1. localStorage['optibehavior_vid']
-		//   2. Cookie optibehavior_anon_vid   (anonymous / privacy mode hash)
-		//   3. Cookie optibehavior_vid
+		//   1. Full mode, post-consent: optibehavior_vid cookie.
+		//   2. Anonymous mode (or full mode pre-consent): the server daily hash
+		//      localized as optiBehaviorHeatmapConfig.anon_vid. The tracker no
+		//      longer mints a random anon_<ts>_<rand> id and no longer writes the
+		//      optibehavior_anon_vid cookie (cookieless Anonymous Mode).
 		//
-		// localStorage is not visible to PHP, but both cookies are. We check
-		// them first — in the same priority order the tracker uses — so the
-		// bucketer records with the same ID the tracker will later send.
-		if ( isset( $_COOKIE['optibehavior_anon_vid'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			return sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_anon_vid'] ) );
-		}
+		// We mirror that order here so the bucketer records with the same ID the
+		// tracker will later send. The presence of optibehavior_vid distinguishes
+		// full-mode-post-consent from the effectively-anonymous states.
 		if ( isset( $_COOKIE['optibehavior_vid'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			return sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_vid'] ) );
 		}
@@ -1508,6 +1724,15 @@ class Opti_Behavior_AB_Test_Renderer {
 		if ( class_exists( 'Opti_Behavior_Heatmap_Core' ) ) {
 			$core = Opti_Behavior_Heatmap_Core::get_instance();
 			$session = $core->get_session();
+			// Anonymous mode (or full mode before consent): bucket on the server
+			// daily-rotating hash — the same value the tracker sources from
+			// optiBehaviorHeatmapConfig.anon_vid. No cookie is read or written.
+			if ( $session && method_exists( $session, 'get_anonymous_hash' ) ) {
+				$anon_hash = $session->get_anonymous_hash();
+				if ( $anon_hash ) {
+					return $anon_hash;
+				}
+			}
 			if ( $session && method_exists( $session, 'get_visitor_id' ) ) {
 				$vid = $session->get_visitor_id();
 				if ( $vid ) {

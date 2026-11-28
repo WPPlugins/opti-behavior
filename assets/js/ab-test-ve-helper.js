@@ -14,6 +14,10 @@
 (function () {
     'use strict';
 
+    var VEHS = (typeof optiBehaviorVEHelper !== 'undefined' && optiBehaviorVEHelper.strings)
+        ? optiBehaviorVEHelper.strings
+        : {};
+
     var Helper = {
         mode: 'edit',
         hoveredElement: null,
@@ -66,7 +70,7 @@
                 'box-shadow:0 2px 8px rgba(0,0,0,0.25)',
                 'pointer-events:none'
             ].join(';');
-            bar.textContent = 'Click any element to use it as the goal target — hovering highlights elements';
+            bar.textContent = VEHS.goal_selector_instruction || 'Click any element to use it as the goal target \u2014 hovering highlights elements';
             document.body.appendChild(bar);
 
             // Push page content below the banner so it is fully visible and clickable.
@@ -492,7 +496,7 @@
             var bar = document.getElementById('opti-ab-goal-selector-bar');
             if (bar) {
                 bar.style.background = '#16a34a'; // green
-                bar.textContent = 'Element selected! The selector has been copied — closing…';
+                bar.textContent = VEHS.goal_selector_selected || 'Element selected! The selector has been copied \u2014 closing\u2026';
             }
 
             // Send the selector to the parent admin window.
@@ -928,7 +932,7 @@
                         var bar = document.getElementById('opti-ab-goal-selector-bar');
                         if (bar) {
                             bar.style.background = '#1d4ed8';
-                            bar.textContent = 'Click any element to use it as the goal target \u2014 hovering highlights elements';
+                            bar.textContent = VEHS.goal_selector_instruction || 'Click any element to use it as the goal target \u2014 hovering highlights elements';
                         }
                     }
                     break;

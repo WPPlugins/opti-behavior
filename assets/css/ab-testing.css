@@ -92,6 +92,40 @@
 	gap: 10px;
 }
 
+.opti-ab-page-header__actions .filter-btn,
+.opti-ab-subpage-header__right .filter-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 16px;
+	border-radius: 10px;
+	border: 1px solid rgba(255, 255, 255, 0.35);
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 700;
+	cursor: pointer;
+	transition: all 0.2s ease;
+}
+
+.opti-ab-page-header__actions .filter-btn:hover,
+.opti-ab-subpage-header__right .filter-btn:hover {
+	background: rgba(255, 255, 255, 0.22);
+}
+
+.opti-ab-page-header__actions .filter-btn.active,
+.opti-ab-subpage-header__right .filter-btn.active {
+	background: #10b981;
+	border-color: #10b981;
+	box-shadow: 0 10px 20px rgba(16, 185, 129, 0.22);
+}
+
+.opti-ab-page-header__actions .filter-btn svg,
+.opti-ab-subpage-header__right .filter-btn svg {
+	width: 16px;
+	height: 16px;
+}
+
 /* "New Test" button — white on purple header */
 .opti-ab-btn-create {
 	display: inline-flex;
@@ -4029,20 +4063,467 @@ body.opti-ab-diff-open {
 .opti-ab-goal-loading-overlay {
 	position: absolute;
 	inset: 0;
-	background: rgba(255, 255, 255, 0.75);
+	/* Near-opaque on purpose: at 75% the outgoing goal's numbers stayed
+	   readable through the overlay, so a slow tab switch looked as if the
+	   newly-selected goal had produced them. */
+	background: rgba(255, 255, 255, 0.97);
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	justify-content: center;
 	z-index: 10;
 	border-radius: 12px;
-	backdrop-filter: blur(2px);
-	-webkit-backdrop-filter: blur(2px);
+	backdrop-filter: blur(6px);
+	-webkit-backdrop-filter: blur(6px);
 	animation: optiAbOverlayFadeIn 0.15s ease-out;
+}
+
+/* The goal panel is far taller than the viewport, so a centred spinner lands
+   off-screen and the panel just looks frozen. Stick it to the viewport. */
+.opti-ab-goal-loading-overlay__inner {
+	position: sticky;
+	top: 38vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	color: #475569;
+	font-size: 13px;
+	font-weight: 600;
 }
 
 @keyframes optiAbOverlayFadeIn {
 	from { opacity: 0; }
 	to   { opacity: 1; }
+}
+
+/* =========================================================================
+   Element Target Picker
+   ========================================================================= */
+
+.opti-ab-target-picker-group {
+	max-width: 860px;
+}
+
+.opti-ab-target-picker {
+	position: relative;
+	padding: 18px;
+	border: 1px solid #e2e8f0;
+	border-radius: 14px;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+.opti-ab-target-picker.has-error {
+	border-color: #fca5a5;
+	box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.08);
+}
+
+.opti-ab-target-picker__header {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 14px;
+	margin-bottom: 16px;
+}
+
+.opti-ab-target-picker__label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 14px;
+	font-weight: 700;
+	color: #111827;
+}
+
+.opti-ab-target-picker__header .opti-ab-help-text {
+	max-width: 680px;
+	margin-top: 5px;
+	color: #64748b;
+	line-height: 1.5;
+}
+
+.opti-ab-target-picker__modes {
+	display: inline-flex;
+	gap: 4px;
+	padding: 4px;
+	margin-bottom: 16px;
+	border: 1px solid #e5e7eb;
+	border-radius: 10px;
+	background: #f8fafc;
+}
+
+.opti-ab-target-picker__mode.button {
+	min-height: 34px;
+	padding: 6px 13px !important;
+	border: 0 !important;
+	border-radius: 8px !important;
+	background: transparent !important;
+	color: #475569 !important;
+	font-size: 13px !important;
+	font-weight: 600 !important;
+	line-height: 1.4 !important;
+	box-shadow: none !important;
+}
+
+.opti-ab-target-picker__mode.button:hover,
+.opti-ab-target-picker__mode.button:focus {
+	background: #eef2ff !important;
+	color: #4f46e5 !important;
+}
+
+.opti-ab-target-picker__mode.is-active {
+	background: #6366f1 !important;
+	color: #fff !important;
+	box-shadow: 0 2px 6px rgba(99, 102, 241, 0.25) !important;
+}
+
+.opti-ab-target-picker__panel {
+	padding: 16px;
+	border: 1px solid #eef2f7;
+	border-radius: 12px;
+	background: #f8fafc;
+}
+
+.opti-ab-target-picker__panel--url label {
+	color: #1f2937;
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.opti-ab-target-picker__search {
+	margin-bottom: 10px;
+}
+
+.opti-ab-target-picker__search .opti-ab-input {
+	background-color: #fff;
+}
+
+.opti-ab-target-picker__status {
+	min-height: 18px;
+	margin: 8px 0;
+	color: #64748b;
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+.opti-ab-target-picker__results {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 320px;
+	overflow-y: auto;
+	padding-right: 4px;
+}
+
+.opti-ab-target-result {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		"title meta"
+		"url url";
+	gap: 4px 12px;
+	width: 100%;
+	padding: 12px 14px;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	background: #fff;
+	color: #1e293b;
+	text-align: left;
+	cursor: pointer;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+
+.opti-ab-target-result:hover,
+.opti-ab-target-result:focus {
+	border-color: #c4b5fd;
+	background: #f8f7ff;
+	box-shadow: 0 3px 10px rgba(99, 102, 241, 0.12);
+	outline: none;
+	transform: translateY(-1px);
+}
+
+.opti-ab-target-result:focus-visible,
+.opti-ab-target-picker__mode:focus-visible,
+.opti-ab-target-quick:focus-visible,
+.opti-ab-target-picker__load-more:focus-visible,
+.opti-ab-target-picker__selected-actions .button:focus-visible,
+.opti-ab-target-picker__selected-actions .button-link-delete:focus-visible {
+	outline: 2px solid #6366f1;
+	outline-offset: 2px;
+	box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.14) !important;
+}
+
+.opti-ab-target-result__title {
+	grid-area: title;
+	min-width: 0;
+	overflow: hidden;
+	color: #111827;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.35;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.opti-ab-target-result__meta {
+	grid-area: meta;
+	align-self: start;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #eef2ff;
+	color: #4f46e5;
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1.45;
+	white-space: nowrap;
+}
+
+.opti-ab-target-result__url {
+	grid-area: url;
+	min-width: 0;
+	overflow: hidden;
+	color: #64748b;
+	font-size: 12px;
+	line-height: 1.4;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.opti-ab-target-picker__selected,
+.opti-ab-target-picker__url-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 14px;
+	margin-bottom: 14px;
+	border: 1px solid #c7d2fe;
+	border-radius: 12px;
+	background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+}
+
+.opti-ab-target-picker__selected[style*="display: block"] {
+	display: flex !important;
+}
+
+.opti-ab-target-picker__selected-body {
+	min-width: 0;
+	flex: 1;
+}
+
+.opti-ab-target-picker__selected-label,
+.opti-ab-target-picker__quick-label {
+	display: block;
+	margin-bottom: 4px;
+	color: #6366f1;
+	font-size: 11px;
+	font-weight: 800;
+	letter-spacing: 0.04em;
+	line-height: 1.35;
+	text-transform: uppercase;
+}
+
+.opti-ab-target-picker__selected h4 {
+	margin: 0 0 4px;
+	color: #111827;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.35;
+}
+
+.opti-ab-target-picker__selected-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 5px;
+}
+
+.opti-ab-target-picker__selected-meta span {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.72);
+	color: #475569;
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1.45;
+}
+
+#opti-ab-target-selected-url,
+#opti-ab-target-url-summary-link {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+	color: #4f46e5;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.45;
+	text-decoration: none;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+#opti-ab-target-selected-url:hover,
+#opti-ab-target-url-summary-link:hover {
+	text-decoration: underline;
+}
+
+.opti-ab-target-picker__selected-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	flex-shrink: 0;
+}
+
+.opti-ab-target-picker__selected-actions .button {
+	min-height: 32px;
+	border-radius: 7px !important;
+	font-weight: 600 !important;
+}
+
+.opti-ab-target-picker__selected-actions .button-link-delete {
+	min-height: 32px;
+	padding: 0 4px;
+	color: #dc2626;
+	font-size: 12px;
+	font-weight: 700;
+	text-decoration: none;
+}
+
+.opti-ab-target-picker__selected-actions .button-link-delete:hover {
+	color: #b91c1c;
+	text-decoration: underline;
+}
+
+.opti-ab-target-picker__quick {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid #e5e7eb;
+}
+
+.opti-ab-target-picker__quick-buttons {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 10px;
+}
+
+.opti-ab-target-quick.button {
+	display: flex !important;
+	flex-direction: column;
+	align-items: flex-start;
+	height: auto !important;
+	min-height: 64px;
+	padding: 11px 13px !important;
+	border-color: #ddd6fe !important;
+	border-radius: 10px !important;
+	background: #fff !important;
+	color: #312e81 !important;
+	text-align: left;
+	line-height: 1.35 !important;
+	white-space: normal;
+	box-shadow: none !important;
+}
+
+.opti-ab-target-quick.button:hover,
+.opti-ab-target-quick.button:focus {
+	border-color: #a78bfa !important;
+	background: #f5f3ff !important;
+	color: #312e81 !important;
+}
+
+.opti-ab-target-quick strong {
+	margin-bottom: 3px;
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.opti-ab-target-quick span {
+	color: #64748b;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.opti-ab-target-picker__url-summary {
+	display: block;
+	margin-top: 14px;
+	margin-bottom: 0;
+}
+
+.opti-ab-target-picker__load-more.button {
+	display: block;
+	width: 100%;
+	margin-top: 10px;
+	padding: 9px 12px !important;
+	border-color: #ddd6fe !important;
+	border-radius: 8px !important;
+	background: #f5f3ff !important;
+	color: #5b21b6 !important;
+	font-weight: 700 !important;
+}
+
+.opti-ab-target-picker__load-more.button:hover,
+.opti-ab-target-picker__load-more.button:focus {
+	background: #ede9fe !important;
+	border-color: #c4b5fd !important;
+	color: #4c1d95 !important;
+}
+
+#opti-ab-target-url-proxy.is-invalid {
+	border-color: #f87171;
+	background: #fff7f7;
+	box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+}
+
+.opti-ab-target-picker.has-error .opti-ab-target-picker__panel--url .opti-ab-help-text {
+	color: #b91c1c;
+}
+
+.opti-ab-target-picker.has-error .opti-ab-target-picker__panel--url .opti-ab-help-text::before {
+	content: '⚠ ';
+	font-weight: 700;
+}
+
+@media (max-width: 782px) {
+	.opti-ab-target-picker {
+		padding: 14px;
+	}
+
+	.opti-ab-target-picker__modes {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		width: 100%;
+	}
+
+	.opti-ab-target-picker__mode.button {
+		justify-content: center;
+		width: 100%;
+	}
+
+	.opti-ab-target-picker__panel {
+		padding: 12px;
+	}
+
+	.opti-ab-target-result {
+		grid-template-columns: 1fr;
+		grid-template-areas:
+			"title"
+			"meta"
+			"url";
+	}
+
+	.opti-ab-target-result__meta {
+		justify-self: start;
+	}
+
+	.opti-ab-target-picker__selected {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.opti-ab-target-picker__selected-actions {
+		justify-content: flex-start;
+	}
 }
 
 /* =========================================================================
@@ -4496,4 +4977,201 @@ body.opti-ab-diff-open {
 
 .opti-ab-btn-add-group {
     margin-top: 4px;
+}
+
+/* Responsive admin usability hardening. */
+.opti-ab-wrap,
+.opti-ab-wrap * {
+	box-sizing: border-box;
+}
+
+.opti-ab-wrap,
+.opti-ab-page-header,
+.opti-ab-page-header__content,
+.opti-ab-page-header__title-section,
+.opti-ab-page-header__actions,
+.opti-ab-section,
+.opti-ab-card,
+.opti-ab-panel,
+.opti-ab-review-section,
+.opti-ab-results,
+.opti-ab-visual-editor,
+.opti-ab-visual-editor-frame,
+.opti-ab-diff,
+.opti-ab-modal {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.opti-ab-page-header {
+	margin: -1px 0 24px 0;
+}
+
+.opti-ab-page-header__content,
+.opti-ab-page-header__actions,
+.opti-ab-toolbar,
+.opti-ab-filters,
+.opti-ab-actions {
+	flex-wrap: wrap;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.opti-ab-results-preview,
+.opti-ab-visual-preview,
+.opti-ab-variation-preview,
+.opti-ab-editor-canvas,
+.opti-ab-preview-viewport {
+	width: 100% !important;
+	max-width: 100% !important;
+	min-width: 0 !important;
+	overflow-x: auto;
+}
+
+.opti-ab-review-section,
+.opti-ab-diff-table-wrap,
+.opti-ab-table-wrap,
+.opti-ab-results-table-wrap {
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.opti-ab-review-section table,
+.opti-ab-diff-table,
+.opti-ab-results table,
+.opti-ab-table {
+	min-width: 680px;
+}
+
+.opti-ab-wrap img,
+.opti-ab-wrap iframe,
+.opti-ab-wrap canvas {
+	max-width: 100%;
+}
+
+/* Preview thumbnails deliberately render at a wide desktop viewport and are
+   then CSS-scaled down to fit their small card, so they MUST be allowed to
+   overflow their container. Exempt only these two specific preview iframes
+   from the blanket max-width cap above; every other .opti-ab-wrap iframe stays
+   responsive. Their explicit render width is set inline via JS (dynamic,
+   viewport-driven) with the CSS width/scale as a no-JS fallback. */
+.opti-ab-wrap iframe.ob-vcard__left-iframe,
+.opti-ab-wrap iframe.ob-res-vcard__iframe {
+	max-width: none;
+}
+
+@media (max-width: 782px) {
+	.opti-ab-page-header {
+		padding: 22px 20px;
+	}
+
+	.opti-ab-page-header__content,
+	.opti-ab-page-header__title-section,
+	.opti-ab-page-header__actions,
+	.opti-ab-toolbar,
+	.opti-ab-filters,
+	.opti-ab-actions {
+		align-items: stretch;
+		flex-direction: column;
+		width: 100%;
+	}
+
+	.opti-ab-page-header__actions > *,
+	.opti-ab-toolbar > *,
+	.opti-ab-filters > *,
+	.opti-ab-actions > *,
+	.opti-ab-wrap select,
+	.opti-ab-wrap input[type="text"],
+	.opti-ab-wrap input[type="search"],
+	.opti-ab-wrap input[type="date"],
+	.opti-ab-wrap button,
+	.opti-ab-wrap .button {
+		max-width: 100%;
+	}
+
+	.opti-ab-stats-grid,
+	.opti-ab-metrics-grid,
+	.opti-ab-cards-grid,
+	.opti-ab-variant-grid,
+	.opti-ab-goals-grid {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)) !important;
+	}
+}
+
+@media (max-width: 600px) {
+	.opti-ab-page-header {
+		padding: 20px 16px;
+	}
+
+	.opti-ab-stats-grid,
+	.opti-ab-metrics-grid,
+	.opti-ab-cards-grid,
+	.opti-ab-variant-grid,
+	.opti-ab-goals-grid {
+		grid-template-columns: 1fr !important;
+	}
+}
+
+/* Responsive correction from browser verification: list cards must not keep desktop column width on phones. */
+.opti-ab-test-card,
+.opti-ab-test-card__main,
+.opti-ab-test-card__name,
+.opti-ab-test-card__meta,
+.opti-ab-test-card__stats,
+.opti-ab-test-card__actions {
+	max-width: 100%;
+	min-width: 0;
+}
+
+@media (max-width: 782px) {
+	.opti-ab-test-card {
+		grid-template-columns: minmax(0, 1fr) !important;
+		padding: 16px;
+	}
+
+	.opti-ab-test-card__meta,
+	.opti-ab-test-card__stats,
+	.opti-ab-test-card__actions {
+		flex-wrap: wrap;
+		justify-self: stretch;
+	}
+
+	.opti-ab-test-card__stat {
+		flex: 1 1 110px;
+		min-width: 0;
+	}
+}
+
+/* Tablet correction: WordPress admin leaves less content width than the viewport. */
+@media (max-width: 900px) {
+	.opti-ab-test-card {
+		grid-template-columns: minmax(0, 1fr) !important;
+	}
+
+	.opti-ab-test-card__actions,
+	.opti-ab-test-card__stats,
+	.opti-ab-test-card__meta {
+		justify-self: stretch !important;
+		flex-wrap: wrap !important;
+	}
+}
+
+
+/* A/B builder - Smart Insights story prefill banner (Milestone 6). */
+.opti-ab-insight-prefill {
+	background: #eef2ff;
+	border: 1px solid #c7d2fe;
+	border-left: 4px solid #6366f1;
+	border-radius: 6px;
+	margin: 0 0 16px;
+	padding: 12px 16px;
+}
+
+.opti-ab-insight-prefill__title {
+	margin-bottom: 4px;
+}
+
+.opti-ab-insight-prefill__statement {
+	margin: 0;
 }

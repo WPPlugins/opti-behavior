@@ -171,6 +171,17 @@ class Opti_Behavior_AB_Test_Bucketer {
 	private function get_cookie_assignment( $test_id ) {
 		$cookie_name = self::COOKIE_PREFIX . $test_id;
 
+		// Cookieless states (Anonymous Mode, or Full mode until the visitor
+		// accepts the banner): an assignment cookie left by an earlier consented
+		// visit or an older plugin version is neither trusted nor kept. Expiring
+		// a cookie is not "storing" information (PECR-safe).
+		if ( ! $this->cookies_allowed() ) {
+			if ( isset( $_COOKIE[ $cookie_name ] ) ) {
+				$this->expire_assignment_cookies( $test_id );
+			}
+			return false;
+		}
+
 		if ( isset( $_COOKIE[ $cookie_name ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$value = absint( $_COOKIE[ $cookie_name ] );
 			if ( $value > 0 ) {
@@ -189,8 +200,17 @@ class Opti_Behavior_AB_Test_Bucketer {
 	 * @param int $variant_id Variant ID.
 	 */
 	private function set_cookie_assignment( $test_id, $variant_id ) {
-		// Check consent before setting cookie.
-		if ( ! $this->has_consent() ) {
+		// Anonymous Mode is cookieless: no assignment cookie may be written
+		// (GDPR/PECR — the "no cookies, no client-side storage" guarantee).
+		// Variant stickiness is preserved without the cookie because
+		// assign_variant() is deterministic: hash( visitor_id + test_id )
+		// always yields the same bucket for the same daily visitor hash, and
+		// get_db_assignment() resolves prior impressions for the same hash.
+		//
+		// Full mode behaves exactly the same until the visitor ACCEPTS the
+		// consent banner: banner untouched or "Reject" = cookieless bucketing,
+		// the cookie is only written once optibehavior_consent is 'granted'.
+		if ( ! $this->cookies_allowed() ) {
 			return;
 		}
 
@@ -205,6 +225,19 @@ class Opti_Behavior_AB_Test_Bucketer {
 			setcookie( $cookie_name, (string) $variant_id, $expiry, $path, $domain, $secure, false );
 			// Also set in $_COOKIE for the current request.
 			$_COOKIE[ $cookie_name ] = (string) $variant_id;
+
+			// Also set a static, cache-plugin-visible "vary" cookie (R1). The
+			// per-test cookie above is dynamically named ('opti_ab_<test_id>'),
+			// so cache plugins (WP Rocket, LiteSpeed) can't be pre-configured
+			// to vary on it. This companion cookie has a FIXED name so
+			// Opti_Behavior_Optimizer_Compat can register it once with those
+			// plugins' vary-cookie filters, ensuring a page cached for one
+			// visitor's variant is never served to a visitor in another.
+			$vary_cookie = class_exists( 'Opti_Behavior_Optimizer_Compat' )
+				? Opti_Behavior_Optimizer_Compat::AB_VARIANT_COOKIE
+				: 'opti_ab_v';
+			setcookie( $vary_cookie, '1', $expiry, $path, $domain, $secure, false );
+			$_COOKIE[ $vary_cookie ] = '1';
 		}
 	}
 
@@ -219,10 +252,10 @@ class Opti_Behavior_AB_Test_Bucketer {
 	private function get_db_assignment( $test_id, $visitor_id ) {
 		global $wpdb;
 
-		$table = esc_sql( $wpdb->prefix . 'optibehavior_ab_impressions' );
+		$table = esc_sql( Opti_Behavior_DB::table( 'ab_impressions' ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$variant_id = $wpdb->get_var(
+		$variant_id = Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				"SELECT variant_id FROM {$table} WHERE test_id = %d AND visitor_id = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				absint( $test_id ),
@@ -246,12 +279,12 @@ class Opti_Behavior_AB_Test_Bucketer {
 		// Intentional no-op — do NOT insert an impression row from the
 		// server-side bucketer path.
 		//
-		// Rationale: the bucketer runs during page render, BEFORE the
-		// session recorder has had a chance to populate its JS-facing
-		// cookies (optibehavior_anon_vid, optibehavior_vid). As a result
-		// the visitor_id the bucketer sees is the PHP-session id, which
-		// is different from the JS-cookie id the ab-test-tracker.js will
-		// later send via the AJAX batch. Two different visitor_ids ⇒ two
+		// Rationale: the bucketer runs during page render. In full mode the
+		// JS-facing optibehavior_vid cookie may not be populated yet, so the
+		// visitor_id the bucketer sees can differ from the id ab-test-tracker.js
+		// later sends via the AJAX batch. (In cookieless Anonymous Mode both
+		// sides use the same server daily hash, so they already agree.) Two
+		// different visitor_ids ⇒ two
 		// impression rows for ONE physical visitor, inflating the variant
 		// card "Visitors" counter beyond the real audience and making it
 		// inconsistent with the Heatmap Impact SESSIONS and Session
@@ -282,6 +315,92 @@ class Opti_Behavior_AB_Test_Bucketer {
 	 * @since 1.3.0
 	 * @return bool True if consent is given or not required.
 	 */
+	/**
+	 * Whether the plugin is configured for 'full' privacy mode.
+	 *
+	 * Anonymous Mode (the default) is cookieless: the bucketer must never
+	 * write the opti_ab_<test_id> / vary cookies in that mode. Falls back to
+	 * 'anonymous' when the option is unset (GDPR-safe default, mirrors
+	 * Opti_Behavior_Heatmap_Session::get_privacy_mode()).
+	 *
+	 * @since 1.3.2
+	 * @return bool True when privacy_mode is 'full'.
+	 */
+	private function is_full_privacy_mode() {
+		// The option is persisted via maybe_serialize() (see
+		// Opti_Behavior_Heatmap_Options::save()), so unserialize defensively.
+		$options = maybe_unserialize( get_option( 'opti_behavior_heatmap_option', array() ) );
+		$mode    = is_array( $options ) && isset( $options['privacy_mode'] ) ? $options['privacy_mode'] : 'anonymous';
+		return 'full' === $mode;
+	}
+
+	/**
+	 * Whether the A/B assignment cookies may be read or written for this visitor.
+	 *
+	 * True only in Full privacy mode AND once the visitor accepted the consent
+	 * banner. Every other state (Anonymous Mode, banner untouched, "Reject")
+	 * buckets cookielessly: deterministic hash + recorded impression.
+	 *
+	 * @since 1.9.1
+	 * @return bool True when the opti_ab_<test_id> / vary cookies are allowed.
+	 */
+	private function cookies_allowed() {
+		if ( ! $this->is_full_privacy_mode() ) {
+			return false;
+		}
+
+		if ( ! $this->visitor_granted_consent() ) {
+			return false;
+		}
+
+		return $this->has_consent();
+	}
+
+	/**
+	 * Whether the visitor explicitly accepted the consent banner.
+	 *
+	 * Reads the `optibehavior_consent` cookie written by the consent manager
+	 * (built-in banner and third-party integrations alike), the same signal the
+	 * heatmap ingest and the Pro trackers use. A site owner relying on an
+	 * audience-measurement exemption can restore the pre-1.9.1 behaviour with
+	 * the `opti_behavior_ab_cookie_requires_consent` filter.
+	 *
+	 * @since 1.9.1
+	 * @return bool True when consent was granted (or is declared not required).
+	 */
+	private function visitor_granted_consent() {
+		if ( ! apply_filters( 'opti_behavior_ab_cookie_requires_consent', true ) ) {
+			return true;
+		}
+
+		if ( ! isset( $_COOKIE['optibehavior_consent'] ) ) {
+			return false;
+		}
+
+		return 'granted' === sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_consent'] ) );
+	}
+
+	/**
+	 * Expire the assignment cookie of a test and the shared cache-vary cookie.
+	 *
+	 * @since 1.9.1
+	 * @param int $test_id Test ID.
+	 */
+	private function expire_assignment_cookies( $test_id ) {
+		$vary_cookie = class_exists( 'Opti_Behavior_Optimizer_Compat' )
+			? Opti_Behavior_Optimizer_Compat::AB_VARIANT_COOKIE
+			: 'opti_ab_v';
+		$path        = defined( 'COOKIEPATH' ) ? COOKIEPATH : '/';
+		$domain      = defined( 'COOKIE_DOMAIN' ) ? COOKIE_DOMAIN : '';
+
+		foreach ( array( self::COOKIE_PREFIX . $test_id, $vary_cookie ) as $cookie_name ) {
+			if ( ! headers_sent() ) {
+				setcookie( $cookie_name, '', time() - 3600, $path, $domain, is_ssl(), false );
+			}
+			unset( $_COOKIE[ $cookie_name ] );
+		}
+	}
+
 	private function has_consent() {
 		// If consent detection is disabled or not loaded, assume consent.
 		if ( ! class_exists( 'Opti_Behavior_Consent_Detector' ) ) {
@@ -289,7 +408,12 @@ class Opti_Behavior_AB_Test_Bucketer {
 		}
 
 		// Check the global Opti-Behavior consent setting.
-		$consent_mode = get_option( 'opti_behavior_heatmap_option', array() );
+		// The settings page writes this option through maybe_serialize(), so on
+		// installs saved that way the stored row is a serialized STRING and a
+		// plain get_option() never yields the array (every other reader in Free
+		// and Pro already unwraps it the same way). Tolerant on both formats —
+		// no migration needed. (QA-B-SET-091)
+		$consent_mode = maybe_unserialize( get_option( 'opti_behavior_heatmap_option', array() ) );
 		if ( is_array( $consent_mode ) && isset( $consent_mode['require_consent'] ) && ! $consent_mode['require_consent'] ) {
 			return true;
 		}
@@ -312,6 +436,28 @@ class Opti_Behavior_AB_Test_Bucketer {
 	 * @since 1.3.0
 	 * @param int $test_id Test ID.
 	 */
+	/**
+	 * Read-only lookup of a previously RECORDED assignment (no side effects).
+	 *
+	 * Unlike get_variant_for_visitor(), this never buckets, never writes a
+	 * cookie and never creates a row: it only reports the variant a visitor
+	 * was already exposed to (impression row). Used by the renderer's
+	 * goal-only pass in cookieless Anonymous Mode, where the opti_ab_<id>
+	 * assignment cookie does not exist: a first-time visitor landing directly
+	 * on a goal URL yields false, so no spurious conversion is recorded.
+	 *
+	 * @since 1.3.2
+	 * @param int    $test_id    Test ID.
+	 * @param string $visitor_id Visitor hash.
+	 * @return int|false Variant ID or false when the visitor has no impression.
+	 */
+	public function get_recorded_assignment( $test_id, $visitor_id ) {
+		if ( empty( $visitor_id ) ) {
+			return false;
+		}
+		return $this->get_db_assignment( (int) $test_id, $visitor_id );
+	}
+
 	public function clear_assignment( $test_id ) {
 		unset( $this->assignments[ $test_id ] );
 

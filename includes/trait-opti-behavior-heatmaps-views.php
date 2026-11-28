@@ -34,8 +34,9 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 			<div class="heatmaps-header">
 				<div class="heatmaps-header-content">
 					<div class="heatmaps-title-section">
-						<div class="heatmaps-icon"><i data-lucide="flame"></i></div>
+						<?php Opti_Behavior_Admin_Brand::render_mark(); ?>
 						<div class="heatmaps-title-text">
+							<?php Opti_Behavior_Admin_Brand::render_name(); ?>
 							<h1 class="heatmaps-title"><?php esc_html_e( 'Heatmaps', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['heatmap_overview']['title'], $tooltips['heatmap_overview']['content'], $tooltips['heatmap_overview']['simple'], '', array( 'position' => 'bottom' ) ); ?></h1>
 							<div class="heatmaps-subtitle"><?php esc_html_e( 'View and analyze user interaction heatmaps', 'opti-behavior' ); ?></div>
 						</div>
@@ -46,83 +47,132 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 		}
 
 		/**
+		 * Format a Heatmaps duration statistic as minutes and seconds.
+		 *
+		 * @since 1.2.7
+		 *
+		 * @param mixed $seconds Duration in seconds.
+		 * @return string Duration formatted as M:SS.
+		 */
+		private function format_heatmap_stat_duration( $seconds ) {
+			$seconds = is_numeric( $seconds ) ? (int) round( (float) $seconds ) : 0;
+			$seconds = max( 0, $seconds );
+			$minutes = (int) floor( $seconds / 60 );
+			$remaining_seconds = $seconds % 60;
+
+			return sprintf( '%d:%02d', $minutes, $remaining_seconds );
+		}
+
+		/**
 		 * Render heatmaps statistics section.
 		 *
 		 * @since 1.0.0
 		 */
 		private function render_heatmaps_stats() {
-			$stats = $this->get_heatmap_statistics();
+			// Performance: render the KPI shell only and populate it via AJAX
+			// (optibehavior_heatmaps_stats), exactly like the heatmap table below.
+			// The stat aggregation (get_heatmap_statistics) scans heatmap files and
+			// is cached, but on a busy site the cache is flushed on every ingest, so
+			// computing it inline blocked the WHOLE page render on a cold pass and
+			// produced the long blank-page wait. The data is unchanged — it is just
+			// streamed in after first paint instead of before it.
 			$tooltips = opti_behavior_get_heatmaps_tooltips();
 			?>
-			<div class="heatmaps-stats">
-				<div class="stats-grid">
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="flame"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( $stats['total_heatmaps'] ); ?></div>
-							<div class="stat-label"><?php esc_html_e( 'Total Heatmaps', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['total_heatmaps']['title'], $tooltips['total_heatmaps']['content'], $tooltips['total_heatmaps']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change <?php echo $stats['heatmaps_growth'] >= 0 ? 'positive' : 'negative'; ?>"><?php
-								$change_text = $stats['heatmaps_growth'] > 0 ? '+' . $stats['heatmaps_growth'] : $stats['heatmaps_growth'];
-								echo esc_html( $change_text );
-							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
-						</div>
-					</div>
+			<div class="heatmaps-stats" data-optibehavior-stats>
+				<?php $this->render_heatmap_stats_grid( null, $tooltips ); ?>
+			</div>
+			<?php
+		}
 
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="mouse-pointer-click"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( number_format( $stats['total_clicks'] ) ); ?></div>
-							<div class="stat-label"><?php esc_html_e( 'Total Clicks', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['total_clicks']['title'], $tooltips['total_clicks']['content'], $tooltips['total_clicks']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change <?php echo $stats['clicks_growth'] >= 0 ? 'positive' : 'negative'; ?>"><?php
-								$change_text = $stats['clicks_growth'] > 0 ? '+' . $stats['clicks_growth'] : $stats['clicks_growth'];
-								echo esc_html( $change_text );
-							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
-						</div>
-					</div>
+		/**
+		 * Render the 6 KPI stat cards.
+		 *
+		 * Shared by the initial skeleton render (when $stats is null → spinner
+		 * placeholders) and the AJAX refresh (when $stats holds real values).
+		 *
+		 * @param array|null $stats    Stat values, or null to render the loading skeleton.
+		 * @param array      $tooltips Tooltip copy keyed by card.
+		 */
+		private function render_heatmap_stats_grid( $stats, $tooltips ) {
+			$loading = ! is_array( $stats );
+			// Placeholder shown for every number while the data is loading.
+			$ph = '<span class="opti-stat-skeleton" aria-hidden="true"></span>';
 
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="smartphone"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( $stats['mobile_percentage'] ); ?>%</div>
-							<div class="stat-label"><?php esc_html_e( 'Mobile Traffic', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['mobile_traffic']['title'], $tooltips['mobile_traffic']['content'], $tooltips['mobile_traffic']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change <?php echo $stats['mobile_change'] >= 0 ? 'positive' : 'negative'; ?>"><?php
-								$change_text = $stats['mobile_change'] > 0 ? '+' . $stats['mobile_change'] : $stats['mobile_change'];
-								echo esc_html( $change_text );
-							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
-						</div>
-					</div>
+			$value = function ( $rendered ) use ( $loading, $ph ) {
+				return $loading ? $ph : $rendered; // $rendered is already escaped by the caller.
+			};
+			$change = function ( $growth, $suffix_this_week = true ) use ( $loading ) {
+				if ( $loading ) {
+					return array( 'class' => 'neutral', 'text' => '' );
+				}
+				$cls  = $growth >= 0 ? 'positive' : 'negative';
+				$text = ( $growth > 0 ? '+' . $growth : $growth ) . '%';
+				if ( $suffix_this_week ) {
+					$text .= ' ' . __( 'this week', 'opti-behavior' );
+				}
+				return array( 'class' => $cls, 'text' => $text );
+			};
 
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="clock"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( $stats['avg_time'] ); ?>s</div>
-							<div class="stat-label"><?php esc_html_e( 'Avg. Time on Page', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['avg_time_on_page']['title'], $tooltips['avg_time_on_page']['content'], $tooltips['avg_time_on_page']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change <?php echo $stats['time_improvement'] >= 0 ? 'positive' : 'negative'; ?>"><?php
-								$change_text = $stats['time_improvement'] > 0 ? '+' . $stats['time_improvement'] : $stats['time_improvement'];
-								echo esc_html( $change_text );
-							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
-						</div>
+			$c_heatmaps = $change( $loading ? 0 : $stats['heatmaps_growth'] );
+			$c_clicks   = $change( $loading ? 0 : $stats['clicks_growth'] );
+			// isset() guard: a stale cached payload from before the card swap may
+			// still carry the old mobile_* keys instead of sessions_growth.
+			$c_sessions = $change( ( $loading || ! isset( $stats['sessions_growth'] ) ) ? 0 : $stats['sessions_growth'] );
+			$c_time     = $change( $loading ? 0 : $stats['time_improvement'] );
+			$c_ctr      = $change( $loading ? 0 : $stats['ctr_improvement'] );
+			?>
+			<div class="stats-grid<?php echo $loading ? ' is-loading' : ''; ?>">
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="flame"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( esc_html( $loading ? '' : $stats['total_heatmaps'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Total Heatmaps', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['total_heatmaps']['title'], $tooltips['total_heatmaps']['content'], $tooltips['total_heatmaps']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change <?php echo esc_attr( $c_heatmaps['class'] ); ?>"><?php echo esc_html( $c_heatmaps['text'] ); ?></div>
 					</div>
+				</div>
 
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="target"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( $stats['hottest_page_clicks'] ); ?></div>
-							<div class="stat-label"><?php esc_html_e( 'Hottest Page', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['hottest_page']['title'], $tooltips['hottest_page']['content'], $tooltips['hottest_page']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change neutral"><?php echo esc_html( $stats['hottest_page_name'] ); ?></div>
-						</div>
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="mouse-pointer-click"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( esc_html( $loading ? '' : number_format_i18n( $stats['total_clicks'] ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Total Clicks', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['total_clicks']['title'], $tooltips['total_clicks']['content'], $tooltips['total_clicks']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change <?php echo esc_attr( $c_clicks['class'] ); ?>"><?php echo esc_html( $c_clicks['text'] ); ?></div>
 					</div>
+				</div>
 
-					<div class="stat-card">
-						<div class="stat-icon"><i data-lucide="bar-chart-3"></i></div>
-						<div class="stat-content">
-							<div class="stat-number"><?php echo esc_html( $stats['conversion_rate'] ); ?>%</div>
-							<div class="stat-label"><?php esc_html_e( 'Click-through Rate', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['click_through_rate']['title'], $tooltips['click_through_rate']['content'], $tooltips['click_through_rate']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
-							<div class="stat-change <?php echo $stats['ctr_improvement'] >= 0 ? 'positive' : 'negative'; ?>"><?php
-								$change_text = $stats['ctr_improvement'] > 0 ? '+' . $stats['ctr_improvement'] : $stats['ctr_improvement'];
-								echo esc_html( $change_text );
-							?>% <?php esc_html_e( 'this week', 'opti-behavior' ); ?></div>
-						</div>
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="users"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( esc_html( $loading ? '' : number_format_i18n( isset( $stats['total_sessions'] ) ? (int) $stats['total_sessions'] : 0 ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Total Sessions', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['total_sessions']['title'], $tooltips['total_sessions']['content'], $tooltips['total_sessions']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change <?php echo esc_attr( $c_sessions['class'] ); ?>"><?php echo esc_html( $c_sessions['text'] ); ?></div>
+					</div>
+				</div>
+
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="clock"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( esc_html( $loading ? '' : $this->format_heatmap_stat_duration( $stats['avg_time'] ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Avg. Time on Page', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['avg_time_on_page']['title'], $tooltips['avg_time_on_page']['content'], $tooltips['avg_time_on_page']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change <?php echo esc_attr( $c_time['class'] ); ?>"><?php echo esc_html( $c_time['text'] ); ?></div>
+					</div>
+				</div>
+
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="target"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( esc_html( $loading ? '' : $stats['hottest_page_clicks'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Hottest Page', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['hottest_page']['title'], $tooltips['hottest_page']['content'], $tooltips['hottest_page']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change neutral"><?php echo $loading ? '' : esc_html( $stats['hottest_page_name'] ); ?></div>
+					</div>
+				</div>
+
+				<div class="stat-card">
+					<div class="stat-icon"><i data-lucide="bar-chart-3"></i></div>
+					<div class="stat-content">
+						<div class="stat-number"><?php echo $value( $loading ? '' : esc_html( $stats['conversion_rate'] ) . '%' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- placeholder is static HTML, value pre-escaped ?></div>
+						<div class="stat-label"><?php esc_html_e( 'Click-through Rate', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['click_through_rate']['title'], $tooltips['click_through_rate']['content'], $tooltips['click_through_rate']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
+						<div class="stat-change <?php echo esc_attr( $c_ctr['class'] ); ?>"><?php echo esc_html( $c_ctr['text'] ); ?></div>
 					</div>
 				</div>
 			</div>
@@ -138,6 +188,11 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 			$tooltips = opti_behavior_get_heatmaps_tooltips();
 			?>
 			<div class="heatmaps-content">
+				<?php
+				if ( class_exists( 'Opti_Behavior_Setup_Guide' ) ) {
+					Opti_Behavior_Setup_Guide::render_first_day_box( 'heatmaps' );
+				}
+				?>
 				<div class="heatmaps-panel">
 					<div class="panel-header">
 						<h3 class="panel-title">
@@ -161,4 +216,3 @@ if ( ! trait_exists( 'Opti_Behavior_Heatmaps_Views_Trait' ) ) {
 		}
 	}
 }
-

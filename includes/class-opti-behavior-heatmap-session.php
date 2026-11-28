@@ -48,6 +48,22 @@ class Opti_Behavior_Heatmap_Session {
 	protected $visitor_id = null;
 
 	/**
+	 * Option name prefix of the anonymous daily salt (one option per UTC day, + 'Ymd').
+	 *
+	 * @since 1.10.0.1
+	 * @var string
+	 */
+	const ANON_SALT_OPTION_PREFIX = 'opti_behavior_anon_salt_';
+
+	/**
+	 * Salts already read in this request, by UTC day.
+	 *
+	 * @since 1.10.0.1
+	 * @var array
+	 */
+	private static $anon_salt_memo = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -149,6 +165,26 @@ class Opti_Behavior_Heatmap_Session {
 	}
 
 	/**
+	 * IP value a session row may store for the current request.
+	 *
+	 * Same rule as the session-start ingest path of the AJAX handler: the real IP
+	 * only in Full mode once the visitor granted consent, 'Anonymous' otherwise
+	 * (Anonymous Mode, or Full mode before / without consent).
+	 *
+	 * @return string
+	 */
+	private function get_storable_ip() {
+		$has_consent = isset( $_COOKIE['optibehavior_consent'] )
+			&& 'granted' === sanitize_text_field( wp_unslash( $_COOKIE['optibehavior_consent'] ) );
+
+		if ( 'full' === $this->get_privacy_mode() && $has_consent ) {
+			return $this->get_client_ip();
+		}
+
+		return 'Anonymous';
+	}
+
+	/**
 	 * Return the anonymous daily hash for the current request.
 	 *
 	 * Public wrapper around get_anonymous_daily_hash() so that AJAX handlers
@@ -164,6 +200,123 @@ class Opti_Behavior_Heatmap_Session {
 	 */
 	public function get_anonymous_hash() {
 		return $this->get_anonymous_daily_hash();
+	}
+
+	/**
+	 * Server-authoritative anonymous identity for the CURRENT request.
+	 *
+	 * Cache-immune single source of truth for the (visitor_id, session_id) pair
+	 * used by every cacheable ingest path in Anonymous Mode. Recomputed per
+	 * request from IP + UA + daily salt, so a full-page cache that freezes the
+	 * first visitor's anon_vid / anon_sid_seed into the HTML cannot merge two
+	 * distinct visitors: admin-ajax is never full-page cached, so this method
+	 * always sees the real per-visitor IP/UA at ingest time.
+	 *
+	 * Shapes mirror the values localized by the frontend (anon_vid / anon_sid_seed)
+	 * and the JS broker's computeFallbackSeed() so the client and server converge
+	 * on byte-identical ids for the same (visitor, 30-min bucket):
+	 *   - visitor_id : logged-in  -> 'wp_user_<id>'
+	 *                  guest       -> get_anonymous_hash() ('anon_<sha256…>')
+	 *   - session_id : 'sess_<hash40>_<intdiv(time(),1800)>' (current 30-min UTC
+	 *                  bucket), where hash40 = substr( anon_daily_hash, 0, 40 );
+	 *                  '' when no hash is resolvable.
+	 *
+	 * No PII, no cookies, no client storage: the IP is used in memory only and
+	 * the salt rotates at UTC midnight.
+	 *
+	 * @since 1.0.8
+	 * @return array{visitor_id:string, session_id:string}
+	 */
+	public function get_anonymous_identity() {
+		$anon_hash = $this->get_anonymous_daily_hash();
+
+		$user_id    = get_current_user_id();
+		$visitor_id = $user_id > 0 ? 'wp_user_' . $user_id : $anon_hash;
+
+		// Deterministic 30-minute UTC session bucket. MUST match the frontend
+		// $anon_sid_seed (class-opti-behavior-heatmap-frontend.php) and the JS
+		// broker's computeFallbackSeed(): 'sess_' + hash(0,40) + '_' + bucket.
+		$session_id = ( '' !== $anon_hash )
+			? 'sess_' . substr( $anon_hash, 0, 40 ) . '_' . intdiv( time(), 1800 )
+			: '';
+
+		return array(
+			'visitor_id' => $visitor_id,
+			'session_id' => $session_id,
+		);
+	}
+
+	/**
+	 * Resolve the canonical persisted session id for a visitor.
+	 *
+	 * Single source of truth for the multi-tab / multi-bucket canonicalization the
+	 * session-start ingest path performs. Extracted so that every satellite ingest
+	 * endpoint (Pro forms, Pro errors, ...) resolves the SAME id that
+	 * {@see Opti_Behavior_Heatmap_Ajax_Handler::handle_recorder_session_start()} persisted in
+	 * {prefix}optibehavior_sessions, instead of re-deriving a seed that drifts.
+	 *
+	 * Bug 2 — why this exists. `get_anonymous_identity()` returns a *seed*:
+	 * 'sess_<hash40>_<intdiv(time(),1800)>'. The bucket is evaluated at REQUEST time,
+	 * so a visit that starts in bucket N and submits a form in bucket N+1 derives a
+	 * different seed than the one persisted, and the row is orphaned forever (every
+	 * Smart Insights provider joins on `session_id IN (SELECT id FROM sessions ...)`).
+	 * The ingest path never had that problem because it canonicalizes the seed
+	 * against the sessions table before writing. Satellite endpoints skipped that
+	 * step; now they share it.
+	 *
+	 * Deliberately resolves seed -> canonical id SERVER-SIDE rather than trusting the
+	 * client-supplied session_id: under a full-page cache the localized
+	 * `anon_sid_seed` is frozen into the HTML and shared by every visitor of the
+	 * cached URL, so honouring the client value would re-merge distinct visitors into
+	 * one session row. The lookup key here is the server-recomputed per-request
+	 * visitor id (real IP/UA — admin-ajax is never full-page cached), which keeps the
+	 * rows joinable without reintroducing that collision.
+	 *
+	 * Never inserts: when the visit has no session row yet (event ordering race) the
+	 * caller's own value is returned unchanged, preserving today's semantics.
+	 *
+	 * @since 1.0.9
+	 * @param string $visitor_id         Canonical visitor id (server-recomputed for anon visitors).
+	 * @param string $candidate_session_id Session id the caller would otherwise store.
+	 * @return string Canonical session id, or $candidate_session_id when none is resolvable.
+	 */
+	public function resolve_canonical_session_id( $visitor_id, $candidate_session_id ) {
+		global $wpdb;
+
+		$visitor_id           = is_string( $visitor_id ) ? $visitor_id : '';
+		$candidate_session_id = is_string( $candidate_session_id ) ? $candidate_session_id : '';
+
+		if ( '' === $visitor_id || '' === $candidate_session_id ) {
+			return $candidate_session_id;
+		}
+
+		// The window bound is computed in PHP from current_time('mysql') rather than
+		// with MySQL NOW(). sessions.start_time is WRITTEN with current_time('mysql')
+		// (site timezone), so comparing it against NOW() (MySQL server timezone) is a
+		// clock mismatch: on any install whose DB server offset differs from the site
+		// timezone by more than the window, the lookup silently matched nothing and
+		// canonicalization never happened at all. Same clock on both sides now.
+		$window_start = gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - ( 30 * MINUTE_IN_SECONDS ) );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+		$canonical_sid = Opti_Behavior_DB::db()->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM " . Opti_Behavior_DB::table( 'sessions' ) . "
+				 WHERE visitor_id = %s
+				 AND start_time >= %s
+				 ORDER BY start_time ASC, id ASC
+				 LIMIT 1",
+				$visitor_id,
+				$window_start
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+		if ( ! empty( $canonical_sid ) ) {
+			return (string) $canonical_sid;
+		}
+
+		return $candidate_session_id;
 	}
 
 	/**
@@ -187,49 +340,172 @@ class Opti_Behavior_Heatmap_Session {
 	}
 
 	/**
-	 * Get (or regenerate) the daily salt used for anonymous visitor hashing.
+	 * Get the daily salt used for anonymous visitor hashing.
 	 *
-	 * The salt rotates once per UTC day so anonymous hashes cannot be correlated
-	 * across calendar days.
-	 *
-	 * Implementation note — race-free salt generation:
-	 * The previous implementation used wp_generate_password() (random) and then
-	 * persisted the result.  If two AJAX requests arrived simultaneously before
-	 * any salt was stored (fresh install or midnight rotation), each request
-	 * generated a DIFFERENT random salt → identical visitors received different
-	 * hashes → inflated unique-visitor counts for a brief window each day.
-	 *
-	 * Fix: derive the salt deterministically from (date + AUTH_KEY) via SHA-256.
-	 * AUTH_KEY is defined once in wp-config.php, is site-specific and secret, and
-	 * never changes, so all simultaneous requests compute exactly the same salt
-	 * for the same calendar day without any shared-state coordination.
-	 *
-	 * @since 1.0.4 (race-free since 1.0.6)
-	 * @return string 32-character deterministic salt for today.
+	 * @since 1.0.4
+	 * @return string 32-character random salt of the current UTC day.
 	 */
 	private function get_daily_salt() {
-		$today = gmdate( 'Y-m-d' );
+		return self::get_anon_daily_salt();
+	}
 
-		// Check cached value in options table first — avoids recomputing on every call.
-		$salt_option = get_option( 'opti_behavior_daily_salt', '' );
-		$salt_date   = get_option( 'opti_behavior_daily_salt_date', '' );
+	/**
+	 * Random salt of the current UTC day (anonymous visitor hash, geolocation cache key).
+	 *
+	 * The salt is a random value, never derived from the date or from a site
+	 * secret: nothing on the site (wp-config.php included) can rebuild the salt
+	 * of a past day. One option per UTC day (ANON_SALT_OPTION_PREFIX . Ymd, not
+	 * autoloaded); the first call of a new day creates today's salt and DELETES
+	 * every older one, so yesterday's anonymous hashes can no longer be matched
+	 * against an IP address + user agent.
+	 *
+	 * @since 1.10.0.1
+	 * @return string 32-character random salt for today.
+	 */
+	public static function get_anon_daily_salt() {
+		return self::anon_salt_for_day( gmdate( 'Ymd' ) );
+	}
 
-		if ( $salt_date === $today && ! empty( $salt_option ) ) {
-			return $salt_option;
+	/**
+	 * Salt of one UTC day, created on first use.
+	 *
+	 * @since 1.10.0.1
+	 * @param string $day UTC day, 'Ymd'.
+	 * @return string 32-character salt.
+	 */
+	private static function anon_salt_for_day( $day ) {
+		if ( isset( self::$anon_salt_memo[ $day ] ) ) {
+			return self::$anon_salt_memo[ $day ];
 		}
 
-		// Derive a deterministic, site-secret-seeded salt for today.
-		// Using AUTH_KEY (unique per site, defined in wp-config.php) as the HMAC
-		// key ensures the salt cannot be guessed from public information (IP, UA, date)
-		// while guaranteeing every PHP process on the same host computes the same value.
-		$site_secret = defined( 'AUTH_KEY' ) ? AUTH_KEY : wp_salt( 'auth' );
-		$salt_option = substr( hash( 'sha256', $today . $site_secret . 'opti_behavior_anon_salt_v2' ), 0, 32 );
+		$option = self::ANON_SALT_OPTION_PREFIX . $day;
+		$salt   = get_option( $option, '' );
 
-		// Persist so it can be quickly read by subsequent AJAX calls without recomputing.
-		update_option( 'opti_behavior_daily_salt', $salt_option, false );
-		update_option( 'opti_behavior_daily_salt_date', $today, false );
+		if ( ! is_string( $salt ) || 32 !== strlen( $salt ) ) {
+			$salt = self::create_anon_salt( $option );
+			self::purge_stale_anon_salts( $day );
+		}
 
-		return $salt_option;
+		self::$anon_salt_memo[ $day ] = $salt;
+
+		return $salt;
+	}
+
+	/**
+	 * Create the salt option of a day, race-free.
+	 *
+	 * add_option() is not enough here: it writes with ON DUPLICATE KEY UPDATE,
+	 * so two simultaneous first requests of a day would each keep their own
+	 * random value for a moment (same visitor, two hashes). INSERT IGNORE keeps
+	 * the first row and every request then reads that winning value.
+	 *
+	 * @since 1.10.0.1
+	 * @param string $option Option name of the day.
+	 * @return string 32-character salt stored for that day.
+	 */
+	private static function create_anon_salt( $option ) {
+		global $wpdb;
+
+		try {
+			$candidate = bin2hex( random_bytes( 16 ) );
+		} catch ( Exception $e ) {
+			$candidate = wp_generate_password( 32, false );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic create: add_option() overwrites on a duplicate key.
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+				$option,
+				$candidate
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reads the winning row, never a cached copy.
+		$stored = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1",
+				$option
+			)
+		);
+
+		if ( ! is_string( $stored ) || 32 !== strlen( $stored ) ) {
+			// Database not writable: this request still gets a random salt.
+			return $candidate;
+		}
+
+		// The row was written without the options API: bring its cache in line.
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+		if ( is_array( $notoptions ) && isset( $notoptions[ $option ] ) ) {
+			unset( $notoptions[ $option ] );
+			wp_cache_set( 'notoptions', $notoptions, 'options' );
+		}
+		wp_cache_set( $option, $stored, 'options' );
+
+		return $stored;
+	}
+
+	/**
+	 * Delete every anonymous salt older than a UTC day, and the two options of
+	 * the former date-derived salt.
+	 *
+	 * Runs on the first anonymous hit of a new day and from the daily retention
+	 * pass (a site without visitors must not keep an old salt either). Only
+	 * older days are deleted: a request still finishing the previous day never
+	 * removes the salt the new day has just created.
+	 *
+	 * @since 1.10.0.1
+	 * @param string|null $keep_day UTC day to keep ('Ymd'); today when null.
+	 * @return int Number of salt options deleted.
+	 */
+	public static function purge_stale_anon_salts( $keep_day = null ) {
+		global $wpdb;
+
+		if ( null === $keep_day ) {
+			$keep_day = gmdate( 'Ymd' );
+		}
+		$keep_day = (string) $keep_day;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One prefix lookup per day.
+		$names = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s",
+				$wpdb->esc_like( self::ANON_SALT_OPTION_PREFIX ) . '%'
+			)
+		);
+
+		$deleted    = 0;
+		$prefix_len = strlen( self::ANON_SALT_OPTION_PREFIX );
+		foreach ( (array) $names as $name ) {
+			$day = substr( (string) $name, $prefix_len );
+			if ( ! preg_match( '/^\d{8}$/', $day ) || strcmp( $day, $keep_day ) >= 0 ) {
+				continue;
+			}
+			if ( delete_option( $name ) ) {
+				$deleted++;
+			}
+			unset( self::$anon_salt_memo[ $day ] );
+		}
+
+		// Former salt, derived from the date and AUTH_KEY (before 1.10.0.1).
+		delete_option( 'opti_behavior_daily_salt' );
+		delete_option( 'opti_behavior_daily_salt_date' );
+
+		return $deleted;
+	}
+
+	/**
+	 * Transient name of the geolocation cache entry of an IP address.
+	 *
+	 * Salted with the daily random salt: a plain md5 of an IPv4 address is
+	 * reversed in seconds, and the entry is written in Anonymous Mode too.
+	 *
+	 * @since 1.10.0.1
+	 * @param string $ip IP address (used in memory only).
+	 * @return string Transient name ('opti_geo_' + 32 hex characters).
+	 */
+	public static function geo_cache_key( $ip ) {
+		return 'opti_geo_' . substr( hash( 'sha256', (string) $ip . '|' . self::get_anon_daily_salt() ), 0, 32 );
 	}
 
 	/**
@@ -259,6 +535,13 @@ class Opti_Behavior_Heatmap_Session {
 				'nonce_errors'         => wp_create_nonce( 'opti_behavior_errors' ),
 				'nonce_form_analytics' => wp_create_nonce( 'opti_behavior_form_analytics' ),
 				'nonce_funnels'        => wp_create_nonce( 'opti_behavior_funnels' ),
+				// A/B tracker (R5): both opti_behavior_ab_track_conversion and
+				// opti_behavior_ab_track_batch verify the SAME
+				// 'opti_behavior_ab_frontend_nonce' action (see
+				// trait-opti-behavior-ab-tests-ajax.php ajax_ab_track_conversion()/
+				// ajax_ab_track_batch()), so both keys carry the same fresh value.
+				'nonce_ab'              => wp_create_nonce( 'opti_behavior_ab_frontend_nonce' ),
+				'nonce_ab_batch'        => wp_create_nonce( 'opti_behavior_ab_frontend_nonce' ),
 			)
 		);
 	}
@@ -273,17 +556,20 @@ class Opti_Behavior_Heatmap_Session {
 		global $wpdb;
 
 		$session_id = $data['session_id'];
+		$visitor_id = isset( $data['visitor_id'] ) ? $data['visitor_id'] : '';
 
 		// Check if session already exists
-		$existing_session = $wpdb->get_row( $wpdb->prepare(
-			"SELECT * FROM {$wpdb->prefix}optibehavior_sessions WHERE id = %s",
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+		$existing_session = Opti_Behavior_DB::db()->get_row( $wpdb->prepare(
+			"SELECT * FROM " . Opti_Behavior_DB::table( 'sessions' ) . " WHERE id = %s",
 			$session_id
 		) );
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		if ( $existing_session ) {
 			// Update existing session (update end_time to track activity)
-			$wpdb->update(
-				"{$wpdb->prefix}optibehavior_sessions",
+			Opti_Behavior_DB::db()->update(
+				Opti_Behavior_DB::table( 'sessions' ),
 				array(
 					'end_time' => current_time( 'mysql' ),
 				),
@@ -292,34 +578,109 @@ class Opti_Behavior_Heatmap_Session {
 				array( '%s' )
 			);
 			// Invalidate dashboard caches so activity shows up on the next load.
-			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches' ) ) {
-				opti_behavior_invalidate_dashboard_caches();
+			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches_throttled' ) ) {
+				opti_behavior_invalidate_dashboard_caches_throttled();
 			}
 			return false; // Session already existed — not a new session.
-		} else {
+		}
+
+		// Server-side session canonicalization (mirrors handle_heatmap_event()).
+		// The session_id was not found. Before inserting a brand-new session row,
+		// check whether this visitor already has an ACTIVE session (start_time within
+		// the last 30 min). Stale/legacy client JS (e.g. an old cached
+		// opti-behavior-heatmap-simple.js whose anon cookie was wiped by the newer
+		// anon-broker) mints a fresh random `session_<ms>_<rand>` id on every page
+		// load, which would otherwise INSERT a new session row per page view —
+		// reporting every page visit as a new session. Reusing the canonical active
+		// session instead collapses those multi-page visits back into one session,
+		// regardless of the sid format the client sent.
+		if ( ! empty( $visitor_id ) ) {
+			// Compute the 30-minute activity cutoff using WordPress local time so it
+			// matches how start_time is written (current_time('mysql')). Comparing
+			// against the MySQL server clock (NOW()) breaks on hosts where the DB
+			// server timezone differs from the WordPress timezone, silently excluding
+			// the just-created row and defeating the dedup.
+			$active_cutoff = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 30 * MINUTE_IN_SECONDS );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+			$canonical_sid = Opti_Behavior_DB::db()->get_var( $wpdb->prepare(
+				"SELECT id FROM " . Opti_Behavior_DB::table( 'sessions' ) . "
+				 WHERE visitor_id = %s
+				 AND start_time >= %s
+				 ORDER BY start_time ASC, id ASC
+				 LIMIT 1",
+				$visitor_id,
+				$active_cutoff
+			) );
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+			if ( ! empty( $canonical_sid ) ) {
+				// Reuse the existing active session: touch its activity timestamp,
+				// do NOT insert a new row.
+				Opti_Behavior_DB::db()->update(
+					Opti_Behavior_DB::table( 'sessions' ),
+					array(
+						'end_time' => current_time( 'mysql' ),
+					),
+					array( 'id' => $canonical_sid ),
+					array( '%s' ),
+					array( '%s' )
+				);
+				if ( function_exists( 'opti_behavior_invalidate_dashboard_caches_throttled' ) ) {
+					opti_behavior_invalidate_dashboard_caches_throttled();
+				}
+				return false; // Merged into the visitor's active session — not a new session.
+			}
+		}
+
+		{
 			// Insert new session
 			$session_data = array(
 				'id'           => $session_id,
 				'visitor_id'   => $data['visitor_id'],
 				'start_time'   => current_time( 'mysql' ),
-				'referrer'     => isset( $data['referrer'] ) ? $data['referrer'] : '',
+				// Visitor-controlled (Referer header / tracker payload), shown in the admin.
+				'referrer'     => isset( $data['referrer'] ) && is_string( $data['referrer'] ) ? esc_url_raw( $data['referrer'], array( 'http', 'https' ) ) : '',
 				'utm_source'   => isset( $data['utm_source'] ) ? $data['utm_source'] : '',
 				'utm_medium'   => isset( $data['utm_medium'] ) ? $data['utm_medium'] : '',
 				'utm_campaign' => isset( $data['utm_campaign'] ) ? $data['utm_campaign'] : '',
 				'entry_page'   => isset( $data['entry_page'] ) ? $data['entry_page'] : '',
-				'ip'           => $this->get_client_ip(),
+				// Seed exit_page with the entry page: for a bounce session the only
+				// page IS the exit page. Later pageviews overwrite it via
+				// sync_session_exit_page() in the AJAX handler.
+				'exit_page'    => isset( $data['entry_page'] ) ? $data['entry_page'] : '',
+				// In anonymous/non-consented mode, store 'Anonymous' instead of real IP.
+				'ip'           => $this->get_storable_ip(),
 				'is_bounce'    => 1,
 			);
 
-			$wpdb->insert(
-				"{$wpdb->prefix}optibehavior_sessions",
+			$inserted = Opti_Behavior_DB::db()->insert(
+				Opti_Behavior_DB::table( 'sessions' ),
 				$session_data,
-				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
+				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 			);
+
+			// Do NOT mask a failed write as success. When the insert fails (e.g.
+			// the analytics tables were never created — see the SQLite GET_LOCK
+			// setup regression), $wpdb->insert() returns false. Previously this
+			// method returned true unconditionally, so the AJAX handler still
+			// emitted wp_send_json_success() with zero rows written — the "on ne
+			// détecte rien" false positive. Surface it instead.
+			if ( false === $inserted ) {
+				$debug_manager = $this->core->get_debug_manager();
+				if ( $debug_manager ) {
+					$debug_manager->log(
+						'Session insert FAILED for ' . $session_id . '. DB error: ' . Opti_Behavior_DB::db()->last_error,
+						'error',
+						'session'
+					);
+				}
+				return false;
+			}
+
 			// New session: invalidate dashboard caches so the stat cards reflect
 			// the new visitor within the next 1-second AJAX tick instead of 15 min.
-			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches' ) ) {
-				opti_behavior_invalidate_dashboard_caches();
+			if ( function_exists( 'opti_behavior_invalidate_dashboard_caches_throttled' ) ) {
+				opti_behavior_invalidate_dashboard_caches_throttled();
 			}
 			return true; // Brand-new session row was inserted.
 		}
@@ -338,10 +699,12 @@ class Opti_Behavior_Heatmap_Session {
 	public function track_visitor( $data, $is_new_session = true ) {
 		global $wpdb;
 
-		$existing = $wpdb->get_row( $wpdb->prepare(
-			"SELECT * FROM {$wpdb->prefix}optibehavior_visitors WHERE id = %s",
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+		$existing = Opti_Behavior_DB::db()->get_row( $wpdb->prepare(
+			"SELECT * FROM " . Opti_Behavior_DB::table( 'visitors' ) . " WHERE id = %s",
 			$data['visitor_id']
 		) );
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		if ( $existing ) {
 			// Always update the last-seen timestamp.
@@ -360,8 +723,8 @@ class Opti_Behavior_Heatmap_Session {
 				$formats[] = '%d';
 			}
 
-			$wpdb->update(
-				"{$wpdb->prefix}optibehavior_visitors",
+			Opti_Behavior_DB::db()->update(
+				Opti_Behavior_DB::table( 'visitors' ),
 				$update,
 				array( 'id' => $data['visitor_id'] ),
 				$formats,
@@ -385,8 +748,8 @@ class Opti_Behavior_Heatmap_Session {
 				'language'        => isset( $data['language'] ) ? $data['language'] : '',
 			);
 
-			$wpdb->insert(
-				"{$wpdb->prefix}optibehavior_visitors",
+			Opti_Behavior_DB::db()->insert(
+				Opti_Behavior_DB::table( 'visitors' ),
 				$visitor_data,
 				array( '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s' )
 			);
@@ -412,8 +775,8 @@ class Opti_Behavior_Heatmap_Session {
 			'scroll_depth' => isset( $data['scroll_depth'] ) ? $data['scroll_depth'] : 0,
 		);
 
-		$wpdb->insert(
-			"{$wpdb->prefix}optibehavior_pageviews",
+		Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'pageviews' ),
 			$pageview_data,
 			array( '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%d' )
 		);
@@ -425,21 +788,11 @@ class Opti_Behavior_Heatmap_Session {
 	 * @return string
 	 */
 	private function get_client_ip() {
-		$ip_keys = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_CLIENT_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR' );
-
-		foreach ( $ip_keys as $key ) {
-			if ( array_key_exists( $key, $_SERVER ) === true ) {
-				$server_value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
-				foreach ( explode( ',', $server_value ) as $ip ) {
-					$ip = trim( $ip );
-					// Accept any valid IP address (including private ranges for local development)
-					if ( filter_var( $ip, FILTER_VALIDATE_IP ) !== false ) {
-						return $ip;
-					}
-				}
-			}
+		// Forwarding headers only from a trusted proxy (Cloudflare edge or a
+		// private-range reverse proxy) — see IP_Exclusion::get_visitor_ip().
+		if ( class_exists( 'Opti_Behavior_IP_Exclusion' ) ) {
+			return Opti_Behavior_IP_Exclusion::get_visitor_ip();
 		}
-
 		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 	}
 
@@ -467,11 +820,22 @@ class Opti_Behavior_Heatmap_Session {
 	 */
 	private function detect_browser( $user_agent ) {
 		$browsers = array(
-			'Chrome'  => '/Chrome\/([0-9.]+)/',
-			'Firefox' => '/Firefox\/([0-9.]+)/',
-			'Safari'  => '/Safari\/([0-9.]+)/',
-			'Edge'    => '/Edge\/([0-9.]+)/',
-			'Opera'   => '/Opera\/([0-9.]+)/',
+			'Edge'             => '/(?:Edg|EdgA|EdgiOS|Edge)\/([0-9.]+)/i',
+			'Opera'            => '/(?:OPR|Opera|OPiOS)\/([0-9.]+)/i',
+			'Vivaldi'          => '/Vivaldi\/([0-9.]+)/i',
+			'Yandex'           => '/YaBrowser\/([0-9.]+)/i',
+			'Samsung Internet' => '/SamsungBrowser\/([0-9.]+)/i',
+			'UC Browser'       => '/(?:UCBrowser|UCWEB)\/([0-9.]+)/i',
+			'DuckDuckGo'       => '/DuckDuckGo\/([0-9.]+)/i',
+			'Huawei Browser'   => '/HuaweiBrowser\/([0-9.]+)/i',
+			'Mi Browser'       => '/MiuiBrowser\/([0-9.]+)/i',
+			'QQ Browser'       => '/QQBrowser\/([0-9.]+)/i',
+			'Naver Whale'      => '/Whale\/([0-9.]+)/i',
+			'Maxthon'          => '/Maxthon\/([0-9.]+)/i',
+			'Pale Moon'        => '/PaleMoon\/([0-9.]+)/i',
+			'Waterfox'         => '/Waterfox\/([0-9.]+)/i',
+			'Firefox'          => '/(?:Firefox|FxiOS)\/([0-9.]+)/i',
+			'Chrome'           => '/(?:Chrome|CriOS|Chromium)\/([0-9.]+)/i',
 		);
 
 		foreach ( $browsers as $browser => $pattern ) {
@@ -481,6 +845,34 @@ class Opti_Behavior_Heatmap_Session {
 					'version' => $matches[1],
 				);
 			}
+		}
+
+		if ( preg_match( '/Instagram/i', $user_agent ) ) {
+			return array(
+				'name'    => 'Instagram In-App Browser',
+				'version' => '',
+			);
+		}
+
+		if ( preg_match( '/FBAN|FBAV/i', $user_agent ) ) {
+			return array(
+				'name'    => 'Facebook In-App Browser',
+				'version' => '',
+			);
+		}
+
+		if ( preg_match( '/Version\/([0-9.]+).*Safari\/[0-9.]+/i', $user_agent, $matches ) ) {
+			return array(
+				'name'    => 'Safari',
+				'version' => $matches[1],
+			);
+		}
+
+		if ( preg_match( '/MSIE ([0-9.]+)/i', $user_agent, $matches ) || preg_match( '/Trident\/.*rv:([0-9.]+)/i', $user_agent, $matches ) ) {
+			return array(
+				'name'    => 'Internet Explorer',
+				'version' => $matches[1],
+			);
 		}
 
 		return array(
@@ -556,8 +948,8 @@ class Opti_Behavior_Heatmap_Session {
 	public function update_session_end( $session_id, $duration ) {
 		global $wpdb;
 
-		$wpdb->update(
-			"{$wpdb->prefix}optibehavior_sessions",
+		Opti_Behavior_DB::db()->update(
+			Opti_Behavior_DB::table( 'sessions' ),
 			array(
 				'end_time' => current_time( 'mysql' ),
 				'duration' => $duration,
@@ -620,14 +1012,23 @@ class Opti_Behavior_Heatmap_Session {
 			'element_tag'     => isset( $event['element_tag'] ) ? $event['element_tag'] : null,
 			'element_id'      => isset( $event['element_id'] ) ? $event['element_id'] : null,
 			'element_class'   => isset( $event['element_class'] ) ? $event['element_class'] : null,
+			'element_text'    => isset( $event['element_text'] ) ? mb_substr( sanitize_text_field( $event['element_text'] ), 0, 150 ) : null,
+			'element_type'    => isset( $event['element_type'] ) ? mb_substr( sanitize_text_field( $event['element_type'] ), 0, 40 ) : null,
+			'element_builder' => isset( $event['element_builder'] ) ? mb_substr( sanitize_text_field( $event['element_builder'] ), 0, 50 ) : null,
+			'element_selector' => isset( $event['element_selector'] ) ? mb_substr( sanitize_text_field( $event['element_selector'] ), 0, 191 ) : null,
+			// Element anchor for click reprojection (element-anchored heatmap).
+			// Nullable/additive: legacy events simply store NULL.
+			'element_xpath'   => isset( $event['element_xpath'] ) && '' !== $event['element_xpath'] ? mb_substr( sanitize_text_field( $event['element_xpath'] ), 0, 512 ) : null,
+			'element_rel_x'   => isset( $event['element_rel_x'] ) && is_numeric( $event['element_rel_x'] ) ? min( 1, max( 0, floatval( $event['element_rel_x'] ) ) ) : null,
+			'element_rel_y'   => isset( $event['element_rel_y'] ) && is_numeric( $event['element_rel_y'] ) ? min( 1, max( 0, floatval( $event['element_rel_y'] ) ) ) : null,
 			'insert_at'       => current_time( 'mysql' ),
 		);
 
 		// Database storage mode - save to database
-		$wpdb->insert(
-			"{$wpdb->prefix}optibehavior_events",
+		Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'events' ),
 			$event_data,
-			array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%f', '%f', '%d', '%d', '%s', '%s', '%s', '%s' )
+			array( '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%f', '%f', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%f', '%s' )
 		);
 	}
 
@@ -666,8 +1067,8 @@ class Opti_Behavior_Heatmap_Session {
 			'created_at'   => current_time( 'mysql' ),
 		);
 
-		$wpdb->insert(
-			"{$wpdb->prefix}optibehavior_referrers",
+		Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'referrers' ),
 			$referrer_data,
 			array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 		);
@@ -696,8 +1097,8 @@ class Opti_Behavior_Heatmap_Session {
 			'created_at'    => current_time( 'mysql' ),
 		);
 
-		$wpdb->insert(
-			"{$wpdb->prefix}optibehavior_outbound_clicks",
+		Opti_Behavior_DB::db()->insert(
+			Opti_Behavior_DB::table( 'outbound_clicks' ),
 			$click_data,
 			array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s' )
 		);
@@ -761,7 +1162,8 @@ class Opti_Behavior_Heatmap_Session {
 		// Get referrer data from sessions table, excluding internal referrers.
 		// Internal referrers (same site domain) are reclassified as 'direct' so the
 		// site's own URL never appears as a referring website.
-		$sessions = $wpdb->get_results( $wpdb->prepare(
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+		$sessions = Opti_Behavior_DB::db()->get_results( $wpdb->prepare(
 			"SELECT
 				CASE
 					WHEN s.referrer IS NULL OR TRIM(s.referrer) = '' THEN NULL
@@ -778,8 +1180,8 @@ class Opti_Behavior_Heatmap_Session {
 				COALESCE(NULLIF(TRIM(s.utm_medium), ''), NULL) as utm_medium,
 				COALESCE(NULLIF(TRIM(s.utm_campaign), ''), NULL) as utm_campaign,
 				MAX(s.start_time) as last_visit
-			 FROM {$wpdb->prefix}optibehavior_sessions s
-			 INNER JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
+			 FROM " . Opti_Behavior_DB::table( 'sessions' ) . " s
+			 INNER JOIN " . Opti_Behavior_DB::table( 'pageviews' ) . " pv ON s.id = pv.session_id
 			 WHERE pv.page_id = %d
 			 GROUP BY referrer_url,
 					  referrer_type,
@@ -793,6 +1195,7 @@ class Opti_Behavior_Heatmap_Session {
 			$page_id,
 			$limit
 		), ARRAY_A );
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		return $sessions;
 	}
@@ -807,16 +1210,18 @@ class Opti_Behavior_Heatmap_Session {
 	public function get_page_outbound_clicks( $page_id, $limit = 10 ) {
 		global $wpdb;
 
-		return $wpdb->get_results( $wpdb->prepare(
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+		return Opti_Behavior_DB::db()->get_results( $wpdb->prepare(
 			"SELECT target_url, click_type, COUNT(*) as count,
 			        element_tag, element_text,
 			        MAX(created_at) as last_click
-			 FROM {$wpdb->prefix}optibehavior_outbound_clicks
+			 FROM " . Opti_Behavior_DB::table( 'outbound_clicks' ) . "
 			 WHERE page_id = %d
 			 GROUP BY target_url, click_type
 			 ORDER BY count DESC, last_click DESC
 			 LIMIT %d",
 			$page_id, $limit
 		), ARRAY_A );
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 	}
 }

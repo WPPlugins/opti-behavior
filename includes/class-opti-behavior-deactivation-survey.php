@@ -56,11 +56,28 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	const TARGET_PLUGIN_BASENAME = 'opti-behavior/Opti-Behavior.php';
 
 	/**
-	 * AJAX timeout for survey submission (milliseconds).
+	 * Pro plugin basename: its row gets the same survey when Pro is installed (OPT-2250).
+	 *
+	 * @var string
+	 */
+	const PRO_PLUGIN_BASENAME = 'opti-behavior-pro/opti-behavior-pro.php';
+
+	/**
+	 * How long the modal waits for the survey AJAX before following the
+	 * Deactivate link (milliseconds). The server finishes the relay on its own
+	 * (ignore_user_abort), so a slow or unreachable API never holds the click
+	 * (OPT-643: click -> deactivated < 4 s).
 	 *
 	 * @var int
 	 */
-	const AJAX_TIMEOUT_MS = 6000;
+	const AJAX_TIMEOUT_MS = 800;
+
+	/**
+	 * HTTP timeout of the survey relay to the API (seconds).
+	 *
+	 * @var int
+	 */
+	const RELAY_TIMEOUT = 3;
 
 	/**
 	 * Singleton instance.
@@ -137,6 +154,7 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 				'ajaxAction'     => self::AJAX_ACTION,
 				'nonce'          => wp_create_nonce( self::NONCE_ACTION ),
 				'pluginFile'     => self::TARGET_PLUGIN_BASENAME,
+				'targets'        => array_keys( $this->get_survey_targets() ),
 				'requestTimeout' => self::AJAX_TIMEOUT_MS,
 				'reasons'        => $this->get_survey_reasons(),
 				'i18n'           => $this->get_modal_i18n(),
@@ -181,6 +199,10 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 			);
 		}
 
+		// The modal stops waiting after AJAX_TIMEOUT_MS and leaves the page:
+		// keep relaying the answer even once the browser has gone.
+		ignore_user_abort( true );
+
 		$relay_result = $this->relay_payload_to_api( $survey_payload );
 
 		wp_send_json_success(
@@ -198,6 +220,7 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	 */
 	private function build_payload_from_request() {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified in ajax_submit_survey().
+		$plugin_file_raw  = isset( $_POST['plugin_file'] ) ? sanitize_text_field( wp_unslash( $_POST['plugin_file'] ) ) : '';
 		$reason_key_raw   = isset( $_POST['reason_key'] ) ? sanitize_key( wp_unslash( $_POST['reason_key'] ) ) : '';
 		$reason_label_raw = isset( $_POST['reason_label'] ) ? sanitize_text_field( wp_unslash( $_POST['reason_label'] ) ) : '';
 		$feedback_raw     = isset( $_POST['feedback'] ) ? sanitize_textarea_field( wp_unslash( $_POST['feedback'] ) ) : '';
@@ -211,13 +234,20 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 			true
 		) ? $reason_key : '';
 
+		$feedback = sanitize_textarea_field( $feedback_raw );
+		$feedback = substr( $feedback, 0, self::MAX_FEEDBACK_LENGTH );
+
+		// The reason is optional (OPT-1385): a comment without a reason is sent as "other"
+		// because the API requires a reason key. Nothing at all = nothing is sent.
+		if ( '' === $reason_key && '' !== trim( $feedback ) ) {
+			$reason_key       = 'other';
+			$reason_label_raw = '';
+		}
+
 		$reason_label = sanitize_text_field( $reason_label_raw );
 		if ( '' === $reason_label && '' !== $reason_key ) {
 			$reason_label = ucwords( str_replace( '_', ' ', $reason_key ) );
 		}
-
-		$feedback = sanitize_textarea_field( $feedback_raw );
-		$feedback = substr( $feedback, 0, self::MAX_FEEDBACK_LENGTH );
 
 		$follow_up_email = sanitize_email( $follow_up_raw );
 		if ( ! is_email( $follow_up_email ) ) {
@@ -229,11 +259,21 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 			$domain = '';
 		}
 
+		// Row the admin clicked (OPT-2250): only a known target, anything else = the Free row.
+		$targets = $this->get_survey_targets();
+		if ( self::TARGET_PLUGIN_BASENAME !== $plugin_file_raw && isset( $targets[ $plugin_file_raw ] ) ) {
+			$plugin_slug    = $plugin_file_raw;
+			$plugin_version = $targets[ $plugin_file_raw ];
+		} else {
+			$plugin_slug    = plugin_basename( OPTI_BEHAVIOR_HEATMAP );
+			$plugin_version = defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '';
+		}
+
+		// No site_url (OPT-1385): the API counts sites by domain and needs nothing more.
 		return array(
-			'site_url'        => esc_url_raw( get_site_url() ),
-			'domain'          => sanitize_text_field( strtolower( $domain ) ),
-			'plugin_slug'     => plugin_basename( OPTI_BEHAVIOR_HEATMAP ),
-			'plugin_version'  => defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '',
+			'domain'         => sanitize_text_field( strtolower( $domain ) ),
+			'plugin_slug'     => $plugin_slug,
+			'plugin_version'  => $plugin_version,
 			'wp_version'      => get_bloginfo( 'version' ),
 			'php_version'     => PHP_VERSION,
 			'admin_language'  => $this->get_selected_admin_language(),
@@ -247,12 +287,49 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	}
 
 	/**
+	 * Plugin rows that get the survey: basename => version (OPT-2250).
+	 *
+	 * Free always; Pro only when its main file is installed.
+	 *
+	 * @return array
+	 */
+	public function get_survey_targets() {
+		$targets = array(
+			self::TARGET_PLUGIN_BASENAME => defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '',
+		);
+
+		$pro_installed = file_exists( trailingslashit( WP_PLUGIN_DIR ) . self::PRO_PLUGIN_BASENAME );
+		if ( ! apply_filters( 'opti_behavior_deactivation_survey_pro_installed', $pro_installed ) ) {
+			return $targets;
+		}
+
+		$pro_version = defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) ? (string) OPTI_BEHAVIOR_PRO_VERSION : '';
+		if ( '' === $pro_version ) {
+			if ( ! function_exists( 'get_plugins' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			}
+			$plugins = get_plugins();
+			if ( isset( $plugins[ self::PRO_PLUGIN_BASENAME ]['Version'] ) ) {
+				$pro_version = (string) $plugins[ self::PRO_PLUGIN_BASENAME ]['Version'];
+			}
+		}
+
+		$targets[ self::PRO_PLUGIN_BASENAME ] = $pro_version;
+
+		return $targets;
+	}
+
+	/**
 	 * Get deactivation reason keys/labels used by the survey UI.
 	 *
 	 * @return array
 	 */
 	private function get_survey_reasons() {
 		return array(
+			array(
+				'key'   => 'no_data_showing',
+				'label' => __( 'No data shows up.', 'opti-behavior' ),
+			),
 			array(
 				'key'   => 'missing_feature',
 				'label' => __( 'I need a feature that is missing.', 'opti-behavior' ),
@@ -274,6 +351,10 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 				'label' => __( 'I hit bugs or technical issues.', 'opti-behavior' ),
 			),
 			array(
+				'key'   => 'slowed_site',
+				'label' => __( 'It slowed down my site.', 'opti-behavior' ),
+			),
+			array(
 				'key'   => 'too_expensive',
 				'label' => __( 'Pricing is not a fit for me.', 'opti-behavior' ),
 			),
@@ -291,11 +372,13 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	 */
 	private function get_allowed_reason_keys() {
 		return array(
+			'no_data_showing',
 			'missing_feature',
 			'not_user_friendly',
 			'found_better_plugin',
 			'temporary_deactivation',
 			'too_many_bugs',
+			'slowed_site',
 			'too_expensive',
 			'other',
 		);
@@ -309,17 +392,22 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	private function get_modal_i18n() {
 		return array(
 			'title'            => __( 'Quick feedback before you deactivate Opti-Behavior', 'opti-behavior' ),
+			'titlePro'         => __( 'Quick feedback before you deactivate Opti-Behavior Pro', 'opti-behavior' ),
 			'intro'            => __( 'Could you tell us why you are deactivating? This helps us improve.', 'opti-behavior' ),
-			'reasonLabel'      => __( 'Reason (required)', 'opti-behavior' ),
+			// Wording validated by the legal review (OPT-1385), keep it whole.
+			'dataNotice'       => __( 'Submitting sends your answer (reason and comment), your site\'s domain and language, and your WordPress, PHP and plugin versions to optiuser.com. Your email is sent only if you type it, so we can reply to you. Skip to deactivate without sending anything.', 'opti-behavior' ),
+			'privacyLink'      => __( 'Privacy policy', 'opti-behavior' ),
+			'privacyUrl'       => 'https://optiuser.com/privacy-policy/',
+			'reasonLabel'      => __( 'Reason', 'opti-behavior' ),
 			'feedbackLabel'    => __( 'Additional details (optional)', 'opti-behavior' ),
 			'feedbackHelp'     => __( 'Share anything that would help us improve your experience.', 'opti-behavior' ),
 			'emailLabel'       => __( 'Email for follow-up (optional)', 'opti-behavior' ),
 			'emailHelp'        => __( 'Leave your email only if you want a reply from our team.', 'opti-behavior' ),
 			'cancel'           => __( 'Cancel', 'opti-behavior' ),
+			'skip'             => __( 'Skip & Deactivate', 'opti-behavior' ),
 			'submit'           => __( 'Submit & Deactivate', 'opti-behavior' ),
 			'submitting'       => __( 'Submitting...', 'opti-behavior' ),
 			'close'            => __( 'Close', 'opti-behavior' ),
-			'reasonRequired'   => __( 'Please choose a reason before deactivating.', 'opti-behavior' ),
 			'invalidEmail'     => __( 'Please enter a valid email address or leave the field empty.', 'opti-behavior' ),
 			'genericError'     => __( 'Submission failed. The plugin will still be deactivated.', 'opti-behavior' ),
 		);
@@ -342,7 +430,7 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 				'headers'   => array(
 					'Content-Type' => 'application/json',
 				),
-				'timeout'   => 10,
+				'timeout'   => self::RELAY_TIMEOUT,
 				'sslverify' => $this->should_verify_ssl( $api_url ),
 				'blocking'  => true,
 			)
@@ -407,7 +495,12 @@ class Opti_Behavior_Heatmap_Deactivation_Survey {
 	 * @return string
 	 */
 	private function get_selected_admin_language() {
-		$selected_language = get_option( 'opti_behavior_admin_language', 'en_US' );
+		$selected_language = get_option( 'opti_behavior_admin_language', '' );
+
+		if ( '' === $selected_language ) {
+			$selected_language = determine_locale();
+		}
+
 		$allowed_languages = array( 'en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT' );
 
 		if ( ! in_array( $selected_language, $allowed_languages, true ) ) {

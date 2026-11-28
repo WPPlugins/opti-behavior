@@ -29,6 +29,182 @@ class Opti_Behavior_Smart_Insights_Scheduler {
 	const LOCK_TRANSIENT  = 'opti_behavior_smart_insights_scheduler_lock';
 
 	/**
+	 * Daily outcome-verification hook ("did the fix work?").
+	 *
+	 * Independent of the generation settings: an insight a human resolved still
+	 * deserves its before/after measurement even when automatic generation is
+	 * switched off, and the job is bounded to a small batch per run.
+	 *
+	 * @since 1.4.0
+	 */
+	const OUTCOME_HOOK = 'opti_behavior_smart_insights_outcome_check';
+
+	/**
+	 * Version of the Smart Insights / Page X-Ray RULES (not of the plugin):
+	 * when it changes, stored cards and dossiers were produced by older rules.
+	 * maybe_apply_rules_upgrade() then flushes the Page X-Ray caches (dossiers,
+	 * page reads) and queues ONE regeneration, whose run closes the cards the
+	 * new rules no longer confirm as `rule_updated` (never as wins).
+	 */
+	const RULES_VERSION = '1.9.3.1.4'; // OPT-1627 / OPT-1637 / OPT-1722: segment floor, source impact, shop low data, other periods closed. (1.9.3.1.3 = OPT-1619, 1.9.3.1.2 = OPT-1617.)
+	const RULES_OPTION  = 'opti_behavior_si_rules_version';
+
+	/**
+	 * One-off regeneration queued by maybe_apply_rules_upgrade() on EVERY site
+	 * (scheduler on or off): cards stored by an older plugin version lack what
+	 * the new code stores (e.g. 1.10.0 "Things to check"), and the list only
+	 * reads stored rows. Same run as the "Refresh insights" button (OPT-546).
+	 */
+	const UPGRADE_REGENERATE_HOOK = 'opti_behavior_smart_insights_upgrade_regenerate';
+
+	/**
+	 * Value stored in RULES_OPTION: the rules version plus the Free and Pro
+	 * plugin versions, so a plugin update also counts as a rules change.
+	 *
+	 * @return string
+	 */
+	public static function current_rules_key() {
+		$key = self::RULES_VERSION;
+		if ( defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ) {
+			$key .= '|free-' . OPTI_BEHAVIOR_HEATMAP_VERSION;
+		}
+		if ( defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) ) {
+			$key .= '|pro-' . OPTI_BEHAVIOR_PRO_VERSION;
+		}
+
+		return $key;
+	}
+
+	/**
+	 * Once per RULES_VERSION / plugin version (admin screens only, see
+	 * heatmap-core admin_init): flush the caches built by older rules and
+	 * queue one regeneration.
+	 *
+	 * @return bool True when the upgrade ran on this request.
+	 */
+	public static function maybe_apply_rules_upgrade() {
+		$rules_key = self::current_rules_key();
+		if ( $rules_key === get_option( self::RULES_OPTION ) ) {
+			return false;
+		}
+		update_option( self::RULES_OPTION, $rules_key, false );
+		/**
+		 * Detection / scoring rules changed: drop caches built by older rules
+		 * (Pro Page X-Ray lists, dossiers and page reads).
+		 *
+		 * @param string $rules_version New RULES_VERSION.
+		 */
+		do_action( 'opti_behavior_smart_insights_rules_upgraded', self::RULES_VERSION );
+		// Every site: the stored results count as stale, so the next Smart
+		// Insights view regenerates them (the list's auto-refresh-if-stale).
+		if ( function_exists( 'opti_behavior_delete_transients_by_prefix' ) ) {
+			opti_behavior_delete_transients_by_prefix( array( 'opti_behavior_si_generated_', 'opti_behavior_si_attempt_' ) );
+		}
+		// Sites with the background scheduler on: regenerate without waiting.
+		$settings = self::get_settings();
+		if ( ! empty( $settings['enabled'] ) && class_exists( 'Opti_Behavior_Smart_Insights_Generator' ) ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
+		}
+		// Every site: one regeneration of the default period, so no stored card
+		// keeps what the older version wrote until someone clicks Refresh.
+		if ( ! wp_next_scheduled( self::UPGRADE_REGENERATE_HOOK ) ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, self::UPGRADE_REGENERATE_HOOK );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Cron callback of UPGRADE_REGENERATE_HOOK: regenerate the default period
+	 * exactly like the "Refresh insights" button (forced, site spam scope).
+	 *
+	 * Then closes the open cards of every OTHER period as `rule_updated`
+	 * (OPT-1722): only this period is regenerated, so they kept the figures
+	 * of the older rules.
+	 *
+	 * @param object|null $generator  Optional generator.
+	 * @param object|null $repository Optional repository (tests).
+	 * @return array|WP_Error Generation summary.
+	 */
+	public static function run_upgrade_regeneration( $generator = null, $repository = null ) {
+		$generator = self::get_generator( $generator );
+		if ( ! $generator || ! method_exists( $generator, 'get_date_range_for_period' ) || ! method_exists( $generator, 'generate_for_period' ) ) {
+			return new WP_Error( 'opti_behavior_smart_insights_scheduler_no_generator', __( 'Smart Insights generator is unavailable.', 'opti-behavior' ) );
+		}
+
+		$period = class_exists( 'Opti_Behavior_Smart_Insights_Generator' ) ? Opti_Behavior_Smart_Insights_Generator::DEFAULT_PERIOD : 'last30days';
+		$range  = $generator->get_date_range_for_period( $period );
+		if ( is_wp_error( $range ) ) {
+			return $range;
+		}
+
+		$exclude_spam = class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ? Opti_Behavior_Stats_Spam_Filter::is_enabled() : true;
+		$started      = current_time( 'mysql' );
+		try {
+			$result = $generator->generate_for_period(
+				$range['from'],
+				$range['to'],
+				array(
+					'force'           => true,
+					'source'          => 'plugin_upgrade',
+					'exclude_spam'    => $exclude_spam,
+					'candidate_limit' => 50,
+				)
+			);
+		} catch ( Throwable $e ) {
+			return new WP_Error( 'opti_behavior_smart_insights_upgrade_failed', $e->getMessage() );
+		}
+
+		// Busy generator (a Refresh or a cron batch holds the lock): try again later.
+		if ( is_wp_error( $result ) && false !== strpos( (string) $result->get_error_code(), 'lock' ) && ! wp_next_scheduled( self::UPGRADE_REGENERATE_HOOK ) ) {
+			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::UPGRADE_REGENERATE_HOOK );
+		}
+		if ( ! is_wp_error( $result ) && method_exists( $generator, 'get_generated_transient_key' ) ) {
+			set_transient( $generator->get_generated_transient_key( $range['from'], $range['to'], $exclude_spam ), time(), DAY_IN_SECONDS );
+		}
+		if ( ! is_wp_error( $result ) ) {
+			if ( null === $repository && class_exists( 'Opti_Behavior_Smart_Insights_Repository' ) ) {
+				$repository = new Opti_Behavior_Smart_Insights_Repository();
+			}
+			if ( $repository && method_exists( $repository, 'close_open_insights_outside_range' ) ) {
+				$closed = $repository->close_open_insights_outside_range( $range['from'], $range['to'], $started );
+				if ( is_array( $result ) && ! is_wp_error( $closed ) ) {
+					$result['other_periods_closed'] = (int) $closed;
+				}
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * One-time repair flag of the story parent loops (OPT-298).
+	 */
+	const PARENT_LOOP_REPAIR_OPTION = 'opti_behavior_si_parent_loop_repair';
+
+	/**
+	 * Once per site (admin screens only, see heatmap-core admin_init): clear the
+	 * parent of cards 1.9.2.x left in an A <-> B parent loop, which the list
+	 * could never draw. Runs one SELECT, then never again.
+	 *
+	 * @return int|false Rows repaired, false when already done.
+	 */
+	public static function maybe_repair_story_parent_loops() {
+		if ( '1' === (string) get_option( self::PARENT_LOOP_REPAIR_OPTION ) ) {
+			return false;
+		}
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Repository' ) ) {
+			return false;
+		}
+
+		$repository = new Opti_Behavior_Smart_Insights_Repository();
+		$repaired   = $repository->repair_story_parent_loops();
+		update_option( self::PARENT_LOOP_REPAIR_OPTION, '1', false );
+
+		return $repaired;
+	}
+
+	/**
 	 * Get default scheduler settings.
 	 *
 	 * @return array
@@ -82,7 +258,7 @@ class Opti_Behavior_Smart_Insights_Scheduler {
 
 		$period = isset( $input['period'] ) ? sanitize_key( $input['period'] ) : $defaults['period'];
 		if ( ! in_array( $period, $allowed_periods, true ) ) {
-			$period = $defaults['period'];
+			$period = 'last7days';
 		}
 
 		$profile = isset( $input['processing_profile'] ) ? sanitize_key( $input['processing_profile'] ) : $defaults['processing_profile'];
@@ -164,6 +340,8 @@ class Opti_Behavior_Smart_Insights_Scheduler {
 
 		$settings = is_array( $settings ) ? self::normalize_settings( $settings ) : self::get_settings();
 
+		self::ensure_outcome_check_scheduled();
+
 		if ( empty( $settings['enabled'] ) ) {
 			wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
 			wp_clear_scheduled_hook( self::BATCH_HOOK );
@@ -188,6 +366,73 @@ class Opti_Behavior_Smart_Insights_Scheduler {
 		wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
 
 		return (bool) wp_schedule_event( self::get_first_run_timestamp( $settings ), $recurrence, Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
+	}
+
+	/**
+	 * Make sure the daily outcome-verification event exists.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool
+	 */
+	public static function ensure_outcome_check_scheduled() {
+		if ( wp_next_scheduled( self::OUTCOME_HOOK ) ) {
+			return true;
+		}
+
+		// Runs well after generation (03:45) so a same-day refresh has finished.
+		return (bool) wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::OUTCOME_HOOK );
+	}
+
+	/**
+	 * Run one bounded outcome-verification batch.
+	 *
+	 * Every failure mode degrades to a summary with `skipped`, never to a fatal
+	 * on a cron request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param object|null $generator Optional generator override.
+	 * @return array Run summary.
+	 */
+	public static function run_outcome_check( $generator = null ) {
+		$summary = array(
+			'checked'      => 0,
+			'improved'     => 0,
+			'worse'        => 0,
+			'no_change'    => 0,
+			'inconclusive' => 0,
+			'skipped'      => 0,
+		);
+
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Outcome_Evaluator' ) ) {
+			$summary['skipped'] = 1;
+
+			return $summary;
+		}
+
+		try {
+			$evaluator = new Opti_Behavior_Smart_Insights_Outcome_Evaluator( null, self::get_generator( $generator ) );
+
+			/**
+			 * Filter the per-run outcome-check batch size.
+			 *
+			 * @since 1.4.0
+			 *
+			 * @param int $limit Rows measured per run.
+			 */
+			$limit = (int) apply_filters( 'opti_behavior_smart_insights_outcome_batch_limit', Opti_Behavior_Smart_Insights_Outcome_Evaluator::BATCH_LIMIT );
+
+			return $evaluator->run_check( array( 'limit' => $limit ) );
+		} catch ( Exception $e ) {
+			$summary['skipped'] = 1;
+
+			return $summary;
+		} catch ( Error $e ) {
+			$summary['skipped'] = 1;
+
+			return $summary;
+		}
 	}
 
 	/**
@@ -394,6 +639,7 @@ class Opti_Behavior_Smart_Insights_Scheduler {
 						'entity_types'       => array( $entity_type ),
 						'signal_ids'         => $signal_ids,
 						'scheduler_cycle_id' => isset( $state['cycle_id'] ) ? $state['cycle_id'] : '',
+						'exclude_spam'       => class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ? Opti_Behavior_Stats_Spam_Filter::is_enabled() : true,
 					)
 				);
 

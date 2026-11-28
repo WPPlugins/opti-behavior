@@ -369,6 +369,13 @@ class Opti_Behavior_Heatmap_Core {
 		require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-funnel-page.php';
 		$this->funnel_page = new Opti_Behavior_Funnel_Page( $this );
 
+		// WP-Cron context: the dashboard registers the aggregate-sync cron
+		// worker (opti_behavior_heatmap_agg_sync) in its constructor, so it
+		// must exist on cron requests too (wp-cron.php is not is_admin()).
+		if ( ! is_admin() && defined( 'DOING_CRON' ) && DOING_CRON ) {
+			$this->dashboard = new Opti_Behavior_Heatmap_Dashboard( $this );
+		}
+
 		// Admin components
 		if ( is_admin() ) {
 			$this->debug_manager->log( 'Admin context detected - initializing admin components', 'debug', 'core' );
@@ -378,67 +385,99 @@ class Opti_Behavior_Heatmap_Core {
 			// Initialize heatmap utilities (from Pro, now in Free)
 			// Only load if Pro plugin is not active to avoid duplicate class declarations.
 			//
-			// FREE-feature recovery: when Pro plugin file is loaded but the license is
-			// invalid (suspended / disabled / expired / chargebacked / blacklisted /
-			// missing manifest), Pro's init_modules() early-returns and does NOT load
-			// the heatmap detail page / parser / cache / AJAX classes. In that case
-			// $pro_active is still true (the helper is hardcoded), but the FREE plugin
-			// must take over so FREE-tier features (click heatmap detail page) keep
-			// working. We detect this by also checking opti_behavior_pro_validate_env(),
-			// which returns false when the manifest does not grant Pro access.
-			$pro_runtime_loaded = $this->is_pro_runtime_loaded();
-			$pro_active         = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
-			$pro_modules_loaded = $pro_active
-				&& function_exists( 'opti_behavior_pro_validate_env' )
-				&& opti_behavior_pro_validate_env();
-			$can_load_free_heatmap_components = ! $pro_modules_loaded
-				&& ( ! $pro_runtime_loaded || $this->pro_runtime_has_shared_class_guards() );
-			$this->debug_manager->log( 'Pro plugin active status: ' . ( $pro_active ? 'YES' : 'NO' ) . '; Pro runtime loaded: ' . ( $pro_runtime_loaded ? 'YES' : 'NO' ) . '; Pro modules loaded: ' . ( $pro_modules_loaded ? 'YES' : 'NO' ), 'debug', 'core' );
+			// TIMING: the Free core is usually initialized on `init` priority 10 while
+			// the Pro plugin only boots its core + manifest/status managers on `init`
+			// priority 11 (opti_behavior_pro_init). Before that boot the hardened gate
+			// fails closed, so opti_behavior_pro_validate_env() returns false even for
+			// a perfectly valid Pro license — the Free fallback then loaded its own
+			// copy of the detail page, and Pro instantiated a second one, registering
+			// the hidden admin page twice and rendering the whole detail page twice
+			// (with the Free locked "Top Clicked Elements" block on top of that).
+			// When the Pro runtime is loaded but its core has not booted yet, DEFER
+			// the decision to `init` priority 20 so the license state is knowable.
+			$pro_boot_pending = $this->is_pro_runtime_loaded()
+				&& ! class_exists( 'OptiBehavior_Pro_Core', false )
+				&& ( ! did_action( 'init' ) || doing_action( 'init' ) );
 
-			if ( $can_load_free_heatmap_components ) {
-				$this->debug_manager->log( 'Loading FREE version heatmap components (Pro modules unavailable)', 'info', 'core' );
-
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Parser', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php' ) ) {
-					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php';
-					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Parser class', 'debug', 'core' );
-				}
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
-					require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php';
-					$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Cache class', 'debug', 'core' );
-				}
-
-				// Initialize heatmap detail page (from Pro, now in Free)
-				// Already checked $pro_active above - this code only runs if Pro is NOT active
-				if ( ! class_exists( 'Opti_Behavior_Heatmap_Detail_Page', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php' ) ) {
-					require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php';
-					new Opti_Behavior_Heatmap_Detail_Page();
-					$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Detail_Page', 'info', 'core' );
-				}
-
-				// Initialize heatmap AJAX handlers (from Pro, now in Free)
-				$ajax_file_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-ajax.php';
-				$ajax_class_exists = class_exists( 'Opti_Behavior_Heatmap_Ajax', false );
-				$ajax_file_exists = file_exists( $ajax_file_path );
-
-				$this->debug_manager->log( 'AJAX class check: class_exists=' . ( $ajax_class_exists ? 'YES' : 'NO' ) . ', file_exists=' . ( $ajax_file_exists ? 'YES' : 'NO' ) . ', path=' . $ajax_file_path, 'debug', 'core' );
-
-			// Already checked $pro_active above - this code only runs if Pro is NOT active
-				if ( file_exists( $ajax_file_path ) ) {
-					if ( ! class_exists( 'Opti_Behavior_Heatmap_Ajax', false ) ) {
-						require_once $ajax_file_path;
-					}
-					// Always instantiate when Pro is inactive
-					new Opti_Behavior_Heatmap_Ajax();
-					$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Ajax - AJAX handlers registered for FREE version', 'info', 'core' );
-				} else {
-					$this->debug_manager->log( 'ERROR: Cannot load Opti_Behavior_Heatmap_Ajax - file does not exist', 'error', 'core' );
-				}
+			if ( $pro_boot_pending ) {
+				$this->debug_manager->log( 'Pro runtime loaded but not booted yet - deferring FREE heatmap component decision to init:20', 'debug', 'core' );
+				add_action( 'init', array( $this, 'maybe_load_free_heatmap_components' ), 20 );
 			} else {
-				$this->debug_manager->log( 'Pro runtime owns heatmap components - skipping FREE version heatmap components', 'info', 'core' );
+				$this->maybe_load_free_heatmap_components();
 			}
 		}
 
 		$this->debug_manager->log( 'All components initialized successfully', 'info', 'core' );
+	}
+
+	/**
+	 * Load the FREE copies of the heatmap detail page / parser / cache / AJAX
+	 * components when the Pro runtime does not own them.
+	 *
+	 * FREE-feature recovery: when Pro plugin file is loaded but the license is
+	 * invalid (suspended / disabled / expired / chargebacked / blacklisted /
+	 * missing manifest), Pro's init_modules() early-returns and does NOT load
+	 * the heatmap detail page / parser / cache / AJAX classes. In that case
+	 * $pro_active is still true (the helper is hardcoded), but the FREE plugin
+	 * must take over so FREE-tier features (click heatmap detail page) keep
+	 * working. We detect this by also checking opti_behavior_pro_validate_env(),
+	 * which returns false when the manifest does not grant Pro access.
+	 *
+	 * May run deferred on `init` priority 20 (after Pro boots on priority 11).
+	 *
+	 * @since 1.8.1.4
+	 */
+	public function maybe_load_free_heatmap_components() {
+		$pro_runtime_loaded = $this->is_pro_runtime_loaded();
+		$pro_active         = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
+		$pro_modules_loaded = $pro_active
+			&& function_exists( 'opti_behavior_pro_validate_env' )
+			&& opti_behavior_pro_validate_env();
+		$can_load_free_heatmap_components = ! $pro_modules_loaded
+			&& ( ! $pro_runtime_loaded || $this->pro_runtime_has_shared_class_guards() );
+		$this->debug_manager->log( 'Pro plugin active status: ' . ( $pro_active ? 'YES' : 'NO' ) . '; Pro runtime loaded: ' . ( $pro_runtime_loaded ? 'YES' : 'NO' ) . '; Pro modules loaded: ' . ( $pro_modules_loaded ? 'YES' : 'NO' ), 'debug', 'core' );
+
+		if ( $can_load_free_heatmap_components ) {
+			$this->debug_manager->log( 'Loading FREE version heatmap components (Pro modules unavailable)', 'info', 'core' );
+
+			if ( ! class_exists( 'Opti_Behavior_Heatmap_Parser', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php' ) ) {
+				require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-parser.php';
+				$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Parser class', 'debug', 'core' );
+			}
+			if ( ! class_exists( 'Opti_Behavior_Heatmap_Cache', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php' ) ) {
+				require_once OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-cache.php';
+				$this->debug_manager->log( 'Loaded Opti_Behavior_Heatmap_Cache class', 'debug', 'core' );
+			}
+
+			// Initialize heatmap detail page (from Pro, now in Free)
+			// Already checked $pro_active above - this code only runs if Pro is NOT active
+			if ( ! class_exists( 'Opti_Behavior_Heatmap_Detail_Page', false ) && file_exists( OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php' ) ) {
+				require_once OPTI_BEHAVIOR_HEATMAP_ADMIN_DIR . 'class-opti-behavior-heatmap-detail-page.php';
+				new Opti_Behavior_Heatmap_Detail_Page();
+				$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Detail_Page', 'info', 'core' );
+			}
+
+			// Initialize heatmap AJAX handlers (from Pro, now in Free)
+			$ajax_file_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-heatmap-ajax.php';
+			$ajax_class_exists = class_exists( 'Opti_Behavior_Heatmap_Ajax', false );
+			$ajax_file_exists = file_exists( $ajax_file_path );
+
+			$this->debug_manager->log( 'AJAX class check: class_exists=' . ( $ajax_class_exists ? 'YES' : 'NO' ) . ', file_exists=' . ( $ajax_file_exists ? 'YES' : 'NO' ) . ', path=' . $ajax_file_path, 'debug', 'core' );
+
+			// Already checked $pro_active above - this code only runs if Pro is NOT active
+			if ( file_exists( $ajax_file_path ) ) {
+				if ( ! class_exists( 'Opti_Behavior_Heatmap_Ajax', false ) ) {
+					require_once $ajax_file_path;
+				}
+				// Always instantiate when Pro is inactive
+				new Opti_Behavior_Heatmap_Ajax();
+				$this->debug_manager->log( 'Initialized Opti_Behavior_Heatmap_Ajax - AJAX handlers registered for FREE version', 'info', 'core' );
+			} else {
+				$this->debug_manager->log( 'ERROR: Cannot load Opti_Behavior_Heatmap_Ajax - file does not exist', 'error', 'core' );
+			}
+		} else {
+			$this->debug_manager->log( 'Pro runtime owns heatmap components - skipping FREE version heatmap components', 'info', 'core' );
+		}
 	}
 
 	/**
@@ -489,15 +528,84 @@ class Opti_Behavior_Heatmap_Core {
 	private function init_hooks() {
 		add_action( 'admin_init', array( $this, 'admin_init' ) );
 		add_action( 'opti_behavior_heatmap_cron_daily', array( $this, 'opti_behavior_heatmap_cron_daily' ) );
+		add_action( 'opti_behavior_files_tier_continue', array( $this, 'run_heavy_files_tier' ) );
+		add_action( 'opti_behavior_recording_fallback_continue', array( $this, 'run_recording_files_fallback' ) );
+		add_action( 'opti_behavior_spam_tier_run', array( $this, 'run_daily_spam_tier' ) );
+		add_action( 'opti_behavior_db_size_cap_run', array( 'Opti_Behavior_DB_Size_Cap', 'run_tick' ) );
+		add_action( 'opti_behavior_db_schema_migration_run', array( 'Opti_Behavior_DB_Schema_Migration', 'run_tick' ) );
+		// OPT-3721: give the space of deleted rows back to the disk. The one-off
+		// hook carries the Storage-screen button, so its run is 'manual' (it may
+		// start outside the night window).
+		add_action(
+			'opti_behavior_db_space_reclaim_run',
+			static function () {
+				if ( class_exists( 'Opti_Behavior_DB_Space_Reclaim' ) ) {
+					Opti_Behavior_DB_Space_Reclaim::run_tick( array( 'trigger' => 'manual' ) );
+				}
+			}
+		);
+		// 1.9.5: heatmaps only for pages that matter + one-time archive-page prune.
+		if ( class_exists( 'Opti_Behavior_Heatmap_Page_Type_Prune' ) ) {
+			Opti_Behavior_Heatmap_Page_Type_Prune::register_hooks();
+		}
+		// One-time repair of sessions the 1.9.1 bulk recalculation flagged `few_scrolls`.
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			Opti_Behavior_Stats_Spam_Filter::register_repair_hooks();
+		}
+		// [opti_behavior_cookie_settings]: visitor-facing cookie preference centre.
+		if ( class_exists( 'Opti_Behavior_Consent_Preferences' ) ) {
+			Opti_Behavior_Consent_Preferences::register_hooks();
+		}
+		add_action( Opti_Behavior_Heatmap_Engagement_Counters::TICK_HOOK, array( 'Opti_Behavior_Heatmap_Engagement_Counters', 'run_tick' ) );
 		add_action( 'opti_behavior_aggregate_daily_stats', array( $this, 'aggregate_daily_stats' ) );
 		add_action( 'opti_behavior_send_scheduled_reports', array( $this, 'process_scheduled_reports' ) );
 		add_action( 'opti_behavior_scheduled_smart_cleanup', array( $this, 'run_scheduled_smart_cleanup' ) );
+		// Cleanup Tasks run tracker: every run of a registry task hook (cron or
+		// "Run now") ends in one Cleanup History entry with its stats. Late
+		// init so Pro has appended its rows through the registry filter.
+		add_action( 'init', array( 'Opti_Behavior_Cleanup_Task_Registry', 'maybe_register_run_tracking' ), 99 );
+		// Backup cron for the 3-hour debug auto-disable (lazy check in the
+		// debug manager constructor remains authoritative on every request).
+		add_action( Opti_Behavior_Heatmap_Debug_Manager::AUTO_DISABLE_CRON_HOOK, array( $this->debug_manager, 'handle_auto_disable_event' ) );
+		// Dismissible wp-admin notice shown after a debug flag was auto-disabled.
+		add_action( 'admin_notices', array( $this->debug_manager, 'render_auto_disabled_notice' ) );
+		add_action( 'admin_post_' . Opti_Behavior_Heatmap_Debug_Manager::NOTICE_DISMISS_ACTION, array( $this->debug_manager, 'handle_dismiss_auto_disabled_notice' ) );
+		add_action( Opti_Behavior_Heatmap_Database::RECLASSIFY_SPAM_CRON_HOOK, array( $this->database, 'run_reclassify_spam_batch' ) );
+		// Heavy-migrations background worker (C2-3): builds large-table indexes
+		// and runs batched invalid-data cleanup OFF the web-request path — one
+		// heavy statement per tick, resumable.
+		add_action( Opti_Behavior_Heatmap_Database::HEAVY_MIGRATIONS_CRON_HOOK, array( $this->database, 'run_heavy_migrations' ) );
+		// OPT-574: queue the one-time repair of stored URLs (personal data) on
+		// the same worker until it is done.
+		add_action( 'admin_init', array( $this->database, 'maybe_schedule_url_privacy_repair' ) );
+		// Stale-session finalize sweep: recurring cron + opportunistic run when the
+		// analytics dashboard loads, so an admin viewing the reports sees sessions
+		// whose is_final beacon was lost already finalized (spam vs human) instead
+		// of waiting for the next cron tick.
+		add_action( Opti_Behavior_Heatmap_Database::FINALIZE_STALE_CRON_HOOK, array( $this->database, 'run_finalize_stale_sessions_batch' ) );
+		// OPT-3374: the daily retention purge stops at its turn deadline on a big
+		// install and queues this hook to finish the rest, one short turn at a time.
+		add_action( Opti_Behavior_Heatmap_Database::RETENTION_CONTINUE_CRON_HOOK, array( $this->database, 'run_retention_continuation' ) );
+		add_action( 'load-toplevel_page_opti-behavior-analytics', array( $this->database, 'run_finalize_stale_sessions_batch' ), 5 );
+		add_filter( 'cron_schedules', array( $this->database, 'add_cron_intervals' ) );
 		add_action( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK, array( $this, 'process_smart_insights_daily' ) );
 		add_action( Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK, array( $this, 'process_smart_insights_scheduler_batch' ) );
+		add_action( Opti_Behavior_Smart_Insights_Scheduler::OUTCOME_HOOK, array( $this, 'process_smart_insights_outcome_check' ) );
+		add_action( Opti_Behavior_Smart_Insights_Scheduler::UPGRADE_REGENERATE_HOOK, array( $this, 'process_smart_insights_upgrade_regenerate' ) );
 		add_filter( 'cron_schedules', array( 'Opti_Behavior_Smart_Insights_Scheduler', 'add_cron_schedules' ) );
+		// OPT-3550: the Smart Insights page list could not be counted inside the
+		// screen's SQL budget (huge `pageviews` table) — this pass counts it out
+		// of the screen, unbudgeted, and fills the cache the next load reads.
+		// Hook written out (Opti_Behavior_Smart_Insights_Page_Preview::WARM_HOOK):
+		// naming the const here would autoload that class on every request.
+		add_action( 'opti_behavior_si_preview_warm', array( 'Opti_Behavior_Smart_Insights_Page_Preview', 'run_warm' ) );
 		add_action( 'load-toplevel_page_opti-behavior-analytics', array( $this, 'maybe_refresh_smart_insights_admin' ) );
 		add_action( 'load-opti-behavior_page_opti-behavior-smart-insights', array( $this, 'maybe_refresh_smart_insights_admin' ) );
 		add_filter( 'wp_is_mobile', array( $this, 'wp_is_mobile' ) );
+
+		// Unified Retention Protocol: one-shot dimension-aggregate backfill of
+		// historical days from still-available raw data (batched single events).
+		add_action( Opti_Behavior_Dimension_Aggregates::BACKFILL_HOOK, array( 'Opti_Behavior_Dimension_Aggregates', 'run_backfill' ) );
 
 		// A/B testing cron hooks.
 		add_action( 'opti_behavior_ab_aggregate_daily', array( $this, 'ab_aggregate_daily_stats' ) );
@@ -562,63 +670,141 @@ class Opti_Behavior_Heatmap_Core {
 	 * Admin init callback
 	 */
 	public function admin_init() {
+		// PRODUCTION SAFETY (C2-3): admin_init also fires on every admin-ajax.php
+		// request — including every ANONYMOUS frontend tracking beacon — and this
+		// method is pure maintenance (version-gated setup/migrations, structural
+		// probes, cron ensures, asset registration for admin screens). Running it
+		// per beacon meant the migration battery could start from frontend
+		// traffic (measured site-down mechanism). Only run it on real admin
+		// screen requests; CLI is kept for the test harnesses.
+		if ( ( wp_doing_ajax() || wp_doing_cron() ) && 'cli' !== PHP_SAPI ) {
+			return;
+		}
+
 		// Handle activation
 		if ( is_admin() && in_array( get_option( 'Activated_Plugin' ), array( 'opti-behavior', 'opti_behavior_heatmap' ) ) ) {
 			delete_option( 'Activated_Plugin' );
 			$this->database->activation();
 		}
 
+		// Smart Insights rules changed since the last admin visit: flush the
+		// dossiers built by the older rules and regenerate once.
+		if ( class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+			// The locked Page X-Ray preview (Free) drops its cache on the same signal.
+			if ( class_exists( 'Opti_Behavior_Smart_Insights_Page_Preview' ) ) {
+				Opti_Behavior_Smart_Insights_Page_Preview::register_hooks();
+			}
+			Opti_Behavior_Smart_Insights_Scheduler::maybe_apply_rules_upgrade();
+			Opti_Behavior_Smart_Insights_Scheduler::maybe_repair_story_parent_loops();
+		}
+
+		// Heatmap mapping rows a `?query` variant took over before OPT-348:
+		// hand them back to their clean page once per version (OPT-365).
+		if ( class_exists( 'Opti_Behavior_Heatmap_Storage' ) ) {
+			Opti_Behavior_Heatmap_Storage::get_instance()->maybe_repair_query_variant_mappings();
+		}
+
 		// Check for version updates
 		$activated_ver = $this->options['activated_ver'] ? $this->options['activated_ver'] : '';
 		if ( version_compare( $activated_ver, OPTI_BEHAVIOR_HEATMAP_VERSION, '<' ) || self::PLAN !== $this->options['activated_plan'] ) {
 			$this->database->setup();
+			// The weekly shop e-mail stopped: its numbers are in the scheduled report (OPT-1735).
+			if ( class_exists( 'Opti_Behavior_Shop_Report' ) && method_exists( 'Opti_Behavior_Shop_Report', 'stop_weekly_email' ) ) {
+				Opti_Behavior_Shop_Report::stop_weekly_email();
+			}
 		}
 
 			// Safety check: ensure analytics tables exist (self-healing on admin).
 			// This intentionally covers every table created by database setup, not just
 			// the newest tables, so interrupted upgrades and partial uploads can recover
 			// by re-running dbDelta without deleting existing data.
+			//
+			// PERF: running ~27 SHOW TABLES LIKE queries on every admin load adds
+			// measurable latency on big installs. Once verified, cache the result in a
+			// short-lived transient so the structural probe only runs occasionally. This
+			// is a schema/structure check (not analytics data), so caching is safe; the
+			// transient expires quickly so a dropped table still self-heals soon after.
 			global $wpdb;
-			$need_setup = false;
-			$tables = array(
-				"{$wpdb->prefix}optibehavior_events",
-				"{$wpdb->prefix}optibehavior_pages",
-				"{$wpdb->prefix}optibehavior_sessions",
-				"{$wpdb->prefix}optibehavior_visitors",
-				"{$wpdb->prefix}optibehavior_pageviews",
-				"{$wpdb->prefix}optibehavior_recordings",
-				"{$wpdb->prefix}optibehavior_session_pages",
-				"{$wpdb->prefix}optibehavior_referrers",
-				"{$wpdb->prefix}optibehavior_outbound_clicks",
-				"{$wpdb->prefix}optibehavior_bot_visits",
-				"{$wpdb->prefix}optibehavior_heatmap_pages",
-				"{$wpdb->prefix}optibehavior_daily_stats",
-				"{$wpdb->prefix}optibehavior_insights",
-				"{$wpdb->prefix}optibehavior_errors",
-				"{$wpdb->prefix}optibehavior_error_types",
-				"{$wpdb->prefix}optibehavior_friction",
-				"{$wpdb->prefix}optibehavior_performance",
-				"{$wpdb->prefix}optibehavior_broken_links",
-				"{$wpdb->prefix}optibehavior_journey_groups",
-				"{$wpdb->prefix}optibehavior_report_schedules",
-				"{$wpdb->prefix}optibehavior_report_logs",
-				"{$wpdb->prefix}optibehavior_ab_tests",
-				"{$wpdb->prefix}optibehavior_ab_variants",
-				"{$wpdb->prefix}optibehavior_ab_goals",
-				"{$wpdb->prefix}optibehavior_ab_impressions",
-				"{$wpdb->prefix}optibehavior_ab_conversions",
-				"{$wpdb->prefix}optibehavior_ab_daily_stats",
-				"{$wpdb->prefix}optibehavior_ab_decision_log",
-			);
-			foreach ( $tables as $t ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
-				if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $t ) ) ) {
-					$need_setup = true;
-					break;
+			$tables_verified = get_transient( 'opti_behavior_tables_verified' );
+			if ( 'ok' !== $tables_verified ) {
+				$need_setup = false;
+				$tables = array(
+					Opti_Behavior_DB::table( 'events' ),
+					Opti_Behavior_DB::table( 'pages' ),
+					Opti_Behavior_DB::table( 'sessions' ),
+					Opti_Behavior_DB::table( 'visitors' ),
+					Opti_Behavior_DB::table( 'pageviews' ),
+					Opti_Behavior_DB::table( 'recordings' ),
+					Opti_Behavior_DB::table( 'session_pages' ),
+					Opti_Behavior_DB::table( 'referrers' ),
+					Opti_Behavior_DB::table( 'outbound_clicks' ),
+					Opti_Behavior_DB::table( 'bot_visits' ),
+					Opti_Behavior_DB::table( 'heatmap_pages' ),
+					Opti_Behavior_DB::table( 'daily_stats' ),
+					Opti_Behavior_DB::table( 'insights' ),
+					Opti_Behavior_DB::table( 'errors' ),
+					Opti_Behavior_DB::table( 'error_types' ),
+					Opti_Behavior_DB::table( 'friction' ),
+					Opti_Behavior_DB::table( 'performance' ),
+					Opti_Behavior_DB::table( 'broken_links' ),
+					Opti_Behavior_DB::table( 'journey_groups' ),
+					Opti_Behavior_DB::table( 'report_schedules' ),
+					Opti_Behavior_DB::table( 'report_logs' ),
+					Opti_Behavior_DB::table( 'ab_tests' ),
+					Opti_Behavior_DB::table( 'ab_variants' ),
+					Opti_Behavior_DB::table( 'ab_goals' ),
+					Opti_Behavior_DB::table( 'ab_impressions' ),
+					Opti_Behavior_DB::table( 'ab_conversions' ),
+					Opti_Behavior_DB::table( 'ab_daily_stats' ),
+					Opti_Behavior_DB::table( 'ab_decision_log' ),
+					Opti_Behavior_DB::table( 'opti_behavior_funnels' ),
+					Opti_Behavior_DB::table( 'opti_behavior_funnel_tracking' ),
+				);
+					// OPT-3722: a table this install deferred on purpose (only Pro
+					// writes it, or its feature never ran) is NOT a broken schema.
+					// Without this, the probe would ask for a full setup on every
+					// admin load and re-create the empty table it just skipped.
+					$deferred = array();
+					if ( Opti_Behavior_Heatmap_Database::feature_tables_deferred() ) {
+						$deferred = Opti_Behavior_Heatmap_Database::get_deferred_feature_table_suffixes();
+					}
+					if ( '' !== (string) get_option( Opti_Behavior_Heatmap_Database::SHARED_TABLES_DEFERRED_OPTION, '' ) ) {
+						$deferred = array_merge( $deferred, Opti_Behavior_Heatmap_Database::get_deferred_table_suffixes() );
+					}
+					if ( $deferred ) {
+						$skip   = array();
+						foreach ( $deferred as $suffix ) {
+							$skip[ strtolower( (string) Opti_Behavior_DB::table( $suffix ) ) ] = true;
+						}
+						$tables = array_values(
+							array_filter(
+								$tables,
+								function ( $table ) use ( $skip ) {
+									return ! isset( $skip[ strtolower( (string) $table ) ] );
+								}
+							)
+						);
+					}
+
+				// OPT-3242: ONE `SHOW TABLES` instead of ~27 `SHOW TABLES LIKE`
+				// (one per table) every time the transient is cold.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Structural probe, cached in the transient below.
+				$existing_tables = Opti_Behavior_DB::db()->get_col( 'SHOW TABLES' );
+				$existing_tables = is_array( $existing_tables ) ? array_map( 'strtolower', $existing_tables ) : array();
+				$existing_tables = array_flip( $existing_tables );
+				foreach ( $tables as $t ) {
+					if ( ! isset( $existing_tables[ strtolower( (string) $t ) ] ) ) {
+						$need_setup = true;
+						break;
+					}
 				}
-			}
-			if ( $need_setup ) {
-				$this->database->setup();
+				if ( $need_setup ) {
+					$this->database->setup();
+				} else {
+					// All tables present: skip the structural probe on subsequent loads
+					// for a short window. Kept short so a dropped table self-heals soon.
+					set_transient( 'opti_behavior_tables_verified', 'ok', 10 * MINUTE_IN_SECONDS );
+				}
 			}
 
 			// One-time data migration: fix sessions that have ip = NULL due to the
@@ -626,20 +812,496 @@ class Opti_Behavior_Heatmap_Core {
 			// (guarded by an option flag) so it is safe to call on every admin_init.
 			$this->database->migrate_null_ip_to_anonymous();
 
+			// One-time data migration: re-normalise url2 (strip srsltid/gbraid/... +
+			// trailing slash) so one physical page stops splitting into several
+			// page rows. Idempotent (guarded by an option flag).
+			if ( method_exists( $this->database, 'migrate_url2_canonical_normalization' ) ) {
+				$this->database->migrate_url2_canonical_normalization();
+			}
+
+			// One-time data migration: backfill empty/NULL page titles (e.g. from older
+			// Pro session-recording stub inserts) so they no longer render as
+			// "Untitled Page". Idempotent (guarded by an option flag).
+			$this->database->migrate_backfill_empty_page_titles();
+
+			// One-time data migration: backfill sessions.exit_page from recorded
+			// pageviews (the tracker historically never wrote the column, leaving
+			// the Exit Page dashboard filter with nothing to match). Batched;
+			// idempotent (guarded by an option flag).
+			$this->database->migrate_backfill_session_exit_pages();
+
+			// One-time aggregate resync after the 1.7.5 heatmap allow-list
+			// page-identity fix. Idempotent (guarded by an option flag).
+			$this->database->migrate_resync_heatmap_aggregates_for_allowlist();
+
+			// One-time aggregate resync: list clicks deduped like the detail
+			// (OPT-589). Idempotent (guarded by an option flag).
+			$this->database->migrate_resync_heatmap_aggregates_for_click_dedupe();
+
+			// One-time cleanup: collapse duplicate optibehavior_heatmap_pages
+			// mappings (stale QA/alias URLs colliding on one page_id) that
+			// double-count every heatmap number. Archives stale data under
+			// _orphaned/. Idempotent (guarded by an option flag).
+			$this->database->migrate_dedupe_heatmap_page_mappings();
+
+			// One-time cleanup: purge STALE single-row QA heatmap mappings that the
+			// dedupe pass skips (page_ids with a single mapping row pointing at a
+			// dead ob-pro-qa-/ob-dash-qa- URL). Same non-destructive _orphaned/
+			// archival. Idempotent (guarded by its own option flag).
+			$this->database->migrate_purge_stale_qa_page_mappings();
+
+			// One-time file/DB reconciliation: archive ORPHAN heatmap file sessions
+			// (filename tokens with no matching DB session row) to _orphaned/ so the
+			// file-derived detail surfaces (Visitor Type dropdown, Views strip) stop
+			// exceeding the canonical pageview-session count. Moved, never deleted.
+			// Idempotent (guarded by its own option flag).
+			$this->database->migrate_archive_orphan_heatmap_file_sessions();
+
+			// One-time data repair: re-classify recently-flagged spam sessions so
+			// permanent-stick false positives (last heartbeat preceded final click
+			// flush) recover. Batched + cron-continued; guarded by an option flag.
+			$this->database->migrate_reclassify_flagged_spam_sessions();
+
+			// Recurring safety net: finalize sessions whose is_final end beacon was
+			// lost, so they cannot stay on the column-default 'human' forever.
+			// Ensured from admin_init so already-active installs get the schedule
+			// without a fresh setup() cycle.
+			$this->database->ensure_finalize_stale_sessions_cron();
+
+			// Recurring background sync-status reconciliation (spec §3b): keeps
+			// the heatmap DB-vs-file desync cache warm without ever scanning the
+			// filesystem on a request. Ensured from admin_init (dashboard is not
+			// always instantiated during setup()) so already-active installs get
+			// the schedule without reactivating.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_sync_reconcile_cron' ) ) {
+				$this->dashboard->ensure_heatmap_sync_reconcile_cron();
+			}
+
+			// Recurring per-day-index drift reconciler (spec P4.2): rotating
+			// sweep comparing cheap dir metadata (file count + mtime) against the
+			// daily index so deletions made outside the plugin (FTP, shell,
+			// external cleanup) are detected and re-derived. Ensured from
+			// admin_init for the same reason as the reconcile cron above.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_reconcile_cron' ) ) {
+				$this->dashboard->ensure_heatmap_reconcile_cron();
+			}
+
+			// Self-serve heatmap index backfill (Task 1, no WP-CLI): on upgrade /
+			// first admin load, detect a stale/unpopulated agg_* or per-day index
+			// backlog and arm the existing self-rescheduling drain workers to
+			// converge the FULL backlog in bounded batches. Also re-arms the
+			// chain on later admin visits if WP-Cron dropped a continuation
+			// event. database->setup() has already (re)created the columns/table
+			// above on the upgrade request, so the backlog is detectable here.
+			// Cheap: two option reads when the chain is already live.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_backfill_drain' ) ) {
+				$this->dashboard->ensure_heatmap_backfill_drain();
+			}
+
+			// Recurring daily heatmap sync auto-repair (Danger Zone toggle,
+			// default ON): schedules the event when enabled, clears it when the
+			// admin opted out. Ensured from admin_init for the same reason as
+			// the reconcile cron above.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_auto_repair_cron' ) ) {
+				$this->dashboard->ensure_heatmap_auto_repair_cron();
+			}
+
+			// Recurring events-based registry backfill (DB-sourced): heals the
+			// shutdown-flush desync so pages with durable heatmap events but no
+			// registry row become visible on the Heatmaps list. Ensured from
+			// admin_init for the same reason as the reconcile cron above.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_registry_backfill_cron' ) ) {
+				$this->dashboard->ensure_heatmap_registry_backfill_cron();
+			}
+
+			// Recurring daily `_orphaned/` archive retention purge (unbounded-
+			// growth fix): permanently deletes archive dirs older than the
+			// configurable retention window (default 90 days; 0 disables).
+			// Ensured from admin_init for the same reason as the crons above.
+			if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_orphan_purge_cron' ) ) {
+				$this->dashboard->ensure_heatmap_orphan_purge_cron();
+			}
+
+			// One-shot product auto-rebuild migration (zero-touch, 2026-08-15):
+			// first load after upgrading to a build that ships the file-first
+			// registry rebuild schedules the rebuild chain automatically —
+			// customers never need to find the Danger Zone button. Starts
+			// immediately so it beats the daily crons that age out spam-session
+			// verdicts. Subsequent loads cost one autoload-off option read.
+			// (Also triggered from the daily heatmap cron for sites whose
+			// wp-admin is never opened — see opti_behavior_heatmap_cron_daily().)
+			if ( $this->dashboard && method_exists( $this->dashboard, 'maybe_schedule_heatmap_rebuild_migration' ) ) {
+				$this->dashboard->maybe_schedule_heatmap_rebuild_migration();
+			}
+
+			// One-time settings migration: the product default for spam scrolls is
+			// now 0. Update only installs that still have the previous full default
+			// tuple (10 seconds, 1 scroll, 1 click) so custom settings are preserved.
+			$this->maybe_migrate_spam_scroll_default();
+
+			// One-time settings migration: the product default for the spam session
+			// duration threshold is now 3 seconds. Update only installs that still
+			// have the previous full default tuple (10 seconds, 0 scrolls, 1 click,
+			// detection enabled) so custom settings are preserved.
+			$this->maybe_migrate_spam_duration_default();
+
+			// Persistently migrate legacy default-like Smart Cleanup settings so
+			// direct option reads no longer see the unsafe max_duration = 2 rule.
+			$this->maybe_migrate_legacy_default_auto_cleanup_settings();
+
+			// One-time data repair: cap historical session durations inflated by
+			// the old wall-clock duration formula (tab left open = 10+ hour
+			// "sessions"). Batched + option-flag guarded; resumes on the next
+			// admin load until complete.
+			$this->maybe_repair_inflated_session_durations();
+
 			// Existing installations may already have the newest tables but not the
 			// Smart Insights cron event. Ensure scheduling from admin only so public
 			// requests never run generation logic during upgrades.
 			$this->ensure_smart_insights_cron();
+
+			// Self-heal the scheduled report worker when report schedules exist.
+			$this->ensure_scheduled_reports_cron( true );
+
+			// Keep the Conditional Cleanup cron event in sync with the saved
+			// "Enable automatic cleanup" flag. Deactivation clears every plugin
+			// cron hook and reactivation only re-arms this one on a FRESH
+			// install, so an enabled install could otherwise sit with no event
+			// behind a checked box. Never touches the admin's settings; only
+			// arms/clears the event to match them. Cheap: one option read + one
+			// cron-array read.
+			if ( $this->database && method_exists( $this->database, 'ensure_scheduled_smart_cleanup_cron' ) ) {
+				$this->database->ensure_scheduled_smart_cleanup_cron();
+			}
 
 		// Register scripts and styles
 		$this->register_assets();
 	}
 
 	/**
+	 * Migrate the old spam-scroll default from 1 to 0 without overriding custom rules.
+	 *
+	 * @return void
+	 */
+	private function maybe_migrate_spam_scroll_default() {
+		if ( get_option( 'opti_behavior_spam_scroll_default_migrated' ) ) {
+			return;
+		}
+
+		$settings = get_option( 'opti_behavior_traffic_settings', array() );
+		if ( is_array( $settings )
+			&& isset( $settings['spam_duration_threshold'], $settings['spam_min_scrolls_threshold'], $settings['spam_min_clicks_threshold'] )
+			&& 10 === intval( $settings['spam_duration_threshold'] )
+			&& 1 === intval( $settings['spam_min_scrolls_threshold'] )
+			&& 1 === intval( $settings['spam_min_clicks_threshold'] )
+		) {
+			$settings['spam_min_scrolls_threshold'] = 0;
+			update_option( 'opti_behavior_traffic_settings', $settings, false );
+		}
+
+		update_option( 'opti_behavior_spam_scroll_default_migrated', '1', false );
+	}
+
+	/**
+	 * Migrate the old spam-duration default from 10 to 3 without overriding custom rules.
+	 *
+	 * Only installs whose saved settings still exactly match the previous full
+	 * default tuple (duration 10 seconds, 0 scrolls, 1 click, detection enabled)
+	 * are updated, mirroring maybe_migrate_spam_scroll_default(). Runs after the
+	 * scroll migration so installs carried from the oldest default (10/1/1) are
+	 * first normalized to 10/0/1 and then picked up here.
+	 *
+	 * @return void
+	 */
+	private function maybe_migrate_spam_duration_default() {
+		if ( get_option( 'opti_behavior_spam_duration_default_migrated' ) ) {
+			return;
+		}
+
+		$settings = get_option( 'opti_behavior_traffic_settings', array() );
+		if ( is_array( $settings )
+			&& isset( $settings['spam_duration_threshold'], $settings['spam_min_scrolls_threshold'], $settings['spam_min_clicks_threshold'] )
+			&& 10 === intval( $settings['spam_duration_threshold'] )
+			&& 0 === intval( $settings['spam_min_scrolls_threshold'] )
+			&& 1 === intval( $settings['spam_min_clicks_threshold'] )
+			&& ( ! array_key_exists( 'spam_detection_enabled', $settings ) || ! empty( $settings['spam_detection_enabled'] ) )
+		) {
+			$settings['spam_duration_threshold'] = 3;
+			update_option( 'opti_behavior_traffic_settings', $settings, false );
+		}
+
+		update_option( 'opti_behavior_spam_duration_default_migrated', '1', false );
+	}
+
+	/**
+	 * One-time data repair: cap historical session durations inflated by the
+	 * old duration formula (duration = full wall-clock span between start_time
+	 * and the last activity ping). A tab left open with occasional activity
+	 * produced 10+ hour "sessions" that skewed the Avg Session Time KPI, the
+	 * Top Engaged Users table, and the daily_stats rollup.
+	 *
+	 * The tracker now accumulates ACTIVE time only (idle-aware update in
+	 * ensure_session_exists()); this migration brings already-recorded rows in
+	 * line by capping each session at the inactivity window and recomputing
+	 * daily_stats.total_duration for days that still have raw session rows
+	 * (finalized rollup days are otherwise never re-aggregated).
+	 *
+	 * Batched (5000 rows per UPDATE, limited passes per request) and guarded
+	 * by an option flag; if an install has more inflated rows than one request
+	 * can process, the flag stays unset and the repair resumes on the next
+	 * admin load until complete.
+	 *
+	 * @return void
+	 */
+	private function maybe_repair_inflated_session_durations() {
+		global $wpdb;
+
+		// v2: the first pass (opti_behavior_session_duration_cap_migrated) ran
+		// before the idle-aware accumulator got a TOTAL ceiling, so sessions
+		// pinged continuously across days re-inflated to 100+ hours AFTER the
+		// one-time repair (visible as impossible spikes in the Avg Session Time
+		// KPI sparkline). Re-run the repair once with the same 2h total cap now
+		// enforced at write time in ensure_session_exists().
+		if ( get_option( 'opti_behavior_session_duration_cap_migrated_v2' ) ) {
+			return;
+		}
+
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$table_exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $sessions_table ) );
+		if ( ! $table_exists ) {
+			update_option( 'opti_behavior_session_duration_cap_migrated_v2', '1', false );
+			return;
+		}
+
+		// Same 2-hour total ceiling as the live tracker's accumulator cap
+		// (opti_behavior_session_duration_cap_total in ensure_session_exists()).
+		$cap        = max( 60, (int) apply_filters( 'opti_behavior_session_duration_cap_total', 7200 ) );
+		$batch_size = 5000;
+		$max_passes = 10;
+		$complete   = true;
+
+		// OPT-3627: this repair runs on an admin page load, so it answers to the
+		// shared background budget (time, memory, server load) and breathes
+		// between two passes. What it does not finish resumes on the next load.
+		$deadline = class_exists( 'Opti_Behavior_Background_Budget' )
+			? Opti_Behavior_Background_Budget::deadline( 5 )
+			: microtime( true ) + 5;
+
+		// 1) Cap rows whose stored duration exceeds the inactivity window.
+		for ( $pass = 0; $pass < $max_passes; $pass++ ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name from $wpdb->prefix; batched one-time data repair.
+			$affected = (int) Opti_Behavior_DB::db()->query( $wpdb->prepare(
+				"UPDATE {$sessions_table} SET duration = %d WHERE duration > %d LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$cap,
+				$cap,
+				$batch_size
+			) );
+			if ( $affected < $batch_size ) {
+				break;
+			}
+			if ( $this->background_pause_and_stop( $deadline ) ) {
+				$complete = false;
+				break;
+			}
+		}
+		if ( $pass >= $max_passes ) {
+			$complete = false;
+		}
+
+		// 2) Legacy rows with duration = 0 but a huge start/end span: read paths
+		// fall back to TIMESTAMPDIFF(start_time, end_time) for these, so they
+		// are equally inflated. Persist the capped value so every consumer
+		// (including the CASE WHEN duration > 0 fallback) sees sane data.
+		if ( $complete ) {
+			for ( $pass = 0; $pass < $max_passes; $pass++ ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name from $wpdb->prefix; batched one-time data repair.
+				$affected = (int) Opti_Behavior_DB::db()->query( $wpdb->prepare(
+					"UPDATE {$sessions_table}
+					SET duration = %d
+					WHERE duration = 0
+					  AND end_time IS NOT NULL
+					  AND TIMESTAMPDIFF(SECOND, start_time, end_time) > %d
+					LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$cap,
+					$cap,
+					$batch_size
+				) );
+				if ( $affected < $batch_size ) {
+					break;
+				}
+				if ( $this->background_pause_and_stop( $deadline ) ) {
+					$complete = false;
+					break;
+				}
+			}
+			if ( $pass >= $max_passes ) {
+				$complete = false;
+			}
+		}
+
+		if ( ! $complete ) {
+			// More rows than one request should process: resume next admin load.
+			return;
+		}
+
+		// 3) Repair the pre-aggregated rollup with the same semantics the
+		// nightly aggregator uses (plain SUM(duration) per calendar day). Only
+		// days that still have raw session rows are touched; fully pruned
+		// historical days keep their existing aggregate.
+		$daily_stats_table = Opti_Behavior_DB::table( 'daily_stats' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$daily_exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		if ( $daily_exists && ! $this->repair_daily_stats_durations( $sessions_table, $daily_stats_table, $deadline ) ) {
+			// Slices left for the next admin load: the flag stays unset.
+			return;
+		}
+
+		delete_option( 'opti_behavior_session_duration_cap_v2_daily_cursor' );
+		update_option( 'opti_behavior_session_duration_cap_migrated_v2', '1', false );
+	}
+
+	/**
+	 * Recompute daily_stats.total_duration day slice by day slice (OPT-3627).
+	 *
+	 * The repair used to rebuild the rollup with ONE join over a
+	 * `GROUP BY DATE(start_time)` of the whole sessions table: on a big site
+	 * that is a full scan plus a temporary table, in the middle of an admin page
+	 * load. Same semantics (plain SUM(duration) per calendar day, only days that
+	 * still have raw session rows), now in slices of a month, with the shared
+	 * background budget between two slices and a cursor so an interrupted repair
+	 * resumes where it stopped.
+	 *
+	 * @param string $sessions_table    Sessions table name.
+	 * @param string $daily_stats_table Rollup table name.
+	 * @param float  $deadline          microtime deadline of this request.
+	 * @return bool True when every slice was done.
+	 */
+	private function repair_daily_stats_durations( $sessions_table, $daily_stats_table, $deadline ) {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; one-time rollup repair, no user input, dates bound by prepare().
+		$bounds = Opti_Behavior_DB::db()->get_row(
+			"SELECT DATE(MIN(start_time)) AS first_day, DATE(MAX(start_time)) AS last_day FROM {$sessions_table}",
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		if ( ! is_array( $bounds ) || empty( $bounds['first_day'] ) || empty( $bounds['last_day'] ) ) {
+			return true; // No session row left: nothing to recompute.
+		}
+
+		// Plain calendar dates, no time zone shift: the stored start_time is
+		// already in the site's own time.
+		$utc = new DateTimeZone( 'UTC' );
+		try {
+			$from = new DateTimeImmutable( $bounds['first_day'] . ' 00:00:00', $utc );
+			$last = new DateTimeImmutable( $bounds['last_day'] . ' 00:00:00', $utc );
+		} catch ( Exception $e ) {
+			return true;
+		}
+
+		$cursor = (string) get_option( 'opti_behavior_session_duration_cap_v2_daily_cursor', '' );
+		if ( '' !== $cursor ) {
+			try {
+				$resume = new DateTimeImmutable( $cursor . ' 00:00:00', $utc );
+				if ( $resume > $from ) {
+					$from = $resume;
+				}
+			} catch ( Exception $e ) {
+				$cursor = '';
+			}
+		}
+
+		$slice_days = 31;
+
+		while ( $from <= $last ) {
+			$to = $from->modify( '+' . $slice_days . ' days' ); // Exclusive upper bound.
+
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; one-time rollup repair, dates bound by prepare().
+			Opti_Behavior_DB::db()->query(
+				$wpdb->prepare(
+					"UPDATE {$daily_stats_table} ds
+					INNER JOIN (
+						SELECT DATE(start_time) AS d, SUM(duration) AS td
+						FROM {$sessions_table}
+						WHERE start_time >= %s AND start_time < %s
+						GROUP BY DATE(start_time)
+					) x ON x.d = ds.stat_date
+					SET ds.total_duration = x.td
+					WHERE ds.stat_date >= %s AND ds.stat_date < %s",
+					$from->format( 'Y-m-d 00:00:00' ),
+					$to->format( 'Y-m-d 00:00:00' ),
+					$from->format( 'Y-m-d' ),
+					$to->format( 'Y-m-d' )
+				)
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+			$from = $to;
+			if ( $from <= $last ) {
+				update_option( 'opti_behavior_session_duration_cap_v2_daily_cursor', $from->format( 'Y-m-d' ), false );
+
+				if ( $this->background_pause_and_stop( $deadline ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Breathe between two passes of a one-time repair, then say whether it must
+	 * stop now (time, memory or server load) — the shared background budget.
+	 *
+	 * @param float $deadline microtime deadline of this request.
+	 * @return bool True when the caller must stop and resume later.
+	 */
+	private function background_pause_and_stop( $deadline ) {
+		if ( ! class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+			return microtime( true ) >= (float) $deadline;
+		}
+
+		Opti_Behavior_Background_Budget::pause();
+
+		return '' !== Opti_Behavior_Background_Budget::stop_now( $deadline );
+	}
+
+	/**
+	 * Migrate saved Smart Cleanup defaults from destructive legacy semantics.
+	 *
+	 * Older default-like settings used max_duration = 2 for the intended
+	 * "short sessions" rule. Runtime normalization already prevents execution
+	 * with that predicate; this method also persists the safe min_duration shape
+	 * so health probes and raw option reads are no longer unsafe.
+	 *
+	 * @since 1.2.7
+	 * @return array Current saved settings after any migration.
+	 */
+	public function maybe_migrate_legacy_default_auto_cleanup_settings() {
+		if ( ! class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+			return array();
+		}
+
+		$before  = get_option( 'opti_behavior_auto_cleanup_settings', null );
+		$service = new Opti_Behavior_Smart_Cleanup_Service();
+		$after   = $service->maybe_migrate_saved_auto_cleanup_settings();
+
+		if ( is_array( $before ) && $before !== get_option( 'opti_behavior_auto_cleanup_settings', null ) ) {
+			$this->debug_manager->log( 'Migrated saved auto-cleanup settings from legacy max_duration defaults to safe min_duration semantics', 'info', 'core' );
+		}
+
+		return $after;
+	}
+
+	/**
 	 * Register assets
 	 */
 	private function register_assets() {
-		// Register debug script (must be first)
+		// Register debug script (must be first). Always registered so third
+		// parties depending on the handle never break, but only enqueued (as a
+		// dependency) when JS debug is enabled — see $debug_deps below.
 		wp_register_script(
 			'opti-behavior-debug',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-debug.js',
@@ -648,17 +1310,25 @@ class Opti_Behavior_Heatmap_Core {
 			false
 		);
 
-		// Localize debug configuration
-		wp_localize_script(
-			'opti-behavior-debug',
-			'opti_behaviorDebugConfig',
-			$this->debug_manager->get_js_debug_config()
-		);
+		// Debug JS is only pulled onto the page while JS debug is enabled
+		// (auto-expires after 3 hours). All consumers guard every call with
+		// `if (window.OptiBehaviorDebug)`, so its absence is safe.
+		$js_debug_enabled = $this->debug_manager->is_js_debug_enabled();
+		$debug_deps       = $js_debug_enabled ? array( 'opti-behavior-debug' ) : array();
+
+		// Localize debug configuration (useless without the file, skip when off).
+		if ( $js_debug_enabled ) {
+			wp_localize_script(
+				'opti-behavior-debug',
+				'opti_behaviorDebugConfig',
+				$this->debug_manager->get_js_debug_config()
+			);
+		}
 
 		wp_register_script(
 			'opti-behavior',
 			OPTI_BEHAVIOR_HEATMAP_ASSETS_URL . 'js/opti-behavior-heatmap-simple.js',
-			array( 'jquery', 'opti-behavior-debug' ),
+			array_merge( array( 'jquery' ), $debug_deps ),
 			OPTI_BEHAVIOR_HEATMAP_VERSION,
 			false
 		);
@@ -674,11 +1344,371 @@ class Opti_Behavior_Heatmap_Core {
 	 * Daily cron callback
 	 */
 	public function opti_behavior_heatmap_cron_daily() {
-		$this->database->delete_old_data( $this->options['period'] );
+		// One-shot product auto-rebuild migration for sites whose wp-admin is
+		// never opened (zero-touch, 2026-08-15). MUST run before the retention
+		// purge below: delete_old_data() ages out spam-session rows, turning
+		// known-spam tokens into unknown tokens the rebuild would then have to
+		// treat as legitimate. One autoload-off option read once migrated.
+		if ( $this->dashboard && method_exists( $this->dashboard, 'maybe_schedule_heatmap_rebuild_migration' ) ) {
+			$this->dashboard->maybe_schedule_heatmap_rebuild_migration();
+		}
+
+		// Engagement counters (1.9.2): zero-touch schema seed for sites whose
+		// wp-admin is never opened (database->setup() only runs on admin
+		// requests), then resume backfill / legacy scroll-move row purge if a
+		// one-off tick was lost (also re-arms after a Pro update flips the
+		// lean-mode gate open).
+		if ( class_exists( 'Opti_Behavior_Heatmap_Engagement_Counters' ) && ! Opti_Behavior_Heatmap_Engagement_Counters::columns_ready() ) {
+			Opti_Behavior_Heatmap_Engagement_Counters::ensure_schema();
+		}
+		if ( class_exists( 'Opti_Behavior_Heatmap_Engagement_Counters' ) ) {
+			Opti_Behavior_Heatmap_Engagement_Counters::maybe_schedule_tick( 30 );
+		}
+
+		// Self-serve heatmap index backfill (Task 1) for sites whose wp-admin is
+		// never opened: same detection/arming as admin_init, so the agg_*/daily
+		// index backlog still converges with zero manual steps.
+		if ( $this->dashboard && method_exists( $this->dashboard, 'ensure_heatmap_backfill_drain' ) ) {
+			$this->dashboard->ensure_heatmap_backfill_drain();
+		}
+
+		// Unified Retention Protocol: ONE master day-based retention window
+		// (default 365 days) drives all raw/per-session data. The legacy
+		// month-based `period` option is absorbed by the master setting via
+		// a one-shot migration inside Opti_Behavior_Retention_Policy.
+		$retention_days = Opti_Behavior_Retention_Policy::get_raw_retention_days();
+		if ( $retention_days > 0 ) {
+			$this->database->delete_old_data_by_days( $retention_days );
+		}
+
+		// Tiered Retention (2026-08-15, second round): the spam/bot tier and
+		// the heavy-files tier ride the existing daily cron (no new cron
+		// event — smaller cron-table footprint, nothing new to unschedule on
+		// deactivate/uninstall). Both are bounded-batch.
+		$this->run_daily_tiered_retention();
+
+		// 1.9.3: size caps (oldest raw rows first) then schema upkeep
+		// (redundant index drop, InnoDB conversion, OPTIMIZE reclaim).
+		if ( class_exists( 'Opti_Behavior_DB_Size_Cap' ) ) {
+			Opti_Behavior_DB_Size_Cap::run_tick();
+		}
+		if ( class_exists( 'Opti_Behavior_DB_Schema_Migration' ) ) {
+			Opti_Behavior_DB_Schema_Migration::run_tick();
+		}
+		// OPT-3721: the schema tick only OPTIMIZEs under its 64/128 MB ceiling,
+		// so the big tables keep the pages of the purged rows. One online
+		// rebuild per night, biggest win first, disk space checked before.
+		if ( class_exists( 'Opti_Behavior_DB_Space_Reclaim' ) ) {
+			Opti_Behavior_DB_Space_Reclaim::run_tick( array( 'trigger' => 'background' ) );
+		}
+
+		// OPT-3279: fold the `.oblog` sidecars of finished sessions into their
+		// compressed base file. The save path only compacts a sidecar that grew
+		// past 512 KB, so an ordinary session left its events as plain NDJSON
+		// for ever (measured: 25.2 MB of sidecars against 13.8 MB of gzipped
+		// base files). Bounded by the shared background budget.
+		$this->run_daily_stale_sidecar_compaction();
+
 		$this->database->cleanup_pages();
 		if ( $this->debug_manager ) {
 			$this->debug_manager->cleanup_old_logs();
 		}
+	}
+
+	/**
+	 * Daily pass: fold the `.oblog` sidecars of finished sessions (OPT-3279).
+	 *
+	 * Space only: the events end up in the (gzipped) base recording file, which
+	 * every player path already reads, so a recording stays playable before,
+	 * during and after the fold. Nothing is deleted that was not folded first,
+	 * and a sidecar a save beacon is holding is simply left for the next run.
+	 *
+	 * @since 1.11.0
+	 * @return array Sweep stats (empty when the storage class is unavailable).
+	 */
+	public function run_daily_stale_sidecar_compaction() {
+		$storage = $this->file_storage;
+		if ( ! $storage && class_exists( 'Opti_Behavior_Heatmap_File_Storage' ) ) {
+			$storage = new Opti_Behavior_Heatmap_File_Storage( $this->debug_manager );
+		}
+		if ( ! $storage || ! method_exists( $storage, 'compact_stale_sidecars' ) ) {
+			return array();
+		}
+
+		/**
+		 * Sidecars folded at most per daily run.
+		 *
+		 * @since 1.11.0
+		 * @param int $max_files Default 200.
+		 */
+		$max_files = (int) apply_filters( 'opti_behavior_recording_stale_sidecar_max_files', 200 );
+		$stats     = $storage->compact_stale_sidecars( 0.0, $max_files );
+
+		if ( ! empty( $stats['compacted'] ) && class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+			Opti_Behavior_Background_Budget::log(
+				'recording-compaction',
+				sprintf( 'folded %d stale .oblog sidecars', (int) $stats['compacted'] ),
+				array(
+					'scanned'      => isset( $stats['scanned'] ) ? (int) $stats['scanned'] : 0,
+					'busy'         => isset( $stats['busy'] ) ? (int) $stats['busy'] : 0,
+					'failed'       => isset( $stats['failed'] ) ? (int) $stats['failed'] : 0,
+					'bytes_before' => isset( $stats['bytes_before'] ) ? (int) $stats['bytes_before'] : 0,
+					'bytes_after'  => isset( $stats['bytes_after'] ) ? (int) $stats['bytes_after'] : 0,
+					'complete'     => empty( $stats['complete'] ) ? 0 : 1,
+				)
+			);
+		}
+
+		return $stats;
+	}
+
+	/**
+	 * Tiered Retention daily pass (spam tier + heavy-files tier).
+	 *
+	 * 1. Spam/bot tier (default ON, toggle): purge raw spam/bot/automated
+	 *    sessions via the Smart Cleanup session cascade (DB rows + files stay
+	 *    in sync), bounded per run. Dashboard bot-traffic history survives in
+	 *    `daily_stats.spam_sessions` / `automated_sessions` aggregates.
+	 * 2. Heavy-files tier: archive heatmap JSON files older than the files
+	 *    window to `_orphaned/` (Option B guardrail — never hard-deleted;
+	 *    the Archived Heatmap Data Retention purge ages them out later) and
+	 *    flag the affected heatmap pages so the Heatmaps UI can show an
+	 *    "files archived" badge instead of a broken render. Recording/event
+	 *    files are handled by the Pro archiver on the same effective window.
+	 * 3. Optional aggregates cap (advanced, default 0 = Forever): when a cap
+	 *    is configured, prune aggregate rows older than the cap.
+	 *
+	 * Public so QA harnesses can invoke a deterministic single pass.
+	 *
+	 * @since 1.9.1 (Tiered Retention)
+	 * @return array Summary of the pass (for QA/logging).
+	 */
+	public function run_daily_tiered_retention() {
+		$summary = array(
+			'spam_sessions_deleted'   => 0,
+			'heatmap_files_archived'  => 0,
+			'heatmap_files_capped'    => false,
+			'recording_files_deleted' => 0,
+			'aggregate_rows_pruned'   => 0,
+		);
+
+		if ( ! class_exists( 'Opti_Behavior_Retention_Policy' ) ) {
+			return $summary;
+		}
+
+		// --- 1. Spam/bot tier: daily bounded cascade purge (own task row +
+		// continuation while capped, see run_daily_spam_tier()). ---
+		$spam_result                      = $this->run_daily_spam_tier();
+		$summary['spam_sessions_deleted'] = $spam_result['sessions_deleted'];
+
+		// --- 2. Heavy-files tier: heatmap raw files (archive, never delete). ---
+		$files_tier                        = $this->run_heavy_files_tier();
+		$summary['heatmap_files_archived'] = $files_tier['archived'];
+		$summary['heatmap_files_capped']   = $files_tier['capped'];
+
+		// --- 2b. Recording files fallback (Pro inactive / license-gated). ---
+		// The Pro archiver owns recordings/ retention. When nothing is attached
+		// to its cron hook the files would otherwise outlive the files window
+		// until the raw cascade (or forever with raw retention = 0).
+		$fallback                           = $this->run_recording_files_fallback();
+		$summary['recording_files_deleted'] = $fallback['deleted'];
+
+		// --- 2c. Script errors + page speed: short window (30 days default). ---
+		if ( class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+			$service = new Opti_Behavior_Smart_Cleanup_Service();
+			if ( method_exists( $service, 'prune_error_performance_rows' ) ) {
+				$summary['error_performance_rows_pruned'] = array_sum( $service->prune_error_performance_rows() );
+			}
+		}
+
+		// --- 2d. Anonymous daily salts: none older than today stays in the database. ---
+		if ( method_exists( 'Opti_Behavior_Heatmap_Session', 'purge_stale_anon_salts' ) ) {
+			Opti_Behavior_Heatmap_Session::purge_stale_anon_salts();
+		}
+
+		// --- 2e. Shop events: same window as the raw data (0 = kept). ---
+		if ( class_exists( 'Opti_Behavior_Shop_Events' ) ) {
+			$summary['shop_event_rows_pruned'] = Opti_Behavior_Shop_Events::prune( Opti_Behavior_Retention_Policy::get_raw_retention_days() );
+		}
+
+		// --- 3. Aggregates cap (default 12 months; 0 = kept FOREVER). ---
+		$agg_months = Opti_Behavior_Retention_Policy::get_aggregates_retention_months();
+		if ( $agg_months > 0 && method_exists( $this->database, 'prune_aggregates_older_than_months' ) ) {
+			$summary['aggregate_rows_pruned'] = absint( $this->database->prune_aggregates_older_than_months( $agg_months ) );
+		}
+
+		return $summary;
+	}
+
+	/**
+	 * Heavy-files tier pass: archive heatmap JSON older than the files window.
+	 *
+	 * Bounded per call (file cap + time budget, resume cursor inside the
+	 * storage helper). While a pass is capped a one-off continuation runs a
+	 * minute later, so busy sites drain the backlog the same day instead of
+	 * falling further behind at a fixed number of files per day.
+	 *
+	 * @since 2026-09-13
+	 * @return array{archived:int,capped:bool}
+	 */
+	public function run_heavy_files_tier() {
+		$result = array(
+			'archived' => 0,
+			'capped'   => false,
+		);
+
+		if ( ! class_exists( 'Opti_Behavior_Retention_Policy' ) || ! class_exists( 'Opti_Behavior_Heatmap_Storage' ) ) {
+			return $result;
+		}
+
+		$files_days = Opti_Behavior_Retention_Policy::get_effective_files_retention_days();
+		$raw_days   = Opti_Behavior_Retention_Policy::get_raw_retention_days();
+		// Only needed when files expire EARLIER than the DB cascade would
+		// remove them anyway (files < raw, or raw disabled while files set).
+		$files_expire_early = $files_days > 0 && ( $raw_days < 1 || $files_days < $raw_days );
+		if ( ! $files_expire_early ) {
+			return $result;
+		}
+
+		$storage = Opti_Behavior_Heatmap_Storage::get_instance();
+		if ( ! method_exists( $storage, 'archive_heatmap_files_older_than' ) ) {
+			return $result;
+		}
+
+		$cutoff_ts = time() - ( $files_days * DAY_IN_SECONDS );
+		/**
+		 * Bound the number of heatmap files archived per call.
+		 *
+		 * @since 1.9.1
+		 * @param int $max_files Max files moved per run.
+		 */
+		$max_files = absint( apply_filters( 'opti_behavior_files_tier_max_files_per_run', 2000 ) );
+		$archive   = $storage->archive_heatmap_files_older_than( $cutoff_ts, $max_files );
+
+		$result['archived'] = isset( $archive['archived'] ) ? absint( $archive['archived'] ) : 0;
+		$result['capped']   = ! empty( $archive['capped'] );
+
+		if ( $result['capped'] && ! wp_next_scheduled( 'opti_behavior_files_tier_continue' ) ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'opti_behavior_files_tier_continue' );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Recording-files retention fallback: delete `recordings/` files older
+	 * than the effective files window when NO handler is attached to the Pro
+	 * archiver hook (`opti_behavior_cleanup_old_files`) — i.e. Pro is
+	 * deactivated, or its runtime was skipped (license gate closed, memory
+	 * guard) before the archiver could be wired.
+	 *
+	 * Skips itself whenever the Pro archiver is live, so the two never race
+	 * on the same tree. Bounded per call; while capped a one-off continuation
+	 * runs a minute later so a big backlog drains the same day.
+	 *
+	 * No DB stubbing here: Free's raw cascade removes the rows on its own
+	 * window, and a re-activated Pro archiver stubs by date on its next run.
+	 *
+	 * @since 1.9.x (Cleanup audit 2026-09-13)
+	 * @return array{deleted:int,bytes:int,capped:bool,skipped:string}
+	 */
+	public function run_recording_files_fallback() {
+		$result = array(
+			'deleted' => 0,
+			'bytes'   => 0,
+			'capped'  => false,
+			'skipped' => '',
+		);
+
+		if ( has_action( 'opti_behavior_cleanup_old_files' ) ) {
+			$result['skipped'] = 'pro_archiver_active';
+			return $result;
+		}
+		if ( ! class_exists( 'Opti_Behavior_Retention_Policy' ) ) {
+			$result['skipped'] = 'no_policy';
+			return $result;
+		}
+		$files_days = Opti_Behavior_Retention_Policy::get_effective_files_retention_days();
+		if ( $files_days < 1 ) {
+			$result['skipped'] = 'retention_disabled';
+			return $result;
+		}
+
+		$storage = $this->file_storage;
+		if ( ! $storage && class_exists( 'Opti_Behavior_Heatmap_File_Storage' ) ) {
+			$storage = new Opti_Behavior_Heatmap_File_Storage( $this->debug_manager );
+		}
+		if ( ! $storage || ! method_exists( $storage, 'delete_recording_files_older_than' ) ) {
+			$result['skipped'] = 'no_storage';
+			return $result;
+		}
+
+		// Same clock as the recordings/{Y/m/d/H} partition (current_time).
+		$cutoff = current_time( 'timestamp' ) - ( $files_days * DAY_IN_SECONDS );
+		$sweep  = $storage->delete_recording_files_older_than(
+			$cutoff,
+			array(
+				'max_dirs'    => absint( apply_filters( 'opti_behavior_recording_fallback_max_dirs', 200 ) ),
+				'time_budget' => (float) apply_filters( 'opti_behavior_recording_fallback_time_budget', 20 ),
+			)
+		);
+		$result['deleted'] = isset( $sweep['deleted'] ) ? absint( $sweep['deleted'] ) : 0;
+		$result['bytes']   = isset( $sweep['bytes'] ) ? absint( $sweep['bytes'] ) : 0;
+		$result['capped']  = ! empty( $sweep['capped'] );
+
+		if ( $result['capped'] && ! wp_next_scheduled( 'opti_behavior_recording_fallback_continue' ) ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'opti_behavior_recording_fallback_continue' );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Spam/bot tier pass: the automatic twin of the "Clean Bot/Spam Traffic"
+	 * button. Same selection (every session whose traffic_type is in the
+	 * shared Traffic Behavior bot set), same cascade (rows + recording and
+	 * heatmap files), bounded per call. The only deliberate difference: the
+	 * bot-visit LOG table is pruned at 30 days instead of truncated, so the
+	 * dashboard keeps its recent bot history.
+	 *
+	 * Runs inside the daily tiered pass AND on its own one-off hook
+	 * `opti_behavior_spam_tier_run` (Cleanup Tasks "Run now" + continuation
+	 * while a pass is capped), so a bot flood larger than one run's cap
+	 * drains the same day instead of accumulating.
+	 *
+	 * @since 1.9.x (Cleanup audit 2026-09-13)
+	 * @return array{sessions_deleted:int,capped:bool,skipped:string}
+	 */
+	public function run_daily_spam_tier() {
+		$result = array(
+			'sessions_deleted' => 0,
+			'capped'           => false,
+			'skipped'          => '',
+		);
+
+		if ( ! class_exists( 'Opti_Behavior_Retention_Policy' ) || ! class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+			$result['skipped'] = 'missing_class';
+			return $result;
+		}
+		if ( ! Opti_Behavior_Retention_Policy::is_spam_daily_enabled() ) {
+			$result['skipped'] = 'disabled';
+			return $result;
+		}
+		$service = new Opti_Behavior_Smart_Cleanup_Service();
+		if ( ! method_exists( $service, 'run_daily_spam_cleanup' ) ) {
+			$result['skipped'] = 'no_service';
+			return $result;
+		}
+
+		$spam_result                = $service->run_daily_spam_cleanup();
+		$result['sessions_deleted'] = isset( $spam_result['sessions_deleted'] ) ? absint( $spam_result['sessions_deleted'] ) : 0;
+		$result['capped']           = ! empty( $spam_result['capped'] ) && empty( $spam_result['aborted'] );
+
+		if ( $result['capped'] && ! wp_next_scheduled( 'opti_behavior_spam_tier_run' ) ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'opti_behavior_spam_tier_run' );
+		}
+
+		return $result;
 	}
 
 	/**
@@ -687,6 +1717,15 @@ class Opti_Behavior_Heatmap_Core {
 	 * @since 1.3.3
 	 */
 	public function process_smart_insights_daily() {
+		// Unified Retention Protocol: auto-prune resolved/auto-resolved insights
+		// older than the configured window (default 12 months, 0 = never).
+		if ( class_exists( 'Opti_Behavior_Smart_Insights_Repository' ) ) {
+			$pruned = ( new Opti_Behavior_Smart_Insights_Repository() )->prune_stale_insights();
+			if ( $pruned > 0 && $this->debug_manager ) {
+				$this->debug_manager->log( 'Smart Insights prune removed ' . $pruned . ' stale closed insight(s).', 'info', 'smart-insights' );
+			}
+		}
+
 		$generator = $this->get_smart_insights_generator();
 		if ( ! $generator ) {
 			return;
@@ -721,6 +1760,46 @@ class Opti_Behavior_Heatmap_Core {
 				$this->debug_manager->log( 'Smart Insights scheduler batch failed: ' . $result->get_error_message(), 'warning', 'smart-insights' );
 			} else {
 				$this->debug_manager->log( 'Smart Insights scheduler batch completed: ' . wp_json_encode( $result ), 'info', 'smart-insights' );
+			}
+		}
+	}
+
+	/**
+	 * Cron callback: measure resolved Smart Insights after the fix.
+	 *
+	 * Bounded batch, read-only re-evaluation of the same signal on the same
+	 * entity over the two weeks that followed the resolution.
+	 *
+	 * @since 1.4.0
+	 */
+	public function process_smart_insights_outcome_check() {
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+			return;
+		}
+
+		$result = Opti_Behavior_Smart_Insights_Scheduler::run_outcome_check( $this->get_smart_insights_generator() );
+
+		if ( $this->debug_manager ) {
+			$this->debug_manager->log( 'Smart Insights outcome check completed: ' . wp_json_encode( $result ), 'info', 'smart-insights' );
+		}
+	}
+
+	/**
+	 * Cron callback: one regeneration after a plugin update (OPT-546), so the
+	 * stored cards carry what the new version stores.
+	 */
+	public function process_smart_insights_upgrade_regenerate() {
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
+			return;
+		}
+
+		$result = Opti_Behavior_Smart_Insights_Scheduler::run_upgrade_regeneration( $this->get_smart_insights_generator() );
+
+		if ( $this->debug_manager ) {
+			if ( is_wp_error( $result ) ) {
+				$this->debug_manager->log( 'Smart Insights upgrade regeneration failed: ' . $result->get_error_message(), 'warning', 'smart-insights' );
+			} else {
+				$this->debug_manager->log( 'Smart Insights upgrade regeneration completed: ' . wp_json_encode( $result ), 'info', 'smart-insights' );
 			}
 		}
 	}
@@ -770,14 +1849,14 @@ class Opti_Behavior_Heatmap_Core {
 		$debug_manager = $this->get_debug_manager();
 		$debug_manager->log( 'Starting daily stats aggregation', 'info', 'aggregation' );
 
-		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
-		$sessions_table    = $wpdb->prefix . 'optibehavior_sessions';
-		$visitors_table    = $wpdb->prefix . 'optibehavior_visitors';
-		$pageviews_table   = $wpdb->prefix . 'optibehavior_pageviews';
+		$daily_stats_table = Opti_Behavior_DB::table( 'daily_stats' );
+		$sessions_table    = Opti_Behavior_DB::table( 'sessions' );
+		$visitors_table    = Opti_Behavior_DB::table( 'visitors' );
+		$pageviews_table   = Opti_Behavior_DB::table( 'pageviews' );
 
 		// Check if daily_stats table exists
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
+		$table_exists = Opti_Behavior_DB::db()->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $daily_stats_table ) );
 		if ( ! $table_exists ) {
 			$debug_manager->log( 'Daily stats table does not exist, skipping aggregation', 'warning', 'aggregation' );
 			return;
@@ -793,20 +1872,55 @@ class Opti_Behavior_Heatmap_Core {
 			$dates_to_process[] = gmdate( 'Y-m-d', strtotime( "-{$i} days" ) );
 		}
 
+		// OPT-3393: then the OLDER days that have no summary row yet, newest first.
+		// Without them the dashboard keeps falling back to the live queries over the
+		// whole raw pageviews table (Traffic held a PHP process > 10 min on a 3 GB
+		// copy, then "Maximum execution time of 120 seconds exceeded"). The old
+		// 7-day window could never catch up on a site that already had data when the
+		// plugin was installed, or whose cron was down for more than a week — which
+		// is exactly the situation the slow dashboard creates.
+		$dates_to_process = array_merge( $dates_to_process, $this->missing_daily_stats_dates() );
+
 		$processed_count = 0;
+		$started         = microtime( true );
+
+		/**
+		 * Filters the wall-time budget of one daily-stats aggregation run (seconds).
+		 *
+		 * The 8 recent days are always processed; the budget only bounds the
+		 * backfill of older days, which resumes in a follow-up run.
+		 *
+		 * @since 1.11.1
+		 * @param float $budget Seconds. Default 20.
+		 */
+		$time_budget = (float) apply_filters( 'opti_behavior_daily_stats_aggregation_budget', 20.0 );
+		$recent_days = 8;
+		$day_index   = 0;
+		$left_over   = false;
 
 		foreach ( $dates_to_process as $stat_date ) {
+			++$day_index;
+
+			// Budget applies to the backfill only, and never truncates a day:
+			// the day being processed is always finished, the next one waits for
+			// the follow-up run (no partial summary row is ever written).
+			if ( $day_index > $recent_days && ( microtime( true ) - $started ) >= $time_budget ) {
+				$left_over = true;
+				break;
+			}
+
 			$is_today     = ( $stat_date === $today );
 			$is_yesterday = ( $stat_date === $yesterday );
 
 			// Check if this date already has finalized data (skip unless it's today/yesterday)
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$existing = $wpdb->get_row(
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$existing = Opti_Behavior_DB::db()->get_row(
 				$wpdb->prepare(
-					"SELECT id, is_finalized FROM {$daily_stats_table} WHERE stat_date = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					"SELECT id, is_finalized FROM {$daily_stats_table} WHERE stat_date = %s",
 					$stat_date
 				)
 			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 			// Skip finalized historical data (but always process today and yesterday)
 			if ( $existing && $existing->is_finalized && ! $is_today && ! $is_yesterday ) {
@@ -817,8 +1931,8 @@ class Opti_Behavior_Heatmap_Core {
 			$date_end   = $stat_date . ' 23:59:59';
 
 			// Aggregate sessions data for this date
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$session_stats = $wpdb->get_row(
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
+			$session_stats = Opti_Behavior_DB::db()->get_row(
 				$wpdb->prepare(
 					"SELECT
 						COUNT(*) as sessions,
@@ -838,7 +1952,7 @@ class Opti_Behavior_Heatmap_Core {
 
 			// Get scroll depth data from pageviews
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$scroll_stats = $wpdb->get_row(
+			$scroll_stats = Opti_Behavior_DB::db()->get_row(
 				$wpdb->prepare(
 					"SELECT
 						SUM(scroll_depth) as total_scroll_depth,
@@ -852,7 +1966,7 @@ class Opti_Behavior_Heatmap_Core {
 
 			// Count new vs returning visitors for this date
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-			$visitor_stats = $wpdb->get_row(
+			$visitor_stats = Opti_Behavior_DB::db()->get_row(
 				$wpdb->prepare(
 					"SELECT
 						COUNT(DISTINCT CASE WHEN v.first_visit >= %s AND v.first_visit <= %s THEN s.visitor_id END) as new_visitors,
@@ -867,6 +1981,7 @@ class Opti_Behavior_Heatmap_Core {
 					$date_end
 				)
 			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 			// Prepare data for insert/update
 			$stats_data = array(
@@ -890,7 +2005,7 @@ class Opti_Behavior_Heatmap_Core {
 			if ( $existing ) {
 				// Update existing record
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$wpdb->update(
+				Opti_Behavior_DB::db()->update(
 					$daily_stats_table,
 					$stats_data,
 					array( 'id' => $existing->id ),
@@ -900,17 +2015,110 @@ class Opti_Behavior_Heatmap_Core {
 			} else {
 				// Insert new record
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-				$wpdb->insert(
+				Opti_Behavior_DB::db()->insert(
 					$daily_stats_table,
 					$stats_data,
 					array( '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%s', '%d' )
 				);
 			}
 
+			// Unified Retention Protocol (Option B): enrich the daily aggregate
+			// with per-dimension breakdowns (device/browser/os/resolution/
+			// country/referrer/page/hour/visitor_type/traffic/user_type) so
+			// Dashboard widgets keep working for dates older than the raw
+			// retention window.
+			if ( class_exists( 'Opti_Behavior_Dimension_Aggregates' ) ) {
+				Opti_Behavior_Dimension_Aggregates::aggregate_for_date( $stat_date );
+			}
+
 			++$processed_count;
 		}
 
+		if ( $left_over ) {
+			// Resume soon instead of holding this cron pass (OPT-3409: one long hook
+			// kills the whole wp-cron.php run and every hook queued behind it).
+			if ( ! wp_next_scheduled( 'opti_behavior_aggregate_daily_stats' ) || wp_next_scheduled( 'opti_behavior_aggregate_daily_stats' ) > ( time() + 600 ) ) {
+				wp_schedule_single_event( time() + 300, 'opti_behavior_aggregate_daily_stats' );
+			}
+			$debug_manager->log( "Daily stats aggregation paused on its time budget after {$processed_count} days; backfill resumes in 5 minutes.", 'info', 'aggregation' );
+			return;
+		}
+
 		$debug_manager->log( "Daily stats aggregation complete. Processed {$processed_count} days.", 'info', 'aggregation' );
+	}
+
+	/**
+	 * Days with raw data but no finalized summary row, newest first (OPT-3393).
+	 *
+	 * The 8 most recent days are left to the main loop. Only days that already
+	 * hold raw rows are returned, so the list is empty on a fresh install and
+	 * shrinks on every aggregation run until the dashboard can serve the whole
+	 * period from the summary table.
+	 *
+	 * @since 1.11.1
+	 * @return array List of Y-m-d dates, newest first.
+	 */
+	private function missing_daily_stats_dates() {
+		global $wpdb;
+
+		$daily_stats_table = Opti_Behavior_DB::table( 'daily_stats' );
+		$sessions_table    = Opti_Behavior_DB::table( 'sessions' );
+		$pageviews_table   = Opti_Behavior_DB::table( 'pageviews' );
+
+		/**
+		 * Filters how many older days one aggregation run may queue (OPT-3393).
+		 *
+		 * @since 1.11.1
+		 * @param int $max Days. Default 400 (the time budget usually stops earlier).
+		 */
+		$max_days = max( 1, (int) apply_filters( 'opti_behavior_daily_stats_backfill_max_days', 400 ) );
+
+		// Oldest day that still has raw rows (either table: a view can outlive its session row).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics aggregate.
+		$oldest_session = Opti_Behavior_DB::db()->get_var( "SELECT MIN(start_time) FROM {$sessions_table}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics aggregate.
+		$oldest_view    = Opti_Behavior_DB::db()->get_var( "SELECT MIN(view_time) FROM {$pageviews_table}" );
+
+		$stamps = array();
+		foreach ( array( $oldest_session, $oldest_view ) as $stamp ) {
+			if ( $stamp && '0000-00-00 00:00:00' !== $stamp ) {
+				$stamps[] = strtotime( $stamp );
+			}
+		}
+		if ( empty( $stamps ) ) {
+			return array();
+		}
+
+		$oldest_day = gmdate( 'Y-m-d', min( $stamps ) );
+		$first_day  = gmdate( 'Y-m-d', strtotime( '-8 days' ) );
+		if ( $oldest_day > $first_day ) {
+			return array();
+		}
+
+		// Days already finalized are skipped; today / yesterday are not in this range.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name from $wpdb->prefix; value bound.
+		$done = Opti_Behavior_DB::db()->get_col(
+			$wpdb->prepare(
+				"SELECT stat_date FROM {$daily_stats_table} WHERE is_finalized = 1 AND stat_date BETWEEN %s AND %s",
+				$oldest_day,
+				$first_day
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$done = array_fill_keys( array_map( 'strval', (array) $done ), true );
+
+		$dates = array();
+		for ( $i = 8; count( $dates ) < $max_days; $i++ ) {
+			$day = gmdate( 'Y-m-d', strtotime( "-{$i} days" ) );
+			if ( $day < $oldest_day ) {
+				break;
+			}
+			if ( ! isset( $done[ $day ] ) ) {
+				$dates[] = $day;
+			}
+		}
+
+		return $dates;
 	}
 
 	/**
@@ -997,22 +2205,55 @@ class Opti_Behavior_Heatmap_Core {
 	/**
 	 * Cron callback: clean up old A/B testing raw data.
 	 *
-	 * Deletes raw impression and conversion rows older than the configured
-	 * retention period (default 90 days). Aggregated daily stats are kept.
+	 * Deletes raw impression and conversion rows older than the master
+	 * raw-data retention window (Unified Retention Protocol). Aggregated
+	 * daily stats are kept indefinitely.
 	 *
 	 * @since 1.3.0
 	 */
 	public function ab_cleanup_old_data() {
 		if ( ! class_exists( 'Opti_Behavior_AB_Test_Database' ) ) {
+			Opti_Behavior_Cleanup_Task_Registry::report_run(
+				array(
+					'status' => 'skipped',
+					'note'   => __( 'A/B testing is not loaded — nothing was deleted.', 'opti-behavior' ),
+				)
+			);
 			return;
 		}
 
-		$settings       = get_option( 'opti_behavior_ab_settings', array() );
-		$retention_days = isset( $settings['data_retention_days'] ) ? (int) $settings['data_retention_days'] : 90;
+		// Unified Retention Protocol: the legacy independent A/B clock
+		// (opti_behavior_ab_settings['data_retention_days']) is retired —
+		// the master raw retention setting now drives A/B raw cleanup.
+		$retention_days = Opti_Behavior_Retention_Policy::get_raw_retention_days();
+		if ( $retention_days < 1 ) {
+			Opti_Behavior_Cleanup_Task_Registry::report_run(
+				array(
+					'status' => 'skipped',
+					'note'   => __( 'Data retention is set to keep data forever — no A/B data was deleted.', 'opti-behavior' ),
+				)
+			);
+			return; // Retention disabled — keep raw A/B data.
+		}
 
 		$this->debug_manager->log( sprintf( 'Running A/B data cleanup (retention: %d days)', $retention_days ), 'info', 'ab-cron' );
-		$deleted = Opti_Behavior_AB_Test_Database::cleanup_old_data( $retention_days );
+		$rows_by_table = Opti_Behavior_AB_Test_Database::cleanup_old_data_by_table( $retention_days );
+		$deleted       = array_sum( $rows_by_table );
 		$this->debug_manager->log( sprintf( 'A/B cleanup deleted %d rows', $deleted ), 'info', 'ab-cron' );
+
+		Opti_Behavior_Cleanup_Task_Registry::report_run(
+			array(
+				'status'         => 'completed',
+				'events_deleted' => $deleted,
+				'rows_by_table'  => $rows_by_table,
+				'note'           => sprintf(
+					/* translators: 1: rows deleted, 2: retention window in days */
+					__( '%1$d raw A/B row(s) older than %2$d days deleted; aggregated results kept.', 'opti-behavior' ),
+					$deleted,
+					$retention_days
+				),
+			)
+		);
 	}
 
 	public function process_scheduled_reports() {
@@ -1171,6 +2412,21 @@ class Opti_Behavior_Heatmap_Core {
 	}
 
 	/**
+	 * Ensure the scheduled reports cron worker exists.
+	 *
+	 * @since 1.2.7
+	 * @param bool $only_when_enabled_schedule Only schedule when at least one enabled report schedule exists.
+	 * @return bool True when the worker is scheduled or already healthy.
+	 */
+	public function ensure_scheduled_reports_cron( $only_when_enabled_schedule = false ) {
+		if ( ! $this->database || ! method_exists( $this->database, 'ensure_scheduled_reports_cron' ) ) {
+			return false;
+		}
+
+		return $this->database->ensure_scheduled_reports_cron( $only_when_enabled_schedule );
+	}
+
+	/**
 	 * Get database handler
 	 *
 	 * @return Opti_Behavior_Heatmap_Database
@@ -1319,18 +2575,114 @@ class Opti_Behavior_Heatmap_Core {
 	public static function activation() {
 		$instance = self::get_instance();
 		$instance->database->activation();
+		if ( class_exists( 'Opti_Behavior_Shop_Report' ) && method_exists( 'Opti_Behavior_Shop_Report', 'stop_weekly_email' ) ) {
+			Opti_Behavior_Shop_Report::stop_weekly_email(); // OPT-1735.
+		}
+	}
+
+	/**
+	 * Complete list of every WP-Cron hook the free plugin schedules.
+	 *
+	 * Single source of truth for deactivation cleanup (and any other code
+	 * that needs to reason about the plugin's cron footprint). Hook names
+	 * are intentionally string literals — deactivation must never fatal on
+	 * a class that happens not to be loaded; the comment next to each entry
+	 * names the constant that owns the value where one exists.
+	 *
+	 * Keep this list in sync with every wp_schedule_event() /
+	 * wp_schedule_single_event() call in the plugin.
+	 *
+	 * @since 1.9.x
+	 * @return string[] Cron hook names (recurring and one-off).
+	 */
+	public static function get_all_cron_hooks() {
+		$hooks = array(
+			// --- Recurring events -------------------------------------------------
+			'opti_behavior_heatmap_cron_daily',              // Daily heatmap maintenance (database).
+			'opti_behavior_aggregate_daily_stats',           // Daily stats aggregation (database).
+			'opti_behavior_send_scheduled_reports',          // Opti_Behavior_Basename_Migration::REPORT_CRON_HOOK (every 15 min reports worker).
+			'opti_behavior_scheduled_smart_cleanup',         // Scheduled smart cleanup (daily/weekly).
+			'opti_behavior_heatmap_auto_repair',             // Opti_Behavior_Heatmap_Dashboard::HEATMAP_AUTO_REPAIR_CRON_HOOK (daily + one-off continuations).
+			'opti_behavior_smart_insights_generate_daily',   // Opti_Behavior_Smart_Insights_Generator::CRON_HOOK.
+			'opti_behavior_smart_insights_outcome_check',    // Opti_Behavior_Smart_Insights_Scheduler::OUTCOME_HOOK (daily before/after check).
+			'opti_behavior_heatmap_sync_reconcile',          // Opti_Behavior_Heatmap_Dashboard::HEATMAP_SYNC_CRON_HOOK (every 15 min).
+			'opti_behavior_heatmap_reconcile',               // Opti_Behavior_Heatmap_Dashboard::HEATMAP_RECONCILE_CRON_HOOK (hourly + one-off continuations).
+			'opti_behavior_heatmap_registry_backfill',       // Opti_Behavior_Heatmap_Dashboard::HEATMAP_BACKFILL_CRON_HOOK (daily + one-off continuations).
+			'opti_behavior_heatmap_orphan_purge_daily',      // Opti_Behavior_Heatmap_Dashboard::HEATMAP_ORPHAN_PURGE_CRON_HOOK (daily + one-off continuations).
+			'opti_behavior_finalize_stale_sessions',         // Opti_Behavior_Heatmap_Database::FINALIZE_STALE_CRON_HOOK (hourly + one-off continuations).
+			'opti_behavior_ab_aggregate_daily',              // A/B Testing daily aggregation.
+			'opti_behavior_ab_auto_winner_check',            // A/B Testing hourly auto-winner check.
+			'opti_behavior_ab_cleanup',                      // A/B Testing daily cleanup.
+			'opti_behavior_db_size_cap_run',             // 'opti_behavior_db_size_cap_run' (one-off, run-now + continuation).
+			'opti_behavior_db_schema_migration_run',     // 'opti_behavior_db_schema_migration_run' (one-off).
+			'opti_behavior_db_space_reclaim_run',        // Opti_Behavior_DB_Space_Reclaim::HOOK (one-off, button + continuation).
+			'opti_behavior_daily_heartbeat',                 // Free tracker daily heartbeat.
+			'opti_behavior_shop_weekly_report',              // Opti_Behavior_Shop_Report::CRON_HOOK (weekly shop e-mail, OPT-1229; stopped OPT-1735, kept for a clean uninstall).
+			// --- One-off events ---------------------------------------------------
+			'opti_behavior_storage_migration_run',           // Opti_Behavior_Storage_Migration::CRON_HOOK (data-folder move, one batch, reschedules itself).
+			'opti_behavior_db_buffer_replay',                // Opti_Behavior_DB_Buffer::CRON_HOOK (every 15 min while rows wait for the separate database).
+			'opti_behavior_db_table_migration_run',          // Opti_Behavior_DB_Table_Migration::CRON_HOOK (table move, one batch, reschedules itself).
+			'opti_behavior_debug_auto_disable',              // Opti_Behavior_Heatmap_Debug_Manager::AUTO_DISABLE_CRON_HOOK.
+			'opti_behavior_wporg_info_refresh',              // Opti_Behavior_Trial_Invite::REFRESH_HOOK (wordpress.org rating / installs, OPT-3042).
+			'opti_behavior_heartbeat_probe_run',             // Opti_Behavior_Tracker_Heartbeat::PROBE_CRON (collection test, OPT-1943).
+			'opti_behavior_smart_insights_scheduler_batch',  // Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK.
+			'opti_behavior_smart_insights_upgrade_regenerate', // Opti_Behavior_Smart_Insights_Scheduler::UPGRADE_REGENERATE_HOOK (once per plugin update).
+			'opti_behavior_heatmap_agg_sync',                // Aggregate-index sync worker.
+			'opti_behavior_heatmap_daily_sync',              // Daily-index sync worker.
+			'opti_behavior_heatmap_stats_warm',              // Opti_Behavior_Heatmap_Dashboard::HEATMAP_STATS_WARM_CRON_HOOK (scheduled WITH args).
+			'opti_behavior_heatmap_registry_rebuild_files',  // Opti_Behavior_Heatmap_Dashboard::HEATMAP_REBUILD_CRON_HOOK.
+			'opti_behavior_heatmap_orphan_report_scan',      // Opti_Behavior_Heatmap_Dashboard::HEATMAP_ORPHAN_REPORT_CRON_HOOK.
+			'opti_behavior_canonlist_refresh',               // Opti_Behavior_Heatmap_Dashboard::CANONLIST_REFRESH_CRON_HOOK (scheduled WITH args).
+			'opti_behavior_heatmap_canon_sync',              // Opti_Behavior_Heatmap_Dashboard::CANONICAL_SESSIONS_SYNC_CRON_HOOK.
+			'opti_behavior_reclassify_spam_batch',           // Opti_Behavior_Heatmap_Database::RECLASSIFY_SPAM_CRON_HOOK.
+			'opti_behavior_heavy_migrations',                // Opti_Behavior_Heatmap_Database::HEAVY_MIGRATIONS_CRON_HOOK.
+			'opti_behavior_retention_continue',              // Opti_Behavior_Heatmap_Database::RETENTION_CONTINUE_CRON_HOOK (purge continuation).
+			'opti_behavior_dimension_backfill',              // Opti_Behavior_Dimension_Aggregates::BACKFILL_HOOK.
+			'opti_behavior_deep_integrity_check',            // Opti_Behavior_Heatmap_Data_Protection::DEEP_CHECK_CRON_HOOK.
+			'opti_behavior_files_tier_continue',             // Heavy-files tier continuation (run_heavy_files_tier()).
+			'opti_behavior_recording_fallback_continue',     // Recording-files fallback continuation (run_recording_files_fallback()).
+			'opti_behavior_spam_tier_run',                   // Spam/bot tier run-now + continuation (run_daily_spam_tier()).
+			'opti_behavior_engagement_counters_tick',        // Opti_Behavior_Heatmap_Engagement_Counters::TICK_HOOK (backfill + purge).
+			'opti_behavior_page_type_prune_run',             // 1.9.5 archive-page prune run-now + continuation.
+			'opti_behavior_spam_few_scrolls_repair',         // Opti_Behavior_Stats_Spam_Filter::FEW_SCROLLS_REPAIR_HOOK (one-time repair).
+			'opti_behavior_spam_referrer_repair',            // Opti_Behavior_Stats_Spam_Filter::REFERRER_REPAIR_HOOK (one-time repair, OPT-562).
+			'opti_behavior_spam_referrer_list_repair',       // Opti_Behavior_Stats_Spam_Filter::SPAM_REFERRER_REPAIR_HOOK (one-time repair, OPT-2810).
+			'opti_behavior_page_type_prune_restore',         // 1.9.5 archive-page prune restore pass.
+			'opti_behavior_page_type_prune_purge',           // 1.9.5 archive-page prune purge pass.
+			'opti_behavior_geo_db_check',                    // 1.10.0.1 monthly update of the local country database.
+			'opti_behavior_heatmap_migration_batch',         // Heatmap file-storage migration batch worker.
+			'opti_behavior_recording_orphan_sweep',          // Orphaned recording-file sweep (scheduled by Pro, cleared by Free).
+		);
+
+		/**
+		 * Filter the list of cron hooks cleared on plugin deactivation.
+		 *
+		 * Allows the Pro plugin or third parties to append their own hooks so
+		 * they are unscheduled together with the free plugin's events.
+		 *
+		 * @since 1.9.x
+		 * @param string[] $hooks Cron hook names.
+		 */
+		return apply_filters( 'opti_behavior_cron_hooks', $hooks );
 	}
 
 	/**
 	 * Static deactivation hook
+	 *
+	 * Clears every WP-Cron event the plugin ever schedules (recurring and
+	 * one-off). wp_unschedule_hook() (WP 4.9+) removes ALL events for a hook
+	 * regardless of args — required for args-keyed hooks such as
+	 * `opti_behavior_heatmap_stats_warm` and `opti_behavior_canonlist_refresh`,
+	 * which wp_clear_scheduled_hook() without args would miss.
 	 */
 	public static function deactivation() {
-		wp_clear_scheduled_hook( 'opti_behavior_heatmap_cron_daily' );
-		wp_clear_scheduled_hook( 'opti_behavior_aggregate_daily_stats' );
-		wp_clear_scheduled_hook( 'opti_behavior_send_scheduled_reports' );
-		wp_clear_scheduled_hook( 'opti_behavior_scheduled_smart_cleanup' );
-		wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Generator::CRON_HOOK );
-		wp_clear_scheduled_hook( Opti_Behavior_Smart_Insights_Scheduler::BATCH_HOOK );
+		foreach ( self::get_all_cron_hooks() as $hook ) {
+			if ( function_exists( 'wp_unschedule_hook' ) ) {
+				wp_unschedule_hook( $hook );
+			} else {
+				wp_clear_scheduled_hook( $hook );
+			}
+		}
 	}
 
 	/**
@@ -1339,22 +2691,54 @@ class Opti_Behavior_Heatmap_Core {
 	 * @since 1.0.9
 	 */
 	public function run_scheduled_smart_cleanup() {
+		$this->maybe_migrate_legacy_default_auto_cleanup_settings();
+
 		$settings = get_option( 'opti_behavior_auto_cleanup_settings', array() );
 
 		if ( empty( $settings['enabled'] ) ) {
+			Opti_Behavior_Cleanup_Task_Registry::report_run(
+				array(
+					'status' => 'skipped',
+					'note'   => __( 'Automatic cleanup is turned off — nothing was deleted.', 'opti-behavior' ),
+				)
+			);
 			return;
 		}
 
-		// For monthly frequency, check if it's been 30+ days since last run
-		if ( isset( $settings['frequency'] ) && $settings['frequency'] === 'monthly' ) {
-			$last_run = isset( $settings['last_run'] ) ? intval( $settings['last_run'] ) : 0;
-			if ( $last_run > 0 && ( time() - $last_run ) < ( 30 * DAY_IN_SECONDS ) ) {
-				return; // Not yet time for monthly cleanup
+		$frequency = isset( $settings['frequency'] ) && in_array( $settings['frequency'], array( 'daily', 'weekly', 'monthly' ), true ) ? $settings['frequency'] : 'daily';
+		$last_run  = isset( $settings['last_run'] ) ? intval( $settings['last_run'] ) : 0;
+		$intervals = array(
+			'daily'   => DAY_IN_SECONDS,
+			'weekly'  => 7 * DAY_IN_SECONDS,
+			'monthly' => 30 * DAY_IN_SECONDS,
+		);
+		// One hour of grace: the daily event fires ~24h after the previous
+		// run finished, which a strict comparison skipped every other day.
+		if ( $last_run > 0 && ( time() - $last_run ) < ( $intervals[ $frequency ] - HOUR_IN_SECONDS ) ) {
+			Opti_Behavior_Cleanup_Task_Registry::report_run(
+				array(
+					'status' => 'skipped',
+					'note'   => __( 'Not due yet for the configured frequency — nothing was deleted.', 'opti-behavior' ),
+				)
+			);
+			return;
+		}
+
+		// Cron requests are not admin requests, so the dashboard/maintenance
+		// trait is normally not instantiated. Run the service directly so
+		// enabled Scheduled Auto-Cleanup settings execute from WordPress cron.
+		if ( ! class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+			$service_path = OPTI_BEHAVIOR_HEATMAP_INCLUDES_DIR . 'class-opti-behavior-smart-cleanup-service.php';
+			if ( file_exists( $service_path ) ) {
+				require_once $service_path;
 			}
 		}
 
-		// Delegate to the maintenance trait method via dashboard
-		if ( $this->dashboard ) {
+		if ( class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+			$service = new Opti_Behavior_Smart_Cleanup_Service();
+			$service->run_scheduled_cleanup();
+		} elseif ( $this->dashboard ) {
+			// Defensive fallback for unusual legacy load orders.
 			$this->dashboard->run_scheduled_cleanup();
 		}
 	}

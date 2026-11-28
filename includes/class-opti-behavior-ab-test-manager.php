@@ -350,14 +350,17 @@ class Opti_Behavior_AB_Test_Manager {
 	// =========================================================================
 
 	/**
-	 * Add a goal to a test.
+	 * Validate a goal payload without writing anything.
 	 *
-	 * @since 1.3.0
+	 * Used by the wizard's full-save endpoint so an invalid goal set can be
+	 * rejected before the stored goals are replaced (QA-F-AB-005).
+	 *
+	 * @since 1.9.0.8
 	 * @param int   $test_id Test ID.
 	 * @param array $data    Goal data.
-	 * @return int|WP_Error Goal ID or error.
+	 * @return true|WP_Error True when the goal may be inserted.
 	 */
-	public function add_goal( $test_id, $data ) {
+	public function validate_goal( $test_id, $data ) {
 		$test = Opti_Behavior_AB_Test_Database::get_test( $test_id );
 		if ( ! $test ) {
 			return new \WP_Error( 'not_found', __( 'Test not found.', 'opti-behavior' ) );
@@ -367,6 +370,23 @@ class Opti_Behavior_AB_Test_Manager {
 		$goal_type = isset( $data['goal_type'] ) ? sanitize_key( $data['goal_type'] ) : 'page_visit';
 		if ( ! in_array( $goal_type, self::FREE_GOAL_TYPES, true ) && ! $this->is_pro_active() ) {
 			return new \WP_Error( 'pro_required', __( 'This goal type requires Opti-Behavior Pro.', 'opti-behavior' ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Add a goal to a test.
+	 *
+	 * @since 1.3.0
+	 * @param int   $test_id Test ID.
+	 * @param array $data    Goal data.
+	 * @return int|WP_Error Goal ID or error.
+	 */
+	public function add_goal( $test_id, $data ) {
+		$opti_ab_valid = $this->validate_goal( $test_id, $data );
+		if ( is_wp_error( $opti_ab_valid ) ) {
+			return $opti_ab_valid;
 		}
 
 		// Check goal limit (dynamic).
@@ -394,6 +414,60 @@ class Opti_Behavior_AB_Test_Manager {
 		}
 
 		return $goal_id;
+	}
+
+	// =========================================================================
+	// Cron scheduling
+	// =========================================================================
+
+	/**
+	 * Canonical local time slot of each daily A/B cron hook.
+	 *
+	 * @since 1.9.0.8
+	 * @var array
+	 */
+	const CRON_DAILY_SLOTS = array(
+		'opti_behavior_ab_aggregate_daily' => '0315',
+		'opti_behavior_ab_cleanup'         => '0500',
+	);
+
+	/**
+	 * Arm the A/B cron events and repair a drifted slot.
+	 *
+	 * wp_next_scheduled() only proves that *an* event exists, so an install
+	 * upgraded from an older version keeps whatever time that version picked
+	 * (QA-B-AB-019 observed 18:13 for the 05:00 cleanup) forever. Re-arm any
+	 * daily hook that sits more than an hour away from its canonical slot,
+	 * the same repair the heatmap daily hooks already perform.
+	 *
+	 * Cost: one cron-array read, so it is safe to call on every admin load.
+	 *
+	 * @since 1.9.0.8
+	 */
+	public static function ensure_cron_schedules() {
+		$tz  = function_exists( 'wp_timezone' ) ? wp_timezone() : new \DateTimeZone( 'UTC' );
+		$now = new \DateTime( 'now', $tz );
+
+		foreach ( self::CRON_DAILY_SLOTS as $hook => $hhmm ) {
+			$slot = new \DateTime( 'T' . $hhmm, $tz );
+			if ( $slot < $now ) {
+				$slot->add( new \DateInterval( 'P1D' ) );
+			}
+			$slot_ts = $slot->getTimestamp();
+			$next    = wp_next_scheduled( $hook );
+
+			if ( ! $next ) {
+				wp_schedule_event( $slot_ts, 'daily', $hook );
+			} elseif ( $next < $slot_ts || $slot_ts + HOUR_IN_SECONDS < $next ) {
+				wp_clear_scheduled_hook( $hook );
+				wp_schedule_event( $slot_ts, 'daily', $hook );
+			}
+		}
+
+		// Hourly auto-winner check: armed when missing, never re-slotted.
+		if ( ! wp_next_scheduled( 'opti_behavior_ab_auto_winner_check' ) ) {
+			wp_schedule_event( time() + 600, 'hourly', 'opti_behavior_ab_auto_winner_check' );
+		}
 	}
 
 	// =========================================================================
@@ -444,6 +518,29 @@ class Opti_Behavior_AB_Test_Manager {
 		if ( ! $test ) {
 			return new \WP_Error( 'not_found', __( 'Test not found.', 'opti-behavior' ) );
 		}
+
+		$can_run = $this->validate_can_run( $test );
+		if ( is_wp_error( $can_run ) ) {
+			return $can_run;
+		}
+
+		return $this->transition_status( $test_id, 'running' );
+	}
+
+	/**
+	 * Everything a test must satisfy before it goes to "running" (OPT-3234).
+	 *
+	 * Shared by start_test() and resume_test(): resuming used to go straight to
+	 * transition_status(), so a site could pass the Free concurrent limit, or
+	 * run a second page split test redirecting the same page (only the first
+	 * one of the list actually redirects, the others collect no traffic).
+	 *
+	 * @since 1.10.0
+	 * @param object $test Test row.
+	 * @return true|WP_Error
+	 */
+	private function validate_can_run( $test ) {
+		$test_id = (int) $test->id;
 
 		// Validate: at least 2 variants required.
 		$variants = Opti_Behavior_AB_Test_Database::get_variants( $test_id );
@@ -500,7 +597,101 @@ class Opti_Behavior_AB_Test_Manager {
 			);
 		}
 
-		return $this->transition_status( $test_id, 'running' );
+		// Validate: one page split test at a time per target page (OPT-3234).
+		if ( 'page_split' === $test->test_type ) {
+			$conflict = $this->find_page_split_conflict( $test );
+			if ( $conflict ) {
+				return new \WP_Error(
+					'page_conflict',
+					sprintf(
+						/* translators: 1: name of the other test, 2: id of the other test */
+						__( 'Another page split test is already running on this page: "%1$s" (#%2$d). Pause or complete it first.', 'opti-behavior' ),
+						$conflict->name,
+						(int) $conflict->id
+					)
+				);
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * The running page split test that already owns this test's target page,
+	 * or null (OPT-3234).
+	 *
+	 * Same page = same target_post_id, or the same target_url path once the
+	 * trailing slash and the query string are dropped (the comparison
+	 * handle_redirects() uses).
+	 *
+	 * @since 1.10.0
+	 * @param object $test Test row.
+	 * @return object|null
+	 */
+	private function find_page_split_conflict( $test ) {
+		$target_post = isset( $test->target_post_id ) ? (int) $test->target_post_id : 0;
+		$target_path = $this->normalize_target_path( isset( $test->target_url ) ? $test->target_url : '' );
+
+		if ( $target_post < 1 && '' === $target_path ) {
+			return null;
+		}
+
+		$running = Opti_Behavior_AB_Test_Database::get_tests(
+			array(
+				'status'    => 'running',
+				'test_type' => 'page_split',
+				'per_page'  => 500,
+				'orderby'   => 'id',
+				'order'     => 'ASC',
+			)
+		);
+
+		if ( empty( $running ) ) {
+			return null;
+		}
+
+		foreach ( $running as $other ) {
+			if ( (int) $other->id === (int) $test->id ) {
+				continue;
+			}
+
+			if ( $target_post > 0 && isset( $other->target_post_id ) && (int) $other->target_post_id === $target_post ) {
+				return $other;
+			}
+
+			if ( '' !== $target_path ) {
+				$other_path = $this->normalize_target_path( isset( $other->target_url ) ? $other->target_url : '' );
+				if ( '' !== $other_path && $other_path === $target_path ) {
+					return $other;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Path of a target URL, without trailing slash and without query string
+	 * (OPT-3234).
+	 *
+	 * @since 1.10.0
+	 * @param string $url Target URL, absolute or path only.
+	 * @return string Normalized path, '' when there is none.
+	 */
+	private function normalize_target_path( $url ) {
+		$url = trim( (string) $url );
+		if ( '' === $url ) {
+			return '';
+		}
+
+		$path = wp_parse_url( $url, PHP_URL_PATH );
+		if ( empty( $path ) || ! is_string( $path ) ) {
+			$path = preg_replace( '/[?#].*$/', '', $url );
+		}
+
+		$path = untrailingslashit( (string) $path );
+
+		return '' === $path ? '/' : $path;
 	}
 
 	/**
@@ -522,6 +713,17 @@ class Opti_Behavior_AB_Test_Manager {
 	 * @return bool|WP_Error
 	 */
 	public function resume_test( $test_id ) {
+		$test = Opti_Behavior_AB_Test_Database::get_test( $test_id );
+		if ( ! $test ) {
+			return new \WP_Error( 'not_found', __( 'Test not found.', 'opti-behavior' ) );
+		}
+
+		// Same checks as a start: resuming is a passage to "running" (OPT-3234).
+		$can_run = $this->validate_can_run( $test );
+		if ( is_wp_error( $can_run ) ) {
+			return $can_run;
+		}
+
 		return $this->transition_status( $test_id, 'running' );
 	}
 
@@ -1098,6 +1300,7 @@ class Opti_Behavior_AB_Test_Manager {
 			'applied_by' => null,
 		) );
 		Opti_Behavior_AB_Test_Database::invalidate_active_tests_cache();
+		$this->purge_page_cache_for_test( $test_id );
 
 		do_action( 'opti_behavior_ab_winner_reverted', $test_id, $test->winner_variant_id, $snapshot, $reverted_fields );
 		do_action( 'opti_behavior_ab_test_status_changed', $test_id, 'applied', 'completed' );
@@ -1115,16 +1318,17 @@ class Opti_Behavior_AB_Test_Manager {
 	 *
 	 * @since 1.3.0
 	 * @param int      $test_id Test ID.
-	 * @param int|null $goal_id Optional goal ID (null = primary).
+	 * @param int|null  $goal_id Optional goal ID (null = primary).
+	 * @param bool|null $exclude_spam Optional spam filter override.
 	 * @return array|WP_Error Results array or error.
 	 */
-	public function get_results( $test_id, $goal_id = null ) {
+	public function get_results( $test_id, $goal_id = null, $exclude_spam = null ) {
 		$test = $this->get_test( $test_id );
 		if ( ! $test ) {
 			return new \WP_Error( 'not_found', __( 'Test not found.', 'opti-behavior' ) );
 		}
 
-		$variant_stats = Opti_Behavior_AB_Test_Database::get_test_stats( $test_id, $goal_id );
+		$variant_stats = Opti_Behavior_AB_Test_Database::get_test_stats( $test_id, $goal_id, $exclude_spam );
 
 		$results = Opti_Behavior_AB_Test_Engine::calculate_results(
 			$variant_stats,
@@ -1150,7 +1354,7 @@ class Opti_Behavior_AB_Test_Manager {
 			'variants'     => $results,
 			'significance' => $significance,
 			'progress'     => $progress,
-			'daily_stats'  => Opti_Behavior_AB_Test_Database::get_daily_stats( $test_id, $goal_id ),
+			'daily_stats'  => Opti_Behavior_AB_Test_Database::get_daily_stats( $test_id, $goal_id, null, null, $exclude_spam ),
 		);
 	}
 
@@ -1186,6 +1390,7 @@ class Opti_Behavior_AB_Test_Manager {
 
 		if ( $success ) {
 			Opti_Behavior_AB_Test_Database::invalidate_active_tests_cache();
+			$this->purge_page_cache_for_test( $test_id );
 			do_action( 'opti_behavior_ab_test_status_changed', $test_id, $old_status, $new_status );
 
 			if ( 'running' === $new_status ) {
@@ -1196,6 +1401,87 @@ class Opti_Behavior_AB_Test_Manager {
 		}
 
 		return $success;
+	}
+
+	/**
+	 * Purge full-page caches for a test's target URL(s).
+	 *
+	 * Cached copies of the target page embed the variant assignment and the
+	 * rendered variant HTML, so every test status change (start, pause,
+	 * resume, complete, archive, apply/revert winner) must invalidate the
+	 * page cache. Supports WP Rocket, LiteSpeed, W3TC and WP Super Cache;
+	 * falls back to a domain-wide WP Rocket purge when no URL is known.
+	 *
+	 * @since 1.7.1
+	 * @param int $test_id Test ID.
+	 */
+	public function purge_page_cache_for_test( $test_id ) {
+		$urls = array();
+		$test = Opti_Behavior_AB_Test_Database::get_test( $test_id );
+
+		if ( $test ) {
+			if ( ! empty( $test->target_url ) ) {
+				$urls[] = $test->target_url;
+			}
+			if ( ! empty( $test->target_post_id ) ) {
+				$permalink = get_permalink( (int) $test->target_post_id );
+				if ( $permalink ) {
+					$urls[] = $permalink;
+				}
+			}
+
+			// page_split destination URLs.
+			$variants = Opti_Behavior_AB_Test_Database::get_variants( (int) $test_id );
+			foreach ( (array) $variants as $variant ) {
+				if ( empty( $variant->variant_data ) ) {
+					continue;
+				}
+				$vdata = json_decode( $variant->variant_data, true );
+				if ( is_array( $vdata ) && ! empty( $vdata['redirect_url'] ) ) {
+					$urls[] = $vdata['redirect_url'];
+				}
+			}
+		}
+
+		$urls = array_values( array_unique( array_filter( array_map( 'esc_url_raw', $urls ) ) ) );
+
+		// WP Rocket.
+		if ( function_exists( 'rocket_clean_files' ) && ! empty( $urls ) ) {
+			rocket_clean_files( $urls );
+		} elseif ( function_exists( 'rocket_clean_domain' ) ) {
+			rocket_clean_domain();
+		}
+
+		// WP Rocket: the home page needs its own dedicated purge call.
+		if ( function_exists( 'rocket_clean_home' ) ) {
+			$home_path = untrailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) );
+			foreach ( $urls as $url ) {
+				$url_path = untrailingslashit( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+				if ( $url_path === $home_path ) {
+					rocket_clean_home();
+					break;
+				}
+			}
+		}
+
+		// LiteSpeed Cache.
+		foreach ( $urls as $url ) {
+			do_action( 'litespeed_purge_url', $url ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook owned by LiteSpeed Cache (its documented purge API); not a hook defined by this plugin.
+		}
+
+		// W3 Total Cache.
+		if ( function_exists( 'w3tc_flush_url' ) ) {
+			foreach ( $urls as $url ) {
+				w3tc_flush_url( $url );
+			}
+		}
+
+		// WP Super Cache.
+		if ( function_exists( 'wpsc_delete_url_cache' ) ) {
+			foreach ( $urls as $url ) {
+				wpsc_delete_url_cache( $url );
+			}
+		}
 	}
 
 	/**

@@ -35,6 +35,90 @@
 	// impression row on the server side.
 	var hasFlushedOnUnload = false;
 
+	// -------------------------------------------------------------------------
+	// Dead-endpoint guard — permanent stop when the admin-ajax handler is NOT
+	// registered but a page-cache plugin still serves cached HTML that loads
+	// this tracker. WordPress core answers an unknown admin-ajax action with
+	// wp_die('0', 400): HTTP 400 + body exactly "0". That is PERMANENT (not
+	// transient): drop the queue, stop the flush timer, and never retry — so a
+	// cached page can't flood the endpoint or retry on every batch. Kept strict
+	// (400 + trimmed "0") so real handler 400s and 403 nonce rejections don't
+	// trip it. Nonce-independent: identical on cached and fresh pages.
+	// -------------------------------------------------------------------------
+	var _deadEndpoint = false;
+
+	/**
+	 * True only for WordPress core's "no such action" reply: HTTP 400 + body
+	 * exactly "0".
+	 *
+	 * @param {number} status   HTTP status.
+	 * @param {string} bodyText Raw response body.
+	 * @return {boolean}
+	 */
+	function isDeadEndpoint( status, bodyText ) {
+		return status === 400 && typeof bodyText === 'string' && bodyText.trim() === '0';
+	}
+
+	/**
+	 * Permanently disable the AB tracker for this page load: drop the queue and
+	 * stop the periodic flush timer so no further admin-ajax requests are made.
+	 * Idempotent.
+	 */
+	function handleDeadEndpoint() {
+		if ( _deadEndpoint ) { return; }
+		_deadEndpoint = true;
+		queue = [];
+		if ( flushTimer !== null ) {
+			clearInterval( flushTimer );
+			flushTimer = null;
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Nonce refresh — one refresh per page load to handle cached-page expiry.
+	// Same pattern as opti-behavior-heatmap-simple.js / Pro's errors-tracker.js
+	// and form-analytics-tracker.js: on a 403 (nonce rejected by
+	// check_ajax_referer() in ajax_ab_track_batch()/ajax_ab_track_conversion(),
+	// see trait-opti-behavior-ab-tests-ajax.php), fetch a fresh nonce from the
+	// shared opti_behavior_refresh_nonces endpoint and retry the original send
+	// exactly once. admin-ajax.php is always excluded from full-page caches, so
+	// this endpoint always executes PHP and returns a valid nonce even when the
+	// page itself was served from a cache plugin's stale HTML.
+	// -------------------------------------------------------------------------
+	var _nonceRefreshed = false;
+
+	/**
+	 * Request a fresh AB-tracker nonce from the server and invoke retryFn once
+	 * it has been applied to `config.nonce`. Both ajax_ab_track_batch() and
+	 * ajax_ab_track_conversion() verify the same 'opti_behavior_ab_frontend_nonce'
+	 * action, so either nonce_ab / nonce_ab_batch field from the response works.
+	 *
+	 * @param {Function} retryFn Called after config.nonce has been updated.
+	 */
+	function refreshNonceAndRetry( retryFn ) {
+		if ( _nonceRefreshed ) { return; }
+		_nonceRefreshed = true;
+
+		var xhr = new XMLHttpRequest();
+		xhr.open( 'POST', config.ajax_url, true );
+		xhr.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded' );
+		xhr.onload = function() {
+			if ( xhr.status !== 200 ) { return; }
+			try {
+				var resp = JSON.parse( xhr.responseText );
+				var freshNonce = resp.success && resp.data && ( resp.data.nonce_ab_batch || resp.data.nonce_ab );
+				if ( freshNonce ) {
+					config.nonce = freshNonce;
+					retryFn();
+				}
+			} catch ( e ) {
+				// Malformed response — give up silently; _nonceRefreshed already
+				// guards against a second refresh attempt (no infinite loop).
+			}
+		};
+		xhr.send( 'action=opti_behavior_refresh_nonces' );
+	}
+
 	function globalsReady() {
 		return typeof window.optiBehaviorAB !== 'undefined'
 			&& typeof window.optiBehaviorABConfig !== 'undefined';
@@ -97,6 +181,7 @@
 				variants.forEach(function( v ) {
 					if ( config.goals ) {
 						config.goals.forEach(function( goal ) {
+							if ( goal.test_id !== v.test_id ) { return; }
 							if ( goal.goal_type === 'click' ) {
 								var goalConfig = typeof goal.goal_config === 'string' ? JSON.parse( goal.goal_config ) : goal.goal_config;
 								// Match against both legacy { selector } and new { selectors } format.
@@ -141,6 +226,32 @@
 
 		config   = window.optiBehaviorABConfig;
 		variants = window.optiBehaviorAB;
+
+		// Anonymous Mode: make sure the shared cookieless ID broker is
+		// initialized even when the heatmap reporter (its usual initializer) is
+		// not enqueued on this page. init() is idempotent — if the reporter or
+		// the Pro recorder already booted the broker, this is a no-op. Uses the
+		// same server-derived values (anon_vid = daily hash / wp_user_<id>,
+		// anon_sid_seed = sess_<hash>_<utc30minbucket>) so render-time PHP
+		// bucketing and this tracker agree without cookies or client storage.
+		ensureAnonBroker();
+
+		// ADMIN PREVIEW GUARD. The visual editor iframe
+		// (`opti_ab_visual_editor=1`) and the heatmap variant preview
+		// (`opti_ab_preview_variant`) FORCE a variant server-side instead of
+		// bucketing the visitor, and the renderer marks every emitted entry
+		// with `preview: true`. Those page loads are not visits: recording an
+		// impression there adds a phantom row for the previewed variant only
+		// (never for Control), permanently skewing an element test's audience
+		// and conversion rate — and it fires on DRAFT tests too, because the
+		// preview handlers load the test regardless of status. Bail before any
+		// impression is recorded or any goal tracker is bound, while leaving
+		// window.optiBehaviorAB in place for the heatmap reporter and removing
+		// the anti-flicker class so the preview renders.
+		if ( variants.some( function( v ) { return !! v.preview; } ) ) {
+			document.documentElement.classList.remove( 'opti-ab-loading' );
+			return;
+		}
 
 		// Record impressions for all active tests.
 		// DEF-AB-PV-FIX: Skip variants emitted only because the current page
@@ -234,6 +345,7 @@
 
 		if ( targetPath === currentPath ) {
 			variants.forEach(function( v ) {
+				if ( v.test_id !== goal.test_id ) { return; }
 				window.optiBehavior.trackConversion( v.test_id, goal.id );
 			});
 		}
@@ -281,6 +393,7 @@
 				try {
 					if ( e.target.matches( selectors[i] ) || e.target.closest( selectors[i] ) ) {
 						variants.forEach(function( v ) {
+							if ( v.test_id !== goal.test_id ) { return; }
 							window.optiBehavior.trackConversion( v.test_id, goal.id );
 						});
 						return; // Fire only once per click event.
@@ -312,7 +425,8 @@
 				try {
 					if ( e.target.matches( perVarSel ) || !! e.target.closest( perVarSel ) ) {
 						window.optiBehavior.trackConversion( assignedVariant.test_id, goal.id );
-						flushQueue();
+						// Page may navigate right after submit — use sendBeacon (see flushQueue jsdoc).
+						flushQueue( true );
 					}
 				} catch ( ex ) {}
 			});
@@ -348,10 +462,11 @@
 
 			if ( matched ) {
 				variants.forEach(function( v ) {
+					if ( v.test_id !== goal.test_id ) { return; }
 					window.optiBehavior.trackConversion( v.test_id, goal.id );
 				});
-				// Flush immediately on form submit (page may navigate).
-				flushQueue();
+				// Flush immediately on form submit (page may navigate; see flushQueue jsdoc).
+				flushQueue( true );
 			}
 		});
 	}
@@ -370,6 +485,7 @@
 			if ( scrollPercent >= threshold ) {
 				fired = true;
 				variants.forEach(function( v ) {
+					if ( v.test_id !== goal.test_id ) { return; }
 					window.optiBehavior.trackConversion( v.test_id, goal.id );
 				});
 			}
@@ -381,6 +497,7 @@
 
 		setTimeout(function() {
 			variants.forEach(function( v ) {
+				if ( v.test_id !== goal.test_id ) { return; }
 				window.optiBehavior.trackConversion( v.test_id, goal.id );
 			});
 		}, seconds * 1000 );
@@ -409,6 +526,7 @@
 				if ( fired ) return;
 				fired = true;
 				variants.forEach( function( v ) {
+					if ( v.test_id !== goal.test_id ) { return; }
 					window.optiBehavior.trackConversion( v.test_id, goal.id );
 				});
 			}, thresholdMs );
@@ -425,10 +543,11 @@
 				if ( fired || stayedPastThreshold ) return;
 				fired = true;
 				variants.forEach( function( v ) {
+					if ( v.test_id !== goal.test_id ) { return; }
 					window.optiBehavior.trackConversion( v.test_id, goal.id );
 				});
 				// Flush immediately since the page is being left.
-				flushQueue();
+				flushQueue( true );
 			}
 
 			document.addEventListener( 'visibilitychange', function() {
@@ -487,8 +606,26 @@
 		flushDelayTimer = null;
 	}
 
-	function flushQueue() {
+	/**
+	 * Send whatever is queued to the batch-tracking endpoint.
+	 *
+	 * @param {boolean} [isUnload] True when called from a page-unload path
+	 *                             (visibilitychange/beforeunload/pagehide or a
+	 *                             goal that navigates the page away, e.g. form
+	 *                             submit / bounce exit). Only THAT case uses
+	 *                             sendBeacon — sendBeacon's return value only
+	 *                             confirms the browser accepted the request for
+	 *                             delivery, never the server's response, so a
+	 *                             stale/expired nonce can never be detected or
+	 *                             retried through it. Every other (in-page) flush
+	 *                             goes through sendXHR() so a 403 nonce failure
+	 *                             can be detected and retried once.
+	 */
+	function flushQueue( isUnload ) {
 		clearScheduledFlush();
+
+		// Dead endpoint detected earlier this page load: send nothing.
+		if ( _deadEndpoint ) { queue = []; return; }
 
 		if ( queue.length === 0 ) return;
 
@@ -505,19 +642,18 @@
 			payload.visitor_id = jsVisitorId;
 		}
 
-		// Include the session recorder's session_id so the PHP handler stores a
-		// value that can be joined directly against wp_optibehavior_recordings.
+		// Include the current tracking session_id so the PHP handler stores a
+		// value that can be joined directly against Free heatmap/session rows
+		// and Pro recordings rows.
 		var jsSessionId = getJsSessionId();
 		if ( jsSessionId ) {
 			payload.session_id = jsSessionId;
 		}
 
 		// Clear queue before sending.
-		var batch = queue.slice();
 		queue = [];
 
-		// Try sendBeacon first (non-blocking), fallback to XHR.
-		if ( navigator.sendBeacon ) {
+		if ( isUnload && navigator.sendBeacon ) {
 			var formData = new FormData();
 			for ( var key in payload ) {
 				formData.append( key, payload[key] );
@@ -531,10 +667,61 @@
 		}
 	}
 
-	function sendXHR( payload ) {
+	// DEF-AB-RETRY: bounded delivery retries. A single in-page flush used to be
+	// one-shot (plus a single stale-nonce refresh), so any transient failure —
+	// host WAF burst-throttling parallel admin-ajax POSTs (observed on
+	// Hostinger/LiteSpeed staging), a flaky mobile connection, a 5xx hiccup —
+	// silently dropped the impression/conversion batch. Server-side dedup makes
+	// retries safe: impressions are UNIQUE(test_id, visitor_id) and conversions
+	// are UNIQUE(test_id, goal_id, visitor_id), so a re-sent batch can never
+	// double-count.
+	var XHR_MAX_ATTEMPTS  = 3;    // total tries per batch payload
+	var XHR_RETRY_BASE_MS = 2000; // backoff: 2s, then 4s
+
+	function sendXHR( payload, attempt ) {
+		attempt = attempt || 1;
+
 		var xhr = new XMLHttpRequest();
 		xhr.open( 'POST', config.ajax_url, true );
 		xhr.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded' );
+
+		function scheduleRetry() {
+			if ( attempt >= XHR_MAX_ATTEMPTS ) { return; }
+			setTimeout( function() {
+				// Pick up any nonce refreshed by another request in the meantime.
+				payload.nonce = config.nonce;
+				sendXHR( payload, attempt + 1 );
+			}, XHR_RETRY_BASE_MS * attempt );
+		}
+
+		xhr.onload = function() {
+			if ( xhr.status === 200 ) { return; }
+
+			// Permanent dead endpoint (handler unregistered on a cached page):
+			// HTTP 400 + body exactly "0". Stop cleanly, no retry.
+			if ( isDeadEndpoint( xhr.status, xhr.responseText ) ) {
+				handleDeadEndpoint();
+				return;
+			}
+
+			// Handle nonce expiry on cache-plugin-served pages: check_ajax_referer()
+			// in ajax_ab_track_batch() sends wp_send_json_error( ..., 403 ) on a bad
+			// nonce. Refresh once and retry this exact payload with the new nonce
+			// (does not consume a backoff attempt).
+			if ( xhr.status === 403 && ! _nonceRefreshed ) {
+				refreshNonceAndRetry( function() {
+					payload.nonce = config.nonce;
+					sendXHR( payload, attempt );
+				} );
+				return;
+			}
+
+			// WAF burst / transient server error: bounded backoff retry.
+			scheduleRetry();
+		};
+
+		// Network-level failure (connection reset, offline blip): same bounded retry.
+		xhr.onerror = scheduleRetry;
 
 		var body = [];
 		for ( var key in payload ) {
@@ -555,14 +742,31 @@
 		function onUnloadFlush() {
 			if ( hasFlushedOnUnload ) { return; }
 			hasFlushedOnUnload = true;
-			flushQueue();
+			flushQueue( true );
 		}
 
 		// visibilitychange (more reliable than beforeunload on mobile).
 		document.addEventListener( 'visibilitychange', function() {
 			if ( document.visibilityState === 'hidden' ) {
 				onUnloadFlush();
+			} else {
+				// Tab became visible again — the earlier hidden-flush was a tab
+				// switch, NOT a real unload. Re-arm the gate so events queued
+				// from now on (e.g. a click-goal conversion immediately followed
+				// by link navigation) can still be flushed on the next
+				// hidden/beforeunload/pagehide. Without this reset the flag
+				// stayed true forever, permanently blocking every later unload
+				// flush and silently dropping any conversion queued within
+				// FLUSH_DELAY_MS of leaving the page. Server-side dedup
+				// (UNIQUE(test_id, goal_id, visitor_id)) keeps re-flushes safe.
+				hasFlushedOnUnload = false;
 			}
+		});
+
+		// bfcache restore (back/forward navigation): the page returns alive
+		// after a pagehide flush — re-arm for the same reason as above.
+		window.addEventListener( 'pageshow', function() {
+			hasFlushedOnUnload = false;
 		});
 
 		// beforeunload fallback for desktop browsers.
@@ -577,20 +781,51 @@
 	// =========================================================================
 
 	/**
+	 * Ensure the shared cookieless anonymous ID broker is initialized.
+	 *
+	 * The broker (window.OptiBehaviorAnonBroker, shipped by Free and declared as
+	 * a script dependency of this tracker) is normally initialized by the
+	 * heatmap reporter or the Pro session recorder — but neither is guaranteed
+	 * to be present (heatmap tracking disabled, Pro not installed). Split and
+	 * Element tests must work with the Free plugin alone, so this tracker can
+	 * boot the broker itself. init() is idempotent: first caller wins, later
+	 * callers reuse the same in-memory ids and BroadcastChannel.
+	 *
+	 * Only runs in Anonymous Mode — full mode uses the consent-gated cookie /
+	 * localStorage identity, and stale-cookie cleanup must not run before the
+	 * full-mode consent-migration reader has consumed any legacy anon cookies.
+	 *
+	 * @return {Object|null} The broker, or null when unavailable.
+	 */
+	function ensureAnonBroker() {
+		var broker = window.OptiBehaviorAnonBroker;
+		if ( ! broker ) { return null; }
+		var cfg = window.optiBehaviorABConfig || {};
+		if ( cfg.privacy_mode === 'full' ) { return broker; }
+		try {
+			if ( ! broker.isInitialized() ) {
+				try { broker.cleanupStaleCookies(); } catch ( e ) {}
+				broker.init( {
+					vid: cfg.anon_vid || '',
+					sidSeed: cfg.anon_sid_seed || ''
+				} );
+			}
+		} catch ( e ) { /* broker unavailable */ }
+		return broker;
+	}
+
+	/**
 	 * Return the visitor ID that the session recorder has established for this
 	 * browser, so the A/B batch PHP handler stores the same value that the
 	 * session recording system uses in wp_optibehavior_sessions.visitor_id.
 	 *
 	 * Priority:
 	 *   1. localStorage  — set by session-recorder.js (non-anonymous mode)
-	 *   2. Cookie optibehavior_anon_vid  — anonymous/effectively-anonymous mode.
-	 *      After registerPageVisit() the JS session recorder overwrites this cookie
-	 *      with the server-authoritative anon_{sha256} hash (same value stored in
-	 *      wp_optibehavior_sessions.visitor_id by ajax_register_page_visit()).
-	 *      Must be checked BEFORE optibehavior_vid because in "effectively anonymous"
-	 *      mode (full PHP privacy setting + no consent cookie) the PHP-set
-	 *      optibehavior_vid cookie holds visitor_{seconds}_{12chars} which does NOT
-	 *      match the sessions table, breaking the recording JOIN.
+	 *   2. Cookieless broker (window.OptiBehaviorAnonBroker) — anonymous mode.
+	 *      Holds the server daily-rotating hash (anon_{sha256}) in memory only:
+	 *      no cookie, no client storage. Same value stored in
+	 *      wp_optibehavior_sessions.visitor_id, so the recording JOIN matches.
+	 *      Checked BEFORE the full-mode cookie.
 	 *   3. Cookie optibehavior_vid  — full-mode (persistent, JS-readable after
 	 *      the httponly=false fix in class-opti-behavior-heatmap-session.php).
 	 *   4. null → PHP handler falls back to its own cookie / session system.
@@ -604,12 +839,20 @@
 			if ( lsVal ) { return lsVal; }
 		} catch ( e ) { /* private browsing */ }
 
-		// 2. JS-readable cookies.
-		//    Check optibehavior_anon_vid FIRST: in anonymous / effectively-anonymous mode
-		//    the session recorder overwrites this cookie with the server-authoritative hash
-		//    before the 30-second flush fires, so the AB tracker sends the correct ID.
-		//    Fall through to optibehavior_vid for full-mode visitors (no anon cookie set).
-		var cookieNames = [ 'optibehavior_anon_vid', 'optibehavior_vid' ];
+		// 2. Anonymous mode: the shared cookieless broker holds the server
+		//    daily-rotating hash in memory (no cookie, no client storage). This is
+		//    the same value the PHP handler stores in wp_optibehavior_sessions.
+		try {
+			var vidBroker = ensureAnonBroker();
+			if ( vidBroker && vidBroker.isInitialized() ) {
+				var brokerVid = vidBroker.getVisitorId();
+				if ( brokerVid ) { return brokerVid; }
+			}
+		} catch ( e ) { /* broker unavailable */ }
+
+		// 3. Full-mode cookie (persistent, JS-readable). Anon vid is no longer a
+		//    cookie, so only the full-mode key is checked here.
+		var cookieNames = [ 'optibehavior_vid' ];
 		var cookies     = document.cookie.split( ';' );
 		for ( var n = 0; n < cookieNames.length; n++ ) {
 			var prefix = cookieNames[ n ] + '=';
@@ -625,16 +868,39 @@
 	}
 
 	/**
-	 * Return the session ID that session-recorder.js assigned for the current
-	 * browsing session (stored in localStorage as part of the Pro session-data
-	 * blob).  Passing this in the batch payload lets the PHP handler store the
-	 * same `session_{ts}_{random}` string that is used as the primary key in
-	 * wp_optibehavior_recordings, making the session_id-based JOIN in
-	 * ajax_get_variant_recordings() work without requiring any Pro-plugin update.
+	 * Return the current tracking session ID.
+	 *
+	 * Free heatmap tracking stores the canonical session in `optibehavior_sid`
+	 * (or legacy `opti_behavior_session_id`). Pro session replay may store it
+	 * in the session-data blob. Passing the resolved value prevents A/B rows
+	 * from being stored under request-local UUIDs that cannot join to the
+	 * Free session table for spam/human classification.
 	 *
 	 * @return {string|null}
 	 */
 	function getJsSessionId() {
+		var cookies = document.cookie.split( ';' );
+		var cookieNames = [ 'optibehavior_sid', 'opti_behavior_session_id' ];
+		for ( var n = 0; n < cookieNames.length; n++ ) {
+			var prefix = cookieNames[ n ] + '=';
+			for ( var i = 0; i < cookies.length; i++ ) {
+				var c = cookies[ i ].trim();
+				if ( c.indexOf( prefix ) === 0 ) {
+					return c.substring( prefix.length );
+				}
+			}
+		}
+
+		// Anonymous mode: shared cookieless broker holds the in-memory sid
+		// (no cookie, no sessionStorage).
+		try {
+			var sidBroker = ensureAnonBroker();
+			if ( sidBroker && sidBroker.isInitialized() ) {
+				var brokerSid = sidBroker.getSessionId();
+				if ( brokerSid ) { return brokerSid; }
+			}
+		} catch ( e ) { /* broker unavailable */ }
+
 		try {
 			var raw = localStorage.getItem( 'opti_behavior_pro_session_data' );
 			if ( raw ) {
@@ -663,6 +929,25 @@
 			}
 		}
 		return null;
+	}
+
+	// Test hook — lets QA harnesses exercise the nonce-refresh/retry logic
+	// (config/queue plumbing) without booting the full tracker via polling for
+	// window.optiBehaviorAB / optiBehaviorABConfig. Not a public API.
+	if ( typeof window !== 'undefined' ) {
+		window.__optiBehaviorTestables = window.__optiBehaviorTestables || {};
+		window.__optiBehaviorTestables.abTracker = {
+			setConfig:   function( c ) { config = c; },
+			setVariants: function( v ) { variants = v; },
+			addToQueue:  addToQueue,
+			flushQueue:  flushQueue,
+			getQueueLength: function() { return queue.length; },
+			getQueue:    function() { return queue.slice(); },
+			bindGoalTrackers: bindGoalTrackers,
+			isNonceRefreshed: function() { return _nonceRefreshed; },
+			isDeadEndpoint: isDeadEndpoint,
+			isDeadEndpointTripped: function() { return _deadEndpoint; }
+		};
 	}
 
 	// Bug #3 fix: trigger init via multiple paths so that whichever wins

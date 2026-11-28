@@ -430,9 +430,9 @@
                 }
             }).done(function () {
                 self.reloadIframe();
-                self.showToast('All changes reset.', 'success');
+                self.showToast(optiBehaviorVisualEditor.strings.reset_done || 'All changes reset.', 'success');
             }).fail(function () {
-                self.showToast('Reset failed — try again.', 'error');
+                self.showToast(optiBehaviorVisualEditor.strings.reset_failed || 'Reset failed \u2014 try again.', 'error');
             });
         },
 
@@ -496,10 +496,11 @@
             }
             // Remove the "(no classes)" placeholder if present.
             $('#opti-ab-ve-classes-current .opti-ab-ve-help').remove();
+            var removeLabel = optiBehaviorVisualEditor.strings.remove || 'Remove';
             $('#opti-ab-ve-classes-current').append(
                 '<span class="opti-ab-ve-chip" data-class="' + this.escAttr(val) + '">' +
                 this.escHtml(val) +
-                '<button type="button" class="opti-ab-ve-chip__x" title="Remove" aria-label="Remove">&times;</button>' +
+                '<button type="button" class="opti-ab-ve-chip__x" title="' + removeLabel + '" aria-label="' + removeLabel + '">&times;</button>' +
                 '</span>'
             );
             $input.val('');
@@ -561,12 +562,16 @@
             if (!$grid.length) return;
             $grid.empty();
 
+            var S = (typeof optiBehaviorVisualEditor !== 'undefined' && optiBehaviorVisualEditor.strings) ? optiBehaviorVisualEditor.strings : {};
+            var blockKeys = ['block_heading','block_paragraph','block_image','block_button','block_divider','block_spacer','block_two_columns','block_cta_box'];
+
             for (var i = 0; i < this.blockTemplates.length; i++) {
                 var t = this.blockTemplates[i];
+                var blockName = (blockKeys[i] && S[blockKeys[i]]) || t.name;
                 $grid.append(
                     '<div class="opti-ab-ve-block-item" data-index="' + i + '">' +
                     '  <div class="opti-ab-ve-block-item__icon">' + t.icon + '</div>' +
-                    '  <div class="opti-ab-ve-block-item__name">' + this.escHtml(t.name) + '</div>' +
+                    '  <div class="opti-ab-ve-block-item__name">' + this.escHtml(blockName) + '</div>' +
                     '</div>'
                 );
             }
@@ -600,7 +605,7 @@
                     } else if (data.action === 'move') {
                         this.showToast(optiBehaviorVisualEditor.strings.moved || 'Element moved!', 'success');
                     } else if (data.action === 'insert_block') {
-                        this.showToast('Block inserted!', 'success');
+                        this.showToast(optiBehaviorVisualEditor.strings.block_inserted || 'Block inserted!', 'success');
                         this.hideBlockPanel();
                     } else if (data.action === 'paste') {
                         this.showToast(optiBehaviorVisualEditor.strings.pasted || 'Element pasted!', 'success');
@@ -895,9 +900,14 @@
          * type ∈ { text, number, url, checkbox, select }
          */
         getAttributeSchema: function (tag) {
+            var i18n = (window.optiBehaviorVisualEditor && optiBehaviorVisualEditor.strings) || {};
+            var defaultLabel = i18n.attr_default_option || '(default)';
+            var newTabLabel = '_blank (' + (i18n.attr_new_tab || 'new tab') + ')';
+            var descriptiveTextPlaceholder = i18n.attr_descriptive_text || 'Descriptive text';
+            var titleTooltipLabel = 'title (' + (i18n.attr_tooltip_hint || 'tooltip') + ')';
             var common = [
                 { name: 'id', label: 'ID', type: 'text', placeholder: 'my-id' },
-                { name: 'title', label: 'title (tooltip)', type: 'text', placeholder: '' },
+                { name: 'title', label: titleTooltipLabel, type: 'text', placeholder: '' },
                 { name: 'aria-label', label: 'aria-label', type: 'text', placeholder: '' },
                 { name: 'role', label: 'role', type: 'text', placeholder: 'button' }
             ];
@@ -905,7 +915,7 @@
                 a: [
                     { name: 'href', label: 'href', type: 'url', placeholder: 'https://…' },
                     { name: 'target', label: 'target', type: 'select', options: [
-                        { v: '', l: '(default)' }, { v: '_blank', l: '_blank (new tab)' },
+                        { v: '', l: defaultLabel }, { v: '_blank', l: newTabLabel },
                         { v: '_self', l: '_self' }, { v: '_parent', l: '_parent' }, { v: '_top', l: '_top' }
                     ]},
                     { name: 'rel', label: 'rel', type: 'text', placeholder: 'noopener noreferrer' },
@@ -913,16 +923,16 @@
                 ],
                 img: [
                     { name: 'src', label: 'src', type: 'url', placeholder: 'https://…' },
-                    { name: 'alt', label: 'alt', type: 'text', placeholder: 'Descriptive text' },
+                    { name: 'alt', label: 'alt', type: 'text', placeholder: descriptiveTextPlaceholder },
                     { name: 'width', label: 'width', type: 'number', placeholder: '600' },
                     { name: 'height', label: 'height', type: 'number', placeholder: '400' },
                     { name: 'loading', label: 'loading', type: 'select', options: [
-                        { v: '', l: '(default)' }, { v: 'lazy', l: 'lazy' }, { v: 'eager', l: 'eager' }
+                        { v: '', l: defaultLabel }, { v: 'lazy', l: 'lazy' }, { v: 'eager', l: 'eager' }
                     ]}
                 ],
                 button: [
                     { name: 'type', label: 'type', type: 'select', options: [
-                        { v: '', l: '(default)' }, { v: 'button', l: 'button' },
+                        { v: '', l: defaultLabel }, { v: 'button', l: 'button' },
                         { v: 'submit', l: 'submit' }, { v: 'reset', l: 'reset' }
                     ]},
                     { name: 'disabled', label: 'disabled', type: 'checkbox' },
@@ -951,7 +961,7 @@
                 form: [
                     { name: 'action', label: 'action (URL)', type: 'url', placeholder: '/submit' },
                     { name: 'method', label: 'method', type: 'select', options: [
-                        { v: '', l: '(default)' }, { v: 'GET', l: 'GET' }, { v: 'POST', l: 'POST' }
+                        { v: '', l: defaultLabel }, { v: 'GET', l: 'GET' }, { v: 'POST', l: 'POST' }
                     ]},
                     { name: 'enctype', label: 'enctype', type: 'text' }
                 ],
@@ -1295,18 +1305,20 @@
          * Render the class chips (click to remove).
          */
         renderClassesChips: function (classes) {
+            var S = optiBehaviorVisualEditor.strings || {};
             var $wrap = $('#opti-ab-ve-classes-current');
             $wrap.empty();
             if (!classes.length) {
-                $wrap.html('<span class="opti-ab-ve-help">(no classes)</span>');
+                $wrap.html('<span class="opti-ab-ve-help">' + (S.no_classes || '(no classes)') + '</span>');
                 return;
             }
+            var removeLabel = S.remove || 'Remove';
             for (var i = 0; i < classes.length; i++) {
                 var c = classes[i];
                 $wrap.append(
                     '<span class="opti-ab-ve-chip" data-class="' + this.escAttr(c) + '">' +
                     this.escHtml(c) +
-                    '<button type="button" class="opti-ab-ve-chip__x" title="Remove" aria-label="Remove">&times;</button>' +
+                    '<button type="button" class="opti-ab-ve-chip__x" title="' + removeLabel + '" aria-label="' + removeLabel + '">&times;</button>' +
                     '</span>'
                 );
             }
@@ -1917,11 +1929,12 @@
          * Render the changes list in the sidebar.
          */
         renderChangesList: function () {
+            var S = optiBehaviorVisualEditor.strings || {};
             var $list = $('#opti-ab-ve-changes-list');
             $list.empty();
 
             if (this.changes.length === 0) {
-                $list.html('<p class="opti-ab-ve-no-changes">' + (optiBehaviorVisualEditor.strings.no_changes || 'No changes yet.') + '</p>');
+                $list.html('<p class="opti-ab-ve-no-changes">' + (S.no_changes || 'No changes yet.') + '</p>');
                 return;
             }
 
@@ -1972,7 +1985,7 @@
                     '  <span class="opti-ab-ve-change-selector" title="' + this.escAttr(c.selector) + '">' +
                          this.escHtml(label) + typeTag +
                     '  </span>' +
-                    '  <button type="button" class="opti-ab-ve-change-remove" title="Remove">&times;</button>' +
+                    '  <button type="button" class="opti-ab-ve-change-remove" title="' + (S.remove || 'Remove') + '">&times;</button>' +
                     '</div>'
                 );
             }
@@ -2022,14 +2035,15 @@
             var $form = $('#opti-ab-ve-preview-form');
             var $changes = $('#opti-ab-ve-preview-changes');
 
+            var S = optiBehaviorVisualEditor.strings || {};
             if (!$form.length || !$changes.length) {
-                this.showToast('Preview form is unavailable.', 'error');
+                this.showToast(S.preview_form_unavailable || 'Preview form is unavailable.', 'error');
                 setTimeout(function () { self.setMode('edit'); }, 100);
                 return;
             }
 
             if (!this.targetUrl) {
-                this.showToast('No target URL to preview.', 'error');
+                this.showToast(S.no_target_url || 'No target URL to preview.', 'error');
                 setTimeout(function () { self.setMode('edit'); }, 100);
                 return;
             }
@@ -2038,9 +2052,9 @@
 
             try {
                 $form[0].submit();
-                this.showToast('Preview opened in a new tab.', 'success');
+                this.showToast(S.preview_opened || 'Preview opened in a new tab.', 'success');
             } catch (e) {
-                this.showToast('Could not open preview. Please try again.', 'error');
+                this.showToast(S.preview_failed || 'Could not open preview. Please try again.', 'error');
             }
 
             setTimeout(function () { self.setMode('edit'); }, 400);
@@ -2129,12 +2143,12 @@
                     if (res.success) {
                         self.showToast(optiBehaviorVisualEditor.strings.changes_saved || 'Changes saved!', 'success');
                     } else {
-                        self.showToast(res.data && res.data.message ? res.data.message : 'Error', 'error');
+                        self.showToast(res.data && res.data.message ? res.data.message : (optiBehaviorVisualEditor.strings.error || 'Error'), 'error');
                     }
                 },
                 error: function () {
                     $btn.prop('disabled', false).text(optiBehaviorVisualEditor.strings.save || 'Save Changes');
-                    self.showToast('Network error.', 'error');
+                    self.showToast(optiBehaviorVisualEditor.strings.network_error || 'Network error.', 'error');
                 }
             });
         },

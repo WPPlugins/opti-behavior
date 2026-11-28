@@ -2,7 +2,7 @@
  * Post Editor Metabox Styles
  *
  * @package opti-behavior-heatmap
- * @version 1.0.3
+ * @version 1.5.2
  */
 
 .optibehavior-card {
@@ -62,6 +62,7 @@
 	gap: 16px;
 	width: 100% !important;
 	align-items: stretch;
+	overflow: visible;
 }
 
 .optibehavior-analytics-column {
@@ -73,6 +74,7 @@
 	border-radius: 16px;
 	box-shadow: 0 1px 2px rgba(0,0,0,.04);
 	padding: 16px 12px;
+	overflow: visible;
 }
 
 /* Header: icon + title on one line, subtitle below */
@@ -86,6 +88,7 @@
 	border-radius: 12px;
 	border-bottom: 1px solid #e5e7eb;
 	text-align: left;
+	overflow: visible;
 }
 
 .optibehavior-column-icon {
@@ -116,6 +119,13 @@
 	border: 1px solid #e2e8f0;
 	border-radius: 12px;
 	box-shadow: 0 1px 2px rgba(0,0,0,.03);
+	overflow: visible;
+}
+
+.optibehavior-analytics-container,
+.optibehavior-column-title,
+.optibehavior-behavior-label {
+	overflow: visible;
 }
 
 .optibehavior-behavior-label {
@@ -149,14 +159,14 @@
 
 @media (max-width: 1024px) {
 	.optibehavior-heatmap-controls {
-		grid-template-columns: 1fr !important;
+		justify-content: flex-start;
 		gap: 12px;
 	}
 
 	.optibehavior-heatmap-links,
 	.optibehavior-time-filters,
 	.optibehavior-action-buttons {
-		justify-self: center !important;
+		justify-content: flex-start;
 	}
 }
 
@@ -181,6 +191,81 @@
 	padding: 16px 24px;
 }
 
+/* Top filters row — period selector + chart range chips at the top of the metabox */
+.optibehavior-top-filters-row {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 12px 24px 16px;
+	border-bottom: 1px solid #e5e7eb;
+	margin-bottom: 16px;
+}
+
+.optibehavior-top-filters-row .optibehavior-period-filter {
+	grid-column: auto;
+	justify-self: auto;
+}
+
+/* Page X-Ray button: top left of the box, the period select stays centred. */
+.optibehavior-top-filters-row {
+	position: relative;
+}
+
+.optibehavior-top-filters-row .optibehavior-xray-link {
+	position: absolute;
+	left: 24px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+
+.optibehavior-top-filters-row .optibehavior-xray-link:hover {
+	transform: translateY(calc(-50% - 1px));
+}
+
+/* Pulse to draw the eye to the page dossier (user request 2026-09-30). */
+.optibehavior-top-filters-row .optibehavior-xray-link {
+	animation: optibehavior-xray-pulse 2s ease-out infinite;
+}
+
+.optibehavior-top-filters-row .optibehavior-xray-link:hover,
+.optibehavior-top-filters-row .optibehavior-xray-link:focus-visible {
+	animation-play-state: paused;
+}
+
+@keyframes optibehavior-xray-pulse {
+	0% {
+		box-shadow: 0 2px 4px rgba(99,102,241,.2), 0 0 0 0 rgba(139,92,246,.55);
+	}
+	70% {
+		box-shadow: 0 2px 4px rgba(99,102,241,.2), 0 0 0 10px rgba(139,92,246,0);
+	}
+	100% {
+		box-shadow: 0 2px 4px rgba(99,102,241,.2), 0 0 0 0 rgba(139,92,246,0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.optibehavior-top-filters-row .optibehavior-xray-link {
+		animation: none;
+	}
+}
+
+@media (max-width: 782px) {
+	.optibehavior-top-filters-row .optibehavior-xray-link,
+	.optibehavior-top-filters-row .optibehavior-xray-link:hover {
+		position: static;
+		transform: none;
+	}
+}
+
+/* Chart range chips centered in the bottom controls row */
+.optibehavior-heatmap-controls .optibehavior-time-filters {
+	grid-column: 2;
+	justify-self: center;
+}
+
 /* Center the chart canvas */
 #optibehavior-chart {
 	display: block;
@@ -199,29 +284,56 @@
 
 .optibehavior-heatmap-controls {
 	display: grid !important;
-	grid-template-columns: 1fr auto 1fr;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	align-items: center;
-	gap: 16px;
+	gap: 12px 16px;
+	width: 100%;
+	min-width: 0;
+}
+
+.optibehavior-analytics-actions {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-start;
+	flex-wrap: wrap;
+	gap: 10px 12px;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+	grid-column: 1;
+	justify-self: start;
 }
 
 .optibehavior-heatmap-links {
 	display: inline-flex;
+	align-items: center;
+	flex-wrap: nowrap;
 	gap: 12px;
-	white-space: nowrap;
-	justify-self: start;
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: normal;
 }
 
 .optibehavior-action-buttons {
 	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: nowrap;
 	gap: 12px;
-	white-space: nowrap;
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: normal;
+	grid-column: 3;
 	justify-self: end;
 }
 
 .optibehavior-heatmap-link {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 8px;
+	max-width: 100%;
+	box-sizing: border-box;
 	padding: 8px 12px;
 	background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
 	color: #fff;
@@ -229,11 +341,22 @@
 	text-decoration: none;
 	border: 1px solid rgba(99,102,241,.25);
 	box-shadow: 0 2px 4px rgba(99,102,241,.2);
+	text-align: center;
+	white-space: normal;
 }
 
 .optibehavior-heatmap-link:hover {
 	transform: translateY(-1px);
 	filter: brightness(.98);
+}
+
+/* WordPress a:hover / a:focus / a:active (0,1,1) beat the class above and
+   turned the label purple on the purple button: keep it white in every state. */
+a.optibehavior-heatmap-link:hover,
+a.optibehavior-heatmap-link:focus,
+a.optibehavior-heatmap-link:active,
+a.optibehavior-heatmap-link:visited {
+	color: #fff;
 }
 
 .optibehavior-heatmap-link.optibehavior-pro-only {
@@ -262,16 +385,61 @@
 	line-height: 1;
 }
 
+.optibehavior-active-period {
+	display: none;
+}
+
+.optibehavior-period-filter {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	grid-column: 2;
+	justify-self: center;
+	background: #fff;
+	padding: 5px 10px;
+	border-radius: 16px;
+	border: 1px solid #e2e8f0;
+	box-shadow: 0 1px 2px rgba(0,0,0,.04);
+	color: #64748b;
+}
+
+.optibehavior-period-select {
+	border: none;
+	background: transparent;
+	color: #475569;
+	font-weight: 600;
+	font-size: 13px;
+	line-height: 1.2;
+	cursor: pointer;
+	padding: 2px 4px;
+	margin: 0;
+	outline: none;
+	max-width: 160px;
+}
+
+.optibehavior-period-select:focus-visible {
+	outline: 2px solid #6366f1;
+	outline-offset: 2px;
+	border-radius: 6px;
+}
+
 .optibehavior-time-filters {
 	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 1 auto;
+	flex-wrap: wrap;
 	gap: 8px;
-	white-space: nowrap;
+	white-space: normal;
+	max-width: 100%;
+	overflow-x: auto;
+	grid-column: 2;
+	justify-self: center;
 	background: #fff;
 	padding: 6px;
 	border-radius: 16px;
 	border: 1px solid #e2e8f0;
 	box-shadow: 0 1px 2px rgba(0,0,0,.04);
-	justify-self: center;
 }
 
 .optibehavior-time-filter {
@@ -279,6 +447,7 @@
 	border-radius: 12px;
 	color: #64748b;
 	text-decoration: none;
+	white-space: nowrap;
 	cursor: pointer;
 	transition: all 0.2s ease;
 }
@@ -298,6 +467,66 @@
 	color: #fff !important;
 	transform: translateY(-1px);
 	box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+}
+
+@media (max-width: 900px) {
+	.optibehavior-heatmap-controls {
+		align-items: start;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+
+	.optibehavior-analytics-actions {
+		grid-column: 1;
+		justify-self: start;
+	}
+
+	.optibehavior-action-buttons {
+		grid-column: 2;
+		justify-self: end;
+	}
+
+	.optibehavior-time-filters {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+}
+
+@media (max-width: 640px) {
+	.optibehavior-controls-row {
+		padding: 14px 12px;
+	}
+
+	.optibehavior-heatmap-controls {
+		grid-template-columns: 1fr;
+	}
+
+	.optibehavior-analytics-actions,
+	.optibehavior-action-buttons,
+	.optibehavior-time-filters {
+		grid-column: 1;
+		justify-self: stretch;
+		justify-content: flex-start;
+	}
+
+	.optibehavior-action-buttons {
+		justify-content: flex-end;
+	}
+}
+
+@media (max-width: 420px) {
+	.optibehavior-analytics-actions {
+		display: flex;
+	}
+
+	.optibehavior-heatmap-links,
+	.optibehavior-action-buttons {
+		flex: 1 1 100%;
+	}
+
+	.optibehavior-heatmap-link {
+		flex: 1 1 auto;
+		width: auto;
+	}
 }
 
 /* Secondary grid for new analytics row */

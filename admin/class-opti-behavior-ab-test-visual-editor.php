@@ -123,8 +123,32 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 					'duplicated'       => __( 'Element duplicated!', 'opti-behavior' ),
 					'deleted'          => __( 'Element hidden!', 'opti-behavior' ),
 					'no_element'       => __( 'Select an element first.', 'opti-behavior' ),
-					'nothing_to_paste' => __( 'Nothing to paste. Copy an element first.', 'opti-behavior' ),
-					'changes_label'    => __( 'changes', 'opti-behavior' ),
+					'nothing_to_paste'         => __( 'Nothing to paste. Copy an element first.', 'opti-behavior' ),
+					'changes_label'            => __( 'changes', 'opti-behavior' ),
+					'reset_done'               => __( 'All changes reset.', 'opti-behavior' ),
+					'reset_failed'             => __( 'Reset failed — try again.', 'opti-behavior' ),
+					'block_inserted'           => __( 'Block inserted!', 'opti-behavior' ),
+					'no_classes'               => __( '(no classes)', 'opti-behavior' ),
+					'remove'                   => __( 'Remove', 'opti-behavior' ),
+					'saving'                   => __( 'Saving\xe2\x80\xa6', 'opti-behavior' ),
+					'error'                    => __( 'Error', 'opti-behavior' ),
+					'network_error'            => __( 'Network error.', 'opti-behavior' ),
+					'preview_form_unavailable' => __( 'Preview form is unavailable.', 'opti-behavior' ),
+					'no_target_url'            => __( 'No target URL to preview.', 'opti-behavior' ),
+					'preview_opened'           => __( 'Preview opened in a new tab.', 'opti-behavior' ),
+					'preview_failed'           => __( 'Could not open preview. Please try again.', 'opti-behavior' ),
+					'block_heading'            => __( 'Heading', 'opti-behavior' ),
+					'block_paragraph'          => __( 'Paragraph', 'opti-behavior' ),
+					'block_image'              => __( 'Image', 'opti-behavior' ),
+					'block_button'             => __( 'Button', 'opti-behavior' ),
+					'block_divider'            => __( 'Divider', 'opti-behavior' ),
+					'block_spacer'             => __( 'Spacer', 'opti-behavior' ),
+					'block_two_columns'        => __( 'Two Columns', 'opti-behavior' ),
+					'block_cta_box'            => __( 'CTA Box', 'opti-behavior' ),
+					'attr_default_option'      => __( '(default)', 'opti-behavior' ),
+					'attr_new_tab'             => __( 'new tab', 'opti-behavior' ),
+					'attr_descriptive_text'    => __( 'Descriptive text', 'opti-behavior' ),
+					'attr_tooltip_hint'        => __( 'tooltip', 'opti-behavior' ),
 				),
 			)
 		);
@@ -139,18 +163,57 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 		}
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only view routing.
-		$test_id    = isset( $_GET['test_id'] ) ? absint( $_GET['test_id'] ) : 0;
-		$variant_id = isset( $_GET['variant_id'] ) ? absint( $_GET['variant_id'] ) : 0;
+		$test_id = 0;
+		if ( isset( $_GET['test_id'] ) ) {
+			$test_id = absint( $_GET['test_id'] );
+		} elseif ( isset( $_GET['opti_ab_test_id'] ) ) {
+			$test_id = absint( $_GET['opti_ab_test_id'] );
+		}
+
+		$variant_id = 0;
+		if ( isset( $_GET['variant_id'] ) ) {
+			$variant_id = absint( $_GET['variant_id'] );
+		} elseif ( isset( $_GET['opti_ab_variant_id'] ) ) {
+			$variant_id = absint( $_GET['opti_ab_variant_id'] );
+		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( ! $test_id || ! $variant_id ) {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'Missing test or variant ID.', 'opti-behavior' ) . '</p></div>';
+			echo '<div class="wrap">';
+			echo '<h1>' . esc_html__( 'A/B Visual Editor', 'opti-behavior' ) . '</h1>';
+			echo '<div class="notice notice-error opti-behavior-notice"><p>' . esc_html__( 'Missing test or variant ID.', 'opti-behavior' ) . '</p></div>';
+			echo '</div>';
 			return;
 		}
 
 		$test = Opti_Behavior_AB_Test_Database::get_test( $test_id );
 		if ( ! $test ) {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'Test not found.', 'opti-behavior' ) . '</p></div>';
+			echo '<div class="wrap">';
+			echo '<h1>' . esc_html__( 'A/B Visual Editor', 'opti-behavior' ) . '</h1>';
+			echo '<div class="notice notice-error opti-behavior-notice"><p>' . esc_html__( 'Test not found.', 'opti-behavior' ) . '</p></div>';
+			echo '</div>';
+			return;
+		}
+
+		$builder_url = admin_url(
+			add_query_arg(
+				array(
+					'page'         => 'opti-behavior-ab-testing',
+					'view'         => 'builder',
+					'test_id'      => $test_id,
+					'builder_step' => 3,
+				),
+				'admin.php'
+			)
+		);
+
+		$variant = Opti_Behavior_AB_Test_Database::get_variant( $variant_id );
+		if ( ! $variant || (int) $variant->test_id !== (int) $test_id ) {
+			echo '<div class="wrap">';
+			echo '<h1>' . esc_html__( 'A/B Visual Editor', 'opti-behavior' ) . '</h1>';
+			echo '<div class="notice notice-error opti-behavior-notice"><p>' . esc_html__( 'Visual Editor variant not found for this test. It may have been removed or replaced by an older save.', 'opti-behavior' ) . '</p>';
+			echo '<p><a class="button button-primary" href="' . esc_url( $builder_url ) . '">' . esc_html__( 'Back to Builder', 'opti-behavior' ) . '</a></p></div>';
+			echo '</div>';
 			return;
 		}
 
@@ -161,7 +224,10 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 		}
 
 		if ( ! $target_url ) {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'Test has no target URL.', 'opti-behavior' ) . '</p></div>';
+			echo '<div class="wrap">';
+			echo '<h1>' . esc_html__( 'A/B Visual Editor', 'opti-behavior' ) . '</h1>';
+			echo '<div class="notice notice-error opti-behavior-notice"><p>' . esc_html__( 'Test has no target URL.', 'opti-behavior' ) . '</p></div>';
+			echo '</div>';
 			return;
 		}
 
@@ -176,18 +242,14 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 		);
 
 		// Get variant data.
-		$variants = Opti_Behavior_AB_Test_Database::get_variants( $test_id );
-		$variant  = null;
-		foreach ( $variants as $v ) {
-			if ( (int) $v->id === $variant_id ) {
-				$variant = $v;
-				break;
-			}
+		$variant_data = json_decode( $variant->variant_data, true );
+		if ( ! is_array( $variant_data ) ) {
+			$variant_data = array();
 		}
-
-		$variant_data = $variant ? json_decode( $variant->variant_data, true ) : array();
 		$changes      = isset( $variant_data['changes'] ) ? $variant_data['changes'] : array();
 		?>
+		<div class="wrap opti-ab-ve-wrap" style="margin:0;padding:0;">
+		<h1 class="screen-reader-text"><?php esc_html_e( 'A/B Visual Editor', 'opti-behavior' ); ?></h1>
 		<div id="opti-ab-visual-editor" class="opti-ab-ve"
 			data-test-id="<?php echo esc_attr( $test_id ); ?>"
 			data-variant-id="<?php echo esc_attr( $variant_id ); ?>"
@@ -206,7 +268,7 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 			<!-- Toolbar -->
 			<div class="opti-ab-ve-toolbar">
 				<div class="opti-ab-ve-toolbar__left">
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=opti-behavior-ab-testing&view=builder&test_id=' . $test_id ) ); ?>" class="opti-ab-ve-back">
+					<a href="<?php echo esc_url( $builder_url ); ?>" class="opti-ab-ve-back">
 						<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
 						<?php esc_html_e( 'Back to Builder', 'opti-behavior' ); ?>
 					</a>
@@ -415,13 +477,13 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 									<label for="opti-ab-ve-ds-fontweight"><?php esc_html_e( 'Weight', 'opti-behavior' ); ?></label>
 									<select id="opti-ab-ve-ds-fontweight" class="opti-ab-ve-input opti-ab-ve-design-control" data-prop="font-weight">
 										<option value="">—</option>
-										<option value="300">Light 300</option>
-										<option value="400">Regular 400</option>
-										<option value="500">Medium 500</option>
-										<option value="600">Semi 600</option>
-										<option value="700">Bold 700</option>
-										<option value="800">Extra 800</option>
-										<option value="900">Black 900</option>
+										<option value="300"><?php esc_html_e( 'Light', 'opti-behavior' ); ?> 300</option>
+										<option value="400"><?php esc_html_e( 'Regular', 'opti-behavior' ); ?> 400</option>
+										<option value="500"><?php esc_html_e( 'Medium', 'opti-behavior' ); ?> 500</option>
+										<option value="600"><?php esc_html_e( 'Semi', 'opti-behavior' ); ?> 600</option>
+										<option value="700"><?php esc_html_e( 'Bold', 'opti-behavior' ); ?> 700</option>
+										<option value="800"><?php esc_html_e( 'Extra', 'opti-behavior' ); ?> 800</option>
+										<option value="900"><?php esc_html_e( 'Black', 'opti-behavior' ); ?> 900</option>
 									</select>
 								</div>
 								<div class="opti-ab-ve-design-field">
@@ -724,6 +786,7 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 				<iframe id="opti-ab-ve-iframe" src="<?php echo esc_url( $iframe_url ); ?>" class="opti-ab-ve-iframe"></iframe>
 			</div>
 		</div>
+		</div><!-- /.wrap -->
 		<?php
 	}
 
@@ -767,6 +830,10 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 				'test_id'    => isset( $_GET['opti_ab_test_id'] ) ? absint( $_GET['opti_ab_test_id'] ) : 0,
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				'variant_id' => isset( $_GET['opti_ab_variant_id'] ) ? absint( $_GET['opti_ab_variant_id'] ) : 0,
+				'strings'    => array(
+					'goal_selector_instruction' => __( 'Click any element to use it as the goal target — hovering highlights elements', 'opti-behavior' ),
+					'goal_selector_selected'    => __( 'Element selected! The selector has been copied \xe2\x80\x94 closing\xe2\x80\xa6', 'opti-behavior' ),
+				),
 			)
 		);
 	}
@@ -863,38 +930,29 @@ class Opti_Behavior_AB_Test_Visual_Editor {
 	 * @return true|WP_Error
 	 */
 	private function save_visual_changes( $test_id, $variant_id, $changes ) {
-		$variants = Opti_Behavior_AB_Test_Database::get_variants( $test_id );
+		$variant = Opti_Behavior_AB_Test_Database::get_variant( $variant_id );
 
-		foreach ( $variants as $variant ) {
-			if ( (int) $variant->id !== (int) $variant_id ) {
-				continue;
-			}
-
-			$variant_data = json_decode( $variant->variant_data, true );
-			if ( ! is_array( $variant_data ) ) {
-				$variant_data = array();
-			}
-
-			$variant_data['changes'] = $changes;
-
-			global $wpdb;
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$updated = $wpdb->update(
-				$wpdb->prefix . 'optibehavior_ab_variants',
-				array( 'variant_data' => wp_json_encode( $variant_data ) ),
-				array( 'id' => $variant_id ),
-				array( '%s' ),
-				array( '%d' )
-			);
-
-			if ( false === $updated ) {
-				return new WP_Error( 'opti_behavior_ab_visual_save_failed', __( 'Could not save changes.', 'opti-behavior' ) );
-			}
-
-			return true;
+		if ( ! $variant || (int) $variant->test_id !== (int) $test_id ) {
+			return new WP_Error( 'opti_behavior_ab_visual_variant_missing', __( 'Variant not found.', 'opti-behavior' ) );
 		}
 
-		return new WP_Error( 'opti_behavior_ab_visual_variant_missing', __( 'Variant not found.', 'opti-behavior' ) );
+		$variant_data = json_decode( $variant->variant_data, true );
+		if ( ! is_array( $variant_data ) ) {
+			$variant_data = array();
+		}
+
+		$variant_data['changes'] = $changes;
+
+		$updated = Opti_Behavior_AB_Test_Database::update_variant(
+			$variant_id,
+			array( 'variant_data' => wp_json_encode( $variant_data ) )
+		);
+
+		if ( ! $updated ) {
+			return new WP_Error( 'opti_behavior_ab_visual_save_failed', __( 'Could not save changes.', 'opti-behavior' ) );
+		}
+
+		return true;
 	}
 
 }

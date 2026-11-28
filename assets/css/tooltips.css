@@ -60,7 +60,7 @@
 /* The actual tooltip content */
 .ob-tooltip-content {
     position: absolute;
-    z-index: 100000;
+    z-index: 1000000;
     min-width: 260px;
     max-width: 320px !important;
     width: 320px !important;
@@ -86,6 +86,14 @@
     box-sizing: border-box;
     /* Prevent any overflow outside the tooltip box */
     overflow: hidden;
+}
+
+/* JavaScript-controlled active state.
+   Used for click-open tooltips and for fixed viewport positioning. */
+.ob-tooltip.is-active .ob-tooltip-content {
+    display: block !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
 }
 
 /* Show tooltip on hover */
@@ -227,7 +235,7 @@
 
 /* Arrow position - left */
 .ob-tooltip.ob-tooltip-left .ob-tooltip-content::before {
-    top: 50%;
+    top: var(--arrow-top, 50%);
     left: auto;
     right: -7px;
     bottom: auto;
@@ -238,13 +246,70 @@
 
 /* Arrow position - right */
 .ob-tooltip.ob-tooltip-right .ob-tooltip-content::before {
-    top: 50%;
+    top: var(--arrow-top, 50%);
     right: auto;
     left: -7px;
     bottom: auto;
     margin-left: 0;
     margin-top: -6px;
     transform: rotate(135deg);
+}
+
+/* Portal mode: JS moves active tooltip content to <body> so transformed
+   WordPress editor containers cannot create a false fixed-position context. */
+.ob-tooltip-content-portal {
+    z-index: 1000000 !important;
+}
+
+.ob-tooltip-content-portal.ob-tooltip-content-top::before {
+    bottom: -7px;
+    top: auto;
+    left: var(--arrow-position, 18px);
+    right: auto;
+    margin-left: -6px;
+    margin-top: 0;
+    transform: rotate(45deg);
+}
+
+.ob-tooltip-content-portal.ob-tooltip-content-bottom::before {
+    bottom: auto;
+    top: -7px;
+    left: var(--arrow-position, 18px);
+    right: auto;
+    margin-left: -6px;
+    margin-top: 0;
+    transform: rotate(-135deg);
+}
+
+.ob-tooltip-content-portal.ob-tooltip-content-left::before {
+    top: var(--arrow-top, 50%);
+    left: auto;
+    right: -7px;
+    bottom: auto;
+    margin-left: 0;
+    margin-top: -6px;
+    transform: rotate(-45deg);
+}
+
+.ob-tooltip-content-portal.ob-tooltip-content-right::before {
+    top: var(--arrow-top, 50%);
+    right: auto;
+    left: -7px;
+    bottom: auto;
+    margin-left: 0;
+    margin-top: -6px;
+    transform: rotate(135deg);
+}
+
+/* Metabox/editor panels must not cover an active tooltip. */
+.optibehavior-analytics-container .ob-tooltip,
+.optibehavior-analytics-container .ob-tooltip.is-active {
+    z-index: 1000000;
+}
+
+.optibehavior-analytics-container .tooltip-active,
+.optibehavior-analytics-container .ob-tooltip.is-active .ob-tooltip-content {
+    z-index: 1000000 !important;
 }
 
 /* ============================================
@@ -690,3 +755,26 @@ div.simplified-heatmap-table,
         display: none !important;
     }
 }
+
+/* Responsive tooltip constraints. */
+.ob-tooltip,
+.optibehavior-tooltip,
+.tooltip-content,
+.tooltipster-base,
+[data-ob-tooltip]::after {
+	max-width: calc(100vw - 32px) !important;
+	box-sizing: border-box;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+	.ob-tooltip,
+	.optibehavior-tooltip,
+	.tooltip-content,
+	.tooltipster-base,
+	[data-ob-tooltip]::after {
+		min-width: 0 !important;
+		max-width: calc(100vw - 24px) !important;
+	}
+}
+

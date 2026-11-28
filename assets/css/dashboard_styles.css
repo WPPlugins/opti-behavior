@@ -189,6 +189,14 @@
     border-color: rgba(255, 255, 255, 0.5);
 }
 
+/* « Site report » link of the Traffic / Smart Insights headers (OPT-1342): a link styled as the header buttons. */
+a.ob-site-report-link,
+a.ob-site-report-link:hover,
+a.ob-site-report-link:focus {
+    color: #fff;
+    text-decoration: none;
+}
+
 .period-selector:focus-visible,
 .dashboard-controls input[type="date"]:focus-visible,
 .refresh-btn:focus-visible,
@@ -588,7 +596,7 @@
 
 
         /* Widget-specific empty state adjustments */
-        .top-users-widget .widget-content { display:block; min-height:260px; }
+        .top-users-widget .widget-content { display:flex; flex-direction:column; min-height:260px; }
         /* chart-widget styles are defined below */
 
         /* Empty states in compact widgets */
@@ -1240,6 +1248,119 @@
        Traffic Classification Widget Styles
        ======================================== */
 
+    .traffic-spam-summary-card {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 16px;
+        border: 1px solid #fecaca;
+        border-left: 4px solid #ef4444;
+        border-radius: 14px;
+        background:
+            radial-gradient(circle at 100% 0%, rgba(248, 113, 113, 0.24), transparent 34%),
+            linear-gradient(135deg, #fff7f7 0%, #fee2e2 100%);
+        box-shadow: 0 10px 24px rgba(239, 68, 68, 0.12);
+        color: #7f1d1d;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .traffic-spam-summary-card::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.42) 42%, transparent 64%);
+        pointer-events: none;
+    }
+
+    .traffic-spam-summary-card.is-zero {
+        border-color: #fee2e2;
+        border-left-color: #f87171;
+        background:
+            radial-gradient(circle at 100% 0%, rgba(252, 165, 165, 0.18), transparent 34%),
+            linear-gradient(135deg, #fffafa 0%, #fff1f2 100%);
+        box-shadow: 0 8px 18px rgba(239, 68, 68, 0.08);
+    }
+
+    .traffic-spam-card-copy,
+    .traffic-spam-card-metric {
+        position: relative;
+        z-index: 1;
+    }
+
+    .traffic-spam-card-copy {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .traffic-spam-card-icon {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: #ef4444;
+        color: #ffffff;
+        box-shadow: 0 8px 16px rgba(239, 68, 68, 0.24);
+        flex-shrink: 0;
+    }
+
+    .traffic-spam-card-icon svg {
+        width: 18px;
+        height: 18px;
+        stroke-width: 2.2;
+    }
+
+    .traffic-spam-card-text,
+    .traffic-spam-card-metric {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .traffic-spam-card-label {
+        color: #991b1b;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.2;
+    }
+
+    .traffic-spam-card-subtitle {
+        color: #b91c1c;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.3;
+        opacity: 0.82;
+    }
+
+    .traffic-spam-card-metric {
+        align-items: flex-end;
+        text-align: right;
+        flex-shrink: 0;
+    }
+
+    .traffic-spam-card-count {
+        color: #7f1d1d;
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.04em;
+    }
+
+    .traffic-spam-card-percent {
+        color: #b91c1c;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.3;
+        margin-top: 3px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
     .traffic-classification-legend {
         width: 100%;
         border-collapse: collapse;
@@ -1395,6 +1516,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+		/* .widget-content is a row flex container: without an explicit width the
+		   list shrink-wraps its content, leaving dead space (and a mid-widget
+		   scrollbar) on the right. Fill the widget like the Referrers table. */
+		width: 100%;
+		min-width: 0;
 	}
 
 	/* Shared vertical scroll treatment for Bot Traffic + Top Referrers widgets */
@@ -2106,7 +2232,7 @@
     .realtime-widget .visitor-url { font-size:11px; color:#6c757d; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px; }
 
         /* Top Engaged Users modern table styling */
-        .top-users-widget .optibehavior-table-wrap { overflow-x:auto; overflow-y:auto; max-height:380px; }
+        .top-users-widget .optibehavior-table-wrap { overflow-x:auto; overflow-y:auto; flex:1 1 auto; min-height:0; max-height:60vh; }
         .top-users-widget table.widefat { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; min-width:100%; }
         .top-users-widget thead th { position:sticky; top:0; background:#10b981 !important; border-bottom:2px solid #059669; color:#ffffff !important; font-weight:700; padding:12px 10px; z-index:2; white-space:nowrap; font-size:10px; text-transform:uppercase; letter-spacing:0.5px; vertical-align:middle; }
         .top-users-widget tbody td { padding:12px 10px; border-bottom:1px solid #e5e7eb; font-size:11px; color:#111827; white-space:nowrap; vertical-align:middle; }
@@ -2310,9 +2436,8 @@
 /* Top Pages: title row with inline actions */
 .top-pages .page-title-row {
     display: flex;
-    flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: 8px;
 }
 
 .top-pages .page-actions {
@@ -2335,9 +2460,8 @@
 
 .page-item {
     display: flex;
-    flex-wrap: nowrap; /* prevent wrapping */
-    justify-content: space-between;
-    align-items: center;
+    flex-direction: column;
+    gap: 6px;
     padding: 12px 0;
     border-bottom: 1px solid #f1f3f4;
 }
@@ -2346,46 +2470,90 @@
     border-bottom: none;
 }
 
-/* Top Pages: Use CSS Grid for perfect alignment */
+/* Top Pages: stacked layout — rank + wrapping title + edit icon on top row,
+   full URL on its own line below, metric pills wrap on a row underneath. */
 .top-pages .page-item {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 16px;
-    align-items: start; /* Align to top to prevent URL from overlapping icons */
-}
-
-.top-pages .page-left {
-    min-width: 0; /* Enable text truncation */
     display: flex;
     flex-direction: column;
+    gap: 6px;
 }
 
-.top-pages .page-right {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+.page-rank {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.page-hot-badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
-    padding-top: 0px; /* Push metrics down to avoid overlapping with URL */
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff2e8;
+    color: #c2410c;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
 }
 
-/* Level 2: metrics on a single horizontal row */
+/* Metrics row (below title/URL, wraps as pills) */
 .top-pages .page-metrics {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 16px;
-    margin-top: 0; /* Remove margin for better alignment */
-    margin-bottom: 0; /* Remove margin for better alignment */
+    justify-content: flex-start;
+    gap: 8px;
+    margin-left: 30px;
+    margin-top: 0;
+    margin-bottom: 0;
 }
 
 .top-pages .metric {
     display: inline-flex;
     align-items: center;
-    gap: 0px; /* No gap between icon and number */
+    gap: 4px;
     font-size: 11px;
     color: #0f172a;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: #f8fafc;
     white-space: nowrap; /* Prevent wrapping */
+}
+
+/* Quick "edit this page" action shown when the URL maps to an editable post/page */
+.top-pages .page-edit-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    color: #9ca3af;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.top-pages .page-edit-link:hover {
+    background-color: #eef2ff;
+    color: #6366F1;
+}
+
+.top-pages .page-edit-link i,
+.top-pages .page-edit-link svg {
+    width: 14px;
+    height: 14px;
 }
 
 .top-pages .metric-icon {
@@ -2399,8 +2567,16 @@
     color: #f97316; /* flame */
 }
 
+.top-pages .metric-pageviews .metric-icon {
+    color: #2563eb; /* page views (OPT-1604) */
+}
+
 .top-pages .metric-clicks .metric-icon {
     color: #0f766e; /* clicks */
+}
+
+.top-pages .metric-avg-time .metric-icon {
+    color: #6366f1; /* avg time spent */
 }
 
 .top-pages .metric-value {
@@ -2439,30 +2615,26 @@
 }
 
 
-.page-info {
-    flex: 1;
-    min-width: 0; /* allow flex child to shrink so ellipsis works */
-    max-width: 100%; /* ensure it doesn't overflow */
-}
-
 .page-title {
-    font-size: 13px;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
     font-weight: 500;
     color: #1a1a1a;
-    margin-bottom: 6px; /* Increased spacing to push URL down */
-    max-width: 100%; /* use available space */
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .page-url {
-    font-size: 9px;
+    display: block;
+    margin-left: 30px;
+    font-size: 11px;
     color: #6c757d;
-    max-width: 100%; /* use available space */
+    max-width: 100%;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
     text-decoration: none;
 }
 
@@ -2470,13 +2642,6 @@
     text-decoration: underline;
 }
 
-.page-stats {
-    text-align: right;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 0 0 auto; /* do not shrink buttons */
-}
 .optibehavior-heatmap-btn { white-space: nowrap; }
 /* Modern pill buttons */
 .optibehavior-heatmap-btn {
@@ -3840,6 +4005,180 @@
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Empty briefing cards are dropped, so the grid follows what is left. */
+.ob-smart-insights-briefing-grid.has-1-sections {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.ob-smart-insights-briefing-grid.has-2-sections {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Weekly brief: the three costliest issues, each with a number and a state. */
+.ob-smart-insights-brief-list {
+	list-style: none;
+	margin: 4px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-brief-list li {
+	align-items: baseline;
+	border-top: 1px solid #dbeafe;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 5px 0;
+}
+
+.ob-smart-insights-brief-list li:first-child {
+	border-top: 0;
+	padding-top: 0;
+}
+
+/* The lead uppercases its own label span; brief lines must opt out of it. */
+.ob-smart-insights-briefing-lead .ob-smart-insights-brief-title {
+	color: #0f172a;
+	flex: 1 1 100%;
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: normal;
+	line-height: 1.3;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-transform: none;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-briefing-lead .ob-smart-insights-brief-amount {
+	color: #334155;
+	display: inline;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.ob-smart-insights-briefing-lead .ob-smart-insights-brief-state {
+	display: inline;
+}
+
+.ob-smart-insights-brief-state {
+	border: 1px solid #cbd5e1;
+	border-radius: 999px;
+	color: #475569;
+	font-size: 10px;
+	font-weight: 800;
+	letter-spacing: 0.04em;
+	padding: 1px 7px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-brief-state.is-worse {
+	background: #fef2f2;
+	border-color: #fecaca;
+	color: #b91c1c;
+}
+
+.ob-smart-insights-brief-state.is-better,
+.ob-smart-insights-brief-state.is-resolved {
+	background: #ecfdf5;
+	border-color: #a7f3d0;
+	color: #047857;
+}
+
+.ob-smart-insights-brief-state.is-new {
+	background: #eff6ff;
+	border-color: #bfdbfe;
+	color: #1d4ed8;
+}
+
+.ob-smart-insights-brief-list .ob-smart-insights-summary-link {
+	font-size: 11px;
+	margin-left: auto;
+}
+
+/* Outcome loop: measured before/after of a resolved insight. Neutral by
+   default so "no measurable change yet" never reads as a win or a failure. */
+.ob-smart-insights-outcome-chip {
+	align-items: center;
+	background: #f8fafc;
+	border: 1px solid #cbd5e1;
+	border-radius: 999px;
+	color: #334155;
+	display: inline-flex;
+	font-size: 10px;
+	font-weight: 700;
+	gap: 4px;
+	line-height: 1.4;
+	padding: 2px 8px;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-outcome-chip i,
+.ob-smart-insights-outcome-chip svg {
+	height: 12px;
+	width: 12px;
+}
+
+.ob-smart-insights-outcome-chip.is-improved {
+	background: #ecfdf5;
+	border-color: #a7f3d0;
+	color: #047857;
+}
+
+.ob-smart-insights-outcome-chip.is-worse {
+	background: #fef2f2;
+	border-color: #fecaca;
+	color: #b91c1c;
+}
+
+.ob-smart-insights-wins-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-smart-insights-wins-list li {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+}
+
+.ob-smart-insights-wins-list .ob-smart-insights-brief-title {
+	color: #0f172a;
+	flex: 1 1 100%;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: normal;
+	line-height: 1.3;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-transform: none;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-wins-list .ob-smart-insights-win-change {
+	color: #047857;
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.ob-smart-insights-wins-list .ob-smart-insights-win-date {
+	color: #64748b;
+	font-size: 10px;
+	text-transform: none;
+}
+
+.ob-smart-insights-wins-list .ob-smart-insights-summary-link {
+	font-size: 11px;
+	margin-left: auto;
+}
+
 .ob-smart-insights-briefing-lead {
 	grid-column: 1;
 	grid-row: 1;
@@ -4390,6 +4729,73 @@
 .ob-smart-insights-report-card-list {
     display: grid;
     gap: 8px;
+}
+
+/* Collapsed secondary content (reports that do not apply, generic causes). */
+.ob-smart-insights-modal .ob-smart-insights-disclosure-toggle,
+.ob-smart-insights-disclosure-toggle {
+    align-items: center;
+    background: none;
+    border: 0;
+    color: #64748b;
+    cursor: pointer;
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 4px 0;
+    text-align: left;
+    text-decoration: none;
+}
+
+.ob-smart-insights-modal .ob-smart-insights-disclosure-toggle:hover,
+.ob-smart-insights-modal .ob-smart-insights-disclosure-toggle:focus,
+.ob-smart-insights-disclosure-toggle:hover,
+.ob-smart-insights-disclosure-toggle:focus {
+    color: #0f172a;
+}
+
+.ob-smart-insights-disclosure-caret {
+    font-size: 10px;
+    line-height: 1;
+    transition: transform 140ms ease;
+}
+
+.ob-smart-insights-disclosure-toggle[aria-expanded="true"] .ob-smart-insights-disclosure-caret {
+    transform: rotate(180deg);
+}
+
+.ob-smart-insights-disclosure-body {
+    margin-top: 8px;
+}
+
+.ob-smart-insights-disclosure-body[hidden] {
+    display: none;
+}
+
+.ob-smart-insights-report-card-list.is-muted-reports .ob-smart-insights-report-card {
+    opacity: 0.75;
+    padding: 8px 10px;
+}
+
+.ob-smart-insights-measured-causes {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ob-smart-insights-measured-causes li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0;
+}
+
+.ob-smart-insights-measured-causes li span {
+    color: #64748b;
+    font-size: 12px;
 }
 
 .ob-smart-insights-report-card {
@@ -5075,6 +5481,12 @@ a.ob-smart-insights-report-card.is-current .ob-smart-insights-report-card-action
         grid-template-columns: 1fr;
     }
 
+    /* Phones: briefing sections stack; the has-N-sections rules would otherwise win. */
+    .ob-smart-insights-briefing-grid.has-2-sections,
+    .ob-smart-insights-briefing-grid.has-3-sections {
+        grid-template-columns: 1fr;
+    }
+
     .ob-smart-insights-center-main,
     .ob-smart-insights-center-evidence,
     .ob-smart-insights-center-side {
@@ -5312,6 +5724,1050 @@ a.ob-smart-insights-report-card.is-current .ob-smart-insights-report-card-action
 	font-size: 13px;
 	line-height: 1.45;
 	margin: 0;
+}
+
+/* --- Correlated story card: absolute impact + ranked causes --------------- */
+
+.ob-smart-insights-story-chip {
+	align-items: center;
+	background: #eef2ff;
+	border: 1px solid #c7d2fe;
+	border-radius: 999px;
+	color: #3730a3;
+	display: inline-flex;
+	font-size: 11px;
+	font-weight: 700;
+	gap: 5px;
+	line-height: 1;
+	padding: 5px 8px;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-story-chip .ob-smart-insights-story-count {
+	background: #3730a3;
+	border-radius: 999px;
+	color: #ffffff;
+	font-size: 10px;
+	min-width: 15px;
+	padding: 2px 5px;
+	text-align: center;
+}
+
+.ob-smart-insights-impact-line {
+	align-items: baseline;
+	background: #fff7ed;
+	border: 1px solid #fed7aa;
+	border-radius: 10px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	margin: 8px 0 0;
+	padding: 8px 10px;
+}
+
+.ob-smart-insights-impact-line .ob-smart-insights-impact-label {
+	color: #9a3412;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-impact-line .ob-smart-insights-impact-headline {
+	color: #7c2d12;
+	font-size: 14px;
+	font-weight: 700;
+	line-height: 1.3;
+}
+
+.ob-smart-insights-impact-line .ob-smart-insights-impact-basis,
+.ob-smart-insights-impact-line .ob-smart-insights-impact-revenue {
+	color: #9a3412;
+	font-size: 11px;
+	line-height: 1.35;
+}
+
+.ob-smart-insights-impact-line .ob-smart-insights-impact-revenue.is-locked {
+	color: #92400e;
+	font-style: italic;
+	opacity: 0.85;
+}
+
+/* Observation gate: too little traffic to size the loss. Neutral, never alarming. */
+.ob-smart-insights-impact-line.is-observation {
+	background: #f8fafc;
+	border-color: #e2e8f0;
+}
+
+.ob-smart-insights-impact-line.is-observation .ob-smart-insights-impact-label {
+	color: #475569;
+}
+
+.ob-smart-insights-impact-line .ob-smart-insights-impact-observation {
+	color: #475569;
+	font-size: 12px;
+	line-height: 1.45;
+}
+
+.ob-smart-insights-cause-row {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 8px 0 0;
+}
+
+.ob-smart-insights-cause-chip {
+	align-items: center;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 999px;
+	color: #334155;
+	display: inline-flex;
+	font-size: 11px;
+	font-weight: 600;
+	gap: 6px;
+	line-height: 1;
+	max-width: 100%;
+	padding: 5px 8px;
+}
+
+.ob-smart-insights-cause-chip .ob-smart-insights-cause-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-cause-chip .ob-smart-insights-cause-share {
+	background: #e0e7ff;
+	border-radius: 999px;
+	color: #3730a3;
+	font-weight: 700;
+	padding: 2px 6px;
+}
+
+.ob-smart-insights-cause-chip.is-locked {
+	border-style: dashed;
+	color: #64748b;
+}
+
+.ob-smart-insights-cause-locked-hint {
+	color: #64748b;
+	flex-basis: 100%;
+	font-size: 11px;
+	font-style: italic;
+}
+
+.ob-smart-insights-center-card.is-story .ob-smart-insights-severity-rail,
+.ob-smart-insights-card.is-story {
+	box-shadow: inset 2px 0 0 #6366f1;
+}
+
+.ob-smart-insights-impact-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-impact-facts li {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+}
+
+.ob-smart-insights-impact-facts li span {
+	color: #64748b;
+	font-size: 11px;
+}
+
+.ob-smart-insights-impact-facts li strong {
+	color: #0f172a;
+	font-size: 13px;
+}
+
+.ob-smart-insights-impact-causes-title {
+	color: #475569;
+	font-size: 12px;
+	font-weight: 700;
+	margin: 12px 0 0;
+}
+
+/* Smart Insights "Who is affected?" segment panel. */
+.ob-smart-insights-segment-population {
+	color: #475569;
+	font-size: 12px;
+	font-weight: 600;
+	margin: 0 0 6px;
+}
+
+.ob-smart-insights-segment-top {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 8px;
+}
+
+.ob-smart-insights-segment-top span {
+	color: #64748b;
+	font-size: 11px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-segment-top strong {
+	color: #0f172a;
+	font-size: 13px;
+}
+
+.ob-smart-insights-segment-top em {
+	color: #475569;
+	font-size: 11px;
+	font-style: normal;
+}
+
+.ob-smart-insights-segment-scope-status {
+	margin: 0 0 8px;
+}
+
+.ob-smart-insights-segment-scope-status.is-active {
+	color: #3730a3;
+	font-weight: 600;
+}
+
+.ob-smart-insights-segment-matrix {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ob-smart-insights-segment-dimension h4 {
+	color: #475569;
+	font-size: 12px;
+	font-weight: 700;
+	margin: 0 0 4px;
+}
+
+.ob-smart-insights-segment-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.ob-smart-insights-segment-chip {
+	align-items: center;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 999px;
+	color: #334155;
+	cursor: pointer;
+	display: inline-flex;
+	font-size: 11px;
+	font-weight: 600;
+	gap: 6px;
+	line-height: 1;
+	max-width: 100%;
+	padding: 5px 9px;
+}
+
+.ob-smart-insights-segment-chip:hover {
+	border-color: #a5b4fc;
+}
+
+.ob-smart-insights-segment-chip.is-active {
+	background: #eef2ff;
+	border-color: #6366f1;
+	color: #3730a3;
+}
+
+.ob-smart-insights-segment-chip-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-segment-chip-share {
+	background: #e0e7ff;
+	border-radius: 999px;
+	color: #3730a3;
+	font-weight: 700;
+	padding: 2px 6px;
+}
+
+.ob-smart-insights-segment-chip-count {
+	color: #64748b;
+	font-weight: 500;
+}
+
+/* Smart Insights "Where is the problem?" - verdict, comparison bars, daily chart.
+   Every colour comes from the modal's own --ob-si-* tokens (dashboard.css), so
+   the section follows whatever scheme the modal is rendered in instead of
+   pinning its own light-mode palette. */
+.ob-smart-insights-where {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.ob-smart-insights-where-skeleton {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.ob-smart-insights-where-skeleton-bar {
+	background: var(--ob-si-warm-strong, #f1efe8);
+	border-radius: 4px;
+	display: block;
+	height: 12px;
+	width: 100%;
+}
+
+.ob-smart-insights-where-skeleton-bar.is-short {
+	width: 55%;
+}
+
+.ob-smart-insights-where-verdict {
+	color: var(--ob-si-ink, #1a1916);
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.45;
+	margin: 0;
+}
+
+.ob-smart-insights-where-verdict.is-muted,
+.ob-smart-insights-where-verdict.is-uniform,
+.ob-smart-insights-where-verdict.is-better {
+	color: var(--ob-si-muted, #5f5e5a);
+	font-weight: 600;
+}
+
+.ob-smart-insights-where-bars {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.ob-smart-insights-where-bar {
+	background: var(--ob-si-warm, #f5f4f0);
+	border: 1px solid var(--ob-si-border-soft, #e8e6df);
+	border-radius: 10px;
+	cursor: pointer;
+	display: block;
+	margin: 0;
+	padding: 8px 10px;
+	text-align: left;
+	width: 100%;
+}
+
+.ob-smart-insights-where-bar:hover,
+.ob-smart-insights-where-bar:focus-visible {
+	border-color: var(--ob-si-action, #185fa5);
+}
+
+.ob-smart-insights-where-bar.is-active {
+	background: var(--ob-si-warm-strong, #f1efe8);
+	border-color: var(--ob-si-action, #185fa5);
+}
+
+.ob-smart-insights-where-bar-dimension {
+	color: var(--ob-si-faint, #888780);
+	display: block;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-where-bar-svg {
+	display: block;
+	margin: 2px 0;
+}
+
+.ob-smart-insights-where-bar-name {
+	fill: var(--ob-si-muted, #5f5e5a);
+	font-size: 11px;
+}
+
+.ob-smart-insights-where-bar-value {
+	fill: var(--ob-si-ink, #1a1916);
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.ob-smart-insights-where-bar-track {
+	fill: var(--ob-si-border-soft, #e8e6df);
+}
+
+.ob-smart-insights-where-bar-fill.is-segment {
+	fill: var(--ob-si-action, #185fa5);
+}
+
+.ob-smart-insights-where-bar.is-worse .ob-smart-insights-where-bar-fill.is-segment {
+	fill: var(--ob-si-critical, #e24b4a);
+}
+
+.ob-smart-insights-where-bar-fill.is-complement {
+	fill: var(--ob-si-faint, #888780);
+}
+
+.ob-smart-insights-where-bar-meta {
+	color: var(--ob-si-faint, #888780);
+	display: block;
+	font-size: 11px;
+}
+
+.ob-smart-insights-where-shortcuts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.ob-smart-insights-where-shortcuts h4 {
+	color: var(--ob-si-muted, #5f5e5a);
+	flex: 0 0 100%;
+	font-size: 12px;
+	font-weight: 700;
+	margin: 0;
+}
+
+.ob-smart-insights-where-chart-title {
+	color: var(--ob-si-muted, #5f5e5a);
+	font-size: 12px;
+	font-weight: 700;
+	margin: 0 0 4px;
+}
+
+.ob-smart-insights-where-chart {
+	display: block;
+	max-width: 100%;
+}
+
+.ob-smart-insights-where-chart-grid {
+	stroke: var(--ob-si-border-soft, #e8e6df);
+	stroke-width: 1;
+}
+
+.ob-smart-insights-where-chart-axis {
+	fill: var(--ob-si-faint, #888780);
+	font-size: 10px;
+}
+
+.ob-smart-insights-where-chart-line {
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+}
+
+.ob-smart-insights-where-chart-line.is-current {
+	stroke: var(--ob-si-action, #185fa5);
+}
+
+.ob-smart-insights-where-chart-line.is-previous {
+	stroke: var(--ob-si-faint, #888780);
+	stroke-dasharray: 5 4;
+	stroke-width: 1.5;
+}
+
+.ob-smart-insights-where-chart-line.is-segment {
+	stroke: var(--ob-si-critical, #e24b4a);
+}
+
+.ob-smart-insights-where-chart-marker {
+	stroke: var(--ob-si-critical, #e24b4a);
+	stroke-dasharray: 3 3;
+	stroke-width: 1;
+}
+
+.ob-smart-insights-where-chart-marker-label {
+	fill: var(--ob-si-critical-text, #a32d2d);
+	font-size: 10px;
+	font-weight: 700;
+}
+
+.ob-smart-insights-where-chart-hit {
+	fill: transparent;
+}
+
+.ob-smart-insights-where-chart-legend {
+	color: var(--ob-si-faint, #888780);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 11px;
+	gap: 12px;
+	margin: 4px 0 0;
+}
+
+.ob-smart-insights-where-chart-legend span::before {
+	border-radius: 2px;
+	content: "";
+	display: inline-block;
+	height: 3px;
+	margin-right: 5px;
+	vertical-align: middle;
+	width: 14px;
+}
+
+.ob-smart-insights-where-chart-legend .is-current::before {
+	background: var(--ob-si-action, #185fa5);
+}
+
+.ob-smart-insights-where-chart-legend .is-previous::before {
+	background: var(--ob-si-faint, #888780);
+}
+
+.ob-smart-insights-where-chart-legend .is-segment::before {
+	background: var(--ob-si-critical, #e24b4a);
+}
+
+.ob-smart-insights-where-chart-empty {
+	margin: 0;
+}
+
+/* Smart Insights "Where is the problem?" - segment intelligence layer (schema v3):
+   pulse strip, outlier cards with flags/icons/sparklines/trend arrows, combination
+   segments, and the traffic-mix card.
+
+   Colour policy is unchanged from the block above: everything resolves through the
+   modal's own --ob-si-* tokens so the section follows whatever scheme the modal is
+   rendered in. The four verdict colours the base token set does not define (healthy
+   green, watch amber) are declared here as --ob-si-pulse-* with light-mode
+   fallbacks, so a future dark palette only has to override these four. */
+.ob-smart-insights-where {
+	--ob-si-pulse-broken: var(--ob-si-critical, #e24b4a);
+	--ob-si-pulse-broken-text: var(--ob-si-critical-text, #a32d2d);
+	--ob-si-pulse-healthy: #10b981;
+	--ob-si-pulse-healthy-text: #047857;
+	--ob-si-pulse-watch: #f59e0b;
+	--ob-si-pulse-watch-text: #b45309;
+	--ob-si-pulse-insufficient: var(--ob-si-faint, #888780);
+	--ob-si-pulse-insufficient-text: var(--ob-si-muted, #5f5e5a);
+}
+
+.ob-smart-insights-where-subtitle {
+	align-items: center;
+	color: var(--ob-si-muted, #5f5e5a);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 11px;
+	font-weight: 700;
+	gap: 6px;
+	letter-spacing: 0.06em;
+	margin: 0 0 6px;
+	text-transform: uppercase;
+}
+
+/* --- Pulse dots ------------------------------------------------------- */
+
+.ob-smart-insights-where-pulse {
+	background: var(--ob-si-pulse-insufficient);
+	border-radius: 50%;
+	display: inline-block;
+	flex: 0 0 auto;
+	height: 8px;
+	position: relative;
+	width: 8px;
+}
+
+.ob-smart-insights-where-pulse.is-broken {
+	background: var(--ob-si-pulse-broken);
+}
+
+.ob-smart-insights-where-pulse.is-healthy {
+	background: var(--ob-si-pulse-healthy);
+}
+
+.ob-smart-insights-where-pulse.is-watch {
+	background: var(--ob-si-pulse-watch);
+}
+
+/* Only the state that demands attention animates, and only once the reader has
+   had a moment to land on the panel. A grid of competing pulses would be noise. */
+.ob-smart-insights-where-pulse.is-broken::after {
+	animation: ob-si-where-pulse 2s ease-out infinite;
+	border: 1px solid var(--ob-si-pulse-broken);
+	border-radius: 50%;
+	content: "";
+	inset: -3px;
+	position: absolute;
+}
+
+@keyframes ob-si-where-pulse {
+	0% { opacity: 0.7; transform: scale(0.7); }
+	70% { opacity: 0; transform: scale(1.6); }
+	100% { opacity: 0; transform: scale(1.6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ob-smart-insights-where-pulse.is-broken::after {
+		animation: none;
+		opacity: 0.5;
+		transform: none;
+	}
+}
+
+/* The verdict sentence carries the pulse too: it is the ONLY verdict a Free
+   viewer gets, so the colour that says "conclusive" has to live on it and not
+   only on the Pro cards underneath. */
+.ob-smart-insights-where-verdict {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.ob-smart-insights-where-verdict .ob-smart-insights-where-pulse {
+	position: relative;
+	top: -1px;
+}
+
+.ob-smart-insights-where-verdict-note {
+	color: var(--ob-si-pulse-insufficient-text);
+	flex: 1 1 100%;
+	font-size: 11px;
+	font-style: italic;
+	font-weight: 400;
+}
+
+/* --- Pulse strip ------------------------------------------------------ */
+
+.ob-smart-insights-where-pulses {
+	background: var(--ob-si-warm, #f5f4f0);
+	border: 1px solid var(--ob-si-border-soft, #e8e6df);
+	border-radius: 10px;
+	padding: 10px;
+}
+
+.ob-smart-insights-where-pulse-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-smart-insights-where-pulse-item {
+	align-items: baseline;
+	display: flex;
+	gap: 6px;
+	margin: 0;
+}
+
+.ob-smart-insights-where-pulse-name {
+	color: var(--ob-si-ink, #1a1916);
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.ob-smart-insights-where-pulse-meta {
+	color: var(--ob-si-muted, #5f5e5a);
+	font-size: 11px;
+}
+
+.ob-smart-insights-where-pulse-item.is-broken .ob-smart-insights-where-pulse-meta {
+	color: var(--ob-si-pulse-broken-text);
+	font-weight: 600;
+}
+
+.ob-smart-insights-where-pulse-item.is-watch .ob-smart-insights-where-pulse-meta {
+	color: var(--ob-si-pulse-watch-text);
+	font-weight: 600;
+}
+
+/* --- Outlier cards ---------------------------------------------------- */
+
+.ob-smart-insights-where-card-head {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 2px;
+}
+
+.ob-smart-insights-where-card-head .ob-smart-insights-where-bar-dimension {
+	display: inline;
+}
+
+.ob-smart-insights-where-card-badge {
+	background: var(--ob-si-warm-strong, #f1efe8);
+	border: 1px solid var(--ob-si-border, #dedcd4);
+	border-radius: 999px;
+	color: var(--ob-si-muted, #5f5e5a);
+	font-size: 9px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	padding: 1px 6px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-where-card-label {
+	align-items: center;
+	color: var(--ob-si-ink, #1a1916);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 13px;
+	font-weight: 700;
+	gap: 5px;
+	line-height: 1.3;
+}
+
+.ob-smart-insights-where-card-part {
+	align-items: center;
+	display: inline-flex;
+	gap: 4px;
+}
+
+.ob-smart-insights-where-card-join {
+	color: var(--ob-si-faint, #888780);
+	font-weight: 400;
+}
+
+.ob-smart-insights-where-card-note {
+	color: var(--ob-si-pulse-insufficient-text);
+	display: block;
+	font-size: 11px;
+	font-style: italic;
+	margin-top: 2px;
+}
+
+/* Lucide swaps the <i> for an <svg>, so the size has to hold on both. */
+.ob-smart-insights-where-mark,
+.ob-smart-insights-where-mark svg {
+	color: var(--ob-si-muted, #5f5e5a);
+	flex: 0 0 auto;
+	height: 14px;
+	stroke-width: 2;
+	width: 14px;
+}
+
+.ob-smart-insights-where-bar.is-worse .ob-smart-insights-where-mark,
+.ob-smart-insights-where-bar.is-worse .ob-smart-insights-where-mark svg {
+	color: var(--ob-si-pulse-broken-text);
+}
+
+/* Emoji flags render at the surrounding font size; the nudge keeps them on the
+   text baseline next to a 14px Lucide glyph. */
+.ob-smart-insights-where-flag {
+	flex: 0 0 auto;
+	font-size: 14px;
+	font-style: normal;
+	line-height: 1;
+}
+
+.ob-smart-insights-where-trend {
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1;
+	margin-left: auto;
+}
+
+.ob-smart-insights-where-trend.is-degrading {
+	color: var(--ob-si-pulse-broken-text);
+}
+
+.ob-smart-insights-where-trend.is-improving {
+	color: var(--ob-si-pulse-healthy-text);
+}
+
+.ob-smart-insights-where-trend.is-stable {
+	color: var(--ob-si-muted, #5f5e5a);
+}
+
+.ob-smart-insights-where-trend.is-insufficient {
+	color: var(--ob-si-faint, #888780);
+}
+
+.ob-smart-insights-where-card-spark {
+	display: block;
+	margin: 4px 0 0;
+}
+
+.ob-smart-insights-where-sparkline {
+	display: block;
+	height: 26px;
+	overflow: visible;
+	width: 104px;
+}
+
+.ob-smart-insights-where-sparkline-line {
+	fill: none;
+	stroke: var(--ob-si-muted, #5f5e5a);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.5;
+	/* The sparkline is drawn non-uniformly scaled, so the stroke must not be. */
+	vector-effect: non-scaling-stroke;
+}
+
+/* A day with no drawable neighbour: without this the segment's only measured
+   day would render as an empty box. */
+.ob-smart-insights-where-sparkline-dot {
+	fill: var(--ob-si-muted, #5f5e5a);
+	stroke: none;
+}
+
+.ob-smart-insights-where-bar.is-worse .ob-smart-insights-where-sparkline-line {
+	stroke: var(--ob-si-pulse-broken);
+}
+
+.ob-smart-insights-where-bar.is-worse .ob-smart-insights-where-sparkline-dot {
+	fill: var(--ob-si-pulse-broken);
+}
+
+/* --- Combination teaser (Free) ---------------------------------------- */
+
+.ob-smart-insights-where-combo-teaser {
+	background: var(--ob-si-warm, #f5f4f0);
+	border: 1px dashed var(--ob-si-border, #dedcd4);
+	border-radius: 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px;
+}
+
+.ob-smart-insights-where-combo-teaser strong {
+	color: var(--ob-si-ink, #1a1916);
+	font-size: 13px;
+}
+
+.ob-smart-insights-where-combo-teaser.is-worse strong {
+	color: var(--ob-si-pulse-broken-text);
+}
+
+.ob-smart-insights-where-combo-hint {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+}
+
+.ob-smart-insights-where-combo-dimension {
+	color: var(--ob-si-faint, #888780);
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-where-combo-label {
+	color: var(--ob-si-ink, #1a1916);
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.ob-smart-insights-where-combo-teaser .description {
+	margin: 0;
+}
+
+/* --- Traffic-mix card ------------------------------------------------- */
+
+.ob-smart-insights-where-mix {
+	background: var(--ob-si-warm, #f5f4f0);
+	border: 1px solid var(--ob-si-border-soft, #e8e6df);
+	border-left: 3px solid var(--ob-si-pulse-watch);
+	border-radius: 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+}
+
+.ob-smart-insights-where-mix-range {
+	color: var(--ob-si-faint, #888780);
+	font-weight: 600;
+	letter-spacing: 0;
+	text-transform: none;
+}
+
+.ob-smart-insights-where-mix-dimension h5 {
+	align-items: center;
+	color: var(--ob-si-ink, #1a1916);
+	display: flex;
+	font-size: 12px;
+	gap: 6px;
+	margin: 0 0 4px;
+}
+
+.ob-smart-insights-where-mix-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-smart-insights-where-mix-item {
+	background: var(--ob-si-panel, #ffffff);
+	border: 1px solid var(--ob-si-border-soft, #e8e6df);
+	border-radius: 8px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	margin: 0;
+	padding: 6px 8px;
+}
+
+.ob-smart-insights-where-mix-item.is-degrading {
+	border-color: var(--ob-si-pulse-broken);
+}
+
+.ob-smart-insights-where-mix-label {
+	align-items: center;
+	color: var(--ob-si-ink, #1a1916);
+	display: flex;
+	font-size: 12px;
+	font-weight: 700;
+	gap: 5px;
+}
+
+.ob-smart-insights-where-mix-share {
+	color: var(--ob-si-muted, #5f5e5a);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.ob-smart-insights-where-mix-cause {
+	color: var(--ob-si-muted, #5f5e5a);
+	flex: 1 1 100%;
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.ob-smart-insights-where-mix-item.is-degrading .ob-smart-insights-where-mix-cause,
+.ob-smart-insights-where-mix-cause.is-degrading {
+	color: var(--ob-si-pulse-broken-text);
+	font-weight: 600;
+}
+
+.ob-smart-insights-where-mix-grouped {
+	color: var(--ob-si-muted, #5f5e5a);
+	font-size: 11px;
+	margin: 6px 0 0;
+}
+
+.ob-smart-insights-where-mix-verdict {
+	align-items: baseline;
+	color: var(--ob-si-ink, #1a1916);
+	display: flex;
+	font-size: 13px;
+	font-weight: 700;
+	gap: 6px;
+	line-height: 1.45;
+	margin: 0;
+}
+
+.ob-smart-insights-where-mix.is-locked .description {
+	margin: 0;
+}
+
+/* Smart Insights - typed evidence references (Milestone 5). */
+.ob-smart-insights-evidence-refs {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ob-smart-insights-evidence-refs-hint {
+	margin: 0 0 8px;
+}
+
+.ob-smart-insights-evidence-ref-group h4 {
+	align-items: center;
+	color: #475569;
+	display: flex;
+	font-size: 12px;
+	font-weight: 700;
+	gap: 6px;
+	margin: 0 0 4px;
+}
+
+.ob-smart-insights-evidence-ref-group-count {
+	background: #e2e8f0;
+	border-radius: 999px;
+	color: #334155;
+	font-size: 10px;
+	font-weight: 700;
+	padding: 1px 7px;
+}
+
+.ob-smart-insights-evidence-ref-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-smart-insights-evidence-ref {
+	align-items: center;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: space-between;
+	padding: 7px 10px;
+}
+
+.ob-smart-insights-evidence-ref-label {
+	color: #1e293b;
+	flex: 1 1 45%;
+	font-size: 12px;
+	font-weight: 600;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-evidence-ref-meta {
+	align-items: center;
+	display: inline-flex;
+	gap: 6px;
+}
+
+.ob-smart-insights-evidence-ref-share {
+	background: #e0e7ff;
+	border-radius: 999px;
+	color: #3730a3;
+	font-size: 11px;
+	font-weight: 700;
+	padding: 2px 7px;
+}
+
+.ob-smart-insights-evidence-ref-count {
+	color: #64748b;
+	font-size: 11px;
+	font-weight: 500;
+}
+
+.ob-smart-insights-evidence-ref-actions {
+	align-items: center;
+	display: inline-flex;
+	flex-wrap: wrap; /* OPT-516 D11: two buttons wrap at 375 px instead of overflowing. */
+	gap: 6px;
+	max-width: 100%;
+	min-width: 0;
+}
+
+.ob-smart-insights-evidence-ref-action.is-disabled {
+	border: 1px dashed #cbd5e1;
+	border-radius: 6px;
+	color: #94a3b8;
+	cursor: not-allowed;
+	font-size: 11px;
+	padding: 4px 8px;
 }
 
 .ob-smart-insights-metric-strip {
@@ -6308,3 +7764,2349 @@ a.ob-smart-insights-report-card.is-current .ob-smart-insights-report-card-action
 	}
 }
 
+/* ==========================================================================
+   Responsive admin usability hardening (desktop/tablet/mobile)
+   Keeps plugin-owned content inside the WordPress admin viewport while leaving
+   dense data tables horizontally scrollable inside their own wrappers.
+   ========================================================================== */
+.opti-behavior-dashboard-page,
+.opti-behavior-dashboard-page * {
+	box-sizing: border-box;
+}
+
+.opti-behavior-dashboard-page {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.opti-behavior-dashboard-page .dashboard-header {
+	width: 100%;
+	max-width: 100%;
+	margin: -1px 0 24px 0;
+	gap: 18px;
+	box-sizing: border-box;
+	flex-wrap: wrap;
+}
+
+.opti-behavior-dashboard-page .dashboard-title-section,
+.opti-behavior-dashboard-page .dashboard-controls,
+.opti-behavior-dashboard-page .dashboard-content,
+.opti-behavior-dashboard-page .dashboard-grid,
+.opti-behavior-dashboard-page .dashboard-widget,
+.opti-behavior-dashboard-page .widget-header,
+.opti-behavior-dashboard-page .widget-title,
+.opti-behavior-dashboard-page .widget-content,
+.opti-behavior-dashboard-page .stat-card,
+.opti-behavior-dashboard-page .stat-content,
+.opti-behavior-dashboard-page .page-item,
+.opti-behavior-dashboard-page .visitor-item,
+.opti-behavior-dashboard-page .visitor-pageblock {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.opti-behavior-dashboard-page .dashboard-controls {
+	justify-content: flex-end;
+}
+
+.opti-behavior-dashboard-page .dashboard-controls > *,
+.opti-behavior-dashboard-page .dashboard-controls select,
+.opti-behavior-dashboard-page .dashboard-controls input[type="date"],
+.opti-behavior-dashboard-page .dashboard-controls button,
+.opti-behavior-dashboard-page .dashboard-export-menu,
+.opti-behavior-dashboard-page .dashboard-export-button,
+.opti-behavior-dashboard-page .filter-btn,
+.opti-behavior-dashboard-page .refresh-btn {
+	max-width: 100%;
+}
+
+.opti-behavior-dashboard-page .dashboard-stats {
+	width: 100%;
+	max-width: 100%;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	box-sizing: border-box;
+	padding-left: 40px;
+	padding-right: 40px;
+}
+
+.opti-behavior-dashboard-page .dashboard-content {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.opti-behavior-dashboard-page .dashboard-grid {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+/* Wide screens: the dashboard levels are designed as a 3-column layout
+   (e.g. Real-time Visitors spans 2 + Map spans 1). auto-fit can resolve
+   to 4+ tracks on wide viewports, leaving an empty track to the right of
+   every 2+1 row. Cap the grid at exactly 3 equal columns. */
+@media (min-width: 1280px) {
+	.opti-behavior-dashboard-page .dashboard-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+.opti-behavior-dashboard-page .dashboard-widget {
+	overflow: visible;
+}
+
+.opti-behavior-dashboard-page .widget-content {
+	overflow-x: auto;
+	overflow-y: hidden;
+}
+
+.opti-behavior-dashboard-page .chart-container,
+.opti-behavior-dashboard-page .chart-wrapper,
+.opti-behavior-dashboard-page .dashboard-chart,
+.opti-behavior-dashboard-page canvas {
+	max-width: 100% !important;
+	min-width: 0 !important;
+}
+
+.opti-behavior-dashboard-page .optibehavior-table-wrap,
+.opti-behavior-dashboard-page .referrers-table-container,
+.opti-behavior-dashboard-page .countries-table-container,
+.opti-behavior-dashboard-page .browsers-table-container,
+.opti-behavior-dashboard-page .os-table-container,
+.opti-behavior-dashboard-page .resolution-table-container {
+	max-width: 100%;
+	overflow-x: auto !important;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.opti-behavior-dashboard-page .referrers-table,
+.opti-behavior-dashboard-page .countries-table,
+.opti-behavior-dashboard-page .browsers-table {
+	min-width: 0;
+	width: 100%;
+}
+
+.opti-behavior-dashboard-page .os-table,
+.opti-behavior-dashboard-page .resolution-table,
+.opti-behavior-dashboard-page .top-users-widget table.widefat {
+	min-width: 640px;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .widget-content,
+.opti-behavior-dashboard-page .countries-widget .widget-content,
+.opti-behavior-dashboard-page .browsers-widget .widget-content {
+	overflow: visible;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrers-table-container,
+.opti-behavior-dashboard-page .countries-widget .countries-table-container,
+.opti-behavior-dashboard-page .browsers-widget .browsers-table-container {
+	overflow-x: visible !important;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrer-name-cell,
+.opti-behavior-dashboard-page .countries-widget .country-name-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-name-cell,
+.opti-behavior-dashboard-page .referrers-widget .referrer-visitors-cell,
+.opti-behavior-dashboard-page .countries-widget .country-visitors-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-visitors-cell {
+	width: auto;
+	min-width: 0;
+}
+
+.opti-behavior-dashboard-page .browsers-widget .browser-name {
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	max-width: 140px;
+}
+
+/* Stable metric columns for Referrers, Countries, and Browsers widgets. */
+.opti-behavior-dashboard-page .referrers-widget .referrers-table-container,
+.opti-behavior-dashboard-page .countries-widget .countries-table-container,
+.opti-behavior-dashboard-page .browsers-widget .browsers-table-container {
+	max-width: 100%;
+	margin-right: 0;
+	padding-right: 0;
+	overflow-x: hidden !important;
+	overflow-y: auto;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrers-table,
+.opti-behavior-dashboard-page .countries-widget .countries-table,
+.opti-behavior-dashboard-page .browsers-widget .browsers-table {
+	width: 100%;
+	min-width: 0 !important;
+	table-layout: fixed;
+}
+
+.opti-behavior-dashboard-page .referrers-widget tbody tr.ob-metric-row,
+.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+	display: table-row;
+	width: 100%;
+}
+
+.opti-behavior-dashboard-page .referrers-widget tbody td,
+.opti-behavior-dashboard-page .countries-widget tbody td,
+.opti-behavior-dashboard-page .browsers-widget tbody td {
+	display: table-cell;
+	vertical-align: middle;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrer-name-cell,
+.opti-behavior-dashboard-page .countries-widget .country-name-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-name-cell {
+	width: auto;
+	min-width: 0;
+	padding-right: 12px;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrer-visitors-cell,
+.opti-behavior-dashboard-page .countries-widget .country-visitors-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-visitors-cell {
+	width: 194px;
+	min-width: 194px;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-main,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-main,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-main {
+	max-width: 100%;
+	min-width: 0;
+	padding-right: 0;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-label,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-label,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-label,
+.opti-behavior-dashboard-page .referrers-widget .referrer-name,
+.opti-behavior-dashboard-page .countries-widget .country-name,
+.opti-behavior-dashboard-page .browsers-widget .browser-name {
+	display: inline-block;
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+	display: inline-grid;
+	grid-template-columns: 64px 48px 58px;
+	align-items: center;
+	justify-content: end;
+	column-gap: 8px;
+	width: 194px;
+	max-width: 100%;
+	margin-left: auto;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-count,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-count,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-count {
+	width: 100%;
+	min-width: 0;
+	max-width: 64px;
+	margin-right: 0;
+	box-sizing: border-box;
+	justify-self: stretch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-percentage,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-percentage,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-percentage {
+	width: 48px;
+	min-width: 0;
+	margin-right: 0;
+	text-align: right;
+	justify-self: end;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend {
+	width: 58px;
+	min-width: 0;
+	margin-left: 0;
+	margin-right: 0;
+	justify-content: flex-start;
+	justify-self: start;
+}
+
+.opti-behavior-dashboard-page .top-users-widget .optibehavior-table-wrap::-webkit-scrollbar {
+	height: 8px;
+}
+
+.opti-behavior-dashboard-page .top-users-widget .optibehavior-table-wrap {
+	scrollbar-width: thin;
+	-ms-overflow-style: auto;
+}
+
+.opti-behavior-dashboard-page .page-item,
+.opti-behavior-dashboard-page .realtime-widget .visitor-item.grid,
+.opti-behavior-dashboard-page .realtime-widget .visitor-left,
+.opti-behavior-dashboard-page .realtime-widget .visitor-meta-line {
+	max-width: 100%;
+}
+
+.opti-behavior-dashboard-page .page-item *,
+.opti-behavior-dashboard-page .realtime-widget .visitor-item.grid *,
+.opti-behavior-dashboard-page .top-users-widget td,
+.opti-behavior-dashboard-page .top-users-widget th {
+	min-width: 0;
+}
+
+.opti-behavior-dashboard-page .page-url,
+.opti-behavior-dashboard-page .page-title,
+.opti-behavior-dashboard-page .visitor-title,
+.opti-behavior-dashboard-page .visitor-url,
+.opti-behavior-dashboard-page .visitor-url a,
+.opti-behavior-dashboard-page .tu-country-name {
+	overflow-wrap: anywhere;
+}
+
+/* Top Pages: reserve metric space and truncate long page text before it can overlap. */
+.opti-behavior-dashboard-page .pages-widget .widget-content {
+	overflow-x: hidden;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages {
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	overflow-x: hidden;
+	/* Up to 30 pages are loaded (since 1.8.1.3): show ~5 rows, scroll the rest.
+	   Same scroll treatment as Bot Traffic / Top Referrers lists. */
+	overflow-y: auto;
+	max-height: 480px;
+	/* Extend rows into the widget's right padding; keep only a slim gutter
+	   for the overlay scrollbar so titles get maximum width. */
+	margin-right: -24px;
+	padding-right: 8px;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .page-item {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	/* .top-pages is a max-height flex column: overflow:hidden zeroes the row's
+	   automatic minimum size, so default flex-shrink:1 crushes all 30 rows into
+	   the 480px viewport instead of scrolling. Never shrink rows. */
+	flex-shrink: 0;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .page-title-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .page-url {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	/* Single line: truncate with ellipsis; full URL available via title attr tooltip. */
+	overflow-wrap: normal;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Title: single line, smaller type; full text available via title attr tooltip. */
+.opti-behavior-dashboard-page .pages-widget .top-pages .page-title {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	font-size: 12px;
+	line-height: 1.4;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	overflow-wrap: normal;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .page-metrics {
+	display: flex;
+	/* Four badges (visits, page views, clicks, avg time; OPT-1604) always on one
+	   line, compacted below. Too narrow for them: the line scrolls, a figure is
+	   never cut (a cut figure reads as another number). */
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 4px;
+	margin-left: 0;
+	width: auto;
+	max-width: 100%;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .metric {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 3px 4px;
+	white-space: nowrap;
+	min-width: 0;
+	flex: 0 0 auto;
+	overflow: visible;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .metric-icon {
+	flex: 0 0 14px;
+	width: 14px;
+	height: 14px;
+	margin-right: 0;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .metric-value {
+	white-space: nowrap;
+	/* Base rule reserves min-width: 30px; drop it so short values ("6s")
+	   don't waste horizontal space needed by the third badge. */
+	min-width: 0;
+	text-align: left;
+}
+
+.opti-behavior-dashboard-page .pages-widget .top-pages .metric-change {
+	white-space: nowrap;
+	gap: 1px;
+	padding: 1px 3px;
+	flex-shrink: 0;
+}
+
+.opti-behavior-dashboard-page .realtime-map,
+.opti-behavior-dashboard-page .realtime-map .leaflet-container {
+	max-width: 100%;
+	overflow: hidden;
+}
+
+@media (max-width: 1200px) {
+	.opti-behavior-dashboard-page .dashboard-stats,
+	.opti-behavior-dashboard-page .dashboard-content {
+		padding-left: 24px;
+		padding-right: 24px;
+	}
+}
+
+/* How it works: this .wrap has no right margin, so the -20px right bleed
+   ran 20px past the screen at every width (horizontal scroll, OPT-335). */
+.opti-behavior-ai-insights-page > .roadmap-dashboard-header {
+	margin-right: 0;
+}
+
+@media (max-width: 782px) {
+	.opti-behavior-dashboard-page .dashboard-header {
+		align-items: stretch;
+		flex-direction: column;
+		padding: 22px 20px;
+	}
+
+	/* How it works: WordPress keeps only a 10px left gutter here (OPT-335). */
+	.opti-behavior-ai-insights-page > .roadmap-dashboard-header {
+		margin-left: -10px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-title-section {
+		align-items: flex-start;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-icon {
+		width: 42px;
+		height: 42px;
+		flex: 0 0 42px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-title {
+		font-size: 20px;
+		line-height: 1.25;
+		flex-wrap: wrap;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-controls {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: stretch;
+		justify-content: stretch;
+		width: 100%;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-controls .period-selector,
+	.opti-behavior-dashboard-page .dashboard-controls input[type="date"],
+	.opti-behavior-dashboard-page .dashboard-controls .refresh-btn,
+	.opti-behavior-dashboard-page .dashboard-controls .filter-btn,
+	.opti-behavior-dashboard-page .dashboard-export-menu,
+	.opti-behavior-dashboard-page .dashboard-export-button {
+		width: 100%;
+		justify-content: center;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-export-dropdown {
+		left: 0;
+		right: auto;
+		width: min(100%, 280px);
+	}
+
+	.opti-behavior-dashboard-page .dashboard-stats,
+	.opti-behavior-dashboard-page .dashboard-content {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-grid,
+	.opti-behavior-dashboard-page .realtime-widget,
+	.opti-behavior-dashboard-page .top-users-widget,
+	.opti-behavior-dashboard-page .chart-widget,
+	.opti-behavior-dashboard-page .visitor-heatmap-widget {
+		grid-column: auto !important;
+		grid-template-columns: 1fr;
+	}
+
+	.opti-behavior-dashboard-page .widget-header,
+	.opti-behavior-dashboard-page .widget-content {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	.opti-behavior-dashboard-page .stat-card {
+		padding: 18px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .widget-content,
+	.opti-behavior-dashboard-page .countries-widget .widget-content,
+	.opti-behavior-dashboard-page .browsers-widget .widget-content {
+		padding-top: 14px;
+		padding-bottom: 14px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .referrers-table-container,
+	.opti-behavior-dashboard-page .countries-widget .countries-table-container,
+	.opti-behavior-dashboard-page .browsers-widget .browsers-table-container {
+		margin-right: 0;
+		padding-right: 0;
+		max-height: none;
+		overflow-x: hidden !important;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .referrers-table,
+	.opti-behavior-dashboard-page .countries-widget .countries-table,
+	.opti-behavior-dashboard-page .browsers-widget .browsers-table {
+		display: block;
+		table-layout: fixed;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0 !important;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody,
+	.opti-behavior-dashboard-page .countries-widget tbody,
+	.opti-behavior-dashboard-page .browsers-widget tbody {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody tr:not(.loading-row),
+	.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+	.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+		display: grid;
+		grid-template-columns: minmax(0, calc(100% - 170px)) 160px;
+		align-items: center;
+		column-gap: 10px;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody td,
+	.opti-behavior-dashboard-page .countries-widget tbody td,
+	.opti-behavior-dashboard-page .browsers-widget tbody td {
+		display: block;
+		padding: 0;
+		border-bottom: 0;
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .referrer-visitors-cell,
+	.opti-behavior-dashboard-page .countries-widget .country-visitors-cell,
+	.opti-behavior-dashboard-page .browsers-widget .browser-visitors-cell {
+		width: auto;
+		min-width: 0;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-main {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		padding-right: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-label,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-label,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-label {
+		max-width: 100%;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+		display: inline-grid;
+		grid-template-columns: 56px 42px 50px;
+		align-items: center;
+		column-gap: 6px;
+		width: 160px;
+		margin-left: auto;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .page-metrics {
+		width: 100%;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric {
+		max-width: none;
+		overflow: visible;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-value {
+		max-width: 100%;
+	}
+}
+
+@media (max-width: 600px) {
+	.opti-behavior-dashboard-page .dashboard-header {
+		padding: 20px 16px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-title-section {
+		gap: 12px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-controls {
+		grid-template-columns: 1fr;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-stats {
+		grid-template-columns: 1fr;
+		gap: 14px;
+		padding-top: 20px;
+		padding-bottom: 20px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-content {
+		padding-bottom: 24px;
+	}
+
+	.opti-behavior-dashboard-page .dashboard-widget {
+		border-radius: 10px;
+	}
+
+	.opti-behavior-dashboard-page .realtime-widget .visitor-item.grid {
+		grid-template-columns: 1fr !important;
+		row-gap: 6px;
+	}
+
+	.opti-behavior-dashboard-page .realtime-widget .visitor-ip-col {
+		justify-self: start;
+		text-align: left;
+	}
+
+	.opti-behavior-dashboard-page .realtime-map {
+		height: 260px;
+	}
+}
+
+@media (max-width: 430px) {
+	.opti-behavior-dashboard-page .dashboard-stats,
+	.opti-behavior-dashboard-page .dashboard-content {
+		padding-left: 12px;
+		padding-right: 12px;
+	}
+
+	.opti-behavior-dashboard-page .stat-card {
+		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.opti-behavior-dashboard-page .stat-icon {
+		width: 48px;
+		height: 48px;
+		font-size: 26px;
+		flex: 0 0 48px;
+	}
+
+	.opti-behavior-dashboard-page .stat-value {
+		font-size: 24px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody tr:not(.loading-row),
+	.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+	.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+		column-gap: 8px;
+		grid-template-columns: minmax(0, calc(100% - 144px)) 136px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-main {
+		gap: 6px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-count,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-count,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-count {
+		width: 42px;
+		min-width: 0;
+		height: 22px;
+		padding: 0 6px;
+		margin-right: 0;
+		font-size: 12px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-percentage,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-percentage,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-percentage {
+		width: 34px;
+		min-width: 0;
+		margin-right: 0;
+		font-size: 12px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend {
+		width: 50px;
+		max-width: 50px;
+		min-width: 0;
+		margin-left: 0;
+		margin-right: 0;
+		overflow: hidden;
+		font-size: 11.5px;
+		gap: 1px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend svg,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend svg,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend svg {
+		width: 12px;
+		height: 12px;
+		flex: 0 0 12px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+		grid-template-columns: 42px 34px 50px;
+		column-gap: 5px;
+		width: 136px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .page-metrics {
+		gap: 4px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric {
+		gap: 3px;
+		font-size: 10.5px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-icon {
+		flex-basis: 12px;
+		width: 12px;
+		height: 12px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-value {
+		min-width: 0;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-change {
+		padding-left: 5px;
+		padding-right: 5px;
+	}
+}
+
+/* ==========================================================================
+   Advanced Filters ("Filters" toggle button + panel) — FREE Analytics Dashboard
+   Adapted from opti-behavior-pro/assets/css/pro-admin.css (.advanced-filters-panel)
+   ========================================================================== */
+
+.opti-behavior-dashboard-page #toggle-advanced-filters.active,
+.opti-behavior-funnels-page #toggle-advanced-filters.active {
+	background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+	color: #fff;
+	border-color: #7c3aed;
+	box-shadow: 0 2px 8px rgba(124, 58, 237, 0.4);
+}
+
+.opti-behavior-dashboard-page #toggle-advanced-filters.active:hover,
+.opti-behavior-funnels-page #toggle-advanced-filters.active:hover {
+	background: linear-gradient(135deg, #6d28d9 0%, #5b21b6 100%);
+}
+
+.opti-behavior-dashboard-page .filter-active-badge,
+.opti-behavior-funnels-page .filter-active-badge {
+	display: inline-block;
+	background: #fff;
+	color: #6d28d9;
+	font-size: 11px;
+	padding: 1px 7px;
+	border-radius: 10px;
+	margin-left: 4px;
+	font-weight: 700;
+	line-height: 1.5;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-panel,
+.opti-behavior-funnels-page .advanced-filters-panel {
+	background: #ffffff;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	padding: 32px;
+	margin: 24px auto;
+	max-width: 1200px;
+	box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+	animation: optiBehaviorFiltersSlideDown 0.3s ease-out;
+	box-sizing: border-box;
+}
+
+@keyframes optiBehaviorFiltersSlideDown {
+	from { opacity: 0; transform: translateY(-10px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+
+.opti-behavior-dashboard-page .advanced-filters-grid,
+.opti-behavior-funnels-page .advanced-filters-grid {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 28px;
+	margin-bottom: 24px;
+}
+
+.opti-behavior-dashboard-page .filter-column,
+.opti-behavior-funnels-page .filter-column {
+	background: #f9fafb;
+	padding: 24px;
+	border-radius: 8px;
+	border: 1px solid #e5e7eb;
+	transition: all 0.2s ease;
+	display: flex;
+	flex-direction: column;
+}
+
+.opti-behavior-dashboard-page .filter-column:hover,
+.opti-behavior-funnels-page .filter-column:hover {
+	border-color: #7c3aed;
+	box-shadow: 0 2px 8px rgba(124, 58, 237, 0.1);
+}
+
+.opti-behavior-dashboard-page .filter-column-title,
+.opti-behavior-funnels-page .filter-column-title {
+	margin: 0 0 20px 0;
+	font-size: 13px;
+	font-weight: 700;
+	color: #1e293b;
+	text-transform: uppercase;
+	letter-spacing: 0.8px;
+	border-bottom: 2px solid #7c3aed;
+	padding-bottom: 10px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.opti-behavior-dashboard-page .filter-column-title::before,
+.opti-behavior-funnels-page .filter-column-title::before {
+	content: '';
+	width: 4px;
+	height: 16px;
+	background: #7c3aed;
+	border-radius: 2px;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-panel .filter-group,
+.opti-behavior-funnels-page .advanced-filters-panel .filter-group {
+	margin-bottom: 12px;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-panel .filter-group:last-child,
+.opti-behavior-funnels-page .advanced-filters-panel .filter-group:last-child {
+	margin-bottom: 0;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-panel .filter-group label,
+.opti-behavior-funnels-page .advanced-filters-panel .filter-group label {
+	display: block;
+	margin-bottom: 4px;
+	font-size: 12px;
+	font-weight: 500;
+	color: #6b7280;
+	line-height: 1.3;
+	width: 100%;
+}
+
+.opti-behavior-dashboard-page .advanced-filter-select,
+.opti-behavior-dashboard-page .advanced-filter-input,
+.opti-behavior-funnels-page .advanced-filter-select,
+.opti-behavior-funnels-page .advanced-filter-input {
+	width: 100% !important;
+	max-width: 100% !important;
+	padding: 8px 12px;
+	border: 1px solid #d1d5db;
+	border-radius: 6px;
+	font-size: 13px;
+	color: #1f2937;
+	background: #fff;
+	transition: all 0.2s ease;
+	line-height: 1.4;
+	box-sizing: border-box;
+}
+
+.opti-behavior-dashboard-page .advanced-filter-select:hover,
+.opti-behavior-dashboard-page .advanced-filter-input:hover,
+.opti-behavior-funnels-page .advanced-filter-select:hover,
+.opti-behavior-funnels-page .advanced-filter-input:hover {
+	border-color: #9ca3af;
+}
+
+.opti-behavior-dashboard-page .advanced-filter-select:focus,
+.opti-behavior-dashboard-page .advanced-filter-input:focus,
+.opti-behavior-funnels-page .advanced-filter-select:focus,
+.opti-behavior-funnels-page .advanced-filter-input:focus {
+	outline: none;
+	border-color: #7c3aed;
+	box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+	background: #ffffff;
+}
+
+.opti-behavior-dashboard-page .advanced-filter-input::placeholder,
+.opti-behavior-funnels-page .advanced-filter-input::placeholder {
+	color: #9ca3af;
+	font-size: 13px;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-actions,
+.opti-behavior-funnels-page .advanced-filters-actions {
+	display: flex;
+	gap: 12px;
+	justify-content: flex-end;
+	padding-top: 16px;
+	border-top: 1px solid #e2e8f0;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-actions .button,
+.opti-behavior-funnels-page .advanced-filters-actions .button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 10px 20px;
+	font-size: 14px;
+}
+
+/* Filter Profiles cluster — sits left of Apply/Reset in the panel footer.
+   Wrapper-scoped so it never leaks to other admin surfaces. */
+.opti-behavior-dashboard-page .advanced-filters-profiles,
+.opti-behavior-funnels-page .advanced-filters-profiles {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-right: auto;
+	position: relative;
+}
+
+.opti-behavior-dashboard-page .advanced-filters-profiles #filter-profile-select,
+.opti-behavior-funnels-page .advanced-filters-profiles #filter-profile-select {
+	min-width: 160px;
+	max-width: 220px;
+}
+
+.opti-behavior-dashboard-page .ob-profile-popover,
+.opti-behavior-funnels-page .ob-profile-popover {
+	left: auto;
+	right: auto;
+	min-width: 220px;
+	padding: 10px;
+}
+
+.opti-behavior-dashboard-page .ob-profile-popover-input,
+.opti-behavior-funnels-page .ob-profile-popover-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 6px 8px;
+	font-size: 13px;
+	margin-bottom: 8px;
+}
+
+.opti-behavior-dashboard-page .ob-profile-popover-actions,
+.opti-behavior-funnels-page .ob-profile-popover-actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+}
+
+.opti-behavior-dashboard-page .ob-profile-popover-error,
+.opti-behavior-funnels-page .ob-profile-popover-error {
+	margin-top: 8px;
+	color: #b91c1c;
+	font-size: 12px;
+}
+
+.opti-behavior-dashboard-page .ob-icon-select-option.ob-profile-danger,
+.opti-behavior-funnels-page .ob-icon-select-option.ob-profile-danger {
+	color: #b91c1c;
+}
+
+
+/* Dim the KPI sparklines while an advanced filter is active — the server
+   returns empty daily_history arrays in that state (charts render blank),
+   this just makes the intentional blank state visually obvious. */
+.opti-behavior-dashboard-page .dashboard-stats.advanced-filters-active .stat-history {
+	opacity: 0.35;
+}
+
+@media (max-width: 1200px) {
+	.opti-behavior-dashboard-page .advanced-filters-grid,
+	.opti-behavior-funnels-page .advanced-filters-grid {
+		grid-template-columns: repeat(2, 1fr);
+	}
+}
+
+@media (max-width: 768px) {
+	.opti-behavior-dashboard-page .advanced-filters-grid,
+	.opti-behavior-funnels-page .advanced-filters-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.opti-behavior-dashboard-page .advanced-filters-actions,
+	.opti-behavior-funnels-page .advanced-filters-actions {
+		flex-direction: column;
+	}
+
+	.opti-behavior-dashboard-page .advanced-filters-actions .button,
+	.opti-behavior-funnels-page .advanced-filters-actions .button {
+		width: 100%;
+		justify-content: center;
+	}
+}
+
+
+/* Smart Insights - hypothesis and linked experiment (Milestone 6). */
+.ob-smart-insights-hypothesis-statement {
+	color: #0f172a;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.5;
+	margin: 0;
+}
+
+.ob-smart-insights-hypothesis-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-hypothesis-facts li {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+}
+
+.ob-smart-insights-hypothesis-facts li span {
+	color: #64748b;
+	font-size: 11px;
+}
+
+.ob-smart-insights-hypothesis-facts li strong {
+	color: #0f172a;
+	font-size: 13px;
+}
+
+.ob-smart-insights-hypothesis-facts li.is-warning {
+	flex: 1 1 100%;
+}
+
+.ob-smart-insights-hypothesis-facts li.is-warning span,
+.ob-smart-insights-hypothesis-facts li.is-warning strong {
+	color: #b45309;
+}
+
+.ob-smart-insights-hypothesis-disclaimer {
+	margin: 10px 0;
+}
+
+.ob-smart-insights-hypothesis-locked-meta {
+	color: #475569;
+	font-size: 12px;
+	margin: 6px 0 0;
+}
+
+.ob-smart-insights-create-ab-test {
+	margin-top: 4px;
+}
+
+.ob-smart-insights-experiment-link {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.ob-smart-insights-experiment-link-label {
+	color: #64748b;
+	font-size: 11px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-experiment-status {
+	background: #eef2ff;
+	border-radius: 10px;
+	color: #4338ca;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 2px 8px;
+}
+
+/* Smart Insights - stage tracker and experiment verdict (Milestone 7). */
+.ob-smart-insights-stage-tracker {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-stage-step {
+	align-items: center;
+	color: #94a3b8;
+	display: flex;
+	font-size: 11px;
+	gap: 5px;
+	margin: 0;
+}
+
+.ob-smart-insights-stage-dot {
+	background: #e2e8f0;
+	border-radius: 50%;
+	display: inline-block;
+	height: 8px;
+	width: 8px;
+}
+
+.ob-smart-insights-stage-step.is-done {
+	color: #0f766e;
+}
+
+.ob-smart-insights-stage-step.is-done .ob-smart-insights-stage-dot {
+	background: #0d9488;
+}
+
+.ob-smart-insights-stage-step.is-current {
+	color: #0f172a;
+	font-weight: 600;
+}
+
+.ob-smart-insights-stage-step.is-current .ob-smart-insights-stage-dot {
+	background: #6366f1;
+	box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.ob-smart-insights-verdict-outcome {
+	align-items: baseline;
+	color: #0f172a;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 13px;
+	gap: 8px;
+	margin: 10px 0 0;
+}
+
+.ob-smart-insights-verdict-badge {
+	background: #e2e8f0;
+	border-radius: 10px;
+	color: #334155;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 2px 8px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-verdict-outcome.is-hypothesis-confirmed .ob-smart-insights-verdict-badge {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.ob-smart-insights-verdict-outcome.is-hypothesis-refuted .ob-smart-insights-verdict-badge {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.ob-smart-insights-verdict-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-verdict-facts li {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+}
+
+.ob-smart-insights-verdict-facts li span {
+	color: #64748b;
+	font-size: 11px;
+}
+
+.ob-smart-insights-verdict-facts li strong {
+	color: #0f172a;
+	font-size: 13px;
+}
+
+.ob-smart-insights-verdict-segments {
+	margin-top: 12px;
+}
+
+.ob-smart-insights-verdict-segments h4 {
+	color: #475569;
+	font-size: 11px;
+	margin: 0 0 4px;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-verdict-segments ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-smart-insights-verdict-segment {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 12px;
+	gap: 8px;
+	margin: 0 0 2px;
+}
+
+.ob-smart-insights-verdict-segment-dimension {
+	color: #94a3b8;
+	font-size: 11px;
+}
+
+.ob-smart-insights-verdict-segment.is-won .ob-smart-insights-verdict-segment-lift {
+	color: #166534;
+	font-weight: 600;
+}
+
+.ob-smart-insights-verdict-segment.is-lost .ob-smart-insights-verdict-segment-lift {
+	color: #991b1b;
+	font-weight: 600;
+}
+
+.ob-smart-insights-verdict-recheck {
+	color: #475569;
+	font-size: 12px;
+	margin: 12px 0 0;
+}
+
+.ob-smart-insights-verdict-recheck.is-persists {
+	color: #b45309;
+}
+
+.ob-smart-insights-verdict-recheck.is-resolved {
+	color: #166534;
+}
+
+.ob-smart-insights-verdict-next {
+	color: #0f172a;
+	font-size: 12px;
+	margin: 8px 0 0;
+}
+
+.ob-smart-insights-verdict-next span {
+	color: #64748b;
+	display: block;
+	font-size: 11px;
+	text-transform: uppercase;
+}
+
+/* Story grouping: signals nested under a primary insight card. */
+.ob-smart-insights-center-children {
+	margin: 6px 0 0;
+}
+
+.ob-smart-insights-center-children-label {
+	color: #64748b;
+	display: block;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-center-children ul {
+	list-style: none;
+	margin: 4px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-center-children li {
+	margin: 0 0 2px;
+	padding: 0 0 0 10px;
+	position: relative;
+}
+
+.ob-smart-insights-center-children li::before {
+	color: #94a3b8;
+	content: "\2022";
+	left: 0;
+	position: absolute;
+}
+
+.ob-smart-insights-center-children .ob-smart-insights-child-open {
+	color: #334155;
+	font-size: 12px;
+	line-height: 1.3;
+	text-align: left;
+}
+
+.ob-smart-insights-center-children .ob-smart-insights-child-open:hover,
+.ob-smart-insights-center-children .ob-smart-insights-child-open:focus {
+	color: #1d4ed8;
+}
+
+/* Source grouping: one card per signal, one line per traffic source. */
+.ob-smart-insights-source-group {
+	margin: 6px 0 0;
+}
+
+.ob-smart-insights-source-group-label {
+	color: #64748b;
+	display: block;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+
+.ob-smart-insights-source-group ul {
+	list-style: none;
+	margin: 4px 0 0;
+	padding: 0;
+}
+
+.ob-smart-insights-source-group li {
+	margin: 0 0 2px;
+	padding: 0 0 0 10px;
+	position: relative;
+}
+
+.ob-smart-insights-source-group li::before {
+	color: #94a3b8;
+	content: "\2022";
+	left: 0;
+	position: absolute;
+}
+
+.ob-smart-insights-source-group .ob-smart-insights-source-open {
+	color: #334155;
+	font-size: 12px;
+	line-height: 1.3;
+	text-align: left;
+}
+
+.ob-smart-insights-source-group .ob-smart-insights-source-open:hover,
+.ob-smart-insights-source-group .ob-smart-insights-source-open:focus {
+	color: #1d4ed8;
+}
+
+.ob-smart-insights-center-more {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.ob-smart-insights-center-more[hidden] {
+	display: none;
+}
+
+.ob-smart-insights-center-more-toggle {
+	align-self: flex-start;
+	color: #1d4ed8;
+	font-size: 12px;
+	font-weight: 600;
+	margin: 2px 0 0;
+}
+
+.ob-smart-insights-center-more-toggle:hover,
+.ob-smart-insights-center-more-toggle:focus {
+	color: #1e40af;
+}
+
+/* Smart Insights help tooltips ("?" helper on every signal card and every
+   detail-modal section). The trigger is emitted by assets/js/smart-insights.js
+   with the same markup as opti_behavior_tooltip(), so assets/css/tooltips.css
+   already styles the icon and the popup; these rules only keep the icon aligned
+   inside headings that were plain text blocks before. */
+.ob-smart-insights-section-heading {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.ob-smart-insights-section-heading .ob-tooltip {
+	color: inherit;
+	flex-shrink: 0;
+	vertical-align: middle;
+}
+
+/* The detail-section and "Where" sub-headings are uppercase with wide tracking.
+   The popup is portaled to <body> once opened, but it inherits these while it is
+   still inside the heading, so reset them to keep the copy readable. */
+.ob-smart-insights-section-heading .ob-tooltip-content,
+.ob-smart-insights-title-row .ob-tooltip-content {
+	font-weight: 400;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+/* The detail-modal signal helper sits in the chip row beside the priority and
+   category chips, so it aligns with them instead of with the heading text. */
+.ob-smart-insights-detail-chip-row .ob-tooltip {
+	align-self: center;
+	color: inherit;
+}
+
+.ob-smart-insights-detail-chip-row .ob-tooltip-content {
+	font-weight: 400;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+/* ==========================================================================
+   Smart Insights card + detail anatomy (OPT-362)
+   Shared by the Smart Insights screen, the dashboard widget and the detail
+   modal (portaled to <body>), so plain values, no page-scoped tokens.
+   ========================================================================== */
+
+.ob-si-card__head {
+	align-items: flex-start;
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+}
+
+.ob-si-card .ob-si-card__title {
+	-webkit-line-clamp: unset;
+	color: #1d2327;
+	display: block;
+	flex: 1 1 auto;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.35;
+	margin: 0;
+	min-width: 0;
+	overflow: visible;
+	overflow-wrap: anywhere;
+	text-overflow: clip;
+	white-space: normal;
+}
+
+.ob-si-pill {
+	background: #f0f0f1;
+	border: 1px solid #dcdcde;
+	border-radius: 999px;
+	color: #50575e;
+	flex: 0 0 auto;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 3px 10px;
+	white-space: nowrap;
+}
+
+.ob-si-pill.is-critical { background: #fcf0f1; border-color: #f0b8bb; color: #b32d2e; }
+.ob-si-pill.is-high { background: #fcf5ec; border-color: #f2cc96; color: #9a5b00; }
+.ob-si-pill.is-medium { background: #fcf9e8; border-color: #e9d887; color: #6f5d00; }
+.ob-si-pill.is-low { background: #f0f6fc; border-color: #b6d2ee; color: #135e96; }
+.ob-si-pill.is-info { background: #eef3f7; border-color: #c3d1dc; color: #3c5368; }
+
+.ob-si-subline {
+	align-items: center;
+	color: #50575e;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 13px;
+	gap: 4px 6px;
+	line-height: 1.4;
+	min-width: 0;
+}
+
+.ob-si-subline__entity {
+	color: #2271b1;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+
+span.ob-si-subline__entity {
+	color: #1d2327;
+}
+
+.ob-si-subline__entity:hover,
+.ob-si-subline__entity:focus {
+	text-decoration: underline;
+}
+
+.ob-si-subline__sep {
+	color: #a7aaad;
+}
+
+/* OPT-374: category + "New" pills under the title. */
+.ob-si-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.ob-si-badge {
+	background: #ffffff;
+	border: 1px solid #cbd5e1;
+	border-radius: 999px;
+	color: #334155;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	line-height: 1.3;
+	padding: 3px 10px;
+	text-transform: uppercase;
+}
+
+.ob-si-badge.is-category {
+	background: #eef2ff;
+	border-color: #c7d2fe;
+	color: #3730a3;
+}
+
+/* Key figures as tiles: the main one tinted by severity, the context neutral. */
+.ob-si-figures {
+	align-items: stretch;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.ob-si-figures__main {
+	background: #eef2ff;
+	border: 1px solid #c7d2fe;
+	border-radius: 12px;
+	display: flex;
+	flex: 1 1 200px;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 12px 18px;
+}
+
+.ob-si-figures__value {
+	color: #4338ca;
+	font-size: 30px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	line-height: 1.1;
+}
+
+.is-critical .ob-si-figures__main,
+[data-ob-si-severity="critical"] .ob-si-figures__main { background: #fef2f2; border-color: #fecaca; }
+.is-critical .ob-si-figures__value,
+[data-ob-si-severity="critical"] .ob-si-figures__value { color: #b91c1c; }
+.is-high .ob-si-figures__main,
+[data-ob-si-severity="high"] .ob-si-figures__main { background: #fff7ed; border-color: #fed7aa; }
+.is-high .ob-si-figures__value,
+[data-ob-si-severity="high"] .ob-si-figures__value { color: #c2410c; }
+.is-medium .ob-si-figures__main,
+[data-ob-si-severity="medium"] .ob-si-figures__main { background: #fefce8; border-color: #fde68a; }
+.is-medium .ob-si-figures__value,
+[data-ob-si-severity="medium"] .ob-si-figures__value { color: #a16207; }
+.is-info .ob-si-figures__main,
+[data-ob-si-severity="info"] .ob-si-figures__main,
+.ob-si-figures__main.is-observation { background: #f8fafc; border-color: #e2e8f0; }
+.is-info .ob-si-figures__value,
+[data-ob-si-severity="info"] .ob-si-figures__value { color: #334155; }
+
+.ob-si-figures__value-text {
+	color: #1d2327;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.ob-si-figures__tag {
+	color: #50575e;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.ob-si-figures__label,
+.ob-si-figures__context,
+.ob-si-figures__completion {
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.ob-si-figures__context {
+	align-items: center;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	color: #1d2327;
+	display: flex;
+	flex: 1 1 200px;
+	font-weight: 600;
+	padding: 12px 18px;
+}
+
+.ob-si-figures__completion {
+	margin: 8px 0 0;
+}
+
+/* G1 — funnel step bars. */
+.ob-si-g1 {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ob-si-g1 li {
+	margin: 0;
+}
+
+.ob-si-g1__step {
+	align-items: center;
+	display: grid;
+	gap: 8px;
+	grid-template-columns: minmax(70px, 30%) minmax(0, 1fr) auto;
+}
+
+.ob-si-g1__label {
+	color: #1d2327;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.ob-si-g1__track {
+	background: #e9edf3;
+	border-radius: 999px;
+	display: block;
+	height: 8px;
+	overflow: hidden;
+}
+
+.ob-si-g1.is-full .ob-si-g1__track {
+	border-radius: 6px;
+	height: 18px;
+}
+
+.ob-si-g1__bar {
+	background: #94a3b8;
+	border-radius: inherit;
+	display: block;
+	height: 100%;
+}
+
+.ob-si-g1__step.is-leak .ob-si-g1__bar {
+	background: linear-gradient(90deg, #6366f1, #4f46e5);
+}
+
+.ob-si-card__chart {
+	background: #f8fafc;
+	border: 1px solid #eef2f7;
+	border-radius: 12px;
+	padding: 12px 14px;
+}
+
+.ob-si-g1__count {
+	color: #1d2327;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.ob-si-g1__gap {
+	color: #8c8f94;
+	font-size: 11px;
+	line-height: 1.2;
+	padding-left: calc(30% + 8px);
+}
+
+.ob-si-g1__gap.is-worst {
+	color: #b91c1c;
+	font-weight: 700;
+}
+
+.ob-si-g1__gap.is-worst span {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	border-radius: 999px;
+	display: inline-block;
+	margin: 2px 0;
+	padding: 0 8px;
+}
+
+/* Card mini chart: ~56 px — 11 px labels, only the red gap is labelled. */
+.ob-si-g1.is-compact .ob-si-g1__label,
+.ob-si-g1.is-compact .ob-si-g1__count,
+.ob-si-g1.is-compact .ob-si-g1__gap {
+	font-size: 11px;
+	line-height: 12px;
+}
+
+.ob-si-g1.is-compact .ob-si-g1__gap:not(.is-worst):not(.is-skipped) {
+	display: none;
+}
+
+.ob-si-cause {
+	border-left: 3px solid #cbd5e1;
+	color: #475569;
+	font-size: 13px;
+	line-height: 1.45;
+	margin: 0;
+	padding: 2px 0 2px 10px;
+}
+
+/*
+ * OPT-2948: the cause level reads at a glance, same three colours in the list
+ * card (Z5 line) and in the opened card (Z5 + the measured-causes list).
+ * Levels come from the JS getCauseLevel(): observation = neutral,
+ * proof (Evidence) = amber, cause (Measured cause) = indigo.
+ */
+.ob-si-cause.is-proof {
+	border-left-color: #f59e0b;
+}
+
+.ob-si-cause.is-cause {
+	border-left-color: #4f46e5;
+}
+
+/* The level pill of the measured-causes list. */
+.ob-si-cause-level,
+.ob-smart-insights-measured-causes li > .ob-si-cause-level {
+	background: #f1f5f9;
+	border: 1px solid #cbd5e1;
+	border-radius: 999px;
+	color: #334155;
+	display: inline-block;
+	flex: 0 0 auto;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	line-height: 1.5;
+	max-width: 100%;
+	padding: 1px 8px;
+	white-space: nowrap;
+}
+
+.ob-smart-insights-measured-causes li.is-proof > .ob-si-cause-level {
+	background: #fef3c7;
+	border-color: #fcd34d;
+	color: #92400e;
+}
+
+.ob-smart-insights-measured-causes li.is-cause > .ob-si-cause-level {
+	background: #eef2ff;
+	border-color: #c7d2fe;
+	color: #3730a3;
+}
+
+/* 375 px: the pill keeps its own line rather than squeezing the label. */
+@media screen and (max-width: 480px) {
+	.ob-smart-insights-measured-causes li > .ob-si-cause-level {
+		white-space: normal;
+	}
+}
+
+/* OPT-374: the action as a green "Next action" block, button at its foot. */
+.ob-si-action {
+	background: #f0fdf4;
+	border: 1px solid #bbf7d0;
+	border-radius: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 14px 16px;
+}
+
+.ob-si-action__eyebrow {
+	color: #047857;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	line-height: 1.3;
+	text-transform: uppercase;
+}
+
+.ob-si-action__text {
+	color: #0f172a;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.45;
+	margin: 0 0 4px;
+	overflow-wrap: anywhere;
+}
+
+.ob-si-action .ob-smart-insights-report-cta {
+	align-items: center;
+	display: inline-flex;
+	gap: 6px;
+	justify-content: center;
+	line-height: 1.3;
+	min-height: 36px;
+	padding: 6px 14px;
+	text-align: center;
+	white-space: normal;
+}
+
+.ob-si-action .ob-smart-insights-report-cta:focus-visible {
+	box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #4f46e5;
+	outline: none;
+}
+
+.ob-si-action .ob-smart-insights-next-report {
+	color: #475569;
+}
+
+/* OPT-374: "Priority 79" + bar in the card footer. */
+.ob-si-card__meta {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 18px;
+}
+
+.ob-si-priority {
+	align-items: center;
+	color: #475569;
+	display: inline-flex;
+	font-size: 12px;
+	gap: 8px;
+}
+
+.ob-si-priority strong {
+	color: #0f172a;
+	font-variant-numeric: tabular-nums;
+}
+
+.ob-si-priority__track {
+	background: #e2e8f0;
+	border-radius: 999px;
+	display: block;
+	height: 6px;
+	overflow: hidden;
+	width: 64px;
+}
+
+.ob-si-priority__bar {
+	background: #4f46e5;
+	border-radius: inherit;
+	display: block;
+	height: 100%;
+}
+
+.ob-si-priority.is-critical .ob-si-priority__bar { background: #dc2626; }
+.ob-si-priority.is-high .ob-si-priority__bar { background: #ea580c; }
+.ob-si-priority.is-medium .ob-si-priority__bar { background: #d97706; }
+
+.ob-si-action .ob-smart-insights-report-cta svg {
+	height: 14px;
+	width: 14px;
+}
+
+.ob-si-card__foot {
+	align-items: center;
+	border-top: 1px solid #f0f0f1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	justify-content: space-between;
+	padding-top: 12px;
+}
+
+.ob-si-based-on {
+	color: #50575e;
+	font-size: 12px;
+}
+
+.ob-si-card__foot .ob-smart-insights-card-actions {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0 0 0 auto;
+}
+
+/* Widget card (dashboard). */
+.ob-smart-insights-card.ob-si-card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+/* Detail modal. */
+.ob-si-detail .ob-smart-insights-detail-header h2 {
+	-webkit-line-clamp: unset;
+	display: block;
+	overflow: visible;
+	overflow-wrap: anywhere;
+}
+
+.ob-si-detail .ob-smart-insights-detail-header-actions {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+}
+
+.ob-si-detail .ob-si-detail-chart {
+	margin-top: 12px;
+}
+
+.ob-si-detail .ob-si-steps__links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 10px 0 0;
+}
+
+.ob-si-next-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding-left: 20px;
+}
+
+.ob-si-next-steps li {
+	color: #1d2327;
+	font-size: 13px;
+	line-height: 1.45;
+	margin: 0;
+}
+
+.ob-si-next-steps li.is-main strong {
+	display: block;
+	margin-bottom: 8px;
+}
+
+.ob-si-next-steps li.is-ab-advice {
+	color: #50575e;
+	list-style: none;
+	margin-left: -20px;
+}
+
+.ob-si-next-source {
+	border-left: 3px solid #dba617;
+	color: #1d2327;
+	font-size: 13px;
+	line-height: 1.45;
+	margin: 0 0 10px;
+	padding-left: 8px;
+}
+
+.ob-si-evidence-refs:empty {
+	display: none;
+}
+
+@media (max-width: 782px) {
+	.ob-si-figures {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	/* Stacked tiles: no 200px basis (it would become a 200px height). */
+	.ob-si-figures__main,
+	.ob-si-figures__context {
+		flex: 0 0 auto;
+	}
+
+	.ob-si-g1__step {
+		grid-template-columns: minmax(60px, 35%) minmax(0, 1fr) auto;
+	}
+
+	.ob-si-g1__gap {
+		padding-left: calc(35% + 8px);
+	}
+
+	.ob-si-card__foot .ob-smart-insights-card-actions {
+		margin-left: 0;
+	}
+}
+
+/* OB-18: a widget whose request failed (dashboard.js showWidgetError()). */
+.ob-widget-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: #991b1b;
+    font-size: 13px;
+}
+.ob-widget-error p {
+    margin: 0;
+}
+.ob-widget-error__last {
+    color: #4b5563;
+    flex-basis: 100%;
+    order: 2;
+}
+.ob-widget-error__retry {
+    order: 1;
+}
+
+/* Row trend chips of the Traffic tables (OPT-2294 design, OPT-2648).
+   Rise / fall colours darkened to reach AA 4.5:1 on white (#10b981 was 2.5:1,
+   #ef4444 3.8:1); the arrow keeps its full size so the direction never rests
+   on colour alone. Referrers had a 40px cap (old flex layout) that squashed
+   the arrow in its 58px grid column. */
+.opti-behavior-dashboard-page .dashboard-widget .visitor-trend.trend-up {
+    color: #047857;
+}
+.opti-behavior-dashboard-page .dashboard-widget .visitor-trend.trend-down {
+    color: #b91c1c;
+}
+.opti-behavior-dashboard-page .dashboard-widget .visitor-trend svg {
+    flex: 0 0 auto;
+}
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend {
+    max-width: none;
+}
+@media (max-width: 430px) {
+    .opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend {
+        max-width: 50px;
+    }
+}
+
+/* Pages widget: on a narrow widget the four stats get smaller rather than leave
+   their line. Measured on the widget, whatever the width of the screen. */
+.opti-behavior-dashboard-page .pages-widget .widget-content {
+	container-type: inline-size;
+}
+
+@container (max-width: 400px) {
+	.opti-behavior-dashboard-page .pages-widget .top-pages .page-metrics {
+		gap: 2px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric {
+		gap: 2px;
+		padding: 2px 3px;
+		font-size: 10px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-icon {
+		flex-basis: 11px;
+		width: 11px;
+		height: 11px;
+	}
+
+	.opti-behavior-dashboard-page .pages-widget .top-pages .metric-change {
+		padding: 1px 2px;
+		font-size: 9.5px;
+	}
+}
+
+/* AI row of the Traffic screen (OPT-2825): page table + pills + notes.
+   The two charts reuse .user-intent-chart-container / .traffic-classification-legend. */
+.ob-ai-note {
+	margin: 8px 0 0;
+	color: #6b7280;
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.ob-ai-note--stale {
+	color: #92400e;
+}
+
+/* OPT-2881: one neutral note for the whole AI row, on its own line under the
+   three widgets (it used to be printed inside each of them, in orange, over the
+   end of the legend). */
+.ob-ai-row-note {
+	grid-column: 1 / -1;
+	margin: 0;
+	color: #6b7280;
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+/* OPT-2881: "The 50 most-read of 312 pages", under the widget title. */
+.ob-ai-pages-count {
+	margin: 2px 0 0;
+	color: #6b7280;
+	font-size: 11px;
+	line-height: 1.3;
+}
+
+/* OPT-2859: the three AI widgets keep the height of the row above (Traffic
+   Classification / Bot Traffic / User Intent), measured at 474 px: the lists
+   scroll like .bot-traffic-widget .bot-traffic-list instead of growing the
+   card (13 companies gave 858 px). */
+.ai-companies-widget,
+.ai-pages-widget,
+.ai-intents-widget {
+	max-height: 480px;
+}
+
+.ai-companies-widget .widget-content,
+.ai-pages-widget .widget-content,
+.ai-intents-widget .widget-content {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.ai-companies-widget .user-intent-chart-container,
+.ai-intents-widget .user-intent-chart-container {
+	min-height: 0;
+}
+
+.ob-ai-legend-scroll {
+	width: 100%;
+	min-width: 0;
+	flex: 1 1 auto;
+	max-height: 270px;
+	overflow-y: auto;
+	margin-right: -24px;
+	padding-right: 24px;
+}
+
+.ob-ai-legend-scroll .traffic-classification-legend {
+	width: 100%;
+}
+
+.ob-ai-pages-scroll {
+	max-height: 270px;
+	overflow-y: auto;
+}
+
+/* OPT-2881: `separate` instead of `collapse`. With collapsed borders the sticky
+   head of a scrolling table paints under the first row in Chrome, so the first
+   line of the list was half hidden behind "Page". */
+.ob-ai-pages-table {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	table-layout: fixed;
+	font-size: 12px;
+}
+
+.ob-ai-pages-table th {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	padding: 4px 6px;
+	background: #fff;
+	background-clip: padding-box;
+	border-bottom: 1px solid #e5e7eb;
+	color: #6b7280;
+	font-size: 11px;
+	font-weight: 600;
+	text-align: left;
+}
+
+.ob-ai-pages-table th:nth-child(2),
+.ob-ai-pages-table th:nth-child(3),
+.ob-ai-pages-table .ob-ai-pills,
+.ob-ai-pages-table .ob-ai-sent {
+	text-align: right;
+}
+
+.ob-ai-pages-table td {
+	padding: 6px;
+	border-bottom: 1px solid #f3f4f6;
+	vertical-align: top;
+}
+
+/* OPT-2875: the two figure columns get the room their content needs (4 pills
+   of up to 3 digits on one line, "Visitors sent"); the page name takes what is
+   left and is shortened with "…". */
+.ob-ai-pages-table th:first-child,
+.ob-ai-page-cell {
+	width: auto;
+}
+
+.ob-ai-pages-table th:nth-child(2) {
+	width: 152px;
+}
+
+.ob-ai-pages-table th:nth-child(3) {
+	width: 74px;
+}
+
+.ob-ai-page-cell {
+	min-width: 0;
+}
+
+.ob-ai-page-title,
+.ob-ai-page-path {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ob-ai-page-title {
+	color: #111827;
+	font-weight: 500;
+}
+
+.ob-ai-page-path {
+	color: #9ca3af;
+	font-size: 11px;
+}
+
+/* OPT-2875: no empty band under the legend. The page list takes every pixel
+   the card has left (the card is as tall as its neighbours of the row), the
+   legend and the notes stay at the bottom. */
+.ai-pages-widget .widget-content {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
+}
+
+.ai-pages-widget .ob-ai-pages {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+	width: 100%;
+}
+
+.ai-pages-widget .ob-ai-pages-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: none;
+}
+
+.ai-pages-widget .ob-ai-legend,
+.ai-pages-widget .ob-ai-note {
+	flex: 0 0 auto;
+}
+
+.ob-ai-pills {
+	/* OPT-2875: the 4 figures of a page stay on ONE line, 3 digits included.
+	   Only the page name may be shortened with "…". */
+	white-space: nowrap;
+}
+
+.ob-ai-pill {
+	display: inline-block;
+	min-width: 18px;
+	margin: 0 0 0 2px;
+	padding: 1px 5px;
+	border-radius: 9px;
+	color: #fff;
+	font-size: 11px;
+	font-weight: 600;
+	text-align: center;
+}
+
+.ob-ai-pill--user-responses,
+.ob-ai-dot--user-responses { background-color: #10b981; }
+
+.ob-ai-pill--indexing-search,
+.ob-ai-dot--indexing-search { background-color: #6366f1; }
+
+.ob-ai-pill--model-training,
+.ob-ai-dot--model-training { background-color: #f59e0b; }
+
+.ob-ai-pill--data-collection,
+.ob-ai-dot--data-collection { background-color: #64748b; }
+
+.ob-ai-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ob-ai-legend-item {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	/* OPT-2859: "Indexing & search" / "Data collection" used to wrap on two
+	   lines (49 px), like .traffic-type-name they stay on one line. */
+	white-space: nowrap;
+	color: #6b7280;
+	font-size: 11px;
+}
+
+.ob-ai-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+}
+
+@media screen and (max-width: 782px) {
+	.ob-ai-pages-table {
+		font-size: 11px;
+	}
+
+	.ob-ai-pages-table th:nth-child(2) {
+		width: 140px;
+	}
+
+	.ob-ai-pages-table th:nth-child(3) {
+		width: 62px;
+	}
+}

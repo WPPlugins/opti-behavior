@@ -213,6 +213,59 @@ body.opti-stats-bar-collapsed {
 	padding: 4px 10px;
 	border-radius: 100px;
 	line-height: 1.3;
+	display: inline-flex;
+	align-items: center;
+	cursor: pointer;
+}
+
+.opti-stats-bar__period-select {
+	font: inherit;
+	font-weight: 600;
+	font-size: 10px;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--osb-accent);
+	background: transparent;
+	border: 0;
+	margin: 0;
+	padding: 0 15px 0 0;
+	line-height: 1.3;
+	cursor: pointer;
+	box-shadow: none;
+	outline: none;
+	height: auto;
+	min-height: 0;
+	appearance: none;
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23f97316' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right center;
+	max-width: 130px;
+}
+
+.opti-stats-bar__period-select:focus-visible {
+	outline: 1px solid var(--osb-accent);
+	outline-offset: 2px;
+}
+
+.opti-stats-bar__period-select option {
+	color: #1e293b;
+	background: #fff;
+	text-transform: none;
+	letter-spacing: normal;
+}
+
+.opti-stats-bar__period .screen-reader-text {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
 }
 
 .opti-stats-bar__separator {
@@ -335,6 +388,61 @@ body.opti-stats-bar-collapsed {
 	opacity: 1;
 }
 
+/* Errors pill (2026-09-30): always a link to the Errors screen scoped to this
+   page; red outline only when the page has errors in the bar period. */
+.opti-stats-bar__item--errors-link.opti-stats-bar__item--has-errors {
+	border-color: rgba(239, 68, 68, 0.95);
+	background: rgba(239, 68, 68, 0.12);
+	box-shadow:
+		inset 0 0 0 1px rgba(239, 68, 68, 0.32),
+		0 0 0 1px rgba(239, 68, 68, 0.18),
+		0 0 12px rgba(239, 68, 68, 0.18);
+}
+
+.opti-stats-bar__item--errors-link.opti-stats-bar__item--has-errors:hover,
+.opti-stats-bar__item--errors-link.opti-stats-bar__item--has-errors:focus {
+	background: rgba(239, 68, 68, 0.20);
+	border-color: rgba(248, 113, 113, 1);
+	outline: none;
+}
+
+.opti-stats-bar__item--errors-link:focus-visible {
+	outline: 2px solid rgba(248, 113, 113, 1);
+	outline-offset: 2px;
+}
+
+.opti-stats-bar__item--errors-link.opti-stats-bar__item--has-errors svg {
+	color: rgba(248, 113, 113, 1);
+	opacity: 1;
+}
+
+/* Friction pill: same idea, yellow (errors red, recordings orange). */
+.opti-stats-bar__item--friction-link.opti-stats-bar__item--has-friction {
+	border-color: rgba(234, 179, 8, 0.95);
+	background: rgba(234, 179, 8, 0.12);
+	box-shadow:
+		inset 0 0 0 1px rgba(234, 179, 8, 0.32),
+		0 0 0 1px rgba(234, 179, 8, 0.18),
+		0 0 12px rgba(234, 179, 8, 0.18);
+}
+
+.opti-stats-bar__item--friction-link.opti-stats-bar__item--has-friction:hover,
+.opti-stats-bar__item--friction-link.opti-stats-bar__item--has-friction:focus {
+	background: rgba(234, 179, 8, 0.20);
+	border-color: rgba(250, 204, 21, 1);
+	outline: none;
+}
+
+.opti-stats-bar__item--friction-link:focus-visible {
+	outline: 2px solid rgba(250, 204, 21, 1);
+	outline-offset: 2px;
+}
+
+.opti-stats-bar__item--friction-link.opti-stats-bar__item--has-friction svg {
+	color: rgba(250, 204, 21, 1);
+	opacity: 1;
+}
+
 .opti-stats-bar__label {
 	color: var(--osb-muted);
 	font-size: 10px;
@@ -405,6 +513,108 @@ body.opti-stats-bar-collapsed {
 .opti-stats-bar__toggle svg {
 	width: 14px;
 	height: 14px;
+}
+
+/* Page X-Ray button (OPT-2024): same box as the toggle, just before it. */
+.opti-stats-bar__xray {
+	background: var(--osb-item-bg);
+	border: 1px solid transparent;
+	color: var(--osb-muted);
+	cursor: pointer;
+	padding: 5px;
+	border-radius: 8px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	flex: 0 0 auto;
+	position: relative;
+	z-index: 2;
+	text-decoration: none;
+	box-shadow: none;
+	transition: color 0.2s, background 0.2s, border-color 0.2s, transform 0.15s;
+}
+
+.opti-stats-bar__xray:hover,
+.opti-stats-bar__xray:focus-visible {
+	color: var(--osb-accent);
+	background: var(--osb-hover);
+	border-color: var(--osb-separator);
+	transform: scale(1.05);
+	text-decoration: none;
+}
+
+.opti-stats-bar__xray svg {
+	width: 14px;
+	height: 14px;
+}
+
+.opti-stats-bar__xray-badge {
+	font-size: 8px;
+	font-weight: 700;
+	line-height: 1;
+	letter-spacing: 0.02em;
+	padding: 2px 3px;
+	border-radius: 3px;
+	background: #6d28d9;
+	color: #fff;
+}
+
+.opti-stats-bar__xray.is-disabled {
+	cursor: default;
+	opacity: 0.45;
+}
+
+.opti-stats-bar__xray.is-disabled:hover {
+	color: var(--osb-muted);
+	background: var(--osb-item-bg);
+	border-color: transparent;
+	transform: none;
+}
+
+/* Design OPT-2025: X-Ray + eye buttons, one look in every bar theme.
+   Invisible 4 px ring = 34 px touch target without making the bar taller. */
+.opti-stats-bar__toggle::after,
+.opti-stats-bar__xray::after {
+	content: "";
+	position: absolute;
+	inset: -4px;
+	border-radius: 10px;
+}
+
+.opti-stats-bar__toggle:focus-visible,
+.opti-stats-bar__xray:focus-visible {
+	color: var(--osb-accent);
+	background: var(--osb-hover);
+	border-color: var(--osb-separator);
+	outline: 2px solid var(--osb-accent);
+	outline-offset: 2px;
+}
+
+.opti-stats-bar__xray.is-locked:hover,
+.opti-stats-bar__xray.is-locked:focus-visible {
+	color: var(--osb-text);
+}
+
+.opti-stats-bar__xray .opti-stats-bar__xray-badge {
+	font-size: 9px;
+	padding: 2px 4px;
+	letter-spacing: 0.04em;
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.opti-stats-bar__toggle,
+	.opti-stats-bar__xray {
+		transition: none;
+	}
+
+	.opti-stats-bar__toggle:hover,
+	.opti-stats-bar__xray:hover,
+	.opti-stats-bar__xray:focus-visible {
+		transform: none;
+	}
 }
 
 /* =========================================================================
@@ -548,4 +758,54 @@ body.opti-stats-bar-collapsed {
 		padding: 3px 6px;
 		gap: 4px;
 	}
+}
+
+/* =========================================================================
+   Third-party select-enhancer immunity
+   Themes/plugins that run $('select').select2() (or niceSelect, Chosen,
+   Selectric, SlimSelect, selectWoo) hijack the period select: they hide the
+   native control and inject a large widget, inflating the bar (~81px).
+   These rules hide any injected widget and force the native select back.
+   ========================================================================= */
+
+/* Hide anything injected inside the period label. The label legitimately
+   contains only the screen-reader span and the native select. */
+.opti-stats-bar__period > *:not(.opti-stats-bar__period-select):not(.screen-reader-text) {
+	display: none !important;
+}
+
+/* Explicit kill-switches for known enhancer containers anywhere in the bar
+   (some libs append as siblings of the label or deeper). */
+.opti-stats-bar .select2-container,
+.opti-stats-bar .select2,
+.opti-stats-bar .nice-select,
+.opti-stats-bar .chosen-container,
+.opti-stats-bar .selectric-wrapper,
+.opti-stats-bar .ss-main {
+	display: none !important;
+}
+
+/* Restore the native select if an enhancer visually removed it.
+   Select2 uses .select2-hidden-accessible (absolute + 1px + clip). */
+select.opti-stats-bar__period-select,
+select.opti-stats-bar__period-select.select2-hidden-accessible {
+	position: static !important;
+	display: inline-block !important;
+	width: auto !important;
+	height: auto !important;
+	margin: 0 !important;
+	padding: 0 15px 0 0 !important;
+	border: 0 !important;
+	clip: auto !important;
+	clip-path: none !important;
+	opacity: 1 !important;
+	overflow: visible !important;
+	visibility: visible !important;
+	white-space: nowrap !important;
+}
+
+/* Final backstop: no injected box may inflate the period pill / the bar. */
+.opti-stats-bar__period {
+	max-height: 24px;
+	overflow: hidden;
 }

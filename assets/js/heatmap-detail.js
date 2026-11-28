@@ -11,6 +11,146 @@
 	'use strict';
 
 	/**
+	 * Canvas size-limit detection (runtime, browser-agnostic).
+	 *
+	 * Browsers impose a maximum 2D canvas width/height, and sometimes a maximum
+	 * total pixel area, that varies by browser engine, version, OS, and even
+	 * available device memory (e.g. Firefox ~32,767px per axis; Chromium
+	 * engines vary by version/platform; mobile Safari additionally caps total
+	 * area well below what its per-axis limit alone would allow). None of this
+	 * is exposed through a JS API, so it's detected here by actually attempting
+	 * to draw into a candidate-sized canvas and reading the pixel back:
+	 * unsupported sizes either throw or (on some engines) silently fail to
+	 * allocate/draw without an error, so a successful readback is the only
+	 * reliable signal either way.
+	 *
+	 * The per-axis limit is a fixed property of the current browser/device, so
+	 * it's probed once and cached for the life of the page.
+	 */
+	var _maxCanvasAxisCache = null;
+
+	function canvasCanDraw(w, h) {
+		if (!(w > 0) || !(h > 0)) {
+			return false;
+		}
+		try {
+			var testCanvas = document.createElement('canvas');
+			testCanvas.width = w;
+			testCanvas.height = h;
+			var ctx = testCanvas.getContext('2d');
+			if (!ctx) {
+				return false;
+			}
+			ctx.fillStyle = '#fff';
+			ctx.fillRect(w - 1, h - 1, 1, 1);
+			var pixel = ctx.getImageData(w - 1, h - 1, 1, 1).data;
+			return pixel[0] === 255 && pixel[3] === 255;
+		} catch (e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Detect this browser's maximum supported single-axis canvas dimension.
+	 * Cached for the lifetime of the page load.
+	 *
+	 * @returns {number} Largest confirmed-drawable width/height, in pixels.
+	 */
+	function getMaxCanvasAxis() {
+		if (_maxCanvasAxisCache !== null) {
+			return _maxCanvasAxisCache;
+		}
+
+		var lo = 4096; // Universally-supported baseline across every known engine.
+		var hi = 200000; // Far beyond any known engine's per-axis limit.
+
+		if (!canvasCanDraw(lo, 2)) {
+			// Extremely defensive fallback for an unknown/constrained engine that
+			// can't even manage the conservative baseline - shrink until it works.
+			while (lo > 16 && !canvasCanDraw(lo, 2)) {
+				lo = Math.floor(lo / 2);
+			}
+			_maxCanvasAxisCache = Math.max(lo, 16);
+			return _maxCanvasAxisCache;
+		}
+
+		if (canvasCanDraw(hi, 2)) {
+			// Extremely generous engine - nothing to cap in practice.
+			_maxCanvasAxisCache = hi;
+			return hi;
+		}
+
+		// Binary search the boundary between `lo` (known good) and `hi` (known bad).
+		while (hi - lo > 1) {
+			var mid = Math.floor((lo + hi) / 2);
+			if (canvasCanDraw(mid, 2)) {
+				lo = mid;
+			} else {
+				hi = mid;
+			}
+		}
+
+		_maxCanvasAxisCache = lo;
+		return lo;
+	}
+
+	/**
+	 * Compute the largest safe (width, height) scale for a canvas that needs to
+	 * represent a `realWidth` x `realHeight` page in this browser, given both
+	 * this browser's per-axis canvas limit AND any additional total-pixel-area
+	 * limit (some engines cap area independently of either axis, e.g. mobile
+	 * Safari). Independent per-axis capping is tried first (keeps whichever
+	 * axis doesn't need shrinking at full resolution); only if the resulting
+	 * canvas still fails to draw is an additional isotropic correction applied.
+	 *
+	 * @param {number} realWidth  Real (uncapped) content width in pixels.
+	 * @param {number} realHeight Real (uncapped) content height in pixels.
+	 * @returns {{scaleX: number, scaleY: number}} Scale factors in (0, 1], 1 meaning "no cap needed".
+	 */
+	function getMaxSafeCanvasScale(realWidth, realHeight) {
+		var safeWidth = Math.max(1, Math.ceil(realWidth || 1));
+		var safeHeight = Math.max(1, Math.ceil(realHeight || 1));
+		var maxAxis = getMaxCanvasAxis();
+
+		var scaleX = safeWidth > maxAxis ? maxAxis / safeWidth : 1;
+		var scaleY = safeHeight > maxAxis ? maxAxis / safeHeight : 1;
+
+		var candidateW = Math.max(1, Math.round(safeWidth * scaleX));
+		var candidateH = Math.max(1, Math.round(safeHeight * scaleY));
+
+		// ALWAYS probe the exact final candidate size - even when neither axis
+		// exceeded the detected per-axis limit (scaleX === scaleY === 1). Some
+		// engines (e.g. Firefox) happily draw a thin 200000x2 probe (so the
+		// detected per-axis limit is huge) yet fail to ALLOCATE a large-AREA
+		// canvas like 1366x79566 (~434MB RGBA), leaving it permanently in an
+		// error state that makes every later drawImage() throw. Only a probe at
+		// the real combined size catches such area/allocation caps.
+		if (!canvasCanDraw(candidateW, candidateH)) {
+			// Per-axis dimensions are individually within the detected limit, but
+			// this engine additionally rejects the combined size (area cap).
+			// Shrink both axes together (preserving their aspect ratio) until the
+			// exact candidate size actually draws.
+			var extraLo = 0;
+			var extraHi = 1;
+			for (var i = 0; i < 25 && (extraHi - extraLo) > 0.001; i++) {
+				var mid = (extraLo + extraHi) / 2;
+				var w = Math.max(1, Math.round(candidateW * mid));
+				var h = Math.max(1, Math.round(candidateH * mid));
+				if (canvasCanDraw(w, h)) {
+					extraLo = mid;
+				} else {
+					extraHi = mid;
+				}
+			}
+			var extra = Math.max(extraLo, 0.01);
+			scaleX *= extra;
+			scaleY *= extra;
+		}
+
+		return { scaleX: scaleX, scaleY: scaleY };
+	}
+
+	/**
 	 * Heatmap Detail Controller Class
 	 */
 	class HeatmapDetailController {
@@ -22,10 +162,13 @@
 			this.currentDevice = this.config.device || 'desktop';
 			this.currentType = this.config.type || 'click';
 			this.pageId = parseInt(this.config.page_id, 10) || 0;
+			this.pageIds = Array.isArray(this.config.page_ids) && this.config.page_ids.length
+				? this.config.page_ids.map(function(id) { return parseInt(id, 10) || 0; }).filter(Boolean)
+				: (this.pageId ? [this.pageId] : []);
+			this.pageIdsParam = this.pageIds.join(',');
 			// Coerce to integer — wp_localize_script emits integers as JS strings,
-			// and `"0"` is truthy, which previously caused the A/B-variant branch
-			// below to misfire on plain heatmap views and wrongly default the
-			// visitor_type filter to "All Visitors" instead of "Guest Visitors".
+			// and `"0"` is truthy, which previously caused variant checks to
+			// misfire on plain heatmap views.
 			this.abTestId = parseInt(this.config.ab_test_id, 10) || 0;
 			this.variantId = parseInt(this.config.variant_id, 10) || 0;
 			this.heatmapInstance = null;
@@ -33,28 +176,122 @@
 			this.stopLoadingRequested = false; // Flag to stop batch loading on user request
 			this.heatmapAlreadyRendered = false; // Flag to prevent double rendering in iframe onload
 			this.pendingResetForm = null; // Form waiting for modal confirmation
+			this.activeLoadId = 0; // Monotonic ID used to ignore stale async callbacks
+			this.currentLoad = null; // Tracks pending data/iframe/render phases for the active load
+			this.activeXhrRequests = {}; // jqXHR handles grouped by load ID so superseded loads can be aborted
+			this.pendingOverlayVisible = false;
+			this.previewSoftMs = 15000; // OB-09: measure a parsed preview after this wait
+			this.interactiveActionMs = 3000; // Redraw for page changes this long after an action in the preview.
+			this.previewHardMs = 50000; // OB-09: draw without the page background after this wait (> soft + 30 s proxy)
+			this._previewLateLoadId = 0;
+			this._deviceCountsSeq = 0;
+			this._totalCountSeq = 0;
+
+			// Interactive preview mode (default OFF). When ON the user may click
+			// inside the preview iframe to reveal hidden UI (accordions, menus,
+			// tabs) so recorded hotspots realign. Clicks are strictly
+			// non-navigational — see _installPreviewNavigationGuard().
+			this.interactiveMode = false;
+			this._previewNavGuard = null;             // active navigation-guard bundle (listeners + refs)
+			this._previewNavGuardUnloadPending = false; // set by beforeunload; triggers second-load restore
+			this.currentPreviewUrl = '';              // preview URL currently loaded in the iframe (for restore)
+			this._interactivePreviewObservers = null; // Mutation/Resize observer bundle (interactive live re-render)
+			this._interactivePreviewContext = null;   // last settled render context (iframe/container/size/data) for re-render
+
+			// Phase 1 scroll-perf state: decouple heatmap repaints from wrapper
+			// scroll. While a scroll is "in flight" we pause incremental addData
+			// chunks and interactive re-projection, resuming on scroll-stop.
+			this._scrollPerfInstalled = false;         // guard: install handlers once
+			this._scrollWrapperEl = null;              // cached .heatmap-canvas-wrapper
+			this._scrollInFlight = false;              // true between scroll start and scroll-stop debounce
+			this._scrollStopTimer = null;              // scroll-stop debounce timer
+			this._pendingChunkResume = null;           // { loadId, fn } paused updateHeatmapOverlay chunk
+			this._boundOnWrapperScroll = null;         // bound scroll listener (for teardown)
+			this._interactiveRepaintPendingDuringScroll = false; // deferred interactive re-render flag
+
+			// Scroll-depth indicator state (VWO-style hover line + tooltip on the
+			// Scroll heatmap). Bands are kept in REFERENCE (page px) space and are
+			// only populated for scroll_metric === 'reach' data.
+			this._scrollDepthBands = null;               // sorted [{y: referencePx, value: 0-100}]
+			this._scrollDepthTotalSessions = 0;          // denominator behind the reach %
+			this._statsTotalViews = 0;                   // canonical Views KPI (stats.total_views); preferred tooltip denominator
+			this._scrollDepthIndicatorInstalled = false; // guard: install handlers once
+			this._scrollDepthLineEl = null;              // horizontal indicator line element
+			this._scrollDepthTooltipEl = null;           // tooltip bubble element
+			this._scrollDepthHoverLayerEl = null;        // transparent hover-capture layer over the preview iframe
+
+			// Attention-time indicator state (Clarity-style hover line + tooltip
+			// on the Attention heatmap). Density bands are cached at render time
+			// (canvas/display space, with the scale factor kept alongside) and a
+			// prefix-sum array makes the per-hover viewport-window share O(1).
+			this._attentionBands = null;                 // { density, prefix, bandHeight, scaleY, viewportH, total }
+			this._attentionTooltipEl = null;             // "Avg time spent / % of session length" tooltip box
+			this._lastAvgTime = 0;                       // stats.avg_time (seconds) from the last stats payload
+
+			// Click-count hover state ("Count Bar Display" setting): hovering a
+			// click hotspot on the Click heatmap shows how many clicks landed in
+			// that area. Counting runs against allCoordinates (REFERENCE px space).
+			// The PHP config sends count_bar = 0 when the setting is off.
+			this._clickCountContainerEl = null;          // container the click-count hover listeners are bound to
+			this._clickCountHoverDoc = null;             // preview iframe document the inner hover listener is bound to
+			this._clickCountTooltipEl = null;            // "N clicks in this area" tooltip bubble
+
+			// Phase 2 scroll-perf state: viewport-windowed h337 canvas (click type).
+			// Instead of one canvas covering the whole page height (hundreds of MB
+			// on tall pages), the h337 canvas only spans a window of a few
+			// viewports around the visible area. On scroll-stop, if the viewport
+			// left the rendered window, the window is recentered and repainted
+			// from _canvasSpacePoints. All values are in CANVAS pixel space (i.e.
+			// after coordScale × canvasWidth/HeightScale scaling).
+			this._hmWindowEl = null;         // window container div inside #heatmap-overlay
+			this._hmWindowTop = 0;           // canvas-space Y of the window top
+			this._hmWindowHeight = 0;        // canvas-space window height (0 = windowing off)
+			this._canvasSpacePoints = null;  // ALL click points in full canvas space (pre-window)
+			this._hmDataMax = 10;            // global data max so window repaints keep identical colors
 
 			// Tab visibility handling - prevents crash when switching tabs during load
 			this.isTabVisible = !document.hidden;
 			this.isPausedDueToVisibility = false;
 			this.pendingBatchNumber = null;
+			this.pendingBatchLoadId = null;
 			this.batchRetryCount = 0;
 			this.maxBatchRetries = 3;
 
 			// Initialize filter values
 			// country and browser support multi-select (arrays stored as comma-separated strings)
 			this.filters = {
-				date_range: 'all',
+				date_range: this.normalizeDateRange(this.config.date_range || 'all'),
 				country: '',      // comma-separated country codes (e.g., "US,FR,DE")
 				browser: '',      // comma-separated browser names (e.g., "Chrome,Firefox")
-				visitor_type: 'guest'  // Default to Guest Visitors
+				// OPT-589: All Visitors by default = the Heatmaps list / Traffic
+				// session universe. The preview still renders the page as a guest.
+				visitor_type: '',
+				os: '',               // comma-separated OS names (e.g., "Windows,Android")
+				utm_campaign: '',
+				utm_source: '',
+				utm_medium: '',
+				duration_min: '',
+				duration_max: '',
+				entry_page: '',
+				exit_page: '',
+				referrer: '',
+				traffic_channel: ''
 			};
-
-			// When viewing a per-variant heatmap from an A/B test, default to All Visitors
-			// so that admin/logged-in testing sessions (stored as "L") are not filtered out.
-			// Use strict > 0 checks to avoid string-"0" truthiness traps.
-			if (this.abTestId > 0 && this.variantId > 0) {
-				this.filters.visitor_type = '';
+			this.customStartDate = this.normalizeDateOnly(this.config.start_date || this.config.date_from);
+			this.customEndDate = this.normalizeDateOnly(this.config.end_date || this.config.date_to);
+			// Only treat the range as "custom" when the URL explicitly requested
+			// custom dates via query-string params. Never auto-promote "All time"
+			// to a clamped custom range just because date bounds are computable
+			// (e.g. prefilled From/To inputs for UX).
+			const urlDateParams = new URLSearchParams(window.location.search);
+			const explicitDatesRequested =
+				!!(urlDateParams.get('start_date') || urlDateParams.get('date_from')) &&
+				!!(urlDateParams.get('end_date') || urlDateParams.get('date_to'));
+			if (explicitDatesRequested && this.customStartDate && this.customEndDate && (this.filters.date_range === 'all' || this.filters.date_range === 'custom')) {
+				this.filters.date_range = 'custom';
+			} else if (this.filters.date_range !== 'custom') {
+				this.customStartDate = '';
+				this.customEndDate = '';
 			}
 
 			if (!this.pageId) {
@@ -83,21 +320,29 @@
 
 					// Resume batch loading if it was paused
 					if (this.isPausedDueToVisibility && this.pendingBatchNumber !== null) {
+						const pendingLoadId = this.pendingBatchLoadId || this.activeLoadId;
+						if (this.isStaleLoad(pendingLoadId)) {
+							this.isPausedDueToVisibility = false;
+							this.pendingBatchNumber = null;
+							this.pendingBatchLoadId = null;
+							return;
+						}
 						this.debug('debug', `Resuming batch loading from batch ${this.pendingBatchNumber}`);
 						this.isPausedDueToVisibility = false;
 
 						// Show a brief message to user
+						this.updatePendingState(this.config.i18n.resuming_loading || 'Resuming heatmap loading...', pendingLoadId);
 						this.showBatchProgress(
 							this.pendingBatchNumber - 1,
 							this.totalBatches || 10,
 							this.allCoordinates ? this.allCoordinates.length : 0,
-							'Resuming...'
+							this.config.i18n.resuming || 'Resuming...'
 						);
 
 						// Small delay before resuming to let the browser settle
 						setTimeout(() => {
-							if (!this.stopLoadingRequested) {
-								this.loadHeatmapBatch(this.pendingBatchNumber);
+							if (!this.stopLoadingRequested && !this.isStaleLoad(pendingLoadId)) {
+								this.loadHeatmapBatch(this.pendingBatchNumber, pendingLoadId);
 							}
 						}, 100);
 					}
@@ -116,10 +361,11 @@
 
 					// Check if we need to resume loading
 					if (this.isPausedDueToVisibility && this.pendingBatchNumber !== null) {
+						const pendingLoadId = this.pendingBatchLoadId || this.activeLoadId;
 						this.isPausedDueToVisibility = false;
 						setTimeout(() => {
-							if (!this.stopLoadingRequested) {
-								this.loadHeatmapBatch(this.pendingBatchNumber);
+							if (!this.stopLoadingRequested && !this.isStaleLoad(pendingLoadId)) {
+								this.loadHeatmapBatch(this.pendingBatchNumber, pendingLoadId);
 							}
 						}, 100);
 					}
@@ -138,6 +384,372 @@
 					window.OptiBehaviorDebug[level](message, 'heatmap-detail');
 				}
 			}
+		}
+
+		/**
+		 * Null-safe localized string lookup with English fallback.
+		 *
+		 * @param {string} key      i18n key from the localized config.
+		 * @param {string} fallback English fallback text.
+		 * @returns {string} Localized string or fallback.
+		 */
+		t(key, fallback) {
+			const i18n = this.config && this.config.i18n;
+			return (i18n && i18n[key]) || fallback;
+		}
+
+		/**
+		 * Start a new pending overlay lifecycle and return its load ID.
+		 *
+		 * @param {string} reason  Short reason used for debug output.
+		 * @param {string} message Pending overlay message.
+		 * @returns {number} Active load ID.
+		 */
+		beginPendingState(reason = 'load', message = null) {
+			if (this.currentLoad && !this.currentLoad.finished) {
+				this.cancelActiveLoad(reason);
+			}
+
+			this.activeLoadId++;
+			this.currentLoad = {
+				id: this.activeLoadId,
+				reason: reason,
+				dataComplete: false,
+				iframeComplete: false,
+				renderComplete: false,
+				stopped: false,
+				failed: false,
+				finished: false
+			};
+			this.pendingOverlayVisible = true;
+			this.disableDownloadButton();
+
+			const pendingMessage = message || this.config.i18n.loading || 'Loading heatmap data...';
+			const $wrapper = $('.heatmap-canvas-wrapper');
+			$wrapper.addClass('is-pending').attr('aria-busy', 'true');
+			$('#heatmap-container').attr('aria-hidden', 'true');
+			$('.heatmap-no-data').hide();
+			$('#heatmap-overlay-warning').removeClass('is-visible').hide(); // a reason belongs to the load that showed it
+			$('.heatmap-loading')
+				.addClass('opti-heatmap-pending-overlay')
+				.css('display', 'flex')
+				.attr({
+					'role': 'status',
+					'aria-live': 'polite'
+				});
+			$('.heatmap-loading p').text(pendingMessage);
+			this._heatStatusFinal = '';
+			this._setHeatStatus(this.t('wait_title', 'Heatmap loading, please wait.'), pendingMessage);
+
+			this.debug('debug', 'Started pending heatmap load #' + this.activeLoadId + ' (' + reason + ')');
+			return this.activeLoadId;
+		}
+
+		/**
+		 * Update the active pending overlay message.
+		 *
+		 * @param {string} message Message to display.
+		 * @param {number} loadId  Optional load ID guard.
+		 */
+		updatePendingState(message, loadId = null) {
+			const guardedLoadId = loadId || this.activeLoadId;
+			if (this.isStaleLoad(guardedLoadId)) {
+				return;
+			}
+
+			if (message) {
+				$('.heatmap-loading p').text(message);
+				// A redraw after the end of the load (late height, an action in the preview)
+				// says nothing: the page is ready.
+				if (this.pendingOverlayVisible) {
+					this._setHeatStatus(this.t('wait_title', 'Heatmap loading, please wait.'), message, { stop: !!this.firstBatchRendered && this.isLoading });
+				}
+			}
+		}
+
+		/**
+		 * Determine whether an async callback belongs to a superseded load.
+		 *
+		 * @param {number} loadId Load ID associated with the callback.
+		 * @returns {boolean} True when the callback should no-op.
+		 */
+		isStaleLoad(loadId) {
+			return !loadId || !this.currentLoad || this.currentLoad.id !== loadId || this.activeLoadId !== loadId;
+		}
+
+		/**
+		 * Track a jqXHR handle so it can be aborted when a newer load starts.
+		 *
+		 * @param {number} loadId  Load ID associated with the request.
+		 * @param {Object} request jqXHR object.
+		 */
+		trackXhr(loadId, request) {
+			if (!loadId || !request) {
+				return;
+			}
+
+			if (!this.activeXhrRequests[loadId]) {
+				this.activeXhrRequests[loadId] = [];
+			}
+			this.activeXhrRequests[loadId].push(request);
+		}
+
+		/**
+		 * Stop tracking a completed jqXHR handle.
+		 *
+		 * @param {number} loadId  Load ID associated with the request.
+		 * @param {Object} request jqXHR object.
+		 */
+		untrackXhr(loadId, request) {
+			if (!loadId || !request || !this.activeXhrRequests[loadId]) {
+				return;
+			}
+
+			this.activeXhrRequests[loadId] = this.activeXhrRequests[loadId].filter(function(activeRequest) {
+				return activeRequest !== request;
+			});
+
+			if (!this.activeXhrRequests[loadId].length) {
+				delete this.activeXhrRequests[loadId];
+			}
+		}
+
+		/**
+		 * Mark the active load's data phase complete.
+		 *
+		 * @param {number} loadId Load ID to update.
+		 */
+		markDataComplete(loadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+			this.currentLoad.dataComplete = true;
+		}
+
+		/**
+		 * Mark the active load's iframe/background phase complete.
+		 *
+		 * @param {number} loadId Load ID to update.
+		 */
+		markIframeComplete(loadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+			this.currentLoad.iframeComplete = true;
+		}
+
+		/**
+		 * Mark the active load's render phase complete.
+		 *
+		 * @param {number} loadId Load ID to update.
+		 */
+		markRenderComplete(loadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+			this.currentLoad.renderComplete = true;
+		}
+
+		/**
+		 * Finish the pending state only when the active load has reached a safe UI state.
+		 *
+		 * @param {number} loadId Load ID to finish.
+		 * @param {string} status Optional status: complete, stopped, error.
+		 * @returns {boolean} True when the overlay was hidden.
+		 */
+		finishPendingState(loadId, status = 'complete') {
+			if (this.isStaleLoad(loadId)) {
+				return false;
+			}
+
+			const load = this.currentLoad;
+			if (load.finished) {
+				return false;
+			}
+			if (status === 'error') {
+				load.failed = true;
+			}
+			if (status === 'stopped') {
+				load.stopped = true;
+			}
+
+			const canFinish = load.failed || ((load.dataComplete || load.stopped) && load.iframeComplete && load.renderComplete);
+			if (!canFinish) {
+				return false;
+			}
+
+			load.finished = true;
+			this.pendingOverlayVisible = false;
+			$('.heatmap-canvas-wrapper').removeClass('is-pending').attr('aria-busy', 'false');
+			$('#heatmap-container').attr('aria-hidden', 'false');
+			$('.heatmap-loading').hide();
+			$('.opti-heatmap-stop-loading-btn').remove();
+			this.isLoading = false;
+
+			if (!load.failed && this.allCoordinates && this.allCoordinates.length > 0) {
+				this.enableDownloadButton();
+			}
+
+			this.debug('debug', 'Finished pending heatmap load #' + loadId + ' (' + status + ')');
+			this._flushStatsAfterDraw();
+			this._afterHeatLoad();
+			return true;
+		}
+
+		/**
+		 * Cancel the current load and abort outstanding AJAX requests when feasible.
+		 *
+		 * @param {string} reason Cancellation reason for debug output.
+		 */
+		cancelActiveLoad(reason = 'cancelled') {
+			const load = this.currentLoad;
+			if (load && !load.finished) {
+				load.stopped = true;
+				load.finished = true;
+			}
+
+			Object.keys(this.activeXhrRequests).forEach((loadKey) => {
+				(this.activeXhrRequests[loadKey] || []).forEach((request) => {
+					if (request && request.readyState !== 4 && typeof request.abort === 'function') {
+						try {
+							request.abort();
+						} catch (abortError) {
+							this.debug('warn', 'Could not abort heatmap request:', abortError);
+						}
+					}
+				});
+			});
+			this.activeXhrRequests = {};
+
+			this.activeLoadId++;
+			this.currentLoad = null;
+			this.isLoading = false;
+			this.isPausedDueToVisibility = false;
+			this.pendingBatchNumber = null;
+			this.pendingBatchLoadId = null;
+			this.iframeRenderPending = false;
+			this.pendingHeatmapData = null;
+			this.debug('debug', 'Cancelled active heatmap load (' + reason + ')');
+		}
+
+		/**
+		 * Bound the page preview wait (OB-09). A page whose load event never
+		 * comes (slow third-party resource, dropped connection) kept "Loading
+		 * page preview..." forever while the data and stats were ready.
+		 * Soft deadline: a parsed document ("interactive") is measured as is,
+		 * and an iframe whose onload never fired is checked once by hand.
+		 * Hard deadline: the heatmap is drawn without the page background and
+		 * the reason is shown. Both timers belong to one load only.
+		 *
+		 * @param {HTMLIFrameElement} iframe   Preview iframe.
+		 * @param {number}            loadId   Load ID the timers belong to.
+		 * @param {Function}          onGiveUp Called once at the hard deadline.
+		 */
+		_armPreviewDeadline(iframe, loadId, onGiveUp) {
+			const self = this;
+			setTimeout(function() {
+				if (self.isStaleLoad(loadId) || self.heatmapAlreadyRendered) {
+					return;
+				}
+				self._previewLateLoadId = loadId;
+				self.debug('warn', 'Page preview still loading after ' + self.previewSoftMs + ' ms: measuring the parsed document.');
+				if (!iframe._obOnloadStarted && typeof iframe.onload === 'function') {
+					iframe.onload();
+				}
+			}, this.previewSoftMs);
+			setTimeout(function() {
+				if (self.isStaleLoad(loadId) || self.heatmapAlreadyRendered) {
+					return;
+				}
+				self.debug('warn', 'Page preview did not load within ' + self.previewHardMs + ' ms: drawing the heatmap without the page background.');
+				onGiveUp();
+			}, this.previewHardMs);
+		}
+
+		/**
+		 * Whether the preview document may be measured now: complete, or parsed
+		 * once the soft deadline of this load has passed.
+		 *
+		 * @param {Document} doc    Preview document.
+		 * @param {number}   loadId Load ID.
+		 * @returns {boolean}
+		 */
+		_previewDocReady(doc, loadId) {
+			return doc.readyState === 'complete' ||
+				(doc.readyState === 'interactive' && this._previewLateLoadId === loadId);
+		}
+
+		/**
+		 * Hard-deadline fallback: hide the unfinished preview, draw the heatmap
+		 * on the reference size and say why the page background is missing.
+		 */
+		_renderWithoutPreview(iframe, data, viewport, container, referenceWidth, referenceHeight, loadId) {
+			if (iframe) {
+				iframe.style.visibility = 'hidden';
+			}
+			this.idealWidth = referenceWidth;
+			this.idealHeight = referenceHeight;
+			this.canvasScaleFactor = 1;
+			container.style.height = referenceHeight + 'px';
+			// Reason first: the render below finishes the load (an overlay
+			// failure still replaces it with its own reason).
+			this.showOverlayWarning('');
+			$('#heatmap-overlay-warning .heatmap-overlay-warning-text').text(this.t('preview_timeout', 'The page preview took too long to load (a slow or blocked resource on the page). The heatmap is drawn without the page background. Use Refresh to try again.'));
+			this.createOverlayAndRenderHeatmap(data, viewport, loadId);
+		}
+
+
+		/**
+		 * Normalize Smart Insights date ranges into heatmap filter keys.
+		 */
+		normalizeDateRange(value) {
+			const key = String(value || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+			const map = {
+				last_7_days: 'last7days',
+				last7days: 'last7days',
+				'7days': 'last7days',
+				last_30_days: 'last30days',
+				last30days: 'last30days',
+				'30days': 'last30days',
+				today: 'today',
+				yesterday: 'yesterday',
+				custom: 'custom',
+				all: 'all'
+			};
+			return map[key] || 'all';
+		}
+
+		/**
+		 * Normalize a date or datetime to YYYY-MM-DD.
+		 */
+		normalizeDateOnly(value) {
+			const match = String(value || '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
+			return match ? match[1] : '';
+		}
+
+		/**
+		 * Add custom Smart Insights date bounds to an AJAX payload when present.
+		 */
+		addDatePayload(data) {
+			if (this.filters.date_range === 'custom' && this.customStartDate && this.customEndDate) {
+				data.start_date = this.customStartDate;
+				data.end_date = this.customEndDate;
+			}
+
+			// Append advanced filters so every AJAX call site sends them.
+			const advancedKeys = [
+				'os', 'utm_campaign', 'utm_source', 'utm_medium',
+				'duration_min', 'duration_max',
+				'entry_page', 'exit_page', 'referrer', 'traffic_channel'
+			];
+			advancedKeys.forEach((key) => {
+				const value = this.filters[key];
+				if (value !== undefined && value !== null && String(value) !== '') {
+					data[key] = value;
+				}
+			});
+
+			return data;
 		}
 
 		/**
@@ -215,8 +827,21 @@
 		_applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth) {
 			const safeWidth = Math.max(Math.ceil(actualWidth || 0), 1);
 			const safeHeight = Math.max(Math.ceil(actualHeight || 0), 1);
-			const availableWidth = Math.max(Math.ceil(containerWidth || safeWidth), 1);
-			const scale = safeWidth > availableWidth ? availableWidth / safeWidth : 1;
+			const availableWidth = this._getVisibleHeatmapWrapperWidth(container, containerWidth || safeWidth);
+			const fitScale = safeWidth > availableWidth ? availableWidth / safeWidth : 1;
+			const viewportWidth = window.innerWidth || document.documentElement.clientWidth || availableWidth;
+			let minimumPreviewScale = 0;
+
+			if (viewportWidth <= 430) {
+				minimumPreviewScale = this.currentDevice === 'desktop' ? 0.6 : 0.62;
+			} else if (viewportWidth <= 782) {
+				minimumPreviewScale = this.currentDevice === 'desktop' ? 0.56 : 0.72;
+			}
+
+			const scale = fitScale < 1 ? Math.max(fitScale, minimumPreviewScale) : fitScale;
+			const scaledWidth = safeWidth * scale;
+			const minimumScaleFloorApplied = fitScale < 1 && minimumPreviewScale > fitScale;
+			const displayWidth = minimumScaleFloorApplied ? Math.ceil(scaledWidth) : availableWidth;
 
 			this.idealWidth = safeWidth;
 			this.idealHeight = safeHeight;
@@ -228,21 +853,145 @@
 			if (scale < 1) {
 				iframe.style.transformOrigin = 'top left';
 				iframe.style.transform = 'scale(' + scale + ')';
-				container.style.width = availableWidth + 'px';
-				container.style.height = (safeHeight * scale) + 'px';
+				container.style.width = displayWidth + 'px';
+				container.style.height = Math.ceil(safeHeight * scale) + 'px';
 			} else {
 				iframe.style.transform = 'none';
 				container.style.width = safeWidth + 'px';
 				container.style.height = safeHeight + 'px';
 			}
 
+			// Center a device-matched preview when it is narrower than the panel
+			// (mobile/tablet widths). The heatmap overlay is absolutely positioned
+			// inside the container, so centering the container keeps the canvas
+			// aligned pixel-for-pixel over the iframe.
+			container.style.marginLeft = 'auto';
+			container.style.marginRight = 'auto';
+
 			return scale;
+		}
+
+		/**
+		 * Get the visible wrapper width, not the scroll-expanded width created by the heatmap preview.
+		 */
+		_getVisibleHeatmapWrapperWidth(container, fallbackWidth) {
+			const widths = [];
+			const fallback = parseFloat(fallbackWidth);
+
+			if (isFinite(fallback) && fallback > 0) {
+				widths.push(fallback);
+			}
+
+			const wrapper = container && container.parentElement ? container.parentElement : null;
+
+			if (wrapper) {
+				if (wrapper.clientWidth > 0) {
+					widths.push(wrapper.clientWidth);
+				}
+
+				if (wrapper.getBoundingClientRect) {
+					const rect = wrapper.getBoundingClientRect();
+					if (rect && rect.width > 0) {
+						widths.push(rect.width);
+					}
+				}
+
+				try {
+					const style = window.getComputedStyle(wrapper);
+					const paddingLeft = parseFloat(style.paddingLeft) || 0;
+					const paddingRight = parseFloat(style.paddingRight) || 0;
+					const contentWidth = wrapper.clientWidth - paddingLeft - paddingRight;
+
+					if (contentWidth > 0) {
+						widths.push(contentWidth);
+					}
+				} catch (styleErr) {
+					this.debug('warn', 'Could not measure heatmap wrapper padding:', styleErr);
+				}
+			}
+
+			if (!widths.length) {
+				return Math.max(Math.ceil(fallback) || 1, 1);
+			}
+
+			return Math.max(Math.floor(Math.min.apply(Math, widths)), 1);
+		}
+
+		/**
+		 * Measure late-loading iframe content without letting 100vh / min-height wrappers
+		 * track the iframe's current height and create a runaway resize feedback loop.
+		 *
+		 * The iframe is temporarily shrunk to 100px during measurement, so any
+		 * viewport-relative sizing (100vh, min-height:100%, flex-grow stretch) in ANY
+		 * theme collapses naturally — the measured value is independent of the height
+		 * currently applied to the iframe. That independence is what makes bidirectional
+		 * (shrink + grow) correction safe: re-measuring always converges to the same
+		 * settled content height instead of chasing the applied height.
+		 *
+		 * @param {HTMLIFrameElement} iframe
+		 * @param {number}  fallbackHeight Height returned when the document is unreadable.
+		 * @param {boolean} allowShrink    When true, the fallback is NOT used as a floor,
+		 *                                 so the returned value can be smaller than the
+		 *                                 previously applied height (dynamic pages that
+		 *                                 settle shorter: collapsed lists, resolved
+		 *                                 spinners, removed placeholders).
+		 */
+		_measureStableLateIframeHeight(iframe, fallbackHeight = 0, allowShrink = false) {
+			const doc = iframe.contentDocument || iframe.contentWindow.document;
+			if (!doc || !doc.body || !doc.documentElement) {
+				return fallbackHeight || 0;
+			}
+
+			const previousHeight = iframe.style.height;
+			const previousVisibility = iframe.style.visibility;
+			const measureStyle = doc.createElement('style');
+			measureStyle.textContent = 'html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; } ' +
+				'rs-fullwidth-wrap, rs-module-wrap, ' +
+				'.slick-slider, .flexslider, ' +
+				'.swiper-container, .swiper, ' +
+				'.ls-wp-container, .ls-container, ' +
+				'.n2-ss-slider, ' +
+				'.owl-carousel, ' +
+				'.elementor-slides-wrapper, .elementor-widget-slides ' +
+				'{ display: none !important; }';
+
+			let measuredHeight = fallbackHeight || 0;
+
+			try {
+				iframe.style.visibility = 'hidden';
+				iframe.style.height = '100px';
+				doc.head.appendChild(measureStyle);
+				void doc.body.offsetHeight;
+
+				// When shrinking is allowed the previous height must NOT floor the
+				// result, otherwise an early over-measurement (stretched 100vh
+				// wrappers, unresolved spinners) becomes permanent trailing
+				// whitespace. A 200px sanity floor guards against measuring a
+				// half-torn-down document.
+				const shrinkFloor = allowShrink ? 200 : (fallbackHeight || 0);
+				measuredHeight = Math.max(
+					shrinkFloor,
+					doc.body.scrollHeight || 0,
+					doc.documentElement.scrollHeight || 0,
+					doc.body.offsetHeight || 0,
+					doc.documentElement.offsetHeight || 0,
+					this._measureIframeContentHeight(doc, allowShrink ? 0 : (fallbackHeight || 0))
+				);
+			} finally {
+				if (measureStyle.parentNode) {
+					measureStyle.parentNode.removeChild(measureStyle);
+				}
+				iframe.style.height = previousHeight;
+				iframe.style.visibility = previousVisibility;
+			}
+
+			return Math.ceil(measuredHeight);
 		}
 
 		/**
 		 * Watch for late iframe layout growth from lazy images, Elementor, or theme footers.
 		 */
-		_startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, initialHeight, data, viewport) {
+		_startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, initialHeight, data, viewport, loadId = this.activeLoadId) {
 			const self = this;
 			let lastMeasuredH = initialHeight || 0;
 			let debounceTimer = null;
@@ -257,6 +1006,22 @@
 				8000
 			);
 
+			// Remember this settled render context so the interactive-preview
+			// observers can re-measure + reproject against the SAME iframe/
+			// container/size when the visitor expands hidden UI. Reuses the
+			// height cap above to stay inside the 100vh feedback-loop guard.
+			this._interactivePreviewContext = {
+				iframe: iframe,
+				container: container,
+				actualWidth: actualWidth,
+				containerWidth: containerWidth,
+				height: initialHeight || 0,
+				data: data,
+				viewport: viewport,
+				loadId: loadId,
+				maxAllowedHeight: maxAllowedHeight
+			};
+
 			const stopWatching = function() {
 				stopped = true;
 				if (debounceTimer) {
@@ -270,8 +1035,17 @@
 				}
 			};
 
+			// Bidirectional settle correction: dynamic pages (lazy lists, async
+			// widgets, resolved spinners) can settle SHORTER than the first
+			// measurement, so shrinking must be allowed or the preview keeps
+			// permanent trailing whitespace below the real footer. Convergence is
+			// safe because _measureStableLateIframeHeight measures at a fixed
+			// 100px iframe height (independent of the applied height), so
+			// repeated re-measures cannot feed back on themselves. A bounded
+			// apply-count is kept as a belt-and-suspenders oscillation guard.
+			let appliesLeft = 15;
 			const remeasure = function(reason) {
-				if (stopped) {
+				if (stopped || self.isStaleLoad(loadId)) {
 					return;
 				}
 
@@ -281,18 +1055,22 @@
 						return;
 					}
 
-					let measuredH = self._measureIframeContentHeight(rDoc, lastMeasuredH);
+					let measuredH = self._measureStableLateIframeHeight(iframe, lastMeasuredH, true);
 					if (measuredH > maxAllowedHeight) {
 						self.debug('warn', 'Late iframe height capped to prevent viewport feedback loop (' + reason + '): ' + measuredH + ' -> ' + maxAllowedHeight, 'heatmap-detail');
 						measuredH = maxAllowedHeight;
 						stopped = true;
 					}
 
-					if (measuredH > lastMeasuredH + 50) {
+					if (Math.abs(measuredH - lastMeasuredH) > 50 && measuredH >= 200 && appliesLeft > 0) {
+						appliesLeft--;
 						self.debug('debug', 'Late iframe height correction (' + reason + '): ' + measuredH + ' vs ' + lastMeasuredH, 'heatmap-detail');
 						lastMeasuredH = measuredH;
+						if (self._interactivePreviewContext && self._interactivePreviewContext.iframe === iframe) {
+							self._interactivePreviewContext.height = measuredH;
+						}
 						self._applyIframeContentSize(iframe, container, actualWidth, measuredH, containerWidth);
-						self.createOverlayAndRenderHeatmap(data, viewport);
+						self._scheduleSettledRedraw(data, viewport, loadId);
 					}
 				} catch (watchErr) {
 					self.debug('warn', 'Late iframe height check failed (' + reason + '):', watchErr);
@@ -308,16 +1086,17 @@
 				}
 				debounceTimer = setTimeout(function() {
 					remeasure(reason);
-				}, 200);
+				}, 1000);
 			};
 
 			try {
 				const watchedDoc = iframe.contentDocument || iframe.contentWindow.document;
-				// Do not attach continuous ResizeObserver/MutationObserver here.
-				// On pages with 100vh/min-height:100vh wrappers, changing iframe height
-				// changes the iframe viewport, which changes document height again and can
-				// create an unbounded feedback loop. Fixed delayed checks below are safer.
-				if (false && watchedDoc && watchedDoc.body) {
+				// Debounced observers ARE safe now: _measureStableLateIframeHeight
+				// measures at a fixed 100px iframe height, so the measured value is
+				// independent of the applied height and 100vh/min-height wrappers
+				// cannot create a resize feedback loop. The remeasure() hysteresis
+				// (>50px) plus the bounded apply-count keep repaints rare.
+				if (watchedDoc && watchedDoc.body) {
 					if (typeof ResizeObserver !== 'undefined') {
 						resizeObserver = new ResizeObserver(function() {
 							scheduleRemeasure('resize-observer');
@@ -342,13 +1121,85 @@
 				this.debug('warn', 'Could not start iframe height observers:', observerErr);
 			}
 
-			[2000, 5000, 10000, 15000].forEach(function(delay) {
+			[2000, 5000, 8000, 12000, 16000, 22000].forEach(function(delay) {
 				setTimeout(function() {
+					if (stopped || self.isStaleLoad(loadId)) {
+						return;
+					}
+					// Safety net for async widgets whose loader never resolves
+					// inside the preview: after a generous budget, collapse
+					// still-spinning loader placeholders so they stop reserving
+					// indeterminate height, then re-measure.
+					if (delay >= 12000) {
+						try {
+							const nDoc = iframe.contentDocument || iframe.contentWindow.document;
+							if (nDoc && nDoc.body) {
+								self._neutralizeStuckLoaders(nDoc);
+							}
+						} catch (loaderErr) {
+							self.debug('warn', 'Stuck-loader neutralization failed:', loaderErr);
+						}
+					}
 					remeasure(delay + 'ms');
 				}, delay);
 			});
 
-			setTimeout(stopWatching, 20000);
+			setTimeout(stopWatching, 30000);
+		}
+
+		/**
+		 * Collapse loading spinners/placeholders that are still visible long after
+		 * the preview settled. Root causes are fixed server-side where possible
+		 * (preview context is now propagated to admin-ajax/REST so page-minted
+		 * nonces stay valid), but ANY third-party widget can still stall inside an
+		 * embedded preview — this last-resort net keeps a stuck loader from
+		 * reserving indeterminate height and being baked into the render.
+		 *
+		 * Deliberately conservative: only hides small, leaf-ish elements whose
+		 * class names look like loaders AND that are still visible. Never touches
+		 * html/body or large content blocks.
+		 *
+		 * @param {Document} doc Preview iframe document.
+		 */
+		_neutralizeStuckLoaders(doc) {
+			const self = this;
+			const viewportH = Math.max(window.innerHeight || 800, 800);
+			let candidates;
+			try {
+				candidates = doc.querySelectorAll('[class*="load" i], [class*="spinner" i], [class*="preload" i]');
+			} catch (qErr) {
+				// Older engines without the "i" attribute flag.
+				candidates = doc.querySelectorAll('[class*="load"], [class*="spinner"], [class*="preload"]');
+			}
+
+			candidates.forEach(function(el) {
+				try {
+					if (el === doc.body || el === doc.documentElement) {
+						return;
+					}
+					if (el.getAttribute('data-opti-loader-neutralized')) {
+						return;
+					}
+					const cls = String(el.className || '').toLowerCase();
+					// Class must actually look like a loader, not e.g. "download" or "payload".
+					if (!/(^|[\s_-])(pre)?load(er|ing)?([\s_-]|$)|spinner|[\s_-]spin([\s_-]|$)/.test(cls)) {
+						return;
+					}
+					const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+					if (!rect || rect.width <= 0 || rect.height <= 0) {
+						return; // Already hidden — nothing to do.
+					}
+					// Skip anything that looks like real content rather than a placeholder.
+					if (rect.height > viewportH * 0.6 || el.querySelectorAll('*').length > 30) {
+						return;
+					}
+					el.setAttribute('data-opti-loader-neutralized', '1');
+					el.style.setProperty('display', 'none', 'important');
+					self.debug('debug', 'Neutralized stuck loader element: ' + cls.slice(0, 80), 'heatmap-detail');
+				} catch (elErr) {
+					// Best-effort per element.
+				}
+			});
 		}
 
 		/**
@@ -356,10 +1207,19 @@
 		 */
 		init() {
 			this.bindEvents();
+			this._installScrollPerfHandlers();
+			this._installScrollDepthIndicatorHandlers();
 			this.updateStatItemsVisibility();
 
 			// Set initial filter values in UI
-			$('#filter-visitor-type').val(this.filters.visitor_type).addClass('has-value');
+			$('#filter-date-range').val(this.filters.date_range).toggleClass('has-value', this.filters.date_range !== 'all');
+			// Mirror the active preset in the From/To inputs on initial load.
+			// "custom" keeps the PHP-rendered values (explicit URL dates).
+			if (this.filters.date_range !== 'custom') {
+				this.prefillDateInputs(this.filters.date_range);
+			}
+			// All Visitors is the default visitor-type: no "active filter" styling for it.
+			$('#filter-visitor-type').val(this.filters.visitor_type).toggleClass('has-value', this.filters.visitor_type !== '');
 
 			// Set initial A/B variant selector value if loaded from URL params
 			if (this.abTestId > 0 && this.variantId > 0) {
@@ -381,10 +1241,46 @@
 			// Thread 1 (Fast): Load filter options from filenames - populates dropdowns quickly
 			// Thread 2 (Slower): Load heatmap data and stats - renders heatmap progressively
 			this.loadFilterOptions();  // Fast - scans filenames only
-			this.loadTotalRecordingsCount(); // Unfiltered total for header - called once, never changes with filters
+			this.loadTotalRecordingsCount(); // Header total, scoped to current view + filters
 			this.loadDeviceCounts();
 			this.loadHeatmap();        // Slower - reads file contents
 			this.loadStats();
+
+			// Name the period the pill was counted over, so a deep-linked
+			// arrival never reads "All time" over a scoped total.
+			this.updateHeroScopeLabel();
+
+			// Paint the "Filters (N)" counter for whatever the URL pre-applied.
+			// Without this a Smart Insights deep link scoped the heatmap while
+			// the toggle still read a bare "Filters".
+			this.updateAdvancedFiltersBadge();
+		}
+
+		/**
+		 * Keep the hero session pill's scope caption truthful.
+		 *
+		 * The caption is rendered server-side as "· All time" because that is
+		 * the page's own default period. Once a period is active - most often
+		 * because a Smart Insights link arrived with the insight's analysis
+		 * window - the caption has to name it, or the header reads as if the
+		 * deep link had been ignored. The preset labels are taken from the
+		 * period select itself so they stay translated.
+		 */
+		updateHeroScopeLabel() {
+			const $label = $('.opti-heatmap-scope-label, .opti-heatmap-pill-scope');
+			if (!$label.length) {
+				return;
+			}
+
+			let scope;
+			if (this.filters.date_range === 'custom' && this.customStartDate && this.customEndDate) {
+				scope = this.customStartDate + ' – ' + this.customEndDate;
+			} else {
+				const $option = $('#filter-date-range').find('option[value="' + this.filters.date_range + '"]');
+				scope = ($option.length ? $option.text() : this.filters.date_range).trim();
+			}
+
+			$label.text('· ' + scope);
 		}
 
 		/**
@@ -436,6 +1332,20 @@
 				this.refreshHeatmap();
 			});
 
+			// Strict matching toggle (element-anchored clicks). ON by default:
+			// anchored clicks whose element no longer exists in the preview are
+			// hidden instead of falling back to absolute coordinates.
+			$('#strict-matching-toggle').on('click', () => {
+				this.toggleStrictMatching();
+			});
+
+			// Interactive preview toggle. Default OFF. When ON, pointer events are
+			// enabled on the preview iframe so the user can expand hidden UI
+			// (accordions/menus) and the hotspots realign. Clicks are non-navigational.
+			$('#interactive-preview-toggle').on('click', () => {
+				this.toggleInteractivePreview();
+			});
+
 			// Download button
 			$('#download-heatmap').on('click', () => {
 				this.downloadHeatmapImage();
@@ -448,7 +1358,10 @@
 				const view = $(e.currentTarget).data('view');
 				$('.view-btn').removeClass('active');
 				$(e.currentTarget).addClass('active');
-				// Add view switching logic here if needed
+				this.statsView = view === 'detailed' ? 'detailed' : 'simple';
+				if (this.lastTopElements && this.lastTopElements.length) {
+					this.renderTopElements(this.lastTopElements);
+				}
 			});
 
 			// Filter dropdowns (single-select)
@@ -463,7 +1376,28 @@
 					return;
 				}
 
+				// Custom period: wait for the Apply button (needs both dates).
+				if (filterName === 'date_range' && filterValue === 'custom') {
+					if (!this.normalizeDateOnly($('#heatmap-start-date').val()) || !this.normalizeDateOnly($('#heatmap-end-date').val())) {
+						$('#heatmap-start-date').trigger('focus');
+						return;
+					}
+					this.applyDateRangeSelection();
+					return;
+				}
+
+				// Dashboard-style: reflect the selected period in the From/To inputs.
+				if (filterName === 'date_range') {
+					this.prefillDateInputs(filterValue);
+				}
+
 				this.updateFilter(filterName, filterValue);
+			});
+
+			// Manually editing a date input switches the period to "Custom range"
+			// so the Apply button uses the edited dates instead of the preset.
+			$('#heatmap-start-date, #heatmap-end-date').on('change', () => {
+				$('#filter-date-range').val('custom').addClass('has-value');
 			});
 
 			// Multi-select dropdowns
@@ -473,6 +1407,235 @@
 			$('#reset-filters').on('click', () => {
 				this.resetFilters();
 			});
+
+			// Advanced filters panel toggle (dashboard-style)
+			$('#toggle-advanced-filters').on('click', () => {
+				const $panel = $('#advanced-filters-panel');
+				const isOpen = $panel.is(':visible');
+				$panel.slideToggle(150);
+				$('#toggle-advanced-filters')
+					.attr('aria-expanded', String(!isOpen))
+					.toggleClass('active', !isOpen);
+			});
+
+			// Apply custom date range (dashboard-style toolbar)
+			$('#apply-heatmap-range').on('click', () => {
+				this.applyDateRangeSelection();
+			});
+
+			// Hero refresh button mirrors the filters-bar #refresh-heatmap.
+			$(document).on('click', '.opti-hero-refresh', () => {
+				$('#refresh-heatmap').trigger('click');
+			});
+
+			// Apply/Reset advanced filters panel
+			$('#apply-advanced-filters').on('click', () => {
+				this.applyAdvancedFilters();
+			});
+			$('#reset-advanced-filters').on('click', () => {
+				this.resetAdvancedFilters();
+			});
+		}
+
+		/**
+		 * Apply the toolbar period + custom date inputs.
+		 * Custom range takes effect when both dates are set; otherwise
+		 * the selected period is applied as-is.
+		 */
+		applyDateRangeSelection() {
+			const period = $('#filter-date-range').val() || 'all';
+			const start = this.normalizeDateOnly($('#heatmap-start-date').val());
+			const end = this.normalizeDateOnly($('#heatmap-end-date').val());
+
+			if (period === 'custom') {
+				if (!start || !end) {
+					$('#heatmap-start-date').trigger('focus');
+					return;
+				}
+				this.customStartDate = start;
+				this.customEndDate = end;
+			} else {
+				this.customStartDate = '';
+				this.customEndDate = '';
+			}
+
+			this.updateFilter('date_range', period);
+			this.loadFilterOptions();
+			this.loadTotalRecordingsCount();
+			this.loadDeviceCounts();
+		}
+
+		/**
+		 * Dashboard-style autofill of the From/To inputs for a non-custom
+		 * period ("All time" shows the recorded first -> last session dates).
+		 */
+		prefillDateInputs(period) {
+			if (period === 'custom') {
+				return;
+			}
+
+			const fmt = (d) => {
+				const p = (n) => String(n).padStart(2, '0');
+				return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+			};
+			const today = new Date();
+			let start = null;
+			let end = today;
+
+			switch (period) {
+				case 'today':
+					start = today;
+					break;
+				case 'yesterday':
+					start = new Date(today);
+					start.setDate(start.getDate() - 1);
+					end = start;
+					break;
+				case '7days':
+				case 'last7days':
+					start = new Date(today);
+					start.setDate(start.getDate() - 6);
+					break;
+				case '30days':
+				case 'last30days':
+					start = new Date(today);
+					start.setDate(start.getDate() - 29);
+					break;
+				default: {
+					// "All time": recorded first session -> today.
+					const $controls = $('.opti-heatmap-hero-controls');
+					$('#heatmap-start-date').val($controls.data('firstSession') || '');
+					$('#heatmap-end-date').val(fmt(today));
+					return;
+				}
+			}
+
+			$('#heatmap-start-date').val(fmt(start));
+			$('#heatmap-end-date').val(fmt(end));
+		}
+
+		/**
+		 * Collect all advanced panel values into filter state.
+		 */
+		collectAdvancedFilters() {
+			this.filters.visitor_type = $('#filter-visitor-type').val() || '';
+			this.filters.duration_min = $('#filter-duration-min').val() || '';
+			this.filters.duration_max = $('#filter-duration-max').val() || '';
+			this.filters.entry_page = ($('#filter-entry-page').val() || '').trim();
+			this.filters.exit_page = ($('#filter-exit-page').val() || '').trim();
+			this.filters.referrer = ($('#filter-referrer').val() || '').trim();
+			this.filters.traffic_channel = $('#filter-traffic-channel').val() || '';
+			this.filters.utm_campaign = this.getMultiSelectValues('utm_campaign');
+			this.filters.utm_source = this.getMultiSelectValues('utm_source');
+			this.filters.utm_medium = this.getMultiSelectValues('utm_medium');
+			this.filters.browser = this.getMultiSelectValues('browser');
+			this.filters.country = this.getMultiSelectValues('country');
+			this.filters.os = this.getMultiSelectValues('os');
+		}
+
+		/**
+		 * Apply all advanced filters and reload data.
+		 */
+		applyAdvancedFilters() {
+			this.collectAdvancedFilters();
+			this.updateAdvancedFiltersBadge();
+			this.loadDependentFilterOptions();
+			this.loadTotalRecordingsCount();
+			this.loadDeviceCounts();
+			this.loadHeatmap();
+			this.loadStats();
+		}
+
+		/**
+		 * Reset only the advanced panel filters and reload data.
+		 */
+		resetAdvancedFilters() {
+			$('#filter-duration-min, #filter-duration-max, #filter-entry-page, #filter-exit-page, #filter-referrer').val('');
+			$('#filter-traffic-channel').val('');
+			$('#filter-visitor-type').val('');
+
+			$('#advanced-filters-panel .multiselect-dropdown').each((index, dropdown) => {
+				const $dropdown = $(dropdown);
+				$dropdown.find('input[type="checkbox"]').prop('checked', false);
+				$dropdown.removeClass('has-selection');
+				this.updateMultiSelectLabel($dropdown);
+			});
+
+			this.filters.country = '';
+			this.filters.browser = '';
+			this.filters.os = '';
+			this.filters.visitor_type = '';
+			this.filters.utm_campaign = '';
+			this.filters.utm_source = '';
+			this.filters.utm_medium = '';
+			this.filters.duration_min = '';
+			this.filters.duration_max = '';
+			this.filters.entry_page = '';
+			this.filters.exit_page = '';
+			this.filters.referrer = '';
+			this.filters.traffic_channel = '';
+
+			this.updateAdvancedFiltersBadge();
+			this.loadFilterOptions();
+			this.loadTotalRecordingsCount();
+			this.loadDeviceCounts();
+			this.loadHeatmap();
+			this.loadStats();
+		}
+
+		/**
+		 * Show an active-count badge on the Filters toggle button.
+		 */
+		updateAdvancedFiltersBadge() {
+			const keys = [
+				'country', 'browser', 'os',
+				'utm_campaign', 'utm_source', 'utm_medium',
+				'duration_min', 'duration_max',
+				'entry_page', 'exit_page', 'referrer', 'traffic_channel'
+			];
+			let count = keys.reduce((n, k) => n + (this.filters[k] && String(this.filters[k]) !== '' ? 1 : 0), 0);
+			// All Visitors ('') is the default: badge only when the user picked
+			// Guest or Logged In explicitly.
+			if (this.filters.visitor_type) {
+				count++;
+			}
+
+			// Scopes that narrow the heatmap but have no control inside the panel:
+			// the device tab, the element a Smart Insights link anchored to, and
+			// the analysis window it carried. Without them the toggle read a bare
+			// "Filters" over an already-scoped heatmap.
+			const FB = window.OptiBehaviorFilterBadge;
+			if (FB) {
+				// Only the device the LINK asked for counts: the page's own
+				// default device tab is not a filter the visitor chose, and the
+				// count self-clears as soon as another tab is picked by hand.
+				const urlDevice = FB.firstParam('device', 'device_type').toLowerCase();
+				const shownDevice = ('' + (this.currentDevice || '')).toLowerCase();
+				if (urlDevice !== '' && urlDevice !== 'all' && urlDevice === shownDevice) {
+					count++;
+				}
+				if (FB.firstParam('cta_selector', 'selector') !== '') {
+					count++;
+				}
+				if (FB.deepLinkDateRangeActive('heatmap-start-date', 'heatmap-end-date')) {
+					count++;
+				}
+				FB.render('#toggle-advanced-filters', count, { badgeClass: 'adv-filter-count' });
+				return;
+			}
+
+			const $btn = $('#toggle-advanced-filters');
+			$btn.toggleClass('has-active-filters', count > 0);
+			let $badge = $btn.find('.adv-filter-count');
+			if (count > 0) {
+				if (!$badge.length) {
+					$badge = $('<span class="adv-filter-count"></span>');
+					$btn.append($badge);
+				}
+				$badge.text(count);
+			} else {
+				$badge.remove();
+			}
 		}
 
 		/**
@@ -636,14 +1799,28 @@
 			const count = $checked.length;
 
 			if (count === 0) {
-				$label.text(filterName === 'country' ? (optiHeatmapDetail.i18n.all_countries || 'All Countries') : (optiHeatmapDetail.i18n.all_browsers || 'All Browsers'));
+				let defaultLabel;
+				if (filterName === 'country') {
+					defaultLabel = optiHeatmapDetail.i18n.all_countries || 'All Countries';
+				} else if (filterName === 'os') {
+					defaultLabel = optiHeatmapDetail.i18n.all_os || 'All Operating Systems';
+				} else if (filterName === 'utm_campaign') {
+					defaultLabel = optiHeatmapDetail.i18n.all_campaigns || 'All Campaigns';
+				} else if (filterName === 'utm_source') {
+					defaultLabel = optiHeatmapDetail.i18n.all_sources || 'All Sources';
+				} else if (filterName === 'utm_medium') {
+					defaultLabel = optiHeatmapDetail.i18n.all_mediums || 'All Mediums';
+				} else {
+					defaultLabel = optiHeatmapDetail.i18n.all_browsers || 'All Browsers';
+				}
+				$label.text(defaultLabel);
 				$dropdown.removeClass('has-selection');
 			} else if (count === 1) {
 				const text = $checked.first().closest('.multiselect-option').find('.option-label').text();
 				$label.text(text);
 				$dropdown.addClass('has-selection');
 			} else {
-				$label.text(count + ' selected');
+				$label.text(count + ' ' + (optiHeatmapDetail.i18n.selected || 'selected'));
 				$dropdown.addClass('has-selection');
 			}
 		}
@@ -664,7 +1841,14 @@
 		 * Update a filter value and reload data
 		 */
 		updateFilter(name, value) {
+			if (name === 'date_range' && value === 'custom' && (!this.customStartDate || !this.customEndDate)) {
+				value = 'all';
+			}
 			this.filters[name] = value;
+			if (name === 'date_range' && value !== 'custom') {
+				this.customStartDate = '';
+				this.customEndDate = '';
+			}
 
 			// Update visual state of select
 			const $select = $(`.filter-select[data-filter="${name}"]`);
@@ -672,6 +1856,15 @@
 				$select.addClass('has-value');
 			} else {
 				$select.removeClass('has-value');
+			}
+
+			this.updateAdvancedFiltersBadge();
+
+			// The header pill ignores every filter except the period, so it
+			// only reloads - and relabels - when the period itself changed.
+			if (name === 'date_range') {
+				this.loadTotalRecordingsCount();
+				this.updateHeroScopeLabel();
 			}
 
 			// Reload heatmap and stats with new filters
@@ -694,6 +1887,8 @@
 				$dropdown.removeClass('has-selection');
 			}
 
+			this.updateAdvancedFiltersBadge();
+
 			// Load dependent filter options (updates other dropdowns based on current selection)
 			this.loadDependentFilterOptions();
 
@@ -714,17 +1909,26 @@
 				const response = await $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
-						action: 'opti_behavior_get_dependent_filter_options',
+					data: this.addDatePayload({
+						// The standalone dependent-options endpoint was folded into
+						// ajax_get_filter_options during the 2026-08 heatmap refactor:
+						// the same handler now narrows the opposite dimension via the
+						// interdependent country_filter/browser_filter params (a
+						// selected country narrows the browser list and vice versa).
+						action: 'opti_behavior_get_filter_options',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						device: this.currentDevice,
 						type: this.currentType,
 						date_range: this.filters.date_range,
-						country: this.filters.country,
-						browser: this.filters.browser,
-						visitor_type: this.filters.visitor_type
-					}
+						// Current selections drive the interdependent narrowing.
+						country_filter: this.filters.country,
+						browser_filter: this.filters.browser,
+						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId || '',
+						variant_id: this.variantId || ''
+					})
 				});
 
 				if (response.success && response.data) {
@@ -748,14 +1952,16 @@
 			const currentCountries = this.filters.country ? this.filters.country.split(',') : [];
 			const currentBrowsers = this.filters.browser ? this.filters.browser.split(',') : [];
 
+			const dependentCounts = options.counts || {};
+
 			// Update country dropdown (only if browser filter is active or we have data)
 			if (options.countries) {
-				this.updateCountryDropdown(options.countries, currentCountries);
+				this.updateCountryDropdown(options.countries, currentCountries, dependentCounts.countries);
 			}
 
 			// Update browser dropdown (only if country filter is active or we have data)
 			if (options.browsers) {
-				this.updateBrowserDropdown(options.browsers, currentBrowsers);
+				this.updateBrowserDropdown(options.browsers, currentBrowsers, dependentCounts.browsers);
 			}
 
 			// Update device counts
@@ -770,7 +1976,7 @@
 		 * Update country dropdown with available options
 		 * Preserves valid selections and clears invalid ones
 		 */
-		updateCountryDropdown(countries, currentSelections) {
+		updateCountryDropdown(countries, currentSelections, countsByValue) {
 			const $countryOptions = $('#filter-country-dropdown .multiselect-options');
 			const $dropdown = $('#filter-country-dropdown');
 
@@ -789,8 +1995,9 @@
 					const $option = $(`
 						<label class="multiselect-option" data-value="${this.escapeHtml(code)}">
 							<input type="checkbox" value="${this.escapeHtml(code)}" ${isChecked} />
-							<span class="country-flag">${flag}</span>
+							${flag}
 							<span class="option-label">${this.escapeHtml(name)}</span>
+							${this.optionCountHtml(countsByValue, code)}
 						</label>
 					`);
 					$countryOptions.append($option);
@@ -800,7 +2007,7 @@
 				const validSelections = currentSelections.filter(code => availableCountryCodes.includes(code));
 				this.filters.country = validSelections.join(',');
 			} else {
-				$countryOptions.append('<div class="multiselect-empty">No countries available</div>');
+				$countryOptions.append('<div class="multiselect-empty">' + (optiHeatmapDetail.i18n.no_countries_available || 'No countries available') + '</div>');
 				this.filters.country = '';
 			}
 
@@ -809,13 +2016,18 @@
 
 			// Restore scroll position
 			$countryOptions.scrollTop(scrollTop);
+
+			// Render newly injected browser icons
+			if (typeof lucide !== 'undefined' && lucide.createIcons) {
+				lucide.createIcons();
+			}
 		}
 
 		/**
 		 * Update browser dropdown with available options
 		 * Preserves valid selections and clears invalid ones
 		 */
-		updateBrowserDropdown(browsers, currentSelections) {
+		updateBrowserDropdown(browsers, currentSelections, countsByValue) {
 			const $browserOptions = $('#filter-browser-dropdown .multiselect-options');
 			const $dropdown = $('#filter-browser-dropdown');
 
@@ -831,8 +2043,9 @@
 					const $option = $(`
 						<label class="multiselect-option" data-value="${this.escapeHtml(browser)}">
 							<input type="checkbox" value="${this.escapeHtml(browser)}" ${isChecked} />
-							<span class="browser-icon-wrapper">${icon}</span>
+							<i data-lucide="${this.escapeHtml(icon)}" class="browser-icon"></i>
 							<span class="option-label">${this.escapeHtml(browser)}</span>
+							${this.optionCountHtml(countsByValue, browser)}
 						</label>
 					`);
 					$browserOptions.append($option);
@@ -842,7 +2055,7 @@
 				const validSelections = currentSelections.filter(b => browsers.includes(b));
 				this.filters.browser = validSelections.join(',');
 			} else {
-				$browserOptions.append('<div class="multiselect-empty">No browsers available</div>');
+				$browserOptions.append('<div class="multiselect-empty">' + (optiHeatmapDetail.i18n.no_browsers_available || 'No browsers available') + '</div>');
 				this.filters.browser = '';
 			}
 
@@ -851,6 +2064,11 @@
 
 			// Restore scroll position
 			$browserOptions.scrollTop(scrollTop);
+
+			// Render newly injected browser icons
+			if (typeof lucide !== 'undefined' && lucide.createIcons) {
+				lucide.createIcons();
+			}
 		}
 
 		/**
@@ -861,8 +2079,26 @@
 				date_range: 'all',
 				country: '',
 				browser: '',
-				visitor_type: 'guest'  // Default to Guest Visitors
+				visitor_type: '',  // OPT-589: All Visitors (same sessions as the Heatmaps list)
+				os: '',
+				utm_campaign: '',
+				utm_source: '',
+				utm_medium: '',
+				duration_min: '',
+				duration_max: '',
+				entry_page: '',
+				exit_page: '',
+				referrer: '',
+				traffic_channel: ''
 			};
+			this.customStartDate = '';
+			this.customEndDate = '';
+
+			// Reset toolbar date inputs to the full recorded range; clear advanced panel fields
+			this.prefillDateInputs('all');
+			$('#filter-duration-min, #filter-duration-max, #filter-entry-page, #filter-exit-page, #filter-referrer').val('');
+			$('#filter-traffic-channel').val('');
+			this.updateAdvancedFiltersBadge();
 
 			// Reset A/B variant filter
 			this.abTestId = 0;
@@ -877,7 +2113,9 @@
 
 			// Reset single-select elements
 			$('#filter-date-range').val('all').removeClass('has-value');
-			$('#filter-visitor-type').val('guest').addClass('has-value');
+			$('#filter-visitor-type').val('').removeClass('has-value');
+			// The header scope caption follows the period back to All time (QA-B-HEAT-100).
+			this.updateHeroScopeLabel();
 
 			// Reset multi-select dropdowns
 			$('.multiselect-dropdown').each((index, dropdown) => {
@@ -890,7 +2128,8 @@
 			// Reload full filter options (shows all available countries/browsers)
 			this.loadFilterOptions();
 
-			// Reload device counts
+			// Reload header total and device counts
+			this.loadTotalRecordingsCount();
 			this.loadDeviceCounts();
 
 			// Reload data
@@ -902,14 +2141,19 @@
 		 * Load device counts
 		 */
 		async loadDeviceCounts() {
+			// Only the latest request may paint (OB-09: a slower answer of the
+			// previous mode or period must not overwrite the badges).
+			this._deviceCountsSeq = (this._deviceCountsSeq || 0) + 1;
+			const seq = this._deviceCountsSeq;
 			try {
 				const response = await $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_device_counts',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						type: this.currentType,  // Send current heatmap type filter
 						date_range: this.filters.date_range,
 						country: this.filters.country,
@@ -917,9 +2161,12 @@
 						visitor_type: this.filters.visitor_type,
 						ab_test_id: this.abTestId || '',
 						variant_id: this.variantId || ''
-					}
+					})
 				});
 
+				if (seq !== this._deviceCountsSeq) {
+					return;
+				}
 				if (response.success && response.data) {
 					this.updateDeviceCounts(response.data);
 				}
@@ -932,31 +2179,81 @@
 		 * Update device count badges
 		 */
 		updateDeviceCounts(counts) {
-			$('.device-count[data-device="desktop"]').text(counts.desktop || 0);
-			$('.device-count[data-device="mobile"]').text(counts.mobile || 0);
-			$('.device-count[data-device="tablet"]').text(counts.tablet || 0);
-			// Note: Header total recordings count is set by loadTotalRecordingsCount() (unfiltered, called once on init)
+			this.setDeviceCount('desktop', counts.desktop);
+			this.setDeviceCount('mobile', counts.mobile);
+			this.setDeviceCount('tablet', counts.tablet);
+			// Note: Header total recordings count is set by loadTotalRecordingsCount() (scoped to current view + filters)
 		}
 
 		/**
-		 * Load total recordings count (unfiltered) for the header display.
-		 * Called once on init — NOT re-called when filters change.
-		 * This ensures the header always shows the true total sessions for the page.
+		 * Write one device count: exact up to 9 999, compact above ("12 k",
+		 * "1,2 M") so a long number never widens its fixed-width button; the
+		 * exact figure stays in the title.
+		 */
+		setDeviceCount(device, value) {
+			const n = parseInt(value, 10) || 0;
+			let text = String(n);
+			if (n >= 10000) {
+				try {
+					text = new Intl.NumberFormat(document.documentElement.lang || undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+				} catch (e) {
+					text = Math.round(n / 1000) + 'k';
+				}
+			}
+			$('.device-count[data-device="' + device + '"]').text(text).attr('title', (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(n) : String(n)));
+		}
+
+		/**
+		 * Load the total sessions count for the header display.
+		 * All-devices, all-types total for the page (same active date/visitor
+		 * filters as the badges) so the header matches the Heatmaps list total.
 		 */
 		async loadTotalRecordingsCount() {
+			this._totalCountSeq = (this._totalCountSeq || 0) + 1; // latest request only (OB-09)
+			const seq = this._totalCountSeq;
 			try {
 				const response = await $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_total_recordings',
 						nonce: this.config.nonce,
-						page_id: this.pageId
-					}
+						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
+						date_range: this.filters.date_range,
+						country: this.filters.country,
+						browser: this.filters.browser,
+						visitor_type: this.filters.visitor_type,
+						ab_test_id: this.abTestId || '',
+						variant_id: this.variantId || ''
+						// Intentionally NO device/type here: the header total is the
+						// ALL-DEVICES, all-types session count for the page, matching
+						// the Heatmaps list total. Per-device numbers live on the
+						// device badges.
+					})
 				});
 
+				if (seq !== this._totalCountSeq) {
+					return;
+				}
 				if (response.success && response.data) {
 					$(".recordings-count .count-num").text(response.data.total || 0);
+
+					// "Delete Heatmap Data" dual display: "(45 / 108 sessions)" —
+					// all-time suffix + explaining tooltip, only when the server
+					// says the page has a reset floor and the counts differ.
+					var resetAllTime = response.data.sessions_all_time;
+					var $resetSuffix = $('.recordings-count .recordings-reset-alltime');
+					if (resetAllTime !== null && typeof resetAllTime !== 'undefined') {
+						$resetSuffix.find('.all-time-num').text(resetAllTime);
+						$resetSuffix.show();
+						if (response.data.reset_scope_tooltip) {
+							$('.recordings-count').attr('title', response.data.reset_scope_tooltip);
+						}
+					} else {
+						$resetSuffix.hide();
+						$('.recordings-count').removeAttr('title');
+					}
 				}
 			} catch (error) {
 				this.debug('error', 'Failed to load total recordings count:', error);
@@ -978,14 +2275,22 @@
 				const response = await $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_filter_options',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						device: this.currentDevice,  // Filter by current device
 						type: this.currentType,
-						date_range: this.filters.date_range
-					}
+						date_range: this.filters.date_range,
+						// Scope option counts to the active A/B variant so they
+						// never exceed the variant session total shown in the hero.
+						ab_test_id: this.abTestId || '',
+						variant_id: this.variantId || '',
+						// Match the hero session scope: counts honor the current
+						// visitor-type selection.
+						visitor_type: this.filters.visitor_type || ''
+					})
 				});
 
 				if (response.success && response.data) {
@@ -1008,8 +2313,8 @@
 			$('.multiselect-dropdown').addClass('loading');
 
 			// Update labels to show loading
-			$('#filter-country-dropdown .multiselect-label').text('Loading countries...');
-			$('#filter-browser-dropdown .multiselect-label').text('Loading browsers...');
+			$('#filter-country-dropdown .multiselect-label').text(optiHeatmapDetail.i18n.loading_countries || 'Loading countries...');
+			$('#filter-browser-dropdown .multiselect-label').text(optiHeatmapDetail.i18n.loading_browsers || 'Loading browsers...');
 		}
 
 		/**
@@ -1021,6 +2326,7 @@
 			// Reset labels
 			$('#filter-country-dropdown .multiselect-label').text(optiHeatmapDetail.i18n.all_countries || 'All Countries');
 			$('#filter-browser-dropdown .multiselect-label').text(optiHeatmapDetail.i18n.all_browsers || 'All Browsers');
+			$('#filter-os-dropdown .multiselect-label').text(optiHeatmapDetail.i18n.all_os || 'All Operating Systems');
 		}
 
 		/**
@@ -1028,6 +2334,10 @@
 		 */
 		populateFilterDropdowns(options) {
 			this.debug('debug', 'Populating filter dropdowns:', options);
+
+			// Per-option unique-session counts keyed by dimension then value
+			// (e.g. counts.browsers.Chrome = 12), like the dashboard filters.
+			const counts = options.counts || {};
 
 			// Populate country dropdown
 			const $countryOptions = $('#filter-country-dropdown .multiselect-options');
@@ -1040,14 +2350,15 @@
 					const $option = $(`
 						<label class="multiselect-option" data-value="${this.escapeHtml(code)}">
 							<input type="checkbox" value="${this.escapeHtml(code)}" />
-							<span class="country-flag">${flag}</span>
+							${flag}
 							<span class="option-label">${this.escapeHtml(name)}</span>
+							${this.optionCountHtml(counts.countries, code)}
 						</label>
 					`);
 					$countryOptions.append($option);
 				});
 			} else {
-				$countryOptions.append('<div class="multiselect-empty">No countries found</div>');
+				$countryOptions.append('<div class="multiselect-empty">' + (optiHeatmapDetail.i18n.no_countries_found || 'No countries found') + '</div>');
 			}
 
 			// Populate browser dropdown
@@ -1060,20 +2371,260 @@
 					const $option = $(`
 						<label class="multiselect-option" data-value="${this.escapeHtml(browser)}">
 							<input type="checkbox" value="${this.escapeHtml(browser)}" />
-							<span class="browser-icon-wrapper">${icon}</span>
+							<i data-lucide="${this.escapeHtml(icon)}" class="browser-icon"></i>
 							<span class="option-label">${this.escapeHtml(browser)}</span>
+							${this.optionCountHtml(counts.browsers, browser)}
 						</label>
 					`);
 					$browserOptions.append($option);
 				});
 			} else {
-				$browserOptions.append('<div class="multiselect-empty">No browsers found</div>');
+				$browserOptions.append('<div class="multiselect-empty">' + (optiHeatmapDetail.i18n.no_browsers_found || 'No browsers found') + '</div>');
 			}
+
+			// Populate OS dropdown (advanced panel)
+			const currentOsSelections = this.filters.os ? this.filters.os.split(',') : [];
+			const $osOptions = $('#filter-os-dropdown .multiselect-options');
+			$osOptions.empty();
+
+			if (options.os && options.os.length > 0) {
+				options.os.forEach(osName => {
+					const icon = this.getOSIcon(osName);
+					const isChecked = currentOsSelections.includes(osName) ? 'checked' : '';
+					const $option = $(`
+						<label class="multiselect-option" data-value="${this.escapeHtml(osName)}">
+							<input type="checkbox" value="${this.escapeHtml(osName)}" ${isChecked} />
+							<i data-lucide="${this.escapeHtml(icon)}" class="browser-icon"></i>
+							<span class="option-label">${this.escapeHtml(osName)}</span>
+							${this.optionCountHtml(counts.os, osName)}
+						</label>
+					`);
+					$osOptions.append($option);
+				});
+			} else {
+				$osOptions.append('<div class="multiselect-empty">' + (optiHeatmapDetail.i18n.no_os_found || 'No OS data available') + '</div>');
+			}
+			// Populate UTM multiselect dropdowns (advanced panel)
+			this.populateUtmMultiselect('#filter-utm-campaign-dropdown', options.utm_campaigns, this.filters.utm_campaign, counts.utm_campaigns, optiHeatmapDetail.i18n.no_campaigns_found || 'No campaign data available');
+			this.populateUtmMultiselect('#filter-utm-source-dropdown', options.utm_sources, this.filters.utm_source, counts.utm_sources, optiHeatmapDetail.i18n.no_sources_found || 'No source data available');
+			this.populateUtmMultiselect('#filter-utm-medium-dropdown', options.utm_mediums, this.filters.utm_medium, counts.utm_mediums, optiHeatmapDetail.i18n.no_mediums_found || 'No medium data available');
+
+			// Annotate static selects with per-option session counts.
+			this.annotateSelectCounts('#filter-visitor-type', counts.visitor_types || {});
+			this.annotateSelectCounts('#filter-traffic-channel', this.valueCountListToMap(options.traffic_channels));
+
+			// Store Pages & Traffic suggestions ({value,count} lists) and wire the
+			// suggestion dropdowns for the entry/exit/referrer text inputs.
+			this.filterSuggestions = {
+				entry_page: options.entry_pages || [],
+				exit_page: options.exit_pages || [],
+				referrer: options.referrers || []
+			};
+			this.setupSuggestInputs();
 
 			// Remove loading state and reset labels
 			this.hideFilterLoading();
 
+			// Restore OS/UTM labels after loading-state reset (selections are preserved)
+			this.updateMultiSelectLabel($('#filter-os-dropdown'));
+			this.updateMultiSelectLabel($('#filter-utm-campaign-dropdown'));
+			this.updateMultiSelectLabel($('#filter-utm-source-dropdown'));
+			this.updateMultiSelectLabel($('#filter-utm-medium-dropdown'));
+
+			// Render newly injected browser icons
+			if (typeof lucide !== 'undefined' && lucide.createIcons) {
+				lucide.createIcons();
+			}
+
 			this.debug('debug', 'Filter dropdowns populated successfully');
+		}
+
+		/**
+		 * Populate a UTM multiselect dropdown with values, preserving current
+		 * selections (CSV). Option rows carry the unique-session count "(n)".
+		 */
+		populateUtmMultiselect(dropdownSelector, values, currentCsv, countsByValue, emptyMessage) {
+			const $dropdown = $(dropdownSelector);
+			if (!$dropdown.length) {
+				return;
+			}
+			const currentSelections = currentCsv ? currentCsv.split(',') : [];
+			const $optionsContainer = $dropdown.find('.multiselect-options');
+			$optionsContainer.empty();
+
+			if (values && values.length > 0) {
+				values.forEach(value => {
+					const isChecked = currentSelections.includes(value) ? 'checked' : '';
+					const $option = $(`
+						<label class="multiselect-option" data-value="${this.escapeHtml(value)}">
+							<input type="checkbox" value="${this.escapeHtml(value)}" ${isChecked} />
+							<i data-lucide="tag" class="browser-icon"></i>
+							<span class="option-label">${this.escapeHtml(value)}</span>
+							${this.optionCountHtml(countsByValue, value)}
+						</label>
+					`);
+					$optionsContainer.append($option);
+				});
+			} else {
+				$optionsContainer.append('<div class="multiselect-empty">' + emptyMessage + '</div>');
+			}
+		}
+
+		/**
+		 * Append a session count to an option label ("Chrome (1732)").
+		 */
+		withCount(label, count) {
+			return (count === null || typeof count === 'undefined') ? label : label + ' (' + count + ')';
+		}
+
+		/**
+		 * Look up a per-value count from a counts map (null when unknown).
+		 */
+		lookupCount(countsByValue, value) {
+			if (!countsByValue || !Object.prototype.hasOwnProperty.call(countsByValue, value)) {
+				return null;
+			}
+			return countsByValue[value];
+		}
+
+		/**
+		 * Right-aligned count badge markup for multiselect option rows.
+		 */
+		optionCountHtml(countsByValue, value) {
+			const count = this.lookupCount(countsByValue, value);
+			if (count === null) {
+				return '';
+			}
+			return '<span class="option-count">(' + count + ')</span>';
+		}
+
+		/**
+		 * Convert a [{value, count}] list into a { value: count } map.
+		 */
+		valueCountListToMap(list) {
+			const map = {};
+			(list || []).forEach(item => {
+				if (item && typeof item.value !== 'undefined') {
+					map[item.value] = item.count;
+				}
+			});
+			return map;
+		}
+
+		/**
+		 * Annotate a static select's options with "(n)" session counts.
+		 * The original label is cached on the option so repeated refreshes
+		 * never stack counts ("Guest (3) (5)"). Options without data show (0);
+		 * the placeholder option (empty value) stays plain.
+		 */
+		annotateSelectCounts(selector, countsByValue) {
+			const $select = $(selector);
+			if (!$select.length) {
+				return;
+			}
+			$select.find('option').each(function () {
+				const opt = this;
+				if (!opt.value) {
+					return; // Keep "All ..." plain.
+				}
+				if (!opt.dataset.obBaseLabel) {
+					opt.dataset.obBaseLabel = opt.textContent;
+				}
+				const count = Object.prototype.hasOwnProperty.call(countsByValue || {}, opt.value) ? countsByValue[opt.value] : 0;
+				opt.textContent = opt.dataset.obBaseLabel + ' (' + count + ')';
+			});
+		}
+
+		/**
+		 * Display form for a suggestion value: full URLs collapse to path+query
+		 * (like the dashboard entry/exit suggestions), other values unchanged.
+		 */
+		suggestDisplayValue(raw) {
+			const value = String(raw === null || typeof raw === 'undefined' ? '' : raw);
+			if (/^https?:\/\//i.test(value)) {
+				try {
+					const url = new URL(value);
+					return (url.pathname || '/') + (url.search || '');
+				} catch (e) {
+					return value;
+				}
+			}
+			return value;
+		}
+
+		/**
+		 * Wire suggestion dropdowns (with session counts) for the Pages &
+		 * Traffic text inputs. Idempotent: the DOM wrap + handlers are created
+		 * once; each render reads the latest this.filterSuggestions data.
+		 */
+		setupSuggestInputs() {
+			this.setupSuggestInput('#filter-entry-page', 'entry_page');
+			this.setupSuggestInput('#filter-exit-page', 'exit_page');
+			this.setupSuggestInput('#filter-referrer', 'referrer');
+		}
+
+		setupSuggestInput(selector, suggestKey) {
+			const $input = $(selector);
+			if (!$input.length || $input.data('optiSuggestReady')) {
+				return;
+			}
+			$input.data('optiSuggestReady', true);
+			$input.attr('autocomplete', 'off');
+
+			$input.wrap('<div class="opti-suggest"></div>');
+			const $wrap = $input.parent();
+			const $menu = $('<div class="opti-suggest-menu" style="display:none"></div>').appendTo($wrap);
+			const self = this;
+
+			const render = function () {
+				const items = (self.filterSuggestions && self.filterSuggestions[suggestKey]) || [];
+				const query = String($input.val() || '').toLowerCase();
+				const matches = items.filter(function (item) {
+					return !query || String(item.value).toLowerCase().indexOf(query) !== -1;
+				}).slice(0, 15);
+
+				$menu.empty();
+				if (!matches.length) {
+					$menu.hide();
+					return;
+				}
+				matches.forEach(function (item) {
+					$('<div class="opti-suggest-item"></div>')
+						.attr('data-value', item.value)
+						.attr('title', item.value)
+						.append($('<span class="opti-suggest-label"></span>').text(self.suggestDisplayValue(item.value)))
+						.append($('<span class="option-count"></span>').text('(' + item.count + ')'))
+						.appendTo($menu);
+				});
+				$menu.show();
+			};
+
+			$input.on('focus input', render);
+			$input.on('blur', function () {
+				// Delay so a mousedown pick on the menu lands first.
+				setTimeout(function () {
+					$menu.hide();
+				}, 120);
+			});
+			$menu.on('mousedown', '.opti-suggest-item', function (event) {
+				event.preventDefault();
+				$input.val($(this).attr('data-value')).trigger('change');
+				$menu.hide();
+			});
+		}
+
+		/**
+		 * Get a lucide icon name for an operating system.
+		 */
+		getOSIcon(os) {
+			const key = String(os || '').toLowerCase();
+			if (key.includes('android') || key.includes('ios') || key.includes('iphone')) {
+				return 'smartphone';
+			}
+			if (key.includes('mac') || key.includes('linux') || key.includes('windows') || key.includes('chrome')) {
+				return 'monitor';
+			}
+			return 'cpu';
 		}
 
 		/**
@@ -1081,13 +2632,15 @@
 		 */
 		async loadHeatmap() {
 			if (this.isLoading) {
-				return;
+				this.cancelActiveLoad('new heatmap request');
 			}
 
+			const loadId = this.beginPendingState('heatmap', this.config.i18n.loading || 'Loading heatmap data...');
 			this.isLoading = true;
 			this.stopLoadingRequested = false; // Reset stop flag for new load
-			this.showLoading();
+			this.showLoading(this.config.i18n.loading || 'Loading heatmap data...', loadId);
 			this.allCoordinates = []; // Reset accumulated coordinates
+			this._hoverCoordinates = null; // Drop reprojected hover source (no stale hotspots across page_id loads)
 			this.allTrajectories = []; // Reset accumulated trajectories (for move heatmaps)
 			this.allDwellSpots = []; // Reset accumulated dwell-time spots (for move heatmaps)
 			this.currentBatch = 1;
@@ -1113,10 +2666,13 @@
 
 			try {
 				// Load first batch
-				await this.loadHeatmapBatch(1);
+				await this.loadHeatmapBatch(1, loadId);
 			} catch (error) {
+				if (this.isStaleLoad(loadId)) {
+					return;
+				}
 				this.debug('error', 'Failed to load heatmap:', error);
-				this.showError(this.config.i18n.error);
+				this.showError(this.config.i18n.error, loadId);
 				this.isLoading = false;
 			}
 		}
@@ -1126,7 +2682,11 @@
 		 * Uses small batches (20 files) and async delays to keep UI responsive
 		 * Handles tab visibility changes to prevent crashes when switching tabs
 		 */
-		async loadHeatmapBatch(batchNumber) {
+		async loadHeatmapBatch(batchNumber, loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
 			this.debug('debug', `Loading heatmap batch ${batchNumber}...`);
 
 			// Check if tab is hidden - if so, pause loading and resume when visible
@@ -1134,8 +2694,10 @@
 				this.debug('debug', `Tab is hidden, pausing at batch ${batchNumber}`);
 				this.isPausedDueToVisibility = true;
 				this.pendingBatchNumber = batchNumber;
+				this.pendingBatchLoadId = loadId;
 
 				// Update UI to show paused state
+				this.updatePendingState(this.config.i18n.loading_paused_hidden || 'Loading paused (tab hidden)...', loadId);
 				if (this.firstBatchRendered) {
 					this.showBatchProgress(
 						batchNumber - 1,
@@ -1143,8 +2705,6 @@
 						this.allCoordinates ? this.allCoordinates.length : 0,
 						'Paused (tab hidden)'
 					);
-				} else {
-					$('.heatmap-loading p').text(`Loading paused (tab hidden)...`);
 				}
 				return; // Will resume from visibility change handler
 			}
@@ -1152,19 +2712,22 @@
 			// Reset pause state
 			this.isPausedDueToVisibility = false;
 			this.pendingBatchNumber = null;
+			this.pendingBatchLoadId = null;
 
 			// Update loading message with progress
-			$('.heatmap-loading p').text(`Loading heatmap data... (batch ${batchNumber})`);
+			this.updatePendingState((this.config.i18n.loading_batch || 'Loading heatmap data... (batch %s)').replace('%s', batchNumber), loadId);
 
+			let request = null;
 			try {
-				const response = await $.ajax({
+				request = $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
 					timeout: 60000, // 60 second timeout to handle slow connections
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_heatmap_batch',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						device: this.currentDevice,
 						type: this.currentType,
 						date_range: this.filters.date_range,
@@ -1175,8 +2738,15 @@
 						variant_id: this.variantId,
 						batch: batchNumber,
 						batch_size: this.batchSize
-					}
+					})
 				});
+				this.trackXhr(loadId, request);
+				const response = await request;
+				this.untrackXhr(loadId, request);
+
+				if (this.isStaleLoad(loadId)) {
+					return;
+				}
 
 				// Reset retry count on success
 				this.batchRetryCount = 0;
@@ -1213,19 +2783,21 @@
 						this.heatmapViewport = data.viewport;
 						this.heatmapReferenceWidth = data.reference_width;
 						this.heatmapReferenceHeight = data.reference_height;
+						// Scroll-reach marker: when 'reach', coordinates carry cumulative
+						// % of sessions reaching each depth (0-100) instead of raw counts.
+						this.heatmapScrollMetric = data.scroll_metric || null;
+						// Denominator behind the reach % — used by the scroll-depth
+						// hover indicator to show "<N> views (<P>%) reached ...".
+						this._scrollDepthTotalSessions = data.total_sessions || 0;
 					}
 
-					// IMMEDIATELY render after first batch - don't wait for all batches
+					// Render after first batch, but keep pending overlay visible until all data/render phases complete.
 					if (!this.firstBatchRendered && this.allCoordinates.length > 0) {
 						this.firstBatchRendered = true;
 							this.debug('debug', `First batch complete - rendering heatmap immediately with ${this.allCoordinates.length} points`);
 
-						// Hide loading spinner and show container
-						$('.heatmap-loading').hide();
+						// Show container beneath the pending overlay.
 						$('#heatmap-container').show();
-
-						// Enable download button now that heatmap is visible
-						this.enableDownloadButton();
 
 						// Render the heatmap with current data
 						this.renderHeatmapWithData({
@@ -1238,7 +2810,7 @@
 							loading_more: data.has_more,
 							current_batch: batchNumber,
 							total_batches: data.total_batches
-						});
+						}, loadId);
 
 						// Show progress indicator
 						if (data.has_more) {
@@ -1255,6 +2827,8 @@
 						if (this.stopLoadingRequested) {
 									this.debug('debug', 'Loading stopped by user after batch ' + batchNumber);
 							this.isLoading = false;
+							this.markDataComplete(loadId);
+							this.finishPendingState(loadId, 'stopped');
 							return; // Exit without loading more batches
 						}
 
@@ -1267,9 +2841,10 @@
 								if (this.currentType === 'move' && this.trajectoryCanvas) {
 									// For move heatmaps, re-render trajectory canvas with all accumulated data
 									this.updateTrajectoryCanvas();
-								} else if (this.heatmapInstance) {
-									// For click/scroll heatmaps, add points incrementally
-									this.updateHeatmapOverlay();
+								} else if (this.heatmapInstance && this.currentType !== 'click') {
+									// Scroll heatmaps add points incrementally. Clicks wait for
+									// the last batch: adding them repaints the canvas per point.
+									this.updateHeatmapOverlay(loadId);
 								}
 							}
 						}
@@ -1278,10 +2853,16 @@
 						// This allows the UI to update and prevents "page not responding"
 						await new Promise(resolve => setTimeout(resolve, 50));
 
+						if (this.isStaleLoad(loadId)) {
+							return;
+						}
+
 						// Check again after yield in case stop was requested during yield
 						if (this.stopLoadingRequested) {
 									this.debug('debug', 'Loading stopped by user during yield after batch ' + batchNumber);
 							this.isLoading = false;
+							this.markDataComplete(loadId);
+							this.finishPendingState(loadId, 'stopped');
 							return;
 						}
 
@@ -1290,18 +2871,16 @@
 							this.debug('debug', `Tab hidden during batch ${batchNumber}, pausing for next batch`);
 							this.isPausedDueToVisibility = true;
 							this.pendingBatchNumber = batchNumber + 1;
+							this.pendingBatchLoadId = loadId;
 							return; // Will resume from visibility change handler
 						}
 
 						// Load next batch
-						await this.loadHeatmapBatch(batchNumber + 1);
+						await this.loadHeatmapBatch(batchNumber + 1, loadId);
 					} else {
 						// All batches loaded - DO NOT re-render everything (causes freeze)
 							this.debug('debug', `All batches loaded! Total coordinates: ${this.allCoordinates.length}`);
 						this.isLoading = false;
-
-						// Hide loading spinner and show container
-						$('.heatmap-loading').hide();
 						$('#heatmap-container').show();
 
 						// Hide the batch progress indicator
@@ -1310,11 +2889,20 @@
 						if (this.allCoordinates.length > 0) {
 							// Only do a lightweight update of the heatmap overlay
 							// Skip full re-render to avoid freezing with 15000+ points
-							if (this.heatmapAlreadyRendered && this.heatmapInstance) {
+							if (this.heatmapAlreadyRendered && this.heatmapInstance && this.currentType === 'click') {
+								this._drawAllClicksOnce(loadId);
+								this.finishPendingState(loadId);
+								this.showBatchComplete(this.allCoordinates.length);
+							} else if (this.heatmapAlreadyRendered && this.heatmapInstance) {
 								// Just update the heatmap data incrementally
 									this.debug('debug', 'Updating heatmap overlay with final data (no full re-render)');
-								this.updateHeatmapOverlay();
+								this.updateHeatmapOverlay(loadId, () => {
+									this.markDataComplete(loadId);
+									this.finishPendingState(loadId);
+									this.showBatchComplete(this.allCoordinates.length);
+								});
 							} else if (!this.firstBatchRendered) {
+								this.markDataComplete(loadId);
 								// Only render if we never rendered before
 								this.renderHeatmapWithData({
 									coordinates: this.allCoordinates,
@@ -1324,13 +2912,26 @@
 									reference_height: this.heatmapReferenceHeight,
 									recordings_processed: data.total_files || data.recordings_processed,
 									loading_more: false
-								});
+								}, loadId);
+							} else {
+								this.markDataComplete(loadId);
+								if (this.iframeRenderPending && !this.heatmapAlreadyRendered) {
+									this.renderHeatmapWithData({
+										coordinates: this.allCoordinates,
+										trajectories: this.allTrajectories || [],
+										viewport: this.heatmapViewport,
+										reference_width: this.heatmapReferenceWidth,
+										reference_height: this.heatmapReferenceHeight,
+										recordings_processed: data.total_files || data.recordings_processed,
+										loading_more: false
+									}, loadId);
+								}
+								this.finishPendingState(loadId);
+								this.showBatchComplete(this.allCoordinates.length);
 							}
-
-							// Show completion message briefly
-							this.showBatchComplete(this.allCoordinates.length);
 						} else {
-							this.showNoData();
+							this.markDataComplete(loadId);
+							this.showNoData(loadId);
 						}
 					}
 				} else {
@@ -1338,12 +2939,13 @@
 					if (batchNumber === 1) {
 						// First batch failed - try fallback to non-batched endpoint
 						this.debug('debug', 'Batched loading returned no data, trying fallback...');
-						await this.loadHeatmapFallback();
+						await this.loadHeatmapFallback(loadId);
 					} else {
 						// Subsequent batch failed - render what we have
 						this.debug('debug', `Batch ${batchNumber} returned no data, rendering accumulated data`);
 						this.isLoading = false;
 						if (this.allCoordinates.length > 0 || (this.allTrajectories && this.allTrajectories.length > 0)) {
+							this.markDataComplete(loadId);
 							this.renderHeatmapWithData({
 								coordinates: this.allCoordinates,
 								trajectories: this.allTrajectories || [],
@@ -1351,14 +2953,19 @@
 								reference_width: this.heatmapReferenceWidth,
 								reference_height: this.heatmapReferenceHeight,
 								loading_more: false
-							});
+							}, loadId);
 							this.showBatchComplete(this.allCoordinates.length);
 						} else {
-							this.showNoData();
+							this.markDataComplete(loadId);
+							this.showNoData(loadId);
 						}
 					}
 				}
 			} catch (error) {
+				this.untrackXhr(loadId, request);
+				if (this.isStaleLoad(loadId) || (error && error.statusText === 'abort')) {
+					return;
+				}
 				this.debug('error', `Failed to load batch ${batchNumber}:`, error);
 
 				// Check if this is a timeout or network error that might be due to tab switching
@@ -1372,7 +2979,9 @@
 					this.debug('debug', `Network error while tab hidden, will retry batch ${batchNumber} when visible`);
 					this.isPausedDueToVisibility = true;
 					this.pendingBatchNumber = batchNumber;
+					this.pendingBatchLoadId = loadId;
 					this.batchRetryCount = 0; // Reset retry count for when we resume
+					this.updatePendingState(this.config.i18n.loading_paused_retry || 'Loading paused (will retry)...', loadId);
 
 					if (this.firstBatchRendered) {
 						this.showBatchProgress(
@@ -1396,23 +3005,28 @@
 							batchNumber - 1,
 							this.totalBatches || 10,
 							this.allCoordinates ? this.allCoordinates.length : 0,
-							`Retrying... (${this.batchRetryCount}/${this.maxBatchRetries})`
+							(this.config.i18n.retrying_count || 'Retrying... (%1$s/%2$s)').replace('%1$s', this.batchRetryCount).replace('%2$s', this.maxBatchRetries)
 						);
 					} else {
-						$('.heatmap-loading p').text(`Retrying batch ${batchNumber}... (attempt ${this.batchRetryCount})`);
+						this.updatePendingState((this.config.i18n.retrying_batch || 'Retrying batch %1$s... (attempt %2$s)').replace('%1$s', batchNumber).replace('%2$s', this.batchRetryCount), loadId);
 					}
 
 					// Wait a bit before retrying (exponential backoff)
 					const retryDelay = Math.min(1000 * Math.pow(2, this.batchRetryCount - 1), 5000);
 					await new Promise(resolve => setTimeout(resolve, retryDelay));
 
+					if (this.isStaleLoad(loadId)) {
+						return;
+					}
+
 					// Check if we should still retry (user might have stopped or tab hidden)
 					if (!this.stopLoadingRequested && this.isTabVisible) {
-						await this.loadHeatmapBatch(batchNumber);
+						await this.loadHeatmapBatch(batchNumber, loadId);
 					} else if (!this.isTabVisible) {
 						// Tab became hidden during retry delay - pause
 						this.isPausedDueToVisibility = true;
 						this.pendingBatchNumber = batchNumber;
+						this.pendingBatchLoadId = loadId;
 					}
 					return;
 				}
@@ -1422,11 +3036,12 @@
 
 				if (batchNumber === 1) {
 					// First batch failed - try fallback
-					await this.loadHeatmapFallback();
+					await this.loadHeatmapFallback(loadId);
 				} else {
 					// Render what we have
 					this.isLoading = false;
 					if (this.allCoordinates.length > 0 || (this.allTrajectories && this.allTrajectories.length > 0)) {
+						this.markDataComplete(loadId);
 						this.renderHeatmapWithData({
 							coordinates: this.allCoordinates,
 							trajectories: this.allTrajectories || [],
@@ -1434,10 +3049,10 @@
 							reference_width: this.heatmapReferenceWidth,
 							reference_height: this.heatmapReferenceHeight,
 							loading_more: false
-						});
+						}, loadId);
 						this.showBatchComplete(this.allCoordinates.length);
 					} else {
-						this.showError(this.config.i18n.error);
+						this.showError(this.config.i18n.error, loadId);
 					}
 				}
 			}
@@ -1446,17 +3061,24 @@
 		/**
 		 * Fallback to non-batched heatmap loading (for compatibility)
 		 */
-		async loadHeatmapFallback() {
-			this.debug('debug', 'Using fallback non-batched heatmap loading...');
+		async loadHeatmapFallback(loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
 
+			this.debug('debug', 'Using fallback non-batched heatmap loading...');
+			this.updatePendingState(this.config.i18n.loading_fallback || 'Loading heatmap data with fallback...', loadId);
+
+			let request = null;
 			try {
-				const response = await $.ajax({
+				request = $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_heatmap_data',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						device: this.currentDevice,
 						type: this.currentType,
 						date_range: this.filters.date_range,
@@ -1465,19 +3087,33 @@
 						visitor_type: this.filters.visitor_type,
 						ab_test_id: this.abTestId,
 						variant_id: this.variantId
-					}
+					})
 				});
+				this.trackXhr(loadId, request);
+				const response = await request;
+				this.untrackXhr(loadId, request);
+
+				if (this.isStaleLoad(loadId)) {
+					return;
+				}
 
 				if (response.success && response.data) {
-					this.renderHeatmap(response.data);
+					this.markDataComplete(loadId);
+					this.renderHeatmap(response.data, loadId);
 				} else {
-					this.showError(response.data?.message || this.config.i18n.error);
+					this.showError(response.data?.message || this.config.i18n.error, loadId);
 				}
 			} catch (error) {
+				this.untrackXhr(loadId, request);
+				if (this.isStaleLoad(loadId) || (error && error.statusText === 'abort')) {
+					return;
+				}
 				this.debug('error', 'Fallback loading also failed:', error);
-				this.showError(this.config.i18n.error);
+				this.showError(this.config.i18n.error, loadId);
 			} finally {
-				this.isLoading = false;
+				if (!this.isStaleLoad(loadId)) {
+					this.isLoading = false;
+				}
 			}
 		}
 
@@ -1485,7 +3121,11 @@
 		 * Render heatmap with provided data (used by batched loading)
 		 * For progressive rendering, we need to update the overlay without destroying the iframe
 		 */
-		renderHeatmapWithData(data) {
+		renderHeatmapWithData(data, loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
 			// Check if this is a progressive update (iframe already exists)
 			const existingIframe = document.getElementById('heatmap-iframe');
 
@@ -1493,7 +3133,7 @@
 				// Progressive update - just update the heatmap overlay, don't recreate iframe
 				this.debug('debug', 'Progressive update - updating heatmap overlay only');
 				const viewport = data.viewport || { width: 1366, height: 768 };
-				this.createOverlayAndRenderHeatmap(data, viewport);
+				this.createOverlayAndRenderHeatmap(data, viewport, loadId);
 			} else if (existingIframe && this.iframeRenderPending) {
 				// Iframe exists but first render is still pending - store data for when iframe loads
 				this.debug('debug', 'Iframe render pending - storing data for later');
@@ -1501,7 +3141,7 @@
 			} else {
 				// Initial render - use full renderHeatmap which creates iframe
 				this.iframeRenderPending = true; // Mark that we're waiting for iframe
-				this.renderHeatmap(data);
+				this.renderHeatmap(data, loadId);
 			}
 		}
 
@@ -1510,11 +3150,26 @@
 		 * Uses measurement iframe to get correct page height BEFORE rendering heatmap
 		 * This ensures the canvas is created with correct dimensions from the start
 		 */
-		renderHeatmap(data) {
+		renderHeatmap(data, loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
+			// Interactive preview binds a navigation guard + observers to the
+			// CURRENT iframe document. A full render replaces that document
+			// (filter change, refresh, variant switch), which would leave the
+			// guard/observers bound to the stale doc. Reset the toggle to OFF so
+			// the user re-enables it against the fresh preview.
+			if (this.interactiveMode) {
+				this.setInteractiveMode(false);
+				this._syncInteractivePreviewButton();
+			}
+
 			const container = document.getElementById('heatmap-container');
 
 			if (!container) {
 				this.debug('error', 'Heatmap container not found');
+				this.showError(this.config.i18n.error, loadId);
 				return;
 			}
 
@@ -1544,6 +3199,12 @@
 			// Get available width from parent container (admin page content area)
 			const containerWidth = container.parentElement ? container.parentElement.clientWidth : referenceWidth;
 
+			// Device-matched preview viewport: size the iframe to the selected
+			// device's CSS breakpoint width so responsive media queries render THAT
+			// device's layout (mobile/tablet stacked) instead of always desktop.
+			// Desktop / "all devices" fall back to the reference width unchanged.
+			const deviceViewportWidth = this._getDeviceViewportWidth(referenceWidth);
+
 			// Use reference dimensions for container sizing (normalized system)
 			// This ensures the iframe/canvas matches the size of the denormalized coordinates
 			container.style.position = 'relative';
@@ -1565,8 +3226,10 @@
 				pageUrl = pageUrl + sep0 + 'opti_heatmap_preview=1';
 			}
 
-			// If filtering by "guest" visitors, append parameter to show page as logged-out user
-			if (this.filters.visitor_type === 'guest' && pageUrl) {
+			// Show the page as a logged-out visitor unless the view is explicitly
+			// "Logged In" (OPT-589: All Visitors is the default, the background
+			// stays the guest render it always was).
+			if (this.filters.visitor_type !== 'logged_in' && pageUrl) {
 				pageUrl = pageUrl + '&opti_preview_as_guest=1';
 			}
 
@@ -1580,19 +3243,37 @@
 			this.heatmapAlreadyRendered = false;
 			this._proxyAttempted = false; // Reset proxy fallback flag for each new render
 
+			// Remember the exact preview URL so the interactive-mode navigation
+			// guard can restore it if the page navigates away despite the guard.
+			this.currentPreviewUrl = pageUrl || '';
+
 			// Create iframe for page background (if page URL available)
 			if (pageUrl) {
 				const iframe = document.createElement('iframe');
+				this.updatePendingState(this.config.i18n.loading_preview || 'Loading page preview...', loadId);
 
 				// Set onload handler BEFORE setting src to ensure we catch the load event
 				iframe.onload = function() {
+					if (self.isStaleLoad(loadId)) {
+						return;
+					}
 					if (self.heatmapAlreadyRendered) {
 						self.debug('debug', 'Heatmap already rendered, skipping onload handler');
 						return;
 					}
+					// One pass per iframe: the soft deadline may already have
+					// started it by hand before the real load event (OB-09).
+					if (iframe._obOnloadStarted) {
+						return;
+					}
+					iframe._obOnloadStarted = true;
 					self.debug('debug', 'Iframe onload fired!');
 
 					const waitForPageReady = function() {
+						if (self.isStaleLoad(loadId) || self.heatmapAlreadyRendered) {
+							return;
+						}
+
 						try {
 							const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
 
@@ -1602,7 +3283,7 @@
 								return;
 							}
 
-							if (iframeDoc.readyState !== 'complete') {
+							if (!self._previewDocReady(iframeDoc, loadId)) {
 								self.debug('debug', 'Iframe readyState: ' + iframeDoc.readyState + ' - waiting for complete...');
 								setTimeout(waitForPageReady, 100);
 								return;
@@ -1616,16 +3297,21 @@
 								iframeDoc.title === '' &&
 								iframeDoc.body.innerHTML.trim() === '') {
 								self.debug('warn', 'Iframe appears blank — X-Frame-Options/CSP blocked direct load. Falling back to server-side proxy...');
-								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight);
+								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight, loadId);
 								return;
 							}
 
 							self.debug('debug', 'Iframe loaded! Measuring page height...');
+							self.updatePendingState(self.config.i18n.measuring_preview || 'Measuring page preview...', loadId);
 
 							const doc = iframe.contentDocument || iframe.contentWindow.document;
 
 							// Wait a bit for page content to settle, then measure from actual iframe
 							setTimeout(() => {
+								if (self.isStaleLoad(loadId)) {
+									return;
+								}
+
 								try {
 									// FIX: Inject a temporary <style> tag with !important to override
 									// stylesheet rules like min-height:100% and flex-grow that cause page
@@ -1657,40 +3343,18 @@
 									doc.head.removeChild(measureStyle);
 									iframe.style.height = origIframeH;
 
-									// Use bodyHeight as primary since it reflects true content size
-									const actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
+									// Use bodyHeight as primary since it reflects true content size.
+									// Floor the width at the device-matched viewport width (not the
+									// desktop reference) so a mobile/tablet layout is not stretched
+									// back up to desktop width after measurement.
+									const actualWidth = Math.max(bodyWidth, docWidth, deviceViewportWidth);
 									let actualHeight = bodyHeight > 100 ? bodyHeight : referenceHeight;
 
 										self.debug('debug', 'Actual page size: ' + actualWidth + 'x' + actualHeight + ' (body: ' + bodyWidth + ', doc: ' + docWidth + ', container: ' + containerWidth + ')', 'heatmap-detail');
 
-									// Calculate scale factor to fit within container width
-									const scale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
-									const scaledHeight = actualHeight * scale;
+									const scale = self._applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth);
 
 										self.debug('debug', 'Scale factor: ' + scale.toFixed(3), 'heatmap-detail');
-
-									// Store actual (unscaled) dimensions for heatmap coordinate mapping
-									self.idealWidth = actualWidth;
-									self.idealHeight = actualHeight;
-									self.canvasScaleFactor = scale;
-
-									// Set iframe to actual page size (unscaled)
-									iframe.style.width = actualWidth + 'px';
-									iframe.style.height = actualHeight + 'px';
-
-									// Apply CSS transform to scale down if needed
-									if (scale < 1) {
-										iframe.style.transformOrigin = 'top left';
-										iframe.style.transform = 'scale(' + scale + ')';
-										// Container holds the scaled content
-										container.style.width = containerWidth + 'px';
-										container.style.height = scaledHeight + 'px';
-									} else {
-										iframe.style.transform = 'none';
-										container.style.width = actualWidth + 'px';
-										container.style.height = actualHeight + 'px';
-									}
-
 									if (doc && doc.body) {
 										// body overflow preserved for slider compatibility
 										doc.documentElement.style.overflow = 'hidden';
@@ -1791,70 +3455,25 @@
 											var postSliderH = self._measureIframeContentHeight(doc, actualHeight);
 											if (postSliderH > actualHeight + 50) {
 												actualHeight = postSliderH;
-												self.idealHeight = actualHeight;
-												var newScaledH = actualHeight * scale;
-												iframe.style.height = actualHeight + 'px';
-												if (scale < 1) {
-													container.style.height = newScaledH + 'px';
-												} else {
-													container.style.height = actualHeight + 'px';
-												}
+												self._applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth);
 											}
 										} catch(postSliderErr) {
 											self.debug('warn', 'Post-slider height re-measurement failed:', postSliderErr);
 										}
 
-									self.createOverlayAndRenderHeatmap(data, viewport);
+									// ELEMENT-ANCHORED CLICKS: the preview iframe layout is now
+									// measured and sized, so element rects are safe to read for
+									// anchored click reprojection (see _reprojectAnchoredClicks).
+									self.anchorLayoutSettledLoadId = loadId;
 
-									// Schedule delayed re-measurements to catch dynamically growing content
-									// (lazy images, Elementor, Slider Revolution, etc.)
-									// Multiple checks at 2s, 5s, 10s for heavy pages.
-									var lastMeasuredH = actualHeight;
-									var cssFixRule = 'html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; } ' +
-											'rs-fullwidth-wrap, rs-module-wrap, ' + // RevSlider 6
-											'.slick-slider, .flexslider, ' + // Slick, Flexslider
-											'.swiper-container, .swiper, ' + // Swiper
-											'.ls-wp-container, .ls-container, ' + // LayerSlider
-											'.n2-ss-slider, ' + // Smart Slider 3
-											'.owl-carousel, ' + // Owl Carousel
-											'.elementor-slides-wrapper, .elementor-widget-slides ' + // Elementor
-											'{ display: none !important; }';
-									[2000, 5000, 10000].forEach(function(delay) {
-										setTimeout(function() {
-											try {
-												var rDoc = iframe.contentDocument || iframe.contentWindow.document;
-												if (!rDoc || !rDoc.body) return;
-											// Keep slider-fix CSS during measurement (do not remove)
-												var prevH = iframe.style.height;
-												iframe.style.height = '100px'; // Shrink to measure natural content overflow
-												var rStyle = rDoc.createElement('style');
-												rStyle.textContent = cssFixRule;
-												rDoc.head.appendChild(rStyle);
-												void rDoc.body.offsetHeight;
-												var rBodyH = rDoc.body.scrollHeight;
-												rDoc.head.removeChild(rStyle);
-												// Restore iframe height, then re-measure with sliders visible (capped)
-												iframe.style.height = prevH;
-												void rDoc.body.offsetHeight;
-												var rFullH = Math.max(rDoc.body.scrollHeight, rDoc.documentElement.scrollHeight);
-												var rContentH = self._measureIframeContentHeight(rDoc, lastMeasuredH);
-												var rFinalH = Math.max(rBodyH, rFullH, rContentH);
-												if (rFinalH > lastMeasuredH + 50) {
-													self.debug('debug', 'Re-measurement at ' + delay + 'ms: ' + rFinalH + ' vs ' + lastMeasuredH);
-													lastMeasuredH = rFinalH;
-													var nScale = actualWidth > containerWidth ? containerWidth / actualWidth : 1;
-													self.idealHeight = rFinalH;
-													iframe.style.height = rFinalH + 'px';
-													container.style.height = (nScale < 1 ? rFinalH * nScale : rFinalH) + 'px';
-													self.createOverlayAndRenderHeatmap(data, viewport);
-												}
-											} catch (e2) {
-												self.debug('warn', 'Re-measurement at ' + delay + 'ms failed:', e2);
-											}
-										}, delay);
-									});
+									self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 
-									self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport);
+									self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport, loadId);
+
+									// Interactive preview is ON by default: make the settled
+									// iframe clickable now so the admin can reveal hidden UI
+									// and gated hotspots realign without toggling anything.
+									self._autoEnableInteractivePreview();
 								} catch (e) {
 										self.debug('error', 'Error measuring page dimensions:', e);
 									// Fallback: use container width without scaling
@@ -1871,7 +3490,7 @@
 										doc.documentElement.style.overflow = 'hidden';
 									}
 
-									self.createOverlayAndRenderHeatmap(data, viewport);
+									self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 								}
 							}, 800);
 						} catch (e) {
@@ -1881,7 +3500,7 @@
 							// Try proxy fallback before rendering without page background.
 							if (!self._proxyAttempted && pageUrl) {
 								self.debug('warn', 'Iframe access blocked (SecurityError) — falling back to server-side proxy...');
-								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight);
+								self._loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight, loadId);
 								return;
 							}
 							self.idealWidth = containerWidth;
@@ -1891,15 +3510,17 @@
 							iframe.style.height = referenceHeight + 'px';
 							container.style.width = containerWidth + 'px';
 							container.style.height = referenceHeight + 'px';
-							self.createOverlayAndRenderHeatmap(data, viewport);
+							self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 						}
 					};
 
 					waitForPageReady();
 				};
 
-				// Set iframe styles and load directly via src
-				iframe.style.width = referenceWidth + 'px';
+				// Set iframe styles and load directly via src. The iframe width IS the
+				// CSS viewport the page lays out against, so use the device-matched
+				// width to trigger the correct responsive layout before measurement.
+				iframe.style.width = deviceViewportWidth + 'px';
 				iframe.style.height = Math.max(window.innerHeight || 800, 800) + 'px';
 				iframe.style.border = 'none';
 				iframe.style.position = 'absolute';
@@ -1919,6 +3540,9 @@
 				iframe.src = pageUrl;
 
 				innerWrapper.appendChild(iframe);
+				self._armPreviewDeadline(iframe, loadId, function() {
+					self._renderWithoutPreview(iframe, data, viewport, container, referenceWidth, referenceHeight, loadId);
+				});
 			}
 
 			// If there's no iframe, create overlay and render immediately
@@ -1928,7 +3552,7 @@
 				this.idealHeight = referenceHeight;
 				this.canvasScaleFactor = 1;
 				container.style.height = referenceHeight + 'px';
-				this.createOverlayAndRenderHeatmap(data, viewport);
+				this.createOverlayAndRenderHeatmap(data, viewport, loadId);
 			} else {
 				this.debug('debug', 'Page URL present, waiting for iframe to load before rendering heatmap...');
 			}
@@ -1938,23 +3562,31 @@
 		 * Fallback rendering method when measurement fails (kept for compatibility)
 		 * This method is no longer used but kept for safety
 		 */
-		renderHeatmapWithFallback(data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight, pageUrl) {
+		renderHeatmapWithFallback(data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight, pageUrl, loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
+			// Device-matched preview viewport width (mobile/tablet render their own
+			// responsive layout; desktop / all fall back to the reference width).
+			const deviceViewportWidth = this._getDeviceViewportWidth(referenceWidth);
+
 			// Store dimensions - use actual page size
-			this.idealWidth = referenceWidth;
+			this.idealWidth = deviceViewportWidth;
 			this.idealHeight = referenceHeight;
 			this.canvasScaleFactor = 1;
 
 			// Set container dimensions to actual page size
 			container.style.height = referenceHeight + 'px';
-			container.style.width = referenceWidth + 'px';
+			container.style.width = deviceViewportWidth + 'px';
 
-			this.debug('debug', 'Fallback dimensions: ' + referenceWidth + 'x' + referenceHeight);
+			this.debug('debug', 'Fallback dimensions: ' + deviceViewportWidth + 'x' + referenceHeight);
 
 			if (pageUrl) {
 				// Create iframe with actual page dimensions
 				const iframe = document.createElement('iframe');
 				iframe.src = pageUrl;
-				iframe.style.width = referenceWidth + 'px';
+				iframe.style.width = deviceViewportWidth + 'px';
 				iframe.style.height = referenceHeight + 'px';
 				iframe.style.border = 'none';
 				iframe.style.position = 'absolute';
@@ -1982,7 +3614,7 @@
 			}
 
 			// Render heatmap
-			this.createOverlayAndRenderHeatmap(data, viewport);
+			this.createOverlayAndRenderHeatmap(data, viewport, loadId);
 		}
 
 		/**
@@ -2007,12 +3639,19 @@
 		 * @param {number}            referenceWidth    Reference/capture width in px
 		 * @param {number}            referenceHeight   Reference/capture height in px
 		 */
-		_loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight) {
+		_loadIframeViaProxy(iframe, pageUrl, data, viewport, container, innerWrapper, containerWidth, referenceWidth, referenceHeight, loadId = this.activeLoadId) {
 			const self = this;
+			if (self.isStaleLoad(loadId)) {
+				return;
+			}
 			self._proxyAttempted = true; // Prevent recursive proxy attempts
+			// Device-matched preview viewport width (same rule as the direct path);
+			// the reused iframe already carries this width from the direct attempt.
+			const deviceViewportWidth = self._getDeviceViewportWidth(referenceWidth);
 			self.debug('info', 'Loading iframe via server-side proxy (blob URL) — URL: ' + pageUrl);
+			self.updatePendingState(self.config.i18n.loading_preview_proxy || 'Loading page preview through proxy...', loadId);
 
-			$.ajax({
+			const request = $.ajax({
 				url:     self.config.ajax_url,
 				type:    'POST',
 				timeout: 30000,
@@ -2022,6 +3661,12 @@
 					url:    pageUrl
 				},
 				success: function(response) {
+					self.untrackXhr(loadId, request);
+					// Stale, or the hard deadline already drew the heatmap (OB-09).
+					if (self.isStaleLoad(loadId) || self.heatmapAlreadyRendered) {
+						return;
+					}
+
 					if (response.success && response.data && response.data.html) {
 						self.debug('info', 'Proxy returned HTML (' + response.data.html.length + ' bytes). Injecting via blob URL...');
 						// Use blob URL instead of srcdoc. srcdoc creates a null-origin document
@@ -2032,6 +3677,11 @@
 						var blobUrl = URL.createObjectURL(blob);
 						// Set onload to handle measurement after blob page loads
 						iframe.onload = function() {
+							if (self.isStaleLoad(loadId)) {
+								URL.revokeObjectURL(blobUrl);
+								return;
+							}
+
 							// Revoke blob URL to free memory (page is already loaded)
 							URL.revokeObjectURL(blobUrl);
 							// Re-run the page ready check (inline, since free plugin uses closures)
@@ -2041,13 +3691,17 @@
 							}
 							self.debug('debug', 'Proxy blob iframe onload fired!');
 							var waitForPageReady = function() {
+								if (self.isStaleLoad(loadId) || self.heatmapAlreadyRendered) {
+									return;
+								}
+
 								try {
 									var iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
 									if (!iframeDoc || !iframeDoc.body) {
 										setTimeout(waitForPageReady, 100);
 										return;
 									}
-									if (iframeDoc.readyState !== 'complete') {
+									if (!self._previewDocReady(iframeDoc, loadId)) {
 										setTimeout(waitForPageReady, 100);
 										return;
 									}
@@ -2055,8 +3709,13 @@
 									// measurement logic by re-triggering the existing onload path.
 									// Since _proxyAttempted is true, blank detection is skipped.
 									self.debug('debug', 'Proxy blob page ready, measuring...');
+									self.updatePendingState(self.config.i18n.measuring_preview_proxy || 'Measuring proxied page preview...', loadId);
 									var doc = iframeDoc;
 									setTimeout(function() {
+										if (self.isStaleLoad(loadId)) {
+											return;
+										}
+
 										try {
 											var origIframeH = iframe.style.height;
 											iframe.style.visibility = 'hidden';
@@ -2071,7 +3730,7 @@
 											doc.head.removeChild(measureStyle);
 											iframe.style.height = origIframeH;
 											iframe.style.visibility = 'visible';
-											var actualWidth = Math.max(bodyWidth, docWidth, referenceWidth);
+											var actualWidth = Math.max(bodyWidth, docWidth, deviceViewportWidth);
 											var measuredHeight = bodyHeight > 100 ? bodyHeight : Math.max(bodyHeight, docHeight);
 											var actualHeight = self._measureIframeContentHeight(doc, measuredHeight > 100 ? measuredHeight : referenceHeight);
 											self._applyIframeContentSize(iframe, container, actualWidth, actualHeight, containerWidth);
@@ -2085,14 +3744,19 @@
 											if (doc && doc.body) {
 												doc.documentElement.style.overflow = 'hidden';
 											}
-											self.createOverlayAndRenderHeatmap(data, viewport);
-											self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport);
+											// ELEMENT-ANCHORED CLICKS: proxied preview measured and
+											// sized — element rects safe to read for reprojection.
+											self.anchorLayoutSettledLoadId = loadId;
+											self.createOverlayAndRenderHeatmap(data, viewport, loadId);
+											self._startIframeHeightWatcher(iframe, container, actualWidth, containerWidth, actualHeight, data, viewport, loadId);
+											// Interactive preview ON by default (proxy path too).
+											self._autoEnableInteractivePreview();
 										} catch(mErr) {
 											self.debug('error', 'Proxy measurement error:', mErr);
 											self.idealWidth = containerWidth;
 											self.idealHeight = referenceHeight;
 											self.canvasScaleFactor = 1;
-											self.createOverlayAndRenderHeatmap(data, viewport);
+											self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 										}
 									}, 800);
 								} catch(e) {
@@ -2100,7 +3764,7 @@
 									self.idealWidth = containerWidth;
 									self.idealHeight = referenceHeight;
 									self.canvasScaleFactor = 1;
-									self.createOverlayAndRenderHeatmap(data, viewport);
+									self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 								}
 							};
 							waitForPageReady();
@@ -2112,24 +3776,1223 @@
 						self.idealWidth  = referenceWidth;
 						self.idealHeight = referenceHeight;
 						self.canvasScaleFactor = 1;
-						self.createOverlayAndRenderHeatmap(data, viewport);
+						self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 					}
 				},
 				error: function(xhr, status, err) {
+					self.untrackXhr(loadId, request);
+					if (self.isStaleLoad(loadId) || status === 'abort' || self.heatmapAlreadyRendered) {
+						return;
+					}
+
 					self.debug('error', 'Proxy AJAX request failed (status: ' + status + '). Rendering without page background.', err);
 					// Last resort: render heatmap dots without a page background.
 					self.idealWidth  = referenceWidth;
 					self.idealHeight = referenceHeight;
 					self.canvasScaleFactor = 1;
-					self.createOverlayAndRenderHeatmap(data, viewport);
+					self.createOverlayAndRenderHeatmap(data, viewport, loadId);
 				}
 			});
+			self.trackXhr(loadId, request);
+		}
+
+		/**
+		 * ============================================================
+		 * INTERACTIVE PREVIEW MODE + NAVIGATION GUARD
+		 * ============================================================
+		 * When interactive mode is ON, pointer events are enabled on the preview
+		 * iframe so the admin can click inside it to reveal hidden UI (collapsed
+		 * accordions, closed menus, tabs). Revealing that UI lets the existing
+		 * anchor reprojection realign recorded hotspots against the layout the
+		 * visitor actually saw.
+		 *
+		 * Because the preview is a live copy of the real page, every click is
+		 * routed through a capture-phase navigation guard that neutralises any
+		 * link/form/window.open navigation WITHOUT calling stopPropagation, so the
+		 * page's own toggle handlers (accordion/menu JS) still run.
+		 */
+
+		/**
+		 * Toggle interactive preview mode.
+		 *
+		 * ON  -> iframe.pointerEvents = 'auto', install navigation guard.
+		 * OFF -> iframe.pointerEvents = 'none', remove navigation guard.
+		 *
+		 * The heatmap canvas/overlay stays pointer-events:none (set at render
+		 * time), so clicks pass through the overlay to the iframe beneath.
+		 *
+		 * Live re-render on interaction (observers) and the collapsed-overlay
+		 * restore are added by a later step; this method calls the optional
+		 * hooks `_startInteractivePreviewObservers` / `_stopInteractivePreviewObservers`
+		 * if they exist, so wiring them in requires no change here.
+		 *
+		 * @param {boolean} on
+		 * @return {boolean} the resulting interactiveMode state
+		 */
+		setInteractiveMode(on) {
+			const enabled = !!on;
+			if (this.interactiveMode === enabled) {
+				return this.interactiveMode;
+			}
+			this.interactiveMode = enabled;
+
+			const iframe = document.getElementById('heatmap-iframe');
+			if (iframe) {
+				// Toggle pointer events on the preview iframe. This covers BOTH the
+				// direct-src and proxy/blob iframes because they share the same
+				// element id ('heatmap-iframe').
+				iframe.style.pointerEvents = enabled ? 'auto' : 'none';
+				if (iframe.classList) {
+					// CSS hook (cursor hint / active state) added by a later step.
+					iframe.classList.toggle('opti-interactive-preview', enabled);
+				}
+			}
+
+			let doc = null;
+			if (iframe) {
+				try {
+					doc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+				} catch (e) {
+					// Cross-origin/detached — guard cannot attach; pointer toggle still applied.
+					doc = null;
+				}
+			}
+
+			if (enabled) {
+				this._installPreviewNavigationGuard(doc);
+				// Hook: start live re-render observers (added by a later step).
+				if (typeof this._startInteractivePreviewObservers === 'function') {
+					this._startInteractivePreviewObservers(doc);
+				}
+			} else {
+				// Hook: stop observers + re-render the default collapsed overlay
+				// (added by a later step).
+				if (typeof this._stopInteractivePreviewObservers === 'function') {
+					this._stopInteractivePreviewObservers();
+				}
+				this._removePreviewNavigationGuard(doc);
+			}
+
+			this.debug('debug', 'Interactive preview mode ' + (enabled ? 'ON' : 'OFF'));
+			return this.interactiveMode;
+		}
+
+		/**
+		 * Start the live re-render observers for interactive preview mode.
+		 *
+		 * While ON, expanding hidden UI (accordion answers, dropdowns, tabs)
+		 * changes the iframe layout. A debounced MutationObserver + ResizeObserver
+		 * on the iframe document detect that change and re-measure height, then
+		 * reproject + repaint the overlay so recorded hotspots realign with the
+		 * now-revealed elements.
+		 *
+		 * Feedback-loop safety: the re-render helper temporarily mutates the
+		 * iframe document (measurement <style>, height/visibility toggles), so
+		 * both observers are SUSPENDED around every re-render — otherwise those
+		 * self-inflicted mutations would retrigger the observers unbounded. The
+		 * re-measured height is also capped by the same guard the height-watcher
+		 * uses (_interactivePreviewContext.maxAllowedHeight).
+		 *
+		 * Idempotent: any existing observer bundle is torn down first.
+		 *
+		 * @param {Document} [doc] the preview iframe document (from setInteractiveMode)
+		 */
+		_startInteractivePreviewObservers(doc) {
+			try {
+				if (!this.interactiveMode) {
+					return;
+				}
+				// Tear down any prior bundle WITHOUT the collapsed re-render that
+				// _stopInteractivePreviewObservers performs (we are (re)starting).
+				this._teardownInteractivePreviewObservers();
+
+				let watchedDoc = doc || null;
+				if (!watchedDoc) {
+					const iframe0 = document.getElementById('heatmap-iframe');
+					try {
+						watchedDoc = iframe0 && (iframe0.contentDocument || (iframe0.contentWindow && iframe0.contentWindow.document));
+					} catch (e) {
+						watchedDoc = null;
+					}
+				}
+				if (!watchedDoc || !watchedDoc.body) {
+					this.debug('debug', 'Interactive observers: no accessible iframe document, skipping');
+					return;
+				}
+
+				const self = this;
+				const bundle = {
+					doc: watchedDoc,
+					mutation: null,
+					resize: null,
+					debounce: null,
+					suspended: false
+				};
+
+				const schedule = function(reason) {
+					if (bundle.suspended || !self.interactiveMode || bundle !== self._interactivePreviewObservers) {
+						return;
+					}
+					// Sliders, ads and counters change the page all the time: only the
+					// admin's own action in the preview is worth a full redraw.
+					if (Date.now() - (bundle.lastAction || 0) > self.interactiveActionMs) {
+						return;
+					}
+					// Phase 1 scroll-perf: defer live re-render while the user is
+					// actively scrolling the wrapper. Remember that a change was
+					// observed so _onWrapperScrollStop() can run it once scroll ends.
+					if (self._scrollInFlight) {
+						self._interactiveRepaintPendingDuringScroll = true;
+						return;
+					}
+					if (bundle.debounce) {
+						clearTimeout(bundle.debounce);
+					}
+					bundle.debounce = setTimeout(function() {
+						bundle.debounce = null;
+						self._reprojectInteractivePreview(reason);
+					}, 200);
+				};
+				// Exposed so the scroll-stop handler can resume a deferred re-render.
+				bundle.__schedule = schedule;
+				['pointerdown', 'keydown', 'change'].forEach(function(name) {
+					watchedDoc.addEventListener(name, function() {
+						bundle.lastAction = Date.now();
+					}, true);
+				});
+
+				this._interactivePreviewObservers = bundle;
+
+				if (typeof MutationObserver !== 'undefined') {
+					bundle.mutation = new MutationObserver(function() {
+						schedule('mutation');
+					});
+				}
+				if (typeof ResizeObserver !== 'undefined') {
+					bundle.resize = new ResizeObserver(function() {
+						schedule('resize');
+					});
+				}
+				this._connectInteractiveObservers(bundle);
+
+				this.debug('debug', 'Interactive preview observers started');
+			} catch (e) {
+				this.debug('warn', 'Could not start interactive preview observers:', e);
+			}
+		}
+
+		/**
+		 * (Re)connect the bundle's Mutation/Resize observers to their document.
+		 * Clears the suspended flag. Safe to call repeatedly.
+		 *
+		 * @param {Object} bundle
+		 */
+		_connectInteractiveObservers(bundle) {
+			if (!bundle || bundle !== this._interactivePreviewObservers) {
+				return;
+			}
+			const doc = bundle.doc;
+			if (!doc || !doc.body) {
+				return;
+			}
+			try {
+				if (bundle.mutation) {
+					bundle.mutation.observe(doc.body, {
+						childList: true,
+						subtree: true,
+						attributes: true,
+						attributeFilter: ['class', 'style', 'hidden', 'aria-expanded', 'aria-hidden', 'open']
+					});
+				}
+			} catch (e) {}
+			try {
+				if (bundle.resize) {
+					if (doc.documentElement) {
+						bundle.resize.observe(doc.documentElement);
+					}
+					if (doc.body) {
+						bundle.resize.observe(doc.body);
+					}
+				}
+			} catch (e) {}
+			bundle.suspended = false;
+		}
+
+		/**
+		 * Suspend the bundle's observers so re-render self-mutations of the iframe
+		 * document do not retrigger them. Disconnecting drops any queued records.
+		 *
+		 * @param {Object} bundle
+		 */
+		_suspendInteractiveObservers(bundle) {
+			if (!bundle) {
+				return;
+			}
+			bundle.suspended = true;
+			if (bundle.debounce) {
+				clearTimeout(bundle.debounce);
+				bundle.debounce = null;
+			}
+			try { if (bundle.mutation) { bundle.mutation.disconnect(); } } catch (e) {}
+			try { if (bundle.resize) { bundle.resize.disconnect(); } } catch (e) {}
+		}
+
+		/**
+		 * Re-measure the interactive preview height (feedback-loop-capped),
+		 * resize the iframe/container if it changed, then reproject anchored
+		 * clicks + repaint the overlay against the revealed layout.
+		 *
+		 * Observers are suspended for the whole operation and reconnected a tick
+		 * later, so the temporary measurement mutations are ignored.
+		 *
+		 * @param {string} reason debug label for the trigger
+		 */
+		_reprojectInteractivePreview(reason) {
+			const bundle = this._interactivePreviewObservers;
+			const ctx = this._interactivePreviewContext;
+			if (!this.interactiveMode || !bundle || bundle !== this._interactivePreviewObservers || !ctx) {
+				return;
+			}
+			if (this.isStaleLoad(ctx.loadId)) {
+				return;
+			}
+
+			this._suspendInteractiveObservers(bundle);
+
+			// Preserve the user's scroll position: measurement temporarily
+			// mutates heights (clamping scroll) and createOverlayAndRenderHeatmap
+			// auto-scrolls to center, which would yank the view away from the
+			// element the user just interacted with.
+			const scrollWrapper = document.querySelector('.heatmap-canvas-wrapper');
+			const savedScrollTop = scrollWrapper ? scrollWrapper.scrollTop : 0;
+			const savedScrollLeft = scrollWrapper ? scrollWrapper.scrollLeft : 0;
+			try {
+				const iframe = document.getElementById('heatmap-iframe');
+				if (!iframe) {
+					return;
+				}
+				let rDoc = null;
+				try {
+					rDoc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+				} catch (e) {
+					rDoc = null;
+				}
+				if (!rDoc || !rDoc.body) {
+					return;
+				}
+
+				// Re-measure with the same helper the height-watcher uses (hides
+				// runaway 100vh/slider wrappers) and cap to the stored guard.
+				// allowShrink: collapsing UI must be able to shrink the preview too.
+				let measuredH = this._measureStableLateIframeHeight(iframe, ctx.height || 0, true);
+				const cap = ctx.maxAllowedHeight || Math.max((ctx.height || 0) * 1.6, (ctx.height || 0) + 3000, 8000);
+				if (measuredH > cap) {
+					this.debug('warn', 'Interactive re-render height capped (' + reason + '): ' + measuredH + ' -> ' + cap, 'heatmap-detail');
+					measuredH = cap;
+				}
+
+				// Resize on any real change (grow when expanding, shrink when
+				// collapsing) so the overlay canvas matches the revealed layout.
+				if (measuredH > 0 && Math.abs(measuredH - (ctx.height || 0)) > 2) {
+					ctx.height = measuredH;
+					this._applyIframeContentSize(iframe, ctx.container, ctx.actualWidth, measuredH, ctx.containerWidth);
+				}
+
+				// Reproject anchored clicks + repaint. createOverlayAndRenderHeatmap
+				// runs _reprojectAnchoredClicks internally against the (now settled)
+				// layout, so previously-hidden anchors become visible and realign.
+				this._suppressScrollToCenterOnce = true;
+				this.createOverlayAndRenderHeatmap(ctx.data, ctx.viewport, ctx.loadId);
+				this.debug('debug', 'Interactive preview re-rendered (' + reason + '), height=' + measuredH);
+			} catch (e) {
+				this.debug('warn', 'Interactive preview re-render failed (' + reason + '):', e);
+			} finally {
+				// Restore the pre-render scroll position (measurement/render may
+				// have clamped it; scrollToCenter itself is suppressed via the
+				// one-shot flag). Restore synchronously only — a delayed restore
+				// would clobber any scroll the user performs right after.
+				if (scrollWrapper) {
+					scrollWrapper.scrollTop = savedScrollTop;
+					scrollWrapper.scrollLeft = savedScrollLeft;
+				}
+				// Reconnect on a short delay so mutations from our own
+				// measurement/render are flushed before observing resumes.
+				const self = this;
+				setTimeout(function() {
+					if (self.interactiveMode && bundle === self._interactivePreviewObservers) {
+						self._connectInteractiveObservers(bundle);
+					}
+				}, 50);
+			}
+		}
+
+		/**
+		 * Disconnect + drop the interactive observer bundle. Does NOT re-render.
+		 * Internal helper shared by start (idempotent reset) and stop.
+		 */
+		_teardownInteractivePreviewObservers() {
+			const bundle = this._interactivePreviewObservers;
+			if (bundle) {
+				if (bundle.debounce) {
+					try { clearTimeout(bundle.debounce); } catch (e) {}
+					bundle.debounce = null;
+				}
+				try { if (bundle.mutation) { bundle.mutation.disconnect(); } } catch (e) {}
+				try { if (bundle.resize) { bundle.resize.disconnect(); } } catch (e) {}
+			}
+			this._interactivePreviewObservers = null;
+		}
+
+		/**
+		 * Stop interactive live re-render: remove observers and repaint the
+		 * overlay once against the current layout (the default, non-interactive
+		 * state). Called when interactive mode is toggled OFF.
+		 */
+		_stopInteractivePreviewObservers() {
+			this._teardownInteractivePreviewObservers();
+
+			// Repaint the default overlay against the current layout so toggling
+			// off matches the non-interactive render. Third-party widgets that the
+			// visitor expanded cannot be force-collapsed, so this reprojects onto
+			// whatever layout is currently shown.
+			const ctx = this._interactivePreviewContext;
+			if (ctx && !this.isStaleLoad(ctx.loadId)) {
+				try {
+					this.createOverlayAndRenderHeatmap(ctx.data, ctx.viewport, ctx.loadId);
+				} catch (e) {
+					this.debug('warn', 'Collapsed overlay re-render failed:', e);
+				}
+			}
+		}
+
+		/**
+		 * Walk up from an event target to the nearest enclosing <a>, stopping at
+		 * the document. Returns the anchor element or null.
+		 *
+		 * @param {Node} node
+		 * @param {Document} doc
+		 * @return {HTMLAnchorElement|null}
+		 */
+		_findPreviewAnchor(node, doc) {
+			let cur = node;
+			while (cur && cur !== doc) {
+				if (cur.tagName && String(cur.tagName).toLowerCase() === 'a') {
+					return cur;
+				}
+				cur = cur.parentNode;
+			}
+			return null;
+		}
+
+		/**
+		 * Decide whether a click on/inside the given anchor should have its
+		 * navigation blocked. Pure `#fragment` links and `javascript:` links are
+		 * allowed (they don't navigate away / are used by widgets); anything with
+		 * a non-self `target` or a real href is blocked.
+		 *
+		 * Factored out (pure, side-effect-free) so it can be unit-tested directly.
+		 *
+		 * @param {HTMLAnchorElement|null} anchor
+		 * @return {boolean} true => call preventDefault()
+		 */
+		_shouldPreventPreviewNavigation(anchor) {
+			if (!anchor || !anchor.getAttribute) {
+				return false;
+			}
+			// New-window / named-target links always navigate away -> block.
+			const target = anchor.getAttribute('target');
+			if (target && String(target).toLowerCase() !== '_self') {
+				return true;
+			}
+			const hrefRaw = anchor.getAttribute('href');
+			if (hrefRaw === null || typeof hrefRaw === 'undefined') {
+				return false; // no href -> pure JS handler, allow
+			}
+			const href = String(hrefRaw).trim();
+			if (href === '') {
+				return false;
+			}
+			if (href.charAt(0) === '#') {
+				return false; // pure in-page fragment, allow
+			}
+			if (/^javascript:/i.test(href)) {
+				return false; // javascript: pseudo-URL, allow (widget hooks)
+			}
+			return true; // real navigation target -> block
+		}
+
+		/**
+		 * Attach the capture-phase navigation guard to the preview document +
+		 * window. Idempotent per document. Neutralises:
+		 *   - anchor navigation (except pure #fragment / javascript:),
+		 *   - form submits,
+		 *   - window.open,
+		 *   - and, as a safety net, restores the preview URL if the iframe
+		 *     navigates anyway (beforeunload flag + second 'load' restore).
+		 *
+		 * Never calls stopPropagation(), so the page's own toggle JS still runs.
+		 *
+		 * @param {Document} doc
+		 */
+		_installPreviewNavigationGuard(doc) {
+			try {
+				if (!doc) {
+					return;
+				}
+				if (this._previewNavGuard && this._previewNavGuard.doc === doc) {
+					return; // already guarding this exact document
+				}
+				if (this._previewNavGuard) {
+					// Guarding a stale document — tear it down first.
+					this._removePreviewNavigationGuard();
+				}
+
+				const self = this;
+				const iframe = document.getElementById('heatmap-iframe');
+
+				const clickHandler = function(e) {
+					try {
+						const anchor = self._findPreviewAnchor(e.target, doc);
+						if (self._shouldPreventPreviewNavigation(anchor)) {
+							// Block navigation only. Do NOT stopPropagation — the
+							// page's accordion/menu handlers must still fire.
+							e.preventDefault();
+						}
+					} catch (err) {
+						// Never let the guard throw into page code.
+					}
+				};
+
+				const submitHandler = function(e) {
+					try {
+						e.preventDefault();
+					} catch (err) {}
+				};
+
+				const beforeUnloadHandler = function() {
+					// The page attempted to navigate/unload despite the guard.
+					// Flag it so the next 'load' restores the preview URL.
+					self._previewNavGuardUnloadPending = true;
+				};
+
+				// Second-load restore net: if the iframe navigates anyway, reload
+				// the original preview URL and re-bind the guard to the fresh doc.
+				let loadHandler = null;
+				if (iframe) {
+					loadHandler = function() {
+						if (!self.interactiveMode) {
+							return;
+						}
+						if (self._previewNavGuardUnloadPending) {
+							self._previewNavGuardUnloadPending = false;
+							try {
+								if (self.currentPreviewUrl) {
+									iframe.src = self.currentPreviewUrl; // triggers another load
+									return;
+								}
+							} catch (rErr) {}
+						}
+						// Re-bind doc-level listeners to the (possibly new) document.
+						let freshDoc = null;
+						try {
+							freshDoc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+						} catch (dErr) {
+							freshDoc = null;
+						}
+						if (freshDoc && self._previewNavGuard && self._previewNavGuard.doc !== freshDoc) {
+							self._bindPreviewGuardToDocument(freshDoc);
+						}
+					};
+					iframe.addEventListener('load', loadHandler);
+				}
+
+				this._previewNavGuard = {
+					doc: null,
+					win: null,
+					iframe: iframe,
+					click: clickHandler,
+					submit: submitHandler,
+					beforeunload: beforeUnloadHandler,
+					load: loadHandler,
+					origWindowOpen: null
+				};
+				this._previewNavGuardUnloadPending = false;
+
+				this._bindPreviewGuardToDocument(doc);
+			} catch (e) {
+				this.debug('error', 'Failed to install preview navigation guard:', e);
+			}
+		}
+
+		/**
+		 * (Re)bind the guard's capture listeners + window.open override to a
+		 * document, detaching from any previously-bound document first. Used on
+		 * install and on the second-load restore path.
+		 *
+		 * @param {Document} doc
+		 */
+		_bindPreviewGuardToDocument(doc) {
+			const g = this._previewNavGuard;
+			if (!g || !doc) {
+				return;
+			}
+			// Detach from the previous document/window if different.
+			if (g.doc && g.doc !== doc) {
+				try { g.doc.removeEventListener('click', g.click, true); } catch (e) {}
+				try { g.doc.removeEventListener('submit', g.submit, true); } catch (e) {}
+				if (g.win) {
+					try { g.win.removeEventListener('beforeunload', g.beforeunload); } catch (e) {}
+					try { if (g.origWindowOpen) { g.win.open = g.origWindowOpen; } } catch (e) {}
+				}
+			}
+
+			const win = doc.defaultView || null;
+			try { doc.addEventListener('click', g.click, true); } catch (e) {}
+			try { doc.addEventListener('submit', g.submit, true); } catch (e) {}
+			if (win) {
+				try {
+					g.origWindowOpen = win.open;
+					win.open = function() { return null; };
+				} catch (e) {}
+				try { win.addEventListener('beforeunload', g.beforeunload); } catch (e) {}
+			}
+
+			g.doc = doc;
+			g.win = win;
+		}
+
+		/**
+		 * Remove the navigation guard: detach all listeners, restore window.open,
+		 * and drop the guard bundle. Safe to call when no guard is installed.
+		 *
+		 * @param {Document} [doc] unused; kept for signature symmetry with install.
+		 */
+		_removePreviewNavigationGuard(doc) {
+			const g = this._previewNavGuard;
+			if (!g) {
+				return;
+			}
+			try { if (g.doc) { g.doc.removeEventListener('click', g.click, true); } } catch (e) {}
+			try { if (g.doc) { g.doc.removeEventListener('submit', g.submit, true); } } catch (e) {}
+			if (g.win) {
+				try { g.win.removeEventListener('beforeunload', g.beforeunload); } catch (e) {}
+				try { if (g.origWindowOpen) { g.win.open = g.origWindowOpen; } } catch (e) {}
+			}
+			if (g.iframe && g.load) {
+				try { g.iframe.removeEventListener('load', g.load); } catch (e) {}
+			}
+			this._previewNavGuard = null;
+			this._previewNavGuardUnloadPending = false;
+		}
+
+		/**
+		 * ============================================================
+		 * ELEMENT-ANCHORED CLICK REPROJECTION (settle-gated)
+		 * ============================================================
+		 * Click coordinates captured by the simple tracker may carry an element
+		 * anchor: xp (absolute XPath of the clicked element), rx / ry (click
+		 * position inside the element box, 0..1). When the anchor element can be
+		 * found in the preview iframe, the click point is reprojected onto the
+		 * element's CURRENT position, so dots stay glued to the element even when
+		 * the visitor's layout (fonts, ads, responsive breakpoints, dynamic
+		 * content) differed from the admin preview.
+		 *
+		 * Hard safety rules (learned from the reverted R6 attempt):
+		 *   1. NEVER read element rects before the preview iframe layout has been
+		 *      measured and sized (anchorLayoutSettledLoadId gate) — early reads
+		 *      produced dots hundreds of pixels off.
+		 *   2. Anchor missing / element not found / anything throws -> keep the
+		 *      absolute x/y exactly as before (zero-regression fallback).
+		 *   3. Element found but currently hidden (collapsed menu, closed popup)
+		 *      -> skip the point instead of drawing it at a wrong position.
+		 */
+
+		/**
+		 * Return the preview iframe document, but ONLY when the layout for this
+		 * load has been measured and sized (settle gate). Null otherwise.
+		 */
+		_getSettledAnchorDocument(loadId) {
+			try {
+				const id = (typeof loadId !== 'undefined') ? loadId : this.activeLoadId;
+				if (this.anchorLayoutSettledLoadId !== id) {
+					return null;
+				}
+				const iframe = document.getElementById('heatmap-iframe');
+				if (!iframe) {
+					return null;
+				}
+				// The preview can still be hidden (0 px, display:none) when the
+				// first render runs: every element then reports offsetParent null
+				// and a 0x0 rect, so strict matching dropped ALL anchored clicks
+				// and the heatmap stayed empty until Refresh. A hidden preview is
+				// not a settled layout: keep the gate closed (absolute fallback);
+				// _scheduleAnchorRecheck() re-renders once it is shown.
+				if (typeof iframe.offsetHeight === 'number' && typeof iframe.offsetWidth === 'number' &&
+					(iframe.offsetHeight === 0 || iframe.offsetWidth === 0)) {
+					return null;
+				}
+				const doc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+				if (!doc || !doc.body || !doc.documentElement || !doc.body.children || doc.body.children.length === 0) {
+					return null;
+				}
+				return doc;
+			} catch (e) {
+				// Cross-origin / detached iframe — anchors unavailable, absolute fallback.
+				return null;
+			}
+		}
+
+		/**
+		 * Convert the tracker's absolute XPath ('/html/body/div[2]/p') into an
+		 * equivalent CSS path ('html > body > div:nth-of-type(2) > p').
+		 * The tracker indexes siblings per tag name, which maps 1:1 to
+		 * :nth-of-type(). Returns '' when the XPath has an unexpected shape.
+		 */
+		_anchorXPathToCss(xp) {
+			try {
+				if (!xp || xp.charAt(0) !== '/') {
+					return '';
+				}
+				const parts = String(xp).split('/');
+				const out = [];
+				for (let i = 0; i < parts.length; i++) {
+					if (!parts[i]) {
+						continue;
+					}
+					const m = /^([a-zA-Z][a-zA-Z0-9-]*)(?:\[(\d+)\])?$/.exec(parts[i]);
+					if (!m) {
+						return '';
+					}
+					out.push(m[2] ? m[1] + ':nth-of-type(' + m[2] + ')' : m[1]);
+				}
+				return out.length ? out.join(' > ') : '';
+			} catch (e) {
+				return '';
+			}
+		}
+
+		/**
+		 * Resolve an anchor XPath in the preview document.
+		 * Primary: document.evaluate. Fallback: derived CSS path.
+		 */
+		_findAnchorElement(doc, xp) {
+			try {
+				if (doc.evaluate && typeof XPathResult !== 'undefined') {
+					const result = doc.evaluate(xp, doc, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+					const node = result ? result.singleNodeValue : null;
+					if (node && node.nodeType === 1) {
+						return node;
+					}
+				}
+			} catch (xpathErr) {
+				// Malformed/unsupported XPath — fall through to the CSS fallback.
+			}
+			try {
+				const css = this._anchorXPathToCss(xp);
+				if (css) {
+					return doc.querySelector(css);
+				}
+			} catch (cssErr) {
+				// Invalid selector — treated as "element not found".
+			}
+			return null;
+		}
+
+		/**
+		 * True when the anchor element is currently rendered and visible.
+		 * Hidden ancestors collapse the rect to 0x0, so the rect check also
+		 * covers display:none anywhere up the tree.
+		 */
+		_isAnchorElementVisible(element, doc) {
+			try {
+				const win = doc.defaultView;
+				let style = null;
+				if (win && win.getComputedStyle) {
+					style = win.getComputedStyle(element);
+					if (style && (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0)) {
+						return false;
+					}
+				}
+				// offsetParent === null means the element (or ANY ancestor) is
+				// display:none / detached — a universal, theme-agnostic visibility
+				// gate that walks the whole ancestor chain for free. Exceptions:
+				// position:fixed elements and <body>/<html> report a null
+				// offsetParent while visible, so fall through to the rect check for
+				// those. offsetParent === undefined (non-DOM test stubs) is ignored.
+				const isFixed = style && style.position === 'fixed';
+				const tag = element.tagName ? element.tagName.toLowerCase() : '';
+				if (!isFixed && tag !== 'body' && tag !== 'html' &&
+					typeof element.offsetParent !== 'undefined' && element.offsetParent === null) {
+					return false;
+				}
+				const rect = element.getBoundingClientRect();
+				if (!rect || rect.width <= 0 || rect.height <= 0) {
+					return false;
+				}
+				// Universal overflow-clip gate. The most common CSS accordion/menu
+				// collapses content WITHOUT display:none: an ancestor keeps
+				// overflow:hidden (or clip) and shrinks its own box to ~0 while the
+				// inner content retains a real rect and a non-null offsetParent
+				// (verified live on a WP <details> FAQ: the closed item clips to the
+				// summary height, the answer sits just past the clipped edge). Gate
+				// such clipped-out anchors by geometry only — no theme selectors:
+				// walk clipping ancestors and require a meaningful fraction of the
+				// element to remain inside each one's box on the clipped axis.
+				// Only overflow:hidden / clip are treated as collapse mechanisms;
+				// scroll/auto containers are left alone (legitimate scrolling).
+				if (win && win.getComputedStyle) {
+					const VISIBLE_FRACTION = 0.5;
+					let anc = element.parentElement;
+					let guard = 0;
+					while (anc && anc.nodeType === 1 && guard < 60) {
+						const atag = anc.tagName ? anc.tagName.toLowerCase() : '';
+						if (atag === 'body' || atag === 'html') {
+							break;
+						}
+						const acs = win.getComputedStyle(anc);
+						if (acs) {
+							const clipsX = acs.overflowX === 'hidden' || acs.overflowX === 'clip';
+							const clipsY = acs.overflowY === 'hidden' || acs.overflowY === 'clip';
+							if (clipsX || clipsY) {
+								const ar = anc.getBoundingClientRect();
+								if (ar) {
+									if (clipsY && rect.height > 0) {
+										const iy = Math.max(0, Math.min(rect.bottom, ar.bottom) - Math.max(rect.top, ar.top));
+										if (iy / rect.height < VISIBLE_FRACTION) {
+											return false;
+										}
+									}
+									if (clipsX && rect.width > 0) {
+										const ix = Math.max(0, Math.min(rect.right, ar.right) - Math.max(rect.left, ar.left));
+										if (ix / rect.width < VISIBLE_FRACTION) {
+											return false;
+										}
+									}
+								}
+							}
+						}
+						anc = anc.parentElement;
+						guard++;
+					}
+				}
+				return true;
+			} catch (e) {
+				return false;
+			}
+		}
+
+		/**
+		 * True when an anchored click was registered at (x, y) within a ±1px
+		 * box. Tolerance exists only because server-side (int) casts and
+		 * client/serve-time rounding can shift one twin of the same physical
+		 * click by a single pixel after width normalization; it is NOT fuzzy
+		 * radius matching (a 3px-away click is a different click and survives).
+		 */
+		_hasAnchoredTwin(anchoredKeys, x, y) {
+			x = Number(x) || 0;
+			y = Number(y) || 0;
+			for (let dx = -1; dx <= 1; dx++) {
+				for (let dy = -1; dy <= 1; dy++) {
+					if (anchoredKeys[(x + dx) + '_' + (y + dy)]) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Reproject anchored click coordinates onto the settled preview layout.
+		 *
+		 * Returns a NEW data object (original input, incl. this.allCoordinates,
+		 * is never mutated). Per coordinate:
+		 *   - no anchor keys           -> passed through untouched
+		 *   - gate closed / no doc     -> passed through untouched (absolute)
+		 *   - element not found        -> passed through untouched (absolute)
+		 *   - element found, hidden    -> point skipped (popup/menu gate, D4)
+		 *   - element found, visible   -> x/y replaced by element rect + rx/ry
+		 *
+		 * xUndoFactor / yUndoFactor are the ref->display scale factors the click
+		 * branch will multiply back in; reprojected values are already in display
+		 * space, so they are divided out here to survive that multiplication.
+		 */
+		_reprojectAnchoredClicks(data, loadId, xUndoFactor = 1, yUndoFactor = 1) {
+			try {
+				if (this.currentType !== 'click' || !data || !data.coordinates || !data.coordinates.length) {
+					return data;
+				}
+
+				const coords = data.coordinates;
+				let hasAnchors = false;
+				// Anchored click positions, keyed by their STORED absolute x/y.
+				// Pro session recording (rrweb) writes anchor-free duplicates of
+				// the same physical click at the same page coordinates; strict
+				// matching uses this set to drop those duplicates so a skipped
+				// anchored click cannot "reappear" through its rrweb copy.
+				const anchoredKeys = {};
+				for (let i = 0; i < coords.length; i++) {
+					const c = coords[i];
+					if (c && c.xp && isFinite(parseFloat(c.rx)) && isFinite(parseFloat(c.ry))) {
+						hasAnchors = true;
+						anchoredKeys[(c.x || 0) + '_' + (c.y || 0)] = true;
+					}
+				}
+				if (!hasAnchors) {
+					return data;
+				}
+
+				const doc = this._getSettledAnchorDocument(loadId);
+				if (!doc) {
+					// Settle gate closed (or preview document unavailable):
+					// keep absolute coordinates — identical to legacy behaviour.
+					// Check again shortly: once the preview is shown and settled,
+					// re-render with the verified anchors.
+					this._lastAnchorSig = 'closed';
+					this._scheduleAnchorRecheck(loadId);
+					return data;
+				}
+
+				const win = doc.defaultView;
+				const scrollX = win ? (win.pageXOffset || 0) : 0;
+				const scrollY = win ? (win.pageYOffset || 0) : 0;
+				const undoX = (isFinite(xUndoFactor) && xUndoFactor > 0) ? xUndoFactor : 1;
+				const undoY = (isFinite(yUndoFactor) && yUndoFactor > 0) ? yUndoFactor : 1;
+
+				const cache = {};
+				const projected = [];
+				let reprojectedCount = 0;
+				let hiddenCount = 0;
+				let missingCount = 0;
+				let dedupedCount = 0;
+
+				for (let i = 0; i < coords.length; i++) {
+					const coord = coords[i];
+					const rx = coord ? parseFloat(coord.rx) : NaN;
+					const ry = coord ? parseFloat(coord.ry) : NaN;
+
+					if (!coord || !coord.xp || !isFinite(rx) || !isFinite(ry)) {
+						// Anchor-free coordinate. In strict mode, drop it when an
+						// anchored coordinate exists at the exact same stored x/y:
+						// it is an rrweb-derived duplicate of that anchored click
+						// (Pro-only data shape; pure Free data has no duplicates,
+						// so this is a no-op there).
+						// Match with a ±1px tolerance: server-side int casts vs
+						// client-side rounding can shift either twin by one pixel
+						// after width normalization. This is drift tolerance only,
+						// NOT fuzzy radius matching.
+						if (this.strictAnchorMatching !== false && coord &&
+							this._hasAnchoredTwin(anchoredKeys, coord.x || 0, coord.y || 0)) {
+							dedupedCount++;
+							continue;
+						}
+						projected.push(coord);
+						continue;
+					}
+
+					let entry = cache[coord.xp];
+					if (!entry) {
+						const element = this._findAnchorElement(doc, coord.xp);
+						if (element && this._isAnchorElementVisible(element, doc)) {
+							entry = { state: 'visible', rect: element.getBoundingClientRect() };
+						} else if (element) {
+							entry = { state: 'hidden' };
+						} else {
+							entry = { state: 'missing' };
+						}
+						cache[coord.xp] = entry;
+					}
+
+					if (entry.state === 'missing') {
+						// Element no longer exists in the preview layout.
+						// Strict matching ON (default): only clicks verified
+						// against a live element are drawn -> skip the point.
+						// OFF: absolute-coordinate fallback (legacy D4).
+						if (this.strictAnchorMatching !== false) {
+							missingCount++;
+							continue;
+						}
+						projected.push(coord);
+						continue;
+					}
+
+					if (entry.state === 'hidden') {
+						// Element exists but is invisible right now (collapsed menu /
+						// closed popup). Drawing it anywhere would be wrong — skip (D4).
+						hiddenCount++;
+						continue;
+					}
+
+					const rect = entry.rect;
+					const px = rect.left + scrollX + (Math.min(1, Math.max(0, rx)) * rect.width);
+					const py = rect.top + scrollY + (Math.min(1, Math.max(0, ry)) * rect.height);
+
+					if (!isFinite(px) || !isFinite(py) || px < 0 || py < 0) {
+						projected.push(coord);
+						continue;
+					}
+
+					const copy = {};
+					for (const key in coord) {
+						if (Object.prototype.hasOwnProperty.call(coord, key)) {
+							copy[key] = coord[key];
+						}
+					}
+					copy.x = px / undoX;
+					copy.y = py / undoY;
+					projected.push(copy);
+					reprojectedCount++;
+				}
+
+				// Remember which anchors were drawn. Anchors skipped as hidden or
+				// missing may only be "not there YET" (late theme fade-in, lazy
+				// content, preview shown after the first render): re-check a few
+				// times and re-render as soon as their state changes.
+				this._lastAnchorSig = this._anchorSigFromCache(cache);
+				if (hiddenCount || missingCount) {
+					this._scheduleAnchorRecheck(loadId);
+				}
+
+				if (!reprojectedCount && !hiddenCount && !missingCount && !dedupedCount) {
+					return data;
+				}
+
+				this.debug('debug', 'Anchored click reprojection: ' + reprojectedCount + ' reprojected, ' + hiddenCount + ' hidden (skipped), ' + missingCount + ' missing (strict-skipped), ' + dedupedCount + ' duplicates (strict-deduped), ' + (projected.length - reprojectedCount) + ' absolute');
+
+				const out = {};
+				for (const key in data) {
+					if (Object.prototype.hasOwnProperty.call(data, key)) {
+						out[key] = data[key];
+					}
+				}
+				out.coordinates = projected;
+				return out;
+			} catch (reprojectErr) {
+				this.debug('warn', 'Anchored click reprojection failed; using absolute coordinates:', reprojectErr);
+				return data;
+			}
+		}
+
+		/**
+		 * Anchor states of the last reprojection, in insertion order:
+		 * v (visible), h (hidden), m (missing). First 400 anchors only.
+		 */
+		_anchorSigFromCache(cache) {
+			const keys = Object.keys(cache || {});
+			let sig = '';
+			for (let i = 0; i < keys.length && i < 400; i++) {
+				const st = cache[keys[i]] && cache[keys[i]].state;
+				sig += st === 'visible' ? 'v' : (st === 'hidden' ? 'h' : 'm');
+			}
+			return sig;
+		}
+
+		/**
+		 * Anchor states right now for the same data, same order and cap as
+		 * _anchorSigFromCache(); 'closed' while the settle gate is closed.
+		 */
+		_currentAnchorSig(data, loadId) {
+			const doc = this._getSettledAnchorDocument(loadId);
+			if (!doc) {
+				return 'closed';
+			}
+			const coords = (data && data.coordinates) || [];
+			const seen = {};
+			let sig = '';
+			let n = 0;
+			for (let i = 0; i < coords.length && n < 400; i++) {
+				const c = coords[i];
+				if (!c || !c.xp || seen[c.xp] || !isFinite(parseFloat(c.rx)) || !isFinite(parseFloat(c.ry))) {
+					continue;
+				}
+				seen[c.xp] = true;
+				n++;
+				const el = this._findAnchorElement(doc, c.xp);
+				sig += el ? (this._isAnchorElementVisible(el, doc) ? 'v' : 'h') : 'm';
+			}
+			return sig;
+		}
+
+		/**
+		 * Re-check skipped anchors a few times after a click render (bounded:
+		 * 6 checks per load, up to ~30 s) and re-render ONLY when their state
+		 * changed. Fixes the empty click heatmap on first load when the preview
+		 * is shown or finishes painting after the first render (seen on
+		 * stag.optiuser.com, 06/11: Refresh was the only way to see the clicks).
+		 */
+		_scheduleAnchorRecheck(loadId) {
+			if (this._anchorRecheckLoadId !== loadId) {
+				this._anchorRecheckLoadId = loadId;
+				this._anchorRecheckStep = 0;
+				clearTimeout(this._anchorRecheckTimer);
+				this._anchorRecheckTimer = null;
+			}
+			const delays = [700, 1500, 3000, 5000, 8000, 12000];
+			if (this._anchorRecheckTimer || this._anchorRecheckStep >= delays.length) {
+				return;
+			}
+			const delay = delays[this._anchorRecheckStep++];
+			this._anchorRecheckTimer = setTimeout(() => {
+				this._anchorRecheckTimer = null;
+				const args = this._lastAnchorRenderArgs;
+				if (this.isStaleLoad(loadId) || !args || args.loadId !== loadId || this.currentType !== 'click') {
+					return;
+				}
+				let sig = null;
+				try {
+					sig = this._currentAnchorSig(args.data, loadId);
+				} catch (e) {
+					return;
+				}
+				if (sig !== this._lastAnchorSig) {
+					this.debug('debug', 'Anchor states changed since the last render (' + this._lastAnchorSig + ' -> ' + sig + '): re-render');
+					this._suppressScrollToCenterOnce = true;
+					this.createOverlayAndRenderHeatmap(args.data, args.viewport, loadId);
+				} else {
+					this._scheduleAnchorRecheck(loadId);
+				}
+			}, delay);
+		}
+
+		/**
+		 * Toggle strict anchor matching (element-anchored clicks) and re-render.
+		 *
+		 * ON (default): anchored click points whose element no longer exists in
+		 * the preview document are hidden (only verified position<->element
+		 * matches are drawn). OFF: those points fall back to their absolute
+		 * page coordinates (legacy D4 behaviour). Non-anchored (legacy) points
+		 * are unaffected either way — they carry no element to verify.
+		 */
+		toggleStrictMatching() {
+			this.strictAnchorMatching = (this.strictAnchorMatching === false);
+			const $btn = $('#strict-matching-toggle');
+			$btn.attr('aria-pressed', this.strictAnchorMatching !== false ? 'true' : 'false');
+			$btn.toggleClass('strict-matching-off', this.strictAnchorMatching === false);
+			this.debug('debug', 'Strict anchor matching: ' + (this.strictAnchorMatching !== false ? 'ON' : 'OFF'));
+			if (this._lastAnchorRenderArgs) {
+				const args = this._lastAnchorRenderArgs;
+				this.createOverlayAndRenderHeatmap(args.data, args.viewport, args.loadId);
+			}
+		}
+
+		/**
+		 * Toggle interactive preview mode and sync the toolbar button.
+		 *
+		 * Delegates the heavy lifting (pointer-events, navigation guard, live
+		 * re-render observers) to setInteractiveMode(); this method only flips
+		 * the state and reflects it on the #interactive-preview-toggle button.
+		 *
+		 * @return {boolean} the resulting interactiveMode state.
+		 */
+		toggleInteractivePreview() {
+			const enabled = this.setInteractiveMode(!this.interactiveMode);
+			this._syncInteractivePreviewButton();
+			return enabled;
+		}
+
+		/**
+		 * Reflect the current interactiveMode state on the toolbar button
+		 * (aria-pressed, active class, title). Safe no-op if the button or
+		 * jQuery is unavailable.
+		 */
+		_syncInteractivePreviewButton() {
+			if (typeof $ === 'undefined') {
+				return;
+			}
+			const $btn = $('#interactive-preview-toggle');
+			if (!$btn.length) {
+				return;
+			}
+			const on = this.interactiveMode === true;
+			const i18n = (this.config && this.config.i18n) ? this.config.i18n : {};
+			$btn.attr('aria-pressed', on ? 'true' : 'false');
+			$btn.toggleClass('interactive-preview-on', on);
+			const title = on
+				? (i18n.interactive_on || 'Interactive preview ON')
+				: (i18n.interactive_hint || i18n.interactive_off || 'Interactive preview OFF');
+			$btn.attr('title', title);
+		}
+
+		/**
+		 * Auto-enable interactive preview once the settled iframe is ready.
+		 *
+		 * Interactive mode is ON by DEFAULT: the preview iframe is clickable the
+		 * moment it loads so the admin can reveal hidden UI (accordions, menus,
+		 * dropdowns) WITHOUT first toggling anything. Visibility gating then keeps
+		 * click hotspots hidden while their anchor element is off screen and shows
+		 * them (reprojected) as soon as the element is revealed.
+		 *
+		 * A full re-render (filter/refresh/variant switch) resets the mode to OFF
+		 * in renderHeatmap() because the guard/observers were bound to the old
+		 * iframe document; this re-arms interactive mode against the fresh, settled
+		 * document. It only runs once per settle, so an explicit user opt-out via
+		 * the toolbar still holds for the current document.
+		 */
+		_autoEnableInteractivePreview() {
+			try {
+				if (this.interactiveMode) {
+					return;
+				}
+				this.setInteractiveMode(true);
+				this._syncInteractivePreviewButton();
+				this.debug('debug', 'Interactive preview auto-enabled (default ON)');
+			} catch (e) {
+				this.debug('warn', 'Auto-enable interactive preview failed:', e);
+			}
+		}
+
+		/**
+		 * Device-matched preview viewport width.
+		 *
+		 * The iframe ELEMENT width is the CSS viewport the embedded page lays out
+		 * against, so responsive media queries fire off THIS width. To render the
+		 * page the way the selected device filter saw it, size the iframe to a
+		 * canonical CSS breakpoint width per device class:
+		 *   mobile  -> 375px  (phone portrait)
+		 *   tablet  -> 768px  (tablet portrait)
+		 *   desktop / all / unknown -> the passed container/reference width.
+		 *
+		 * Recorded viewport widths are deliberately NOT used to size mobile/tablet:
+		 * they are captured in physical/device pixels (DPR-scaled), so a phone
+		 * routinely reports 700-2300px, which would wrongly trigger the DESKTOP
+		 * layout. CSS breakpoint widths are the universal, theme-agnostic choice.
+		 * "All devices" keeps the desktop container width (a sane single layout) —
+		 * anchored clicks element-match onto whatever layout renders, and the
+		 * visibility gate + anchorless scaling stay correct at any width.
+		 *
+		 * @param {number} fallbackWidth Desktop / all-devices width in px.
+		 * @return {number} Target CSS viewport width for the preview iframe.
+		 */
+		_getDeviceViewportWidth(fallbackWidth) {
+			const fallback = Math.max(parseInt(fallbackWidth, 10) || 0, 1);
+			const device = (this.currentDevice || 'desktop').toString().toLowerCase();
+			if (device === 'mobile') {
+				return 375;
+			}
+			if (device === 'tablet') {
+				return 768;
+			}
+			if (device === 'desktop') {
+				// Force a true desktop viewport: never collapse below a real
+				// desktop breakpoint. A data-driven reference width can arrive
+				// narrow (unknown-device capture pollution / DPR-scaled widths),
+				// which would wrongly fire the page's MOBILE/TABLET breakpoints.
+				// Keep a wider real desktop capture when present.
+				return Math.max(fallback, 1280);
+			}
+			// all, unknown -> keep the full container/reference width.
+			return fallback;
 		}
 
 		/**
 		 * Create overlay and render heatmap
 		 */
-		createOverlayAndRenderHeatmap(data, viewport) {
+		createOverlayAndRenderHeatmap(data, viewport, loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
+			this.updatePendingState(this.config.i18n.rendering_heatmap || 'Rendering heatmap overlay...', loadId);
+
 			// Clear the pending render flag since we're now rendering
 			this.iframeRenderPending = false;
 
@@ -2141,6 +5004,10 @@
 				viewport = data.viewport || viewport;
 			}
 			this.pendingHeatmapData = null; // Clear pending data
+
+			// Remember the latest render inputs so the strict-matching toggle can
+			// re-run this render (and its anchored-click reprojection) in place.
+			this._lastAnchorRenderArgs = { data: data, viewport: viewport, loadId: loadId };
 
 			this.debug('debug', 'createOverlayAndRenderHeatmap called with:', {
 				hasData: !!data,
@@ -2154,6 +5021,7 @@
 			const container = document.getElementById('heatmap-container');
 			if (!container) {
 				this.debug('error', 'Heatmap container not found');
+				this.showError(this.config.i18n.error, loadId);
 				return;
 			}
 
@@ -2185,27 +5053,62 @@
 			// This ensures h337.create() creates the canvas with correct dimensions
 
 			// Use idealWidth/idealHeight for the overlay dimensions (actual page size, not scaled)
+			// These are the REAL, uncapped page dimensions - kept as-is because several
+			// coordinate-scaling calculations elsewhere in this file (coordScaleX/Y) are
+			// defined relative to this "real" pixel space.
 			let overlayWidth = this.idealWidth || viewport.width;
 			let overlayHeight = this.idealHeight || viewport.height;
 
+			// CANVAS SIZE LIMIT GUARD (any page height, any browser):
+			// Browsers cap the maximum width/height (and sometimes total pixel area) of a
+			// single 2D canvas. This varies by browser/engine/device and isn't exposed by
+			// any API, so detect it at runtime by actually trying to draw at candidate
+			// sizes (see getMaxSafeCanvasScale()/getMaxCanvasAxis() above). When the real
+			// page size exceeds what THIS browser can safely allocate, render the overlay
+			// into a smaller canvas and stretch it back to the correct on-screen size with
+			// a CSS transform, so click/position accuracy is preserved for pages of any
+			// height while never exceeding the detected safe limit.
+			const canvasCap = getMaxSafeCanvasScale(overlayWidth, overlayHeight);
+			this.canvasWidthScale = canvasCap.scaleX;
+			this.canvasHeightScale = canvasCap.scaleY;
+
+			if (canvasCap.scaleX < 1 || canvasCap.scaleY < 1) {
+				this.debug('warn', 'Page size ' + overlayWidth + 'x' + overlayHeight + 'px exceeds this browser\'s safe canvas limit; ' +
+					'downscaling overlay canvas by (' + canvasCap.scaleX.toFixed(4) + ', ' + canvasCap.scaleY.toFixed(4) + ') and compensating with CSS scale.', 'heatmap-detail');
+			}
+
+			overlayWidth = Math.max(1, Math.round(overlayWidth * this.canvasWidthScale));
+			overlayHeight = Math.max(1, Math.round(overlayHeight * this.canvasHeightScale));
+
 			heatmapOverlay.style.width = overlayWidth + 'px';
 			heatmapOverlay.style.height = overlayHeight + 'px';
+			heatmapOverlay.style.maxWidth = 'none';
+			heatmapOverlay.style.maxHeight = 'none';
+			heatmapOverlay.style.boxSizing = 'content-box';
 
-			// Apply same scale transform as iframe if scaling is active
-			const scale = this.canvasScaleFactor || 1;
-			if (scale < 1) {
+			// Apply same scale transform as iframe if scaling is active, PLUS the inverse
+			// of the canvas-size cap above so the (possibly smaller) overlay canvas is
+			// stretched back to line up pixel-for-pixel with the iframe underneath.
+			// When canvasWidthScale/canvasHeightScale are both 1 (the overwhelming common
+			// case - page fits comfortably within the browser's canvas limit), this is
+			// mathematically identical to the original `scale(fitScale)` transform, so
+			// normal-height pages render exactly as before.
+			const fitScale = this.canvasScaleFactor || 1;
+			const overlayTransformX = fitScale / this.canvasWidthScale;
+			const overlayTransformY = fitScale / this.canvasHeightScale;
+			if (overlayTransformX !== 1 || overlayTransformY !== 1) {
 				heatmapOverlay.style.transformOrigin = 'top left';
-				heatmapOverlay.style.transform = 'scale(' + scale + ')';
+				heatmapOverlay.style.transform = 'scale(' + overlayTransformX + ', ' + overlayTransformY + ')';
 			} else {
 				heatmapOverlay.style.transform = 'none';
 			}
 
-			this.debug('debug', 'Set overlay dimensions: ' + overlayWidth + 'x' + overlayHeight + ', scale: ' + scale.toFixed(3), 'heatmap-detail');
+			this.debug('debug', 'Set overlay dimensions: ' + overlayWidth + 'x' + overlayHeight + ', transform: ' + overlayTransformX.toFixed(3) + ',' + overlayTransformY.toFixed(3), 'heatmap-detail');
 
 			// Check if heatmap.js library is loaded
 			if (!window.h337) {
 				this.debug('error', 'Heatmap.js library not loaded');
-				this.showError('Heatmap library not loaded');
+				this.handleOverlayRenderFailure('Heatmap library not loaded', loadId);
 				return;
 			}
 
@@ -2213,9 +5116,32 @@
 				// Create heatmap instance with different settings for scroll heatmap
 				this.debug('debug', 'Creating heatmap instance for type: ' + this.currentType);
 
+				// If the canvas had to be downscaled to fit this browser's safe canvas
+				// limit, shrink dot/blur radii by the same factor before the CSS
+				// stretch-back (above) enlarges everything again. Net effect: dots look
+				// the same visual size on screen whether the canvas was capped or not.
+				const radiusScale = Math.min(this.canvasWidthScale, this.canvasHeightScale);
+				const scaleRadius = function(r) {
+					return Math.max(2, Math.round(r * radiusScale));
+				};
+
+				// Phase 2 scroll-perf: for click heatmaps, mount h337 into a
+				// viewport-sized "window" div instead of the full-page overlay so
+				// the canvas backing store stays small (few viewports, not the
+				// whole page). Other types keep their existing full-size path.
+				let heatmapMountEl = heatmapOverlay;
+				if (this.currentType === 'click') {
+					heatmapMountEl = this._createHeatmapWindow(heatmapOverlay, overlayWidth, overlayHeight);
+				} else {
+					this._hmWindowEl = null;
+					this._hmWindowTop = 0;
+					this._hmWindowHeight = 0;
+					this._canvasSpacePoints = null;
+				}
+
 				let config = {
-					container: heatmapOverlay,
-					radius: 40,
+					container: heatmapMountEl,
+					radius: scaleRadius(40),
 					maxOpacity: 0.8,
 					minOpacity: 0.05,
 					blur: 0.85,
@@ -2231,7 +5157,7 @@
 
 				// Customize settings for scroll heatmap
 				if (this.currentType === 'scroll') {
-					config.radius = 60; // Balanced radius for full coverage without excessive horizontal bleeding
+					config.radius = scaleRadius(60); // Balanced radius for full coverage without excessive horizontal bleeding
 					config.blur = 0.5; // Lower blur to maintain horizontal uniformity while allowing vertical gradients
 					config.maxOpacity = 0.75; // Good opacity for clear visibility
 					config.minOpacity = 0.4; // Higher minimum to ensure all areas show color
@@ -2248,7 +5174,7 @@
 					};
 				} else if (this.currentType === 'move') {
 					// Move heatmap - show continuous mouse trajectory paths
-					config.radius = 8; // Small radius for thin, precise path lines
+					config.radius = scaleRadius(8); // Small radius for thin, precise path lines
 					config.blur = 0.75; // Moderate blur for smooth but visible lines
 					config.maxOpacity = 0.7; // Good visibility
 					config.minOpacity = 0.15; // Show all paths clearly
@@ -2265,6 +5191,11 @@
 				}
 
 				this.heatmapInstance = window.h337.create(config);
+
+				// Same settings for the full-page layer the PNG download renders
+				// (the on-screen click canvas only covers a window of the page).
+				this._hmConfig = Object.assign({}, config);
+				delete this._hmConfig.container;
 
 				// Prepare data with proper format
 				let heatmapData;
@@ -2290,6 +5221,12 @@
 
 				this.debug('debug', `Coordinate scaling for heatmap: ref(${refWidth}x${refHeight}) -> display(${displayWidth}x${displayHeight}), X scale: ${shouldScaleX ? coordScaleX.toFixed(3) : 'none'}, Y scale: none (absolute coords)`);
 
+				// ELEMENT-ANCHORED CLICKS: reproject anchored click points onto the
+				// current, settled preview layout. Non-anchored points and every
+				// non-click heatmap type pass through completely untouched.
+				// (Y passes 1: click Y is absolute, no ref->display scaling below.)
+				data = this._reprojectAnchoredClicks(data, loadId, shouldScaleX ? coordScaleX : 1, 1);
+
 				if (this.currentType === 'scroll') {
 					// SCROLL HEATMAP: Draw uniform horizontal bands using Canvas
 					// This creates homogeneous color bands that only vary vertically based on scroll depth
@@ -2308,6 +5245,11 @@
 							this.debug('debug', 'Rendering attention heatmap with ' + data.coordinates.length + ' scroll events');
 						// Pass viewport height to correctly map scroll positions to viewing areas
 						this.renderAttentionHeatmap(data.coordinates, heatmapOverlay, overlayWidth, overlayHeight, scaleFactor, viewport);
+					} else {
+						// No data for this filter combination: drop any stale
+						// attention-time hover cache and hide the indicator.
+						this._attentionBands = null;
+						this._hideScrollDepthHoverLayer();
 					}
 
 					// Skip heatmap.js for attention type - we use custom attention canvas instead
@@ -2324,18 +5266,20 @@
 				} else if (this.currentType === 'move') {
 
 					// Fallback: Show mouse movement as heatmap points if no trajectories
-					// NO Y scaling - coordinates are absolute page positions
+					// NO Y scaling relative to the real page - coordinates are absolute
+					// page positions. They ARE additionally scaled by canvasWidthScale/
+					// canvasHeightScale to land inside the (possibly downscaled) canvas.
 
 
 					const scaledCoordinates = data.coordinates.map(coord => {
 						return {
-							// X: Scale only if viewport widths are significantly different
-							x: Math.round((coord.x || 0) * (shouldScaleX ? coordScaleX : 1)),
-							// Y: NO scaling - coordinates are absolute page positions
-							y: coord.y || 0,
+							// X: Scale for differing viewport widths, then for the canvas cap
+							x: Math.round((coord.x || 0) * (shouldScaleX ? coordScaleX : 1) * this.canvasWidthScale),
+							// Y: absolute page position, scaled only for the canvas cap
+							y: Math.round((coord.y || 0) * this.canvasHeightScale),
 							value: coord.value || 1
 						};
-					});
+					}).filter(coord => coord.x >= 0 && coord.x < overlayWidth && coord.y >= 0 && coord.y < overlayHeight);
 
 
 
@@ -2343,7 +5287,7 @@
 
 						container: heatmapOverlay,
 
-						radius: 40,
+						radius: scaleRadius(40),
 
 						maxOpacity: 0.6,
 
@@ -2365,45 +5309,85 @@
 
 				} else if (data.coordinates && data.coordinates.length > 0) {
 					// For click heatmaps from simple tracker:
-					// Coordinates are ABSOLUTE page coordinates (pageX/pageY) - NO Y scaling needed!
+					// Coordinates are ABSOLUTE page coordinates (pageX/pageY) - NO Y scaling
+					// relative to the real page. They ARE additionally scaled by
+					// canvasWidthScale/canvasHeightScale to land inside the (possibly
+					// downscaled, see canvas size limit guard above) canvas.
 					// Only apply X scaling if viewport widths differ significantly
-					// Y coordinates are already in document space and should not be scaled
 
 					// Check if we should apply X scaling (for different viewport widths)
 					const shouldScaleX = Math.abs(coordScaleX - 1) > 0.1; // Only scale if >10% difference
 
 					const scaledCoordinates = data.coordinates.map(coord => {
 						return {
-							// X: Scale only if viewport widths are significantly different
-							x: Math.round((coord.x || 0) * (shouldScaleX ? coordScaleX : 1)),
-							// Y: NO scaling - coordinates are absolute page positions
-							y: coord.y || 0,
+							// X: Scale for differing viewport widths, then for the canvas cap
+							x: Math.round((coord.x || 0) * (shouldScaleX ? coordScaleX : 1) * this.canvasWidthScale),
+							// Y: absolute page position, scaled only for the canvas cap
+							y: Math.round((coord.y || 0) * this.canvasHeightScale),
 							value: coord.value || 1
 						};
-					});
+					}).filter(coord => coord.x >= 0 && coord.x < overlayWidth && coord.y >= 0 && coord.y < overlayHeight);
+
+					// Phase 2 scroll-perf: keep the FULL canvas-space point list so
+					// window repaints (scroll-stop) can re-derive any window subset,
+					// and keep a GLOBAL max so colors stay identical across windows.
+					this._canvasSpacePoints = scaledCoordinates.slice();
+					this._drawnClickCount = (this.allCoordinates || []).length;
+					this._hmDataMax = Math.max(10, this.getMaxValue(scaledCoordinates));
+
+					// COUNT-BAR HOVER SOURCE: paint reprojects anchored clicks onto
+					// the live layout (data = _reprojectAnchoredClicks(...) above), so
+					// data.coordinates is the reprojected REFERENCE-space list actually
+					// drawn. The hover hit-test must search this exact list — not the
+					// raw this.allCoordinates — or the anchored blob and its tooltip
+					// hotspot land at two different positions.
+					// Non-anchored data: _reprojectAnchoredClicks returns its input
+					// unchanged, so this === this.allCoordinates -> zero behavior change.
+					this._hoverCoordinates = data.coordinates;
+					// Free paints click Y as an absolute page position (no ref->display
+					// scaling) and scales X only above 10 %: keep that exact space so the
+					// hover maps the cursor the way the dots were drawn (OPT-819).
+					this._hoverSpace = {
+						scaleX: shouldScaleX ? coordScaleX : 1,
+						width: displayWidth,
+						height: displayHeight
+					};
 
 					heatmapData = {
-						max: Math.max(10, this.getMaxValue(scaledCoordinates)),
-						data: scaledCoordinates
+						max: this._hmDataMax,
+						data: this._windowSubset(scaledCoordinates)
 					};
 					this.debug('debug', 'Click heatmap: Using ' + data.coordinates.length + ' absolute coordinates (X scale: ' + (shouldScaleX ? coordScaleX.toFixed(3) : 'none') + ', Y scale: none)');
 
-					this.debug('debug', 'Setting heatmap data: ' + heatmapData.data.length + ' points');
+					this.debug('debug', 'Setting heatmap data: ' + heatmapData.data.length + ' points (' + scaledCoordinates.length + ' total in canvas space)');
 					this.heatmapInstance.setData(heatmapData);
+
+					// Count Bar Display: capture hover over the preview so admins can
+					// see "N clicks in this area" on click hotspots (gated by the
+					// Settings → Data Collection "Count Bar Display" toggle).
+					this._ensureClickCountHoverLayer();
 				} else {
 					// No data - just show the page without heatmap overlay
 					this.debug('info', 'No heatmap data to render - showing page only');
 					this.heatmapInstance = null;
+					// Nothing painted -> drop any stale reprojected hover list so a
+					// prior render's hotspots cannot leak onto an empty preview.
+					this._hoverCoordinates = null;
+					this._hideClickCountHoverLayer();
 				}
 
 				// Track how many points we've rendered for incremental updates
 				// (Not applicable for move trajectories which don't use heatmapData)
 				if (heatmapData && heatmapData.data) {
-					this.lastRenderedIndex = heatmapData.data.length;
+					// Phase 2: when windowing is active heatmapData.data is only the
+					// in-window subset, so index by the CONSUMED source count instead
+					// (incremental updates index into allCoordinates).
+					this.lastRenderedIndex = (this._hmWindowHeight > 0 && data.coordinates)
+						? data.coordinates.length
+						: heatmapData.data.length;
 				}
 
-				// Show container
-				$('.heatmap-loading').hide();
+				// Show container beneath the pending overlay until all phases complete.
 				$('.heatmap-no-data').hide();
 				$('#heatmap-container').show();
 
@@ -2412,12 +5396,20 @@
 				// CRITICAL: Mark heatmap as rendered so incremental updates can happen
 				this.heatmapAlreadyRendered = true;
 				this.firstBatchRendered = true;
+				this.markIframeComplete(loadId);
+				this.markRenderComplete(loadId);
+				this.finishPendingState(loadId);
+
+				if (this.pendingNoDataNoticeLoadId === loadId && (!data.coordinates || data.coordinates.length === 0)) {
+					this.pendingNoDataNoticeLoadId = null;
+					this.showBatchComplete(0, true);
+				}
 
 				// Auto-scroll to center of heatmap
 				this.scrollToCenter();
 			} catch (error) {
 				this.debug('error', 'Error creating heatmap:', error);
-				this.showError('Failed to render heatmap: ' + error.message);
+				this.handleOverlayRenderFailure('Failed to render heatmap: ' + error.message, loadId);
 			}
 		}
 
@@ -2506,33 +5498,39 @@
 			overlay.innerHTML = '';
 
 			// For move heatmaps from simple tracker/file storage:
-			// Coordinates are ABSOLUTE page coordinates - NO Y scaling needed!
+			// Coordinates are ABSOLUTE page coordinates relative to the real page -
+			// NO Y scaling for viewport differences. They ARE additionally scaled by
+			// canvasWidthScale/canvasHeightScale (see canvas size limit guard in
+			// createOverlayAndRenderHeatmap) to land inside `width`x`height`, which may
+			// be a downscaled canvas on pages taller than this browser's safe limit.
 			// Only apply X scaling if viewport widths differ significantly
 			const refWidth = this.heatmapReferenceWidth || width;
 			const displayWidth = this.idealWidth || width;
+			const canvasWidthScale = this.canvasWidthScale || 1;
+			const canvasHeightScale = this.canvasHeightScale || 1;
 
 			// Check if we should apply X scaling (for different viewport widths)
 			const coordScaleX = displayWidth / refWidth;
 			const shouldScaleX = Math.abs(coordScaleX - 1) > 0.1; // Only scale if >10% difference
+			const radiusScale = Math.min(canvasWidthScale, canvasHeightScale);
 
-			this.debug('debug', `Move heatmap: ref width ${refWidth} -> display width ${displayWidth}, X scale: ${shouldScaleX ? coordScaleX.toFixed(3) : 'none'}, Y scale: none (absolute coords)`);
+			this.debug('debug', `Move heatmap: ref width ${refWidth} -> display width ${displayWidth}, X scale: ${shouldScaleX ? coordScaleX.toFixed(3) : 'none'}, canvas cap scale: ${canvasWidthScale.toFixed(3)},${canvasHeightScale.toFixed(3)}`);
 
 			// STEP 1: Render dwell-time heatmap layer FIRST (underneath trajectories)
 			// This shows where mouse stayed longest - red = most time, blue = less time
-			// NO Y scaling - coordinates are absolute page positions
 			if (this.allDwellSpots && this.allDwellSpots.length > 0) {
 				const scaledDwellSpots = this.allDwellSpots.map(spot => {
 					return {
-						x: Math.round((spot.x || 0) * (shouldScaleX ? coordScaleX : 1)),
-						y: spot.y || 0, // NO Y scaling
+						x: Math.round((spot.x || 0) * (shouldScaleX ? coordScaleX : 1) * canvasWidthScale),
+						y: Math.round((spot.y || 0) * canvasHeightScale),
 						value: spot.value || 1
 					};
-				});
+				}).filter(spot => spot.x >= 0 && spot.x < width && spot.y >= 0 && spot.y < height);
 
 				// Create heatmap instance with blue-to-red gradient for dwell time
 				const heatmapConfig = {
 					container: overlay,
-					radius: 40,  // Slightly larger radius for dwell spots
+					radius: Math.max(2, Math.round(40 * radiusScale)),  // Slightly larger radius for dwell spots
 					maxOpacity: 0.7,
 					minOpacity: 0,
 					blur: 0.85,
@@ -2586,7 +5584,7 @@
 		this.debug('debug', `Drawing ${trajectories.length} trajectories with adaptive color rgb(${trajectoryColor.r}, ${trajectoryColor.g}, ${trajectoryColor.b}), opacity: ${baseOpacity.toFixed(2)}`);
 
 	// Draw each trajectory with adaptive color
-	// NO Y scaling - coordinates are absolute page positions
+	// Coordinates are absolute page positions, scaled only for the canvas cap
 	trajectories.forEach((trajectory, index) => {
 		if (trajectory.length < 2) return;
 
@@ -2598,17 +5596,17 @@
 				ctx.lineCap = 'round';
 				ctx.lineJoin = 'round';
 
-				// Move to first point - X scaling only if needed, NO Y scaling
+				// Move to first point - X scaling for viewport diff + canvas cap
 				const firstPoint = trajectory[0];
-				const startX = Math.round((firstPoint.x || 0) * (shouldScaleX ? coordScaleX : 1));
-				const startY = firstPoint.y || 0; // NO Y scaling - absolute coords
+				const startX = Math.round((firstPoint.x || 0) * (shouldScaleX ? coordScaleX : 1) * canvasWidthScale);
+				const startY = Math.round((firstPoint.y || 0) * canvasHeightScale);
 				ctx.moveTo(startX, startY);
 
-				// Draw line to each subsequent point - NO Y scaling
+				// Draw line to each subsequent point
 				for (let i = 1; i < trajectory.length; i++) {
 					const point = trajectory[i];
-					const x = Math.round((point.x || 0) * (shouldScaleX ? coordScaleX : 1));
-					const y = point.y || 0; // NO Y scaling - absolute coords
+					const x = Math.round((point.x || 0) * (shouldScaleX ? coordScaleX : 1) * canvasWidthScale);
+					const y = Math.round((point.y || 0) * canvasHeightScale);
 					ctx.lineTo(x, y);
 				}
 
@@ -2653,6 +5651,11 @@
 			canvas.style.position = 'absolute';
 			canvas.style.top = '0';
 			canvas.style.left = '0';
+			canvas.style.width = width + 'px';
+			canvas.style.height = height + 'px';
+			canvas.style.maxWidth = 'none';
+			canvas.style.maxHeight = 'none';
+			canvas.style.boxSizing = 'content-box';
 			canvas.style.pointerEvents = 'none';
 
 			// Clear any existing content in overlay
@@ -2661,35 +5664,11 @@
 
 			const ctx = canvas.getContext('2d');
 
-			// Group scroll events by Y position to calculate scroll depth/intensity
-			// NO Y scaling - coordinates are absolute page positions
-			const scrollDepthMap = new Map();
-			scrollCoordinates.forEach(coord => {
-				const y = coord.y || 0; // NO scaling - absolute coords
-				const value = coord.value || 1;
-
-				if (!scrollDepthMap.has(y)) {
-					scrollDepthMap.set(y, { count: 0, totalValue: 0 });
-				}
-
-				const entry = scrollDepthMap.get(y);
-				entry.count++;
-				entry.totalValue += value;
-			});
-
-			// Find the maximum scroll depth and maximum intensity for normalization
-			const maxScrollY = Math.max(...Array.from(scrollDepthMap.keys()));
-			let maxIntensity = 0;
-			scrollDepthMap.forEach((data) => {
-				const avgValue = data.totalValue / data.count;
-				if (avgValue > maxIntensity) maxIntensity = avgValue;
-			});
-
 			// Helper function to interpolate between colors smoothly
 			const interpolateColor = (normalizedIntensity) => {
-				// RED = High engagement/time spent at this area
-				// BLUE = Low engagement/time spent (users scrolled past quickly)
-				// normalizedIntensity = value/maxValue (higher value = more time/engagement)
+				// RED = High % of sessions reached this depth (top of page)
+				// BLUE = Low % of sessions reached this depth (deep down)
+				// normalizedIntensity = value/100 (reach %)
 
 				let r, g, b, a;
 
@@ -2740,7 +5719,103 @@
 				return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a})`;
 			};
 
-			// Draw smooth vertical gradient using thin horizontal slices
+			// SCROLL REACH mode: backend coordinates are { y: <page px ascending>,
+			// value: <cumulative % of sessions reaching this depth, 0-100> }.
+			// Paint full-width bands straight from the reach value (no density,
+			// no maxIntensity normalize, no nearest-neighbour, no exp fade).
+			const isReach = (this.heatmapScrollMetric === 'reach');
+
+			if (isReach && scrollCoordinates && scrollCoordinates.length > 0) {
+				// Keep an UNSCALED (reference/page px) copy of the reach bands for
+				// the scroll-depth hover indicator. Stored separately from the
+				// canvas-space 'bands' below so the indicator lookup stays correct
+				// regardless of canvas-size-cap / fit-scale state.
+				this._scrollDepthBands = scrollCoordinates
+					.map(coord => ({
+						y: coord.y || 0,
+						value: Math.max(0, Math.min(100, coord.value || 0))
+					}))
+					.sort((a, b) => a.y - b.y);
+
+				// Hover events over the preview land inside its IFRAME document,
+				// so a capture layer above the iframe is required for the
+				// indicator to receive mousemove at all.
+				this._ensureScrollDepthHoverLayer();
+
+				// Map band Y from reference (page) space to canvas space.
+				const refHeightLocal = this.heatmapReferenceHeight || height;
+				const scaleY = refHeightLocal > 0 ? (height / refHeightLocal) : 1;
+
+				const bands = scrollCoordinates
+					.map(coord => ({
+						cy: (coord.y || 0) * scaleY,
+						value: Math.max(0, Math.min(100, coord.value || 0))
+					}))
+					.sort((a, b) => a.cy - b.cy);
+
+				// Linear interpolation of reach % at a given canvas Y.
+				const valueAt = (cy) => {
+					if (cy <= bands[0].cy) return bands[0].value;
+					const last = bands[bands.length - 1];
+					if (cy >= last.cy) return last.value;
+					for (let i = 1; i < bands.length; i++) {
+						if (cy <= bands[i].cy) {
+							const a = bands[i - 1];
+							const b = bands[i];
+							const span = (b.cy - a.cy) || 1;
+							const t = (cy - a.cy) / span;
+							return a.value + (b.value - a.value) * t;
+						}
+					}
+					return last.value;
+				};
+
+				const sliceHeight = 4; // thin slices -> smooth gradient
+				for (let y = 0; y < height; y += sliceHeight) {
+					const actualSliceHeight = Math.min(sliceHeight, height - y);
+					const reachPct = valueAt(y + actualSliceHeight / 2);
+					// reach % (0-100) maps directly: 100% -> hot/red at top, 0% -> cool/blue.
+					const color = interpolateColor(Math.max(0, Math.min(1, reachPct / 100)));
+					ctx.fillStyle = color;
+					ctx.fillRect(0, y, width, actualSliceHeight);
+				}
+
+				this.debug('debug', 'Scroll reach heatmap rendered (' + bands.length + ' bands, top=hot/high-reach)');
+				return;
+			}
+
+			// LEGACY fallback (old/absent scroll_metric): keep prior density rendering
+			// so cached responses or unexpected payloads still display something.
+			// Legacy density data has no well-defined "% reached" — keep the
+			// scroll-depth hover indicator inactive for it.
+			this._scrollDepthBands = null;
+			this._hideScrollDepthHoverLayer();
+			const scrollDepthMap = new Map();
+			scrollCoordinates.forEach(coord => {
+				const y = coord.y || 0; // NO scaling - absolute coords
+				const value = coord.value || 1;
+
+				if (!scrollDepthMap.has(y)) {
+					scrollDepthMap.set(y, { count: 0, totalValue: 0 });
+				}
+
+				const entry = scrollDepthMap.get(y);
+				entry.count++;
+				entry.totalValue += value;
+			});
+
+			if (scrollDepthMap.size === 0) {
+				this.debug('debug', 'Scroll heatmap: no coordinates to render');
+				return;
+			}
+
+			const maxScrollY = Math.max(...Array.from(scrollDepthMap.keys()));
+			let maxIntensity = 0;
+			scrollDepthMap.forEach((data) => {
+				const avgValue = data.totalValue / data.count;
+				if (avgValue > maxIntensity) maxIntensity = avgValue;
+			});
+
 			const sliceHeight = 10; // Smaller slices for smoother gradient
 			for (let y = 0; y < height; y += sliceHeight) {
 				const actualSliceHeight = Math.min(sliceHeight, height - y);
@@ -2784,7 +5859,7 @@
 				ctx.fillRect(0, y, width, actualSliceHeight);
 			}
 
-			this.debug('debug', 'Scroll heatmap rendered with uniform horizontal bands');
+			this.debug('debug', 'Scroll heatmap rendered with uniform horizontal bands (legacy density)');
 		}
 
 		/**
@@ -2798,11 +5873,21 @@
 			// Creates full-width horizontal colored bands based on scroll dwell time
 			// Uses Gaussian distribution to create smooth gradients
 
+			// Reset the attention-time hover cache; repopulated below once the
+			// density map is built (stale bands from a previous filter render
+			// must not leak into this one).
+			this._attentionBands = null;
+
 			// For attention heatmaps:
-			// Coordinates are absolute page positions - NO Y scaling needed!
+			// Coordinates are absolute page positions relative to the real page - NO Y
+			// scaling for viewport differences. They ARE additionally scaled by
+			// canvasHeightScale (see canvas size limit guard in
+			// createOverlayAndRenderHeatmap) to land inside `height`, which may be a
+			// downscaled canvas on pages taller than this browser's safe canvas limit.
 			const refHeight = this.heatmapReferenceHeight || height;
 			const displayHeight = this.idealHeight || height;
-			this.debug('debug', 'Attention heatmap: refHeight: ' + refHeight + ', displayHeight: ' + displayHeight + ' (NO Y scaling applied)');
+			const canvasHeightScale = this.canvasHeightScale || 1;
+			this.debug('debug', 'Attention heatmap: refHeight: ' + refHeight + ', displayHeight: ' + displayHeight + ', canvas cap scale: ' + canvasHeightScale.toFixed(3));
 
 			// Create canvas element for attention heatmap rendering
 			const canvas = document.createElement('canvas');
@@ -2812,6 +5897,11 @@
 			canvas.style.position = 'absolute';
 			canvas.style.top = '0';
 			canvas.style.left = '0';
+			canvas.style.width = width + 'px';
+			canvas.style.height = height + 'px';
+			canvas.style.maxWidth = 'none';
+			canvas.style.maxHeight = 'none';
+			canvas.style.boxSizing = 'content-box';
 			canvas.style.pointerEvents = 'none';
 
 			// Clear any existing content in overlay
@@ -2841,7 +5931,9 @@
 			if (!attentionViewportHeight) {
 				attentionViewportHeight = 900; // Reasonable default for old data without wh field
 			}
-			const viewportHeight = attentionViewportHeight;
+			// Scale the (real-page-space) window height into canvas space so the
+			// Gaussian window size stays proportionally correct on a downscaled canvas.
+			const viewportHeight = attentionViewportHeight * canvasHeightScale;
 
 			this.debug('debug', 'Attention heatmap: Using browser window height ' + viewportHeight + 'px (from ' + whValues.length + ' wh values)');
 
@@ -2853,11 +5945,11 @@
 
 			// Populate density map from scroll coordinates
 			// Apply Gaussian distribution for smooth blending
-			// NO Y scaling - coordinates are absolute page positions
 			scrollCoordinates.forEach(coord => {
 				// coord.y is the BOTTOM of the visible viewport (scrollTop + innerHeight)
 				// The viewing region extends from (y - windowHeight) to y
-				const scrollY = coord.y || 0; // NO scaling - absolute coords
+				// Scaled into canvas space (see canvas size limit guard, above)
+				const scrollY = (coord.y || 0) * canvasHeightScale;
 				const value = coord.value || 1;
 
 				// Calculate the viewing region - NO scaling needed
@@ -2893,6 +5985,34 @@
 
 			// Find max density for normalization
 			const maxDensity = Math.max(...densityMap, 1);
+
+			// Cache the density bands (canvas space + the canvas cap scale) with
+			// prefix sums for the attention-time hover tooltip: the share of
+			// total attention inside a viewport-height window around the cursor
+			// is then an O(1) lookup per mousemove.
+			{
+				let totalDensity = 0;
+				const prefix = new Array(densityMap.length + 1);
+				prefix[0] = 0;
+				for (let i = 0; i < densityMap.length; i++) {
+					totalDensity += densityMap[i];
+					prefix[i + 1] = totalDensity;
+				}
+				if (totalDensity > 0) {
+					this._attentionBands = {
+						density: densityMap,
+						prefix: prefix,
+						bandHeight: bandHeight,
+						scaleY: canvasHeightScale || 1,
+						viewportH: attentionViewportHeight,
+						total: totalDensity
+					};
+					// Hover events over the preview land inside its IFRAME
+					// document, so the transparent capture layer (shared with
+					// the scroll-depth indicator) is required for mousemove.
+					this._ensureScrollDepthHoverLayer();
+				}
+			}
 
 			// Helper function to get color based on attention density
 			const getAttentionColor = (normalizedDensity) => {
@@ -3030,7 +6150,7 @@
 
 			// Attention label
 			const attentionLabel = document.createElement('div');
-			attentionLabel.textContent = 'Attention';
+			attentionLabel.textContent = (this.config.i18n && this.config.i18n.attention) ? this.config.i18n.attention : 'Attention';
 			attentionLabel.style.cssText = `
 				text-align: center;
 				font-size: 8px;
@@ -3483,18 +6603,166 @@
 		/**
 		 * Load statistics
 		 */
-		async loadStats() {
+		/**
+		 * THE loading message of this screen: one bar fixed at the top of the window,
+		 * whatever the scroll, with the only Stop button. The veil over the preview
+		 * says nothing any more (a message inside it was out of sight).
+		 *
+		 * @param {string} title  What the visitor has to know.
+		 * @param {string} detail Current step, may be empty.
+		 * @param {Object} opts   { stop: show Stop, done: no spinner }.
+		 */
+		_setHeatStatus(title, detail = '', opts = {}) {
+			let bar = document.getElementById('ob-heatmap-status');
+			if (!bar) {
+				bar = document.createElement('div');
+				bar.id = 'ob-heatmap-status';
+				bar.className = 'ob-stats-loading ob-heatmap-status';
+				bar.setAttribute('role', 'status');
+				bar.setAttribute('aria-live', 'polite');
+				const icon = document.createElement('span');
+				icon.className = 'ob-stats-loading__icon';
+				icon.setAttribute('aria-hidden', 'true');
+				const text = document.createElement('span');
+				text.className = 'ob-heatmap-status__text';
+				const strong = document.createElement('strong');
+				const small = document.createElement('small');
+				text.appendChild(strong);
+				text.appendChild(small);
+				const stop = document.createElement('button');
+				stop.type = 'button';
+				stop.id = 'stop-loading-btn';
+				stop.className = 'ob-heatmap-status__stop';
+				stop.title = this.t('stop_loading_title', 'Stop loading more data');
+				stop.textContent = this.t('stop', 'Stop');
+				stop.addEventListener('click', () => this.stopLoading());
+				bar.appendChild(icon);
+				bar.appendChild(text);
+				bar.appendChild(stop);
+				document.body.appendChild(bar);
+			}
+			bar.querySelector('strong').textContent = title;
+			bar.querySelector('small').textContent = detail;
+			bar.querySelector('#stop-loading-btn').hidden = !opts.stop;
+			bar.classList.toggle('is-done', !!opts.done);
+			bar.hidden = false;
+			clearTimeout(this._heatStatusTimer);
+			// Never a message for ever, whatever happens to a request.
+			this._heatStatusTimer = setTimeout(() => this._hideHeatStatus(), opts.done ? 3000 : 180000);
+		}
+
+		_hideHeatStatus() {
+			clearTimeout(this._heatStatusTimer);
+			const bar = document.getElementById('ob-heatmap-status');
+			if (bar) {
+				bar.hidden = true;
+			}
+		}
+
+		/**
+		 * The drawing is finished: the figures may still be on their way, the bar
+		 * stays until they are there.
+		 */
+		_afterHeatLoad() {
+			if (this.pendingOverlayVisible) {
+				return;
+			}
+			if (this._statsBusy) {
+				this._setHeatStatus(this.t('stats_wait', 'Calculating the figures, please wait.'));
+				return;
+			}
+			if (this._heatStatusFinal) {
+				const message = this._heatStatusFinal;
+				this._heatStatusFinal = '';
+				this._setHeatStatus(message, '', { done: true });
+				return;
+			}
+			this._hideHeatStatus();
+		}
+
+		/**
+		 * Draw every click of the finished load in one pass (nothing when the
+		 * first draw already had them all). Same path as every other redraw, so
+		 * the positions are the ones of the first batch.
+		 */
+		_drawAllClicksOnce(loadId) {
+			if (this._drawnClickCount === this.allCoordinates.length || this.isStaleLoad(loadId)) {
+				return;
+			}
+			this._suppressScrollToCenterOnce = true;
+			this.createOverlayAndRenderHeatmap({
+				coordinates: this.allCoordinates,
+				trajectories: this.allTrajectories || [],
+				viewport: this.heatmapViewport,
+				reference_width: this.heatmapReferenceWidth,
+				reference_height: this.heatmapReferenceHeight,
+				loading_more: false
+			}, this.heatmapViewport, loadId);
+		}
+
+		/**
+		 * One redraw once the height of the preview has stopped moving, not one
+		 * per change.
+		 */
+		_scheduleSettledRedraw(data, viewport, loadId) {
+			clearTimeout(this._settledRedrawTimer);
+			this._settledRedrawTimer = setTimeout(() => {
+				if (!this.isStaleLoad(loadId)) {
+					this._suppressScrollToCenterOnce = true;
+					this.createOverlayAndRenderHeatmap(data, viewport, loadId);
+				}
+			}, 1500);
+		}
+
+		/**
+		 * Ask for the statistics once the running heatmap load is finished. The
+		 * timer covers a load that never reaches finishPendingState().
+		 */
+		_deferStatsUntilDrawn() {
+			this._statsAfterDraw = true;
+			$('.stats-loading').show();
+			$('#stat-views, #stat-clicks, #stat-scrolls, #stat-moves, #stat-avg-time').text('…').addClass('is-loading');
+			this._statsBusy = true;
+			clearTimeout(this._statsAfterDrawTimer);
+			this._statsAfterDrawTimer = setTimeout(() => this._flushStatsAfterDraw(), (this.previewHardMs || 50000) + 5000);
+		}
+
+		_flushStatsAfterDraw() {
+			if (!this._statsAfterDraw) {
+				return;
+			}
+			this.loadStats(true);
+		}
+
+		async loadStats(afterDraw = false) {
+			// The statistics hold every other admin request of this user on some
+			// hosts, the page preview included: the heatmap is drawn first.
+			if (afterDraw !== true && this.isLoading && this.currentLoad && !this.currentLoad.finished) {
+				this._deferStatsUntilDrawn();
+				return;
+			}
+			clearTimeout(this._statsAfterDrawTimer);
+			this._statsAfterDraw = false;
+			// Only the latest request may paint: a slower answer for the view the
+			// user already left must not overwrite the current one (QA-B-HEAT-103).
+			this._statsSeq = (this._statsSeq || 0) + 1;
+			const statsSeq = this._statsSeq;
 			$('.stats-loading').show();
 			$('#top-elements-list').empty();
+			// OB-09: never show a number of the previous mode, device or period
+			// under the new one while this answer is on its way.
+			$('#stat-views, #stat-clicks, #stat-scrolls, #stat-moves, #stat-avg-time').text('…').addClass('is-loading');
+			this._statsBusy = true;
 
 			try {
 				const response = await $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
-					data: {
+					data: this.addDatePayload({
 						action: 'opti_behavior_get_heatmap_stats',
 						nonce: this.config.nonce,
 						page_id: this.pageId,
+						page_ids: this.pageIdsParam,
 						device: this.currentDevice,
 						type: this.currentType,
 						date_range: this.filters.date_range,
@@ -3503,33 +6771,62 @@
 						visitor_type: this.filters.visitor_type,
 						ab_test_id: this.abTestId,
 						variant_id: this.variantId
-					}
+					})
 				});
 
+				if (statsSeq !== this._statsSeq) {
+					return;
+				}
 				if (response.success && response.data) {
 					this.renderStats(response.data);
 				} else {
+					$('#stat-views, #stat-clicks, #stat-scrolls, #stat-moves, #stat-avg-time').text('—');
 					// Show coming soon message when no data
 					this.showComingSoonMessage();
 				}
 			} catch (error) {
+				if (statsSeq !== this._statsSeq) {
+					return;
+				}
+				$('#stat-views, #stat-clicks, #stat-scrolls, #stat-moves, #stat-avg-time').text('—');
 				this.debug('error', 'Failed to load stats:', error);
 				// Show coming soon message on error
 				this.showComingSoonMessage();
 			} finally {
 				$('.stats-loading').hide();
+				if (statsSeq === this._statsSeq) {
+					$('#stat-views, #stat-clicks, #stat-scrolls, #stat-moves, #stat-avg-time').removeClass('is-loading');
+					this._statsBusy = false;
+					this._afterHeatLoad();
+				}
 			}
 		}
 
 		/**
-		 * Show coming soon message in top elements list
+		 * Show the Top Clicked Elements empty state.
+		 *
+		 * Click heatmaps: element data is only collected from new visits, so
+		 * show a "collecting" message. Other heatmap types: point the user to
+		 * the click heatmap.
 		 */
 		showComingSoonMessage() {
 			const $list = $('#top-elements-list');
+			const i18n = this.config.i18n || {};
+			const isClick = this.currentType === 'click';
+			const title = isClick
+				? (i18n.top_elements_empty || 'No element data yet')
+				: (i18n.top_elements_wrong_type || 'Available on click heatmaps');
+			const hint = isClick
+				? (i18n.top_elements_empty_hint || 'Element details are collected from new visits — check back soon.')
+				: (i18n.top_elements_wrong_type_hint || 'Switch to the Click heatmap type to see the top clicked elements.');
+			const icon = isClick
+				? '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="top-elements-empty-icon"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>'
+				: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="top-elements-empty-icon"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
 			$list.html(`
-				<div class="opti-behavior-coming-soon">
-					<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="coming-soon-icon"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-					<p>${this.config.i18n.coming_soon || 'Will be available soon'}</p>
+				<div class="top-elements-empty">
+					${icon}
+					<p class="top-elements-empty-title">${this.escapeHtml(title)}</p>
+					<p class="top-elements-empty-hint">${this.escapeHtml(hint)}</p>
 				</div>
 			`);
 		}
@@ -3540,6 +6837,12 @@
 		renderStats(stats) {
 			// Update quick stats bar
 			$("#stat-views").text(stats.total_views || 0);
+
+			// Remember the canonical Views KPI so the scroll-depth tooltip can
+			// use the same denominator as the visible "Views" stat (keeps the
+			// hover "N views" number consistent with the KPI; reach % and the
+			// rendered gradient stay based on the scroll-file universe).
+			this._statsTotalViews = parseInt(stats.total_views, 10) || 0;
 
 			// Show/hide appropriate stats based on heatmap type
 			// Attention heatmap uses scroll data, so show scroll stats for both scroll and attention types
@@ -3562,34 +6865,184 @@
 
 			$('#stat-avg-time').text(this.formatTime(stats.avg_time || 0));
 
+			// Cache the average session time (seconds) for the attention-time
+			// hover tooltip ("Avg time spent" = avg_time x attention share).
+			this._lastAvgTime = parseFloat(stats.avg_time) || 0;
+
 			// Render top elements list
-			if (stats.top_elements && stats.top_elements.length > 0) {
-				this.renderTopElements(stats.top_elements);
+			this.lastTopElements = (stats.top_elements && stats.top_elements.length > 0) ? stats.top_elements : null;
+			if (stats.top_elements_locked) {
+				this.lastTopElements = null;
+				this.showTopElementsLocked();
+			} else if (this.lastTopElements) {
+				this.renderTopElements(this.lastTopElements);
 			} else {
 				this.showComingSoonMessage();
 			}
 		}
 
 		/**
-		 * Render top elements list
+		 * Show the Pro-locked state for Top Clicked Elements.
+		 *
+		 * Rendered when the server returns top_elements_locked (free tier /
+		 * no valid Pro license). Purely cosmetic — the element stats are
+		 * gated server-side and never reach the browser.
+		 */
+		showTopElementsLocked() {
+			const $list = $('#top-elements-list');
+			const i18n = this.config.i18n || {};
+			const title = i18n.top_elements_locked || 'Top Clicked Elements is a Pro feature';
+			const hint = i18n.top_elements_locked_hint || 'Upgrade to Opti-Behavior Pro to see which elements your visitors click the most.';
+			const cta = i18n.upgrade_cta || 'Upgrade to Pro';
+			// OPT-764: the Pro trial page comes from PHP (Trial_Invite::link_url), no URL here.
+			const url = this.config.upgrade_url || '';
+			const icon = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="top-elements-empty-icon"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+			$list.html(`
+				<div class="top-elements-empty top-elements-locked">
+					${icon}
+					<p class="top-elements-empty-title">${this.escapeHtml(title)}</p>
+					<p class="top-elements-empty-hint">${this.escapeHtml(hint)}</p>
+					${url ? `<a class="button button-primary top-elements-upgrade-btn" href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${this.escapeHtml(cta)}</a>` : ''}
+				</div>
+			`);
+		}
+
+		/**
+		 * Map an element type slug to its icon + translated label.
+		 */
+		getElementTypeMeta(type) {
+			const slug = String(type || 'element');
+			const icons = {
+				'button': 'mouse-pointer-click',
+				'menu': 'menu',
+				'link': 'link',
+				'search': 'search',
+				'login': 'log-in',
+				'comment': 'message-square',
+				'captcha': 'shield-check',
+				'popup': 'layers',
+				'pagination': 'more-horizontal',
+				'breadcrumb': 'chevrons-right',
+				'image': 'image',
+				'video': 'video',
+				'form-field': 'text-cursor-input',
+				'checkbox': 'check-square',
+				'radio': 'circle-dot',
+				'dropdown': 'chevron-down',
+				'accordion': 'list',
+				'tab': 'folder',
+				'slider': 'sliders-horizontal',
+				'list': 'list',
+				'heading': 'heading',
+				'text': 'type',
+				'section': 'layout-grid',
+				'element': 'mouse-pointer'
+			};
+			const i18nTypes = (this.config.i18n && this.config.i18n.element_types) || {};
+			const fallbackLabel = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, ' ');
+			return {
+				icon: icons[slug] || 'mouse-pointer',
+				label: i18nTypes[slug] || fallbackLabel
+			};
+		}
+
+		/**
+		 * URL context line for a top-element row (link href / image src).
+		 * Renders as a clickable link only for safe http(s)/relative URLs when
+		 * `clickable` is true; otherwise plain text. Executable URL schemes
+		 * are never rendered (defence in depth — the tracker already drops them).
+		 *
+		 * @param {string}  href      Stored element_href value.
+		 * @param {boolean} clickable Render as <a> when the URL is safe.
+		 * @return {string} HTML string ('' when no usable href).
+		 */
+		buildElementHrefHtml(href, clickable) {
+			const raw = String(href || '').trim();
+			if (!raw || /^(javascript|data|vbscript):/i.test(raw)) {
+				return '';
+			}
+			const text = this.escapeHtml(raw);
+			if (clickable && /^(https?:\/\/|\/(?!\/)|\.\/|#|\?)/i.test(raw)) {
+				return `<a class="element-href" href="${text}" target="_blank" rel="noopener noreferrer" title="${text}">&rarr;&nbsp;${text}</a>`;
+			}
+			return `<span class="element-href" title="${text}">&rarr;&nbsp;${text}</span>`;
+		}
+
+		/**
+		 * Render top elements list (Simple + Detailed views).
 		 */
 		renderTopElements(elements) {
 			const list = $('#top-elements-list');
 			list.empty();
 
+			this.lastTopElements = elements;
+			const view = this.statsView === 'detailed' ? 'detailed' : 'simple';
+			const i18n = this.config.i18n || {};
+			const clicksLabel = i18n.clicks_label || 'clicks';
+			const ofClicksLabel = i18n.of_clicks || 'of clicks';
+			const maxClicks = Math.max.apply(null, elements.map((el) => Number(el.clicks) || 0).concat([1]));
+
 			elements.forEach((el, index) => {
-				const item = $('<div class="element-item"></div>');
-				item.html(`
-					<div class="element-rank">${index + 1}</div>
-					<div class="element-details">
-						<div class="element-selector">${this.escapeHtml(el.selector || 'Unknown')}</div>
-						<div class="element-stats">
-							${el.clicks || 0} clicks (${el.percentage || 0}%)
+				const meta = this.getElementTypeMeta(el.type);
+				const clicks = Number(el.clicks) || 0;
+				const percentage = Number(el.percentage) || 0;
+				const label = el.label || el.selector || (i18n.unknown || 'Unknown');
+				const item = $(`<div class="element-item ${view === 'detailed' ? 'is-detailed' : 'is-simple'}"></div>`);
+
+				if (view === 'simple') {
+					item.html(`
+						<div class="element-rank">${index + 1}</div>
+						<div class="element-type-icon" title="${this.escapeHtml(meta.label)}">
+							<i data-lucide="${this.escapeHtml(meta.icon)}"></i>
 						</div>
-					</div>
-				`);
+						<div class="element-details">
+							<div class="element-label">${this.escapeHtml(label)}</div>
+							<div class="element-stats">
+								<span class="element-type-label">${this.escapeHtml(meta.label)}</span>
+								<span class="element-stats-sep">&middot;</span>
+								${clicks} ${this.escapeHtml(clicksLabel)} (${percentage}%)
+								${this.buildElementHrefHtml(el.href, false)}
+							</div>
+						</div>
+						<div class="element-clicks-badge">${clicks}</div>
+					`);
+				} else {
+					const barWidth = Math.max(2, Math.round((clicks / maxClicks) * 100));
+					const tagChip = el.tag ? `<span class="element-tag-chip">${this.escapeHtml(el.tag)}</span>` : '';
+					const builderBadge = el.builder ? `<span class="element-builder-badge">${this.escapeHtml(el.builder)}</span>` : '';
+					item.html(`
+						<div class="element-rank">${index + 1}</div>
+						<div class="element-type-icon" title="${this.escapeHtml(meta.label)}">
+							<i data-lucide="${this.escapeHtml(meta.icon)}"></i>
+						</div>
+						<div class="element-details">
+							<div class="element-label">
+								${this.escapeHtml(label)}
+								${tagChip}
+								${builderBadge}
+							</div>
+							<div class="element-selector">${this.escapeHtml(el.selector || (i18n.unknown || 'Unknown'))}</div>
+							${this.buildElementHrefHtml(el.href, true)}
+							<div class="element-progress">
+								<div class="element-progress-bar" style="width: ${barWidth}%"></div>
+							</div>
+							<div class="element-stats">
+								<span class="element-type-label">${this.escapeHtml(meta.label)}</span>
+								<span class="element-stats-sep">&middot;</span>
+								${clicks} ${this.escapeHtml(clicksLabel)}
+								<span class="element-stats-sep">&middot;</span>
+								${percentage}% ${this.escapeHtml(ofClicksLabel)}
+							</div>
+						</div>
+					`);
+				}
+
 				list.append(item);
 			});
+
+			if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+				lucide.createIcons();
+			}
 		}
 
 		/**
@@ -3628,6 +7081,12 @@
 			// Reload heatmap (which rebuilds iframe with variant preview) and stats
 			this.loadHeatmap();
 			this.loadStats();
+			// Session counts and filter-option counts are variant-scoped
+			// server-side: reload them too so the header pill, device badges and
+			// dropdown "(N)" counts all reflect the newly selected variant scope.
+			this.loadTotalRecordingsCount();
+			this.loadDeviceCounts();
+			this.loadFilterOptions();
 		}
 
 		/**
@@ -3635,6 +7094,9 @@
 		 */
 		switchDevice(device) {
 			this.currentDevice = device;
+			// "Delete Heatmap Data" posts the device/type shown NOW, so the page
+			// comes back on that view (QA-B-HEAT-104).
+			$('input[name="opti_behavior_reset_device"]').val(device);
 
 			// Update UI
 			$('.device-btn').removeClass('active');
@@ -3658,6 +7120,9 @@
 			// Reload filter options for the new device
 			this.loadFilterOptions();
 
+			// Header total is device-scoped, refresh it for the new device
+			this.loadTotalRecordingsCount();
+
 			// Reload data
 			this.loadHeatmap();
 			this.loadStats();
@@ -3674,6 +7139,17 @@
 					existingLegend.remove();
 					this.debug('debug', 'Removed scroll heatmap legend on type switch');
 				}
+				// Hide the scroll-depth hover indicator + capture layer and drop
+				// the reach-band cache so no stale hover state (or pointer
+				// capture) leaks into other heatmap types.
+				this._hideScrollDepthHoverLayer();
+				this._scrollDepthBands = null;
+			}
+
+			// Hide the click-count hover layer/tooltip when leaving the Click tab
+			// so its pointer capture doesn't leak into other heatmap types.
+			if (this.currentType === 'click' && type !== 'click') {
+				this._hideClickCountHoverLayer();
 			}
 
 			// Remove attention heatmap legend when switching away from attention type
@@ -3683,9 +7159,15 @@
 					existingAttentionLegend.remove();
 					this.debug('debug', 'Removed attention heatmap legend on type switch');
 				}
+				// Hide the attention-time hover indicator + capture layer and
+				// drop the density-band cache so no stale hover state (or
+				// pointer capture) leaks into other heatmap types.
+				this._hideScrollDepthHoverLayer();
+				this._attentionBands = null;
 			}
 
 			this.currentType = type;
+			$('input[name="opti_behavior_reset_type"]').val(type);
 
 			// Update UI
 			$('.heatmap-tab').removeClass('active');
@@ -3700,6 +7182,10 @@
 			// Update URL
 			this.updateUrl();
 
+			// Header total and device badges are type-scoped, refresh them
+			this.loadTotalRecordingsCount();
+			this.loadDeviceCounts();
+
 			// Reload heatmap and stats
 			this.loadHeatmap();
 			this.loadStats();
@@ -3711,23 +7197,37 @@
 		async refreshHeatmap() {
 			const $btn = $('#refresh-heatmap');
 			$btn.prop('disabled', true);
+			if (this.isLoading) {
+				this.cancelActiveLoad('refresh');
+			}
+			const refreshLoadId = this.beginPendingState('refresh', this.config.i18n.refreshing_cache || 'Refreshing heatmap cache...');
 
+			let request = null;
 			try {
-				await $.ajax({
+				request = $.ajax({
 					url: this.config.ajax_url,
 					type: 'POST',
 					data: {
 						action: 'opti_behavior_refresh_heatmap_cache',
 						nonce: this.config.nonce,
-						page_id: this.pageId
+						page_id: this.pageId,
+						page_ids: this.pageIdsParam
 					}
 				});
+				this.trackXhr(refreshLoadId, request);
+				await request;
+				this.untrackXhr(refreshLoadId, request);
 
 				// Reload data
 				await this.loadHeatmap();
 				await this.loadStats();
 			} catch (error) {
+				this.untrackXhr(refreshLoadId, request);
+				if (this.isStaleLoad(refreshLoadId) || (error && error.statusText === 'abort')) {
+					return;
+				}
 				this.debug('error', 'Failed to refresh:', error);
+				this.showError(this.config.i18n.error, refreshLoadId);
 			} finally {
 				$btn.prop('disabled', false);
 			}
@@ -3752,85 +7252,14 @@
 		 * @param {string} statusMessage - Optional status message (e.g., "Paused", "Resuming...")
 		 */
 		showBatchProgress(currentBatch, totalBatches, totalPoints, statusMessage = null) {
-			// Remove any existing progress indicator
-			$('#batch-progress-indicator').remove();
-
-			// Determine the text to display
-			let progressText;
-			if (statusMessage) {
-				progressText = `${statusMessage} - ${totalPoints.toLocaleString()} points loaded`;
-			} else {
-				progressText = `Batch ${currentBatch}/${totalBatches} loaded (${totalPoints.toLocaleString()} points)`;
-			}
-
-			// Determine spinner animation based on status
-			const isPaused = statusMessage && (statusMessage.includes('Paused') || statusMessage.includes('hidden'));
-			const spinnerStyle = isPaused
-				? 'animation: none; border-top-color: #ffc107;' // Yellow, no spin when paused
-				: 'animation: batch-spin 1s linear infinite;';
-
-			// Create a small progress indicator that overlays on the heatmap with Stop button
-			const progressHtml = `
-				<div id="batch-progress-indicator" style="
-					position: absolute;
-					top: 10px;
-					left: 50%;
-					transform: translateX(-50%);
-					background: rgba(0, 0, 0, 0.85);
-					color: #fff;
-					padding: 8px 12px;
-					border-radius: 6px;
-					font-size: 12px;
-					z-index: 100;
-					display: flex;
-					align-items: center;
-					gap: 10px;
-				">
-					<span class="batch-spinner" style="
-						width: 14px;
-						height: 14px;
-						border: 2px solid rgba(255,255,255,0.3);
-						border-top-color: #fff;
-						border-radius: 50%;
-						${spinnerStyle}
-					"></span>
-					<span class="batch-progress-text">${progressText}</span>
-					<button id="stop-loading-btn" style="
-						background: #dc3545;
-						color: #fff;
-						border: none;
-						padding: 4px 10px;
-						border-radius: 3px;
-						cursor: pointer;
-						font-size: 9px;
-						font-weight: 500;
-						display: flex;
-						align-items: center;
-						gap: 4px;
-						transition: background 0.2s;
-					" title="Stop loading more data">
-						<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-							<rect x="6" y="6" width="12" height="12" rx="1"/>
-						</svg>
-						Stop
-					</button>
-				</div>
-				<style>
-					@keyframes batch-spin {
-						to { transform: rotate(360deg); }
-					}
-					#stop-loading-btn:hover {
-						background: #c82333 !important;
-					}
-				</style>
-			`;
-
-			$('#heatmap-container').append(progressHtml);
-
-			// Bind stop button click handler
-			$('#stop-loading-btn').off('click').on('click', () => {
-				this.stopLoading();
-			});
+			const i18n = (window.optiHeatmapDetail && optiHeatmapDetail.i18n) || {};
+			const points = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(totalPoints) : totalPoints);
+			const text = statusMessage || (i18n.batch_progress || 'Batch {current}/{total} loaded ({points} points)')
+				.replace('{current}', currentBatch)
+				.replace('{total}', totalBatches)
+				.replace('{points}', points);
+			$('.heatmap-loading p').text(text);
+			this._setHeatStatus(this.t('wait_title', 'Heatmap loading, please wait.'), text, { stop: true });
 		}
 
 		/**
@@ -3841,6 +7270,8 @@
 			this.debug('debug', 'User requested to stop loading');
 			this.stopLoadingRequested = true;
 			this.isLoading = false;
+			const loadId = this.activeLoadId;
+			this.updatePendingState(this.config.i18n.loading_stopped || 'Stopping after current render...', loadId);
 
 			// Update the progress indicator to show stopped state
 			const $indicator = $('#batch-progress-indicator');
@@ -3849,13 +7280,17 @@
 				'border-color': '#ffc107',
 				'border-top-color': '#ffc107'
 			});
-			$indicator.find('.batch-progress-text').text('Loading stopped');
+			$indicator.find('.batch-progress-text').text(this.config.i18n.loading_stopped_final || 'Loading stopped');
 			$indicator.find('#stop-loading-btn').remove();
 
 			// Show a brief "stopped" message then hide the indicator
 			setTimeout(() => {
 				this.hideBatchProgress();
 				this.showBatchComplete(this.allCoordinates ? this.allCoordinates.length : 0, true);
+				if (!this.isStaleLoad(loadId)) {
+					this.markDataComplete(loadId);
+					this.finishPendingState(loadId, 'stopped');
+				}
 			}, 1500);
 		}
 
@@ -3863,9 +7298,16 @@
 		 * Update heatmap overlay incrementally without freezing
 		 * Adds new points in small chunks using requestAnimationFrame
 		 */
-		updateHeatmapOverlay() {
+		updateHeatmapOverlay(loadId = this.activeLoadId, onComplete = null) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
 			if (!this.heatmapInstance || !this.allCoordinates || this.allCoordinates.length === 0) {
 				this.debug('debug', 'No heatmap instance or coordinates to update');
+				if (typeof onComplete === 'function') {
+					onComplete();
+				}
 				return;
 			}
 
@@ -3898,9 +7340,24 @@
 			const maxY = overlay ? parseInt(overlay.style.height) || 2000 : 2000;
 
 			const processChunk = () => {
+				if (self.isStaleLoad(loadId)) {
+					return;
+				}
+
+				// Phase 1 scroll-perf: pause incremental repaints while the user
+				// scrolls the wrapper. Stash the resume point; _onWrapperScrollStop
+				// re-schedules this exact chunk once scrolling stops.
+				if (self._scrollInFlight) {
+					self._pendingChunkResume = { loadId: loadId, fn: processChunk };
+					return;
+				}
+
 				if (currentIndex >= self.allCoordinates.length) {
 					this.debug('debug', 'Incremental heatmap update complete');
 					self.lastRenderedIndex = self.allCoordinates.length;
+					if (typeof onComplete === 'function') {
+						onComplete();
+					}
 					return;
 				}
 
@@ -3917,10 +7374,22 @@
 					}))
 					.filter(point => point.x >= 0 && point.x < maxX && point.y >= 0 && point.y < maxY);
 
-				// Add data incrementally (don't clear existing data)
-				if (scaledData.length > 0) {
+				// Phase 2 scroll-perf: record every point in full canvas space so
+				// scroll-stop window repaints include incrementally loaded points.
+				if (self._hmWindowHeight > 0 && self._canvasSpacePoints) {
+					Array.prototype.push.apply(self._canvasSpacePoints, scaledData);
+				}
+
+				// Add data incrementally (don't clear existing data). When windowing
+				// is active, only paint the points inside the current window, offset
+				// into window-local coordinates (points outside are recorded above
+				// and painted by _repaintVisibleWindow() when the window moves).
+				const drawData = (self._hmWindowHeight > 0)
+					? self._windowSubset(scaledData)
+					: scaledData;
+				if (drawData.length > 0) {
 					try {
-						self.heatmapInstance.addData(scaledData);
+						self.heatmapInstance.addData(drawData);
 					} catch (e) {
 						// Silently ignore canvas errors for out-of-bounds points
 					}
@@ -3932,6 +7401,8 @@
 				// Schedule next chunk with requestAnimationFrame to keep UI responsive
 				if (currentIndex < self.allCoordinates.length) {
 					requestAnimationFrame(processChunk);
+				} else if (typeof onComplete === 'function') {
+					onComplete();
 				}
 			};
 
@@ -3944,6 +7415,7 @@
 		 */
 		hideBatchProgress() {
 			$('#batch-progress-indicator').remove();
+			$('.opti-heatmap-stop-loading-btn').remove();
 		}
 
 		/**
@@ -3952,79 +7424,42 @@
 		 * @param {boolean} stopped - Whether loading was stopped by user
 		 */
 		showBatchComplete(totalPoints, stopped = false) {
-			// Remove any existing progress indicator
-			$('#batch-progress-indicator').remove();
-
-			// Different colors/messages for complete vs stopped vs no data
-			let bgColor, textColor, icon, message;
-
+			const points = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(totalPoints) : totalPoints);
+			let message;
 			if (totalPoints === 0) {
-				// No data case - show info message
-				bgColor = 'rgba(23, 162, 184, 0.9)'; // Info blue
-				textColor = '#fff';
-				icon = '&#9432;'; // Info icon
-				message = 'No heatmap data yet for this page';
+				message = this.t('no_data_yet', 'No heatmap data yet for this page');
 			} else if (stopped) {
-				bgColor = 'rgba(255, 193, 7, 0.9)';
-				textColor = '#212529';
-				icon = '&#9632;'; // Square for stop
-				message = `Stopped - ${totalPoints.toLocaleString()} points loaded`;
+				message = this.t('points_stopped', 'Stopped - %s points loaded').replace('%s', points);
 			} else {
-				bgColor = 'rgba(40, 167, 69, 0.9)';
-				textColor = '#fff';
-				icon = '&#10003;'; // Checkmark for complete
-				message = `Complete! ${totalPoints.toLocaleString()} points loaded`;
+				message = this.t('points_complete', 'Complete! %s points loaded').replace('%s', points);
 			}
-
-			// Create a completion indicator that fades out
-			const completeHtml = `
-				<div id="batch-progress-indicator" style="
-					position: absolute;
-					top: 10px;
-					left: 50%;
-					transform: translateX(-50%);
-					background: ${bgColor};
-					color: ${textColor};
-					padding: 8px 12px;
-					border-radius: 6px;
-					font-size: 12px;
-					z-index: 100;
-					display: flex;
-					align-items: center;
-					gap: 8px;
-					transition: opacity 0.5s ease;
-				">
-					<span style="font-size: 14px;">${icon}</span>
-					<span>${message}</span>
-				</div>
-			`;
-
-			$('#heatmap-container').append(completeHtml);
-
-			// Fade out and remove after 3 seconds
-			setTimeout(() => {
-				$('#batch-progress-indicator').css('opacity', '0');
-				setTimeout(() => {
-					$('#batch-progress-indicator').remove();
-				}, 500);
-			}, 3000);
+			this._heatStatusFinal = message;
+			this._afterHeatLoad();
 		}
 
 		/**
 		 * Show loading state
 		 */
-		showLoading() {
+		showLoading(message = (this.config.i18n.loading || 'Loading heatmap data...'), loadId = this.activeLoadId) {
+			if (!this.isStaleLoad(loadId)) {
+				this.updatePendingState(message, loadId);
+			}
 			$('.heatmap-loading').css('display', 'flex');
 			$('.heatmap-no-data').hide();
-			$('#heatmap-container').hide();
+			$('#heatmap-container').attr('aria-hidden', 'true');
 			this.disableDownloadButton();
 		}
 
 		/**
 		 * Show no data state - still displays the page but with a notification
 		 */
-		showNoData() {
-			$('.heatmap-loading').hide();
+		showNoData(loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+
+			this.updatePendingState(this.config.i18n.rendering_preview || 'Rendering page preview...', loadId);
+			this.pendingNoDataNoticeLoadId = loadId;
 
 			// Still show the page even with no heatmap data
 			// Call renderHeatmap directly (not renderHeatmapWithData to avoid loop)
@@ -4035,20 +7470,114 @@
 				reference_width: this.heatmapReferenceWidth || 1920,
 				reference_height: this.heatmapReferenceHeight || 5000,
 				loading_more: false
-			});
-
-			// Show a subtle notification that there's no data yet
-			this.showBatchComplete(0, true);
+			}, loadId);
 		}
 
 		/**
 		 * Show error state
 		 */
-		showError(message) {
+		showError(message, loadId = this.activeLoadId) {
+			if (loadId && this.isStaleLoad(loadId)) {
+				return;
+			}
+			if (loadId && this.currentLoad && this.currentLoad.id === loadId && this.currentLoad.finished) {
+				return;
+			}
+
 			$('.heatmap-loading').hide();
 			$('#heatmap-container').hide();
 			$('.heatmap-no-data p').text(message || this.config.i18n.error);
 			$('.heatmap-no-data').css('display', 'flex');
+			if (this.currentLoad && (!loadId || this.currentLoad.id === loadId)) {
+				this.finishPendingState(this.currentLoad.id, 'error');
+			}
+		}
+
+		/**
+		 * Handle a failure that happens while building/rendering the heatmap
+		 * OVERLAY only (canvas creation, h337 init, coordinate drawing, etc).
+		 *
+		 * Unlike showError(), this must NEVER hide the #heatmap-container when
+		 * the iframe already finished loading the real page - the user should
+		 * still see the actual page preview, just without the heatmap dots, plus
+		 * a small non-blocking warning explaining that the overlay could not be
+		 * drawn. Only falls back to the full-page showError() behavior when
+		 * there is no iframe to show (nothing else to render).
+		 */
+		handleOverlayRenderFailure(message, loadId = this.activeLoadId) {
+			if (loadId && this.isStaleLoad(loadId)) {
+				return;
+			}
+			if (loadId && this.currentLoad && this.currentLoad.id === loadId && this.currentLoad.finished) {
+				return;
+			}
+
+			const iframe = document.getElementById('heatmap-iframe');
+			if (!iframe) {
+				// Nothing else to show - fall back to the original full-hide error state.
+				this.showError(message, loadId);
+				return;
+			}
+
+			this.debug('warn', 'Overlay render failure (iframe kept visible): ' + message);
+
+			// Clear out any partial/broken overlay canvas so it can't show garbled pixels.
+			const heatmapOverlay = document.getElementById('heatmap-overlay');
+			if (heatmapOverlay) {
+				heatmapOverlay.innerHTML = '';
+				heatmapOverlay.style.transform = 'none';
+			}
+			this.heatmapInstance = null;
+
+			// Keep the container (and iframe inside it) visible.
+			$('.heatmap-loading').hide();
+			$('.heatmap-no-data').hide();
+			$('#heatmap-container').show();
+			$('#heatmap-container').attr('aria-hidden', 'false');
+
+			this.showOverlayWarning(message);
+
+			// Resolve the load state machine as "complete" (not "error") since the
+			// page preview itself loaded fine - only the dot overlay failed.
+			this.heatmapAlreadyRendered = true;
+			this.firstBatchRendered = true;
+			if (loadId) {
+				this.markIframeComplete(loadId);
+				this.markRenderComplete(loadId);
+				this.finishPendingState(loadId);
+			}
+		}
+
+		/**
+		 * Show (or update) a small dismissible warning banner inside
+		 * #heatmap-container telling the user the heatmap overlay could not be
+		 * drawn, without blocking the underlying page preview.
+		 */
+		showOverlayWarning(message) {
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				return;
+			}
+			let $banner = $('#heatmap-overlay-warning');
+			if ($banner.length === 0) {
+				$banner = $(
+					// opti-behavior-* class: notice-cleanup.js removes every other .notice (OB-09).
+					'<div id="heatmap-overlay-warning" class="notice notice-warning heatmap-overlay-warning opti-behavior-overlay-warning" role="alert">' +
+						'<span class="heatmap-overlay-warning-text"></span>' +
+						'<button type="button" class="heatmap-overlay-warning-dismiss" aria-label="' + ((window.optiHeatmapDetail && optiHeatmapDetail.i18n && optiHeatmapDetail.i18n.dismiss) || 'Dismiss') + '">&times;</button>' +
+					'</div>'
+				);
+				$banner.on('click', '.heatmap-overlay-warning-dismiss', function() {
+					$banner.removeClass('is-visible').hide();
+				});
+				$(container).prepend($banner);
+			}
+			$banner.find('.heatmap-overlay-warning-text').text(
+				(this.config.i18n && this.config.i18n.overlay_render_failed) ||
+				'Heatmap overlay could not be drawn for this page (it may be unusually tall). The page preview below is still accurate.'
+			);
+			// is-visible = the admin-notices.css exception that keeps it shown.
+			$banner.addClass('is-visible').css('display', 'flex');
 		}
 
 		/**
@@ -4078,30 +7607,41 @@
 		}
 
 		/**
-		 * Get country flag emoji from country code
-		 * Converts ISO 3166-1 alpha-2 country codes to flag emojis
+		 * Get country flag <img> markup from country code (flagcdn PNG).
+		 * Matches the User Journey rendering for cross-page consistency.
 		 * @param {string} countryCode - Two-letter country code (e.g., "US", "FR")
-		 * @returns {string} Flag emoji or empty string if invalid
+		 * @returns {string} <img class="country-flag"> markup, or '' if invalid
 		 */
 		getCountryFlag(countryCode) {
 			if (!countryCode || countryCode.length !== 2) {
 				return '';
 			}
-			// Convert country code to regional indicator symbols
-			// Each letter A-Z maps to Unicode regional indicator A-Z (U+1F1E6 to U+1F1FF)
-			const codePoints = countryCode
-				.toUpperCase()
-				.split('')
-				.map(char => 127397 + char.charCodeAt(0));
-			return String.fromCodePoint(...codePoints);
+			return `<img src="https://flagcdn.com/16x12/${this.escapeHtml(countryCode.toLowerCase())}.png" alt="" class="country-flag">`;
 		}
 
 		/**
-		 * Get browser icon SVG from browser name - supports ANY browser in the world
+		 * Map a browser name to a Lucide icon name.
+		 * Mirrors User Journey getBrowserIcon for visual consistency.
 		 * @param {string} browserName - Browser name (e.g., "Chrome", "Firefox")
-		 * @returns {string} SVG icon HTML or default globe icon
+		 * @returns {string} Lucide icon name
 		 */
 		getBrowserIcon(browserName) {
+			const name = (browserName || '').toLowerCase();
+			if (name.includes('chrome')) return 'chrome';
+			if (name.includes('firefox')) return 'globe';
+			if (name.includes('safari')) return 'compass';
+			if (name.includes('edge')) return 'globe';
+			if (name.includes('opera')) return 'globe';
+			return 'globe';
+		}
+
+		/**
+		 * Legacy brand-colored SVG browser icons (no longer used for filter
+		 * dropdowns — kept only for any other callers).
+		 * @param {string} browserName - Browser name
+		 * @returns {string} SVG icon HTML or default globe icon
+		 */
+		getBrowserIconSvg(browserName) {
 			const name = (browserName || '').toLowerCase();
 
 			// Browser icon mapping with brand colors
@@ -4138,20 +7678,40 @@
 			};
 
 			// Check if we have a predefined icon for this browser
+			let iconSvg = null;
 			for (const [key, icon] of Object.entries(browserIcons)) {
 				if (name.includes(key)) {
-					return icon;
+					iconSvg = icon;
+					break;
 				}
 			}
 
 			// Default browser icon (generic compass with gradient)
-			return '<svg class="browser-icon" viewBox="0 0 24 24"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
+			if (!iconSvg) {
+				iconSvg = '<svg class="browser-icon" viewBox="0 0 24 24"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
+			}
+
+			// Uniquify gradient/defs IDs per rendered copy: inline SVG IDs are
+			// document-global, and duplicate IDs (especially inside hidden
+			// containers such as closed dropdowns or inactive tabs) make
+			// url(#grad) fills render blank.
+			window.optiBehaviorSvgUid = (window.optiBehaviorSvgUid || 0) + 1;
+			const obSvgSuffix = '-ob' + window.optiBehaviorSvgUid;
+			return iconSvg
+				.replace(/id="([^"]+)"/g, 'id="$1' + obSvgSuffix + '"')
+				.replace(/url\(#([^)]+)\)/g, 'url(#$1' + obSvgSuffix + ')');
 		}
 
 		/**
 		 * Scroll heatmap to center position
 		 */
 		scrollToCenter() {
+			// Interactive-preview re-renders preserve the user's scroll position
+			// instead of recentering (the user is mid-interaction with the page).
+			if (this._suppressScrollToCenterOnce) {
+				this._suppressScrollToCenterOnce = false;
+				return;
+			}
 			// Use setTimeout to ensure the DOM is fully updated
 			setTimeout(() => {
 				const wrapper = $('.heatmap-canvas-wrapper')[0];
@@ -4185,6 +7745,769 @@
 		}
 
 		/**
+		 * Linear-interpolate the scroll-reach % at an arbitrary reference-space Y.
+		 *
+		 * @param {number} referenceY Y in reference (page) pixel space.
+		 * @return {number|null} Reach % (0-100), or null when no reach data loaded.
+		 */
+		_getScrollReachAt(referenceY) {
+			const bands = this._scrollDepthBands;
+			if (!bands || bands.length === 0) {
+				return null;
+			}
+			if (referenceY <= bands[0].y) {
+				return bands[0].value;
+			}
+			const last = bands[bands.length - 1];
+			if (referenceY >= last.y) {
+				return last.value;
+			}
+			for (let i = 1; i < bands.length; i++) {
+				if (referenceY <= bands[i].y) {
+					const a = bands[i - 1];
+					const b = bands[i];
+					const span = (b.y - a.y) || 1;
+					const t = (referenceY - a.y) / span;
+					return a.value + (b.value - a.value) * t;
+				}
+			}
+			return last.value;
+		}
+
+		/**
+		 * Install the VWO-style scroll-depth hover indicator (horizontal line +
+		 * "<N> views (<P>%) reached up to this point" tooltip) for the Scroll
+		 * heatmap. Listeners live on .heatmap-canvas-wrapper (stable element,
+		 * never rebuilt per render); the line/tooltip elements are created lazily
+		 * and appended to #heatmap-container so they scroll/scale with the
+		 * heatmap. Active only when currentType === 'scroll' and reach bands are
+		 * loaded (scroll_metric === 'reach').
+		 */
+		_installScrollDepthIndicatorHandlers() {
+			if (this._scrollDepthIndicatorInstalled) {
+				return;
+			}
+			const wrapper = document.querySelector('.heatmap-canvas-wrapper');
+			if (!wrapper) {
+				return;
+			}
+			this._scrollDepthIndicatorInstalled = true;
+			wrapper.addEventListener('mousemove', (event) => this._onScrollDepthHover(event));
+			wrapper.addEventListener('mouseleave', () => this._hideScrollDepthIndicator());
+			this.debug('debug', 'Scroll-depth indicator handlers installed on wrapper');
+		}
+
+		/**
+		 * Create/show the transparent hover-capture layer over the preview.
+		 *
+		 * The preview is an IFRAME (pointer-events: auto) and the heatmap canvas
+		 * above it is pointer-events: none, so mouse moves over the heatmap land
+		 * INSIDE the iframe document and never reach the wrapper's mousemove
+		 * listener — the indicator would otherwise only work on the container's
+		 * side margins. This layer sits above the iframe/canvas (z-index 14,
+		 * below the line/tooltip at 15/16) and captures the hover for the
+		 * Scroll tab only; it is hidden again on type switch / legacy data so
+		 * other tabs keep their normal pointer behavior.
+		 */
+		_ensureScrollDepthHoverLayer() {
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				return;
+			}
+			let layer = this._scrollDepthHoverLayerEl;
+			if (!layer || !layer.isConnected) {
+				layer = document.createElement('div');
+				layer.className = 'scroll-depth-hover-layer';
+				layer.addEventListener('mousemove', (event) => this._onScrollDepthHover(event));
+				layer.addEventListener('mouseleave', () => this._hideScrollDepthIndicator());
+				container.appendChild(layer);
+				this._scrollDepthHoverLayerEl = layer;
+			}
+			layer.style.display = 'block';
+		}
+
+		/**
+		 * Hide the hover-capture layer (and any visible indicator). Used when
+		 * leaving the Scroll tab or when legacy (non-reach) data renders.
+		 */
+		_hideScrollDepthHoverLayer() {
+			if (this._scrollDepthHoverLayerEl) {
+				this._scrollDepthHoverLayerEl.style.display = 'none';
+			}
+			this._hideScrollDepthIndicator();
+		}
+
+		/**
+		 * Whether the "Count Bar Display" setting (Settings → Data Collection)
+		 * allows the click-count hover bubble (Free and Pro). The PHP config
+		 * sends count_bar = 0 when the setting is off; a missing config value
+		 * defaults to OFF.
+		 */
+		_isClickCountBarEnabled() {
+			if (!this.config || typeof this.config.count_bar === 'undefined') {
+				return false;
+			}
+			return parseInt(this.config.count_bar, 10) !== 0;
+		}
+
+		/**
+		 * Bind the click-count hover listeners for the Click tab.
+		 *
+		 * No capture overlay is used: an overlay above the iframe would also
+		 * swallow clicks and break Interactive Preview (menus, accordions).
+		 * Instead mousemove is observed in BOTH places events can land:
+		 *  - the preview iframe DOCUMENT (interactive mode ON — the iframe has
+		 *    pointer-events: auto and receives the mouse natively), and
+		 *  - the #heatmap-container (interactive mode OFF — the iframe has
+		 *    pointer-events: none, so events fall through to the container).
+		 * Only one of the two fires at a time, and neither intercepts clicks.
+		 */
+		_ensureClickCountHoverLayer() {
+			if (this.currentType !== 'click' || !this._isClickCountBarEnabled()) {
+				return;
+			}
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				return;
+			}
+
+			// Remove any stale capture layer from a previous implementation.
+			const staleLayer = container.querySelector('.click-count-hover-layer');
+			if (staleLayer && staleLayer.parentNode) {
+				staleLayer.parentNode.removeChild(staleLayer);
+			}
+
+			// Container listeners (non-interactive mode path). Bound once per
+			// container element; guards inside the handler make them inert on
+			// other tabs.
+			if (this._clickCountContainerEl !== container) {
+				container.addEventListener('mousemove', (event) => this._onClickCountHover(event));
+				container.addEventListener('mouseleave', () => this._hideClickCountTooltip());
+				this._clickCountContainerEl = container;
+			}
+
+			// Iframe-document listener (interactive mode path). Re-bound when a
+			// re-render swaps in a fresh document; old listeners die with the
+			// discarded document.
+			const iframe = document.getElementById('heatmap-iframe');
+			let doc = null;
+			try {
+				doc = iframe && (iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document));
+			} catch (e) {
+				doc = null; // cross-origin preview: container path still works when non-interactive
+			}
+			if (doc && doc.documentElement && this._clickCountHoverDoc !== doc) {
+				doc.addEventListener('mousemove', (event) => this._onClickCountInnerHover(event, iframe), { passive: true });
+				doc.documentElement.addEventListener('mouseleave', () => this._hideClickCountTooltip());
+				this._clickCountHoverDoc = doc;
+			}
+		}
+
+		/**
+		 * Hide the click-count tooltip. Used when leaving the Click tab or when
+		 * a load renders with no data. Listeners stay bound (their handlers are
+		 * inert off the Click tab).
+		 */
+		_hideClickCountHoverLayer() {
+			this._hideClickCountTooltip();
+		}
+
+		/**
+		 * mousemove inside the preview iframe (interactive mode): translate the
+		 * inner viewport position to top-window coordinates (the iframe is
+		 * transform-scaled from its top-left corner) and reuse the main hover
+		 * handler.
+		 */
+		_onClickCountInnerHover(event, iframe) {
+			if (this.currentType !== 'click' || !iframe || !iframe.isConnected) {
+				return;
+			}
+			const rect = iframe.getBoundingClientRect();
+			const scale = this.canvasScaleFactor || 1;
+			this._onClickCountHover({
+				clientX: rect.left + (event.clientX * scale),
+				clientY: rect.top + (event.clientY * scale)
+			});
+		}
+
+		/**
+		 * mousemove: count the clicks within a hotspot-sized radius around the
+		 * cursor and show "N clicks in this area". Counting happens in
+		 * REFERENCE (page px) space against allCoordinates — the complete,
+		 * batch-accumulated point list — so it works under any fit-scale /
+		 * canvas-size-cap combination and stays fresh as batches stream in.
+		 */
+		_onClickCountHover(event) {
+			if (this.currentType !== 'click' || !this._isClickCountBarEnabled() ||
+				!this.allCoordinates || this.allCoordinates.length === 0) {
+				this._hideClickCountTooltip();
+				return;
+			}
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				this._hideClickCountTooltip();
+				return;
+			}
+			const rect = container.getBoundingClientRect();
+			if (!rect.width || !rect.height ||
+				event.clientX < rect.left || event.clientX > rect.right ||
+				event.clientY < rect.top || event.clientY > rect.bottom) {
+				this._hideClickCountTooltip();
+				return;
+			}
+
+			// Cursor -> reference (page) pixel space. The container CSS box
+			// renders the full reference width/height, so a proportional
+			// mapping is exact regardless of fit-scale or canvas capping.
+			const offsetX = event.clientX - rect.left;
+			const offsetY = event.clientY - rect.top;
+			const refWidth = this.heatmapReferenceWidth || rect.width;
+			const refHeight = this.heatmapReferenceHeight || rect.height;
+			let refX = (offsetX / rect.width) * refWidth;
+			let refY = (offsetY / rect.height) * refHeight;
+			// Same space as the paint (see _hoverSpace in the click render):
+			// when the page height changed since the clicks were recorded, a
+			// proportional reference mapping answers above / below the blob.
+			const space = this._hoverSpace;
+			if (space && space.width > 0 && space.height > 0) {
+				refX = ((offsetX / rect.width) * space.width) / (space.scaleX || 1);
+				refY = (offsetY / rect.height) * space.height;
+			}
+
+			// Radius matches the h337 dot radius (40 canvas px ≈ 40 reference
+			// px at the common 1:1 coordinate scale), so the counted area is
+			// the hotspot the admin visually hovers.
+			const RADIUS = 40;
+			const radiusSq = RADIUS * RADIUS;
+			let count = 0;
+			// Search the SAME list paint drew: the reprojected reference-space
+			// coordinates stashed in the click branch of createOverlayAndRenderHeatmap.
+			// Falls back to raw allCoordinates when no reproject ran (non-anchored
+			// data, where the two lists are identical anyway).
+			const points = this._hoverCoordinates || this.allCoordinates;
+			for (let i = 0; i < points.length; i++) {
+				const dx = (points[i].x || 0) - refX;
+				if (dx > RADIUS || dx < -RADIUS) {
+					continue;
+				}
+				const dy = (points[i].y || 0) - refY;
+				if ((dx * dx + dy * dy) <= radiusSq) {
+					count += Math.max(1, Math.round(points[i].value || 1));
+				}
+			}
+
+			if (count <= 0) {
+				this._hideClickCountTooltip();
+				return;
+			}
+
+			// Lazily create the tooltip, re-appending if a re-render replaced
+			// the container's children.
+			if (!this._clickCountTooltipEl || !this._clickCountTooltipEl.isConnected) {
+				const tip = document.createElement('div');
+				tip.className = 'click-count-tooltip';
+				container.appendChild(tip);
+				this._clickCountTooltipEl = tip;
+			}
+			const tip = this._clickCountTooltipEl;
+
+			// Tooltip text: "<N> clicks in this area" with the count bolded
+			// (locally computed number, not user input, so innerHTML is safe).
+			const template = this.t('click_count_tooltip', '{count} clicks in this area');
+			tip.innerHTML = template.replace('{count}', '<strong>' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(count) : String(count)) + '</strong>');
+			tip.style.display = 'block';
+
+			// Position above the cursor (below when clipped at the top),
+			// horizontally centered on it, clamped inside the container.
+			const tipHeight = tip.offsetHeight || 28;
+			const tipWidth = tip.offsetWidth || 160;
+			const above = offsetY - tipHeight - 12;
+			tip.style.top = (above >= 4 ? above : offsetY + 14) + 'px';
+			const clampedX = Math.max(8, Math.min(offsetX - tipWidth / 2, rect.width - tipWidth - 8));
+			tip.style.left = clampedX + 'px';
+		}
+
+		/**
+		 * Hide the click-count tooltip (kept in the DOM for cheap reuse).
+		 */
+		_hideClickCountTooltip() {
+			if (this._clickCountTooltipEl) {
+				this._clickCountTooltipEl.style.display = 'none';
+			}
+		}
+
+		/**
+		 * mousemove handler: position the line under the cursor and update the
+		 * tooltip with the interpolated reach at that depth.
+		 */
+		_onScrollDepthHover(event) {
+			// Dispatcher: the wrapper/capture-layer listeners are shared between
+			// the Scroll (reach) and Attention (time) indicators; route by tab.
+			if (this.currentType === 'attention') {
+				this._onAttentionTimeHover(event);
+				return;
+			}
+			if (this.currentType !== 'scroll' || !this._scrollDepthBands) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			const rect = container.getBoundingClientRect();
+			if (!rect.height ||
+				event.clientX < rect.left || event.clientX > rect.right ||
+				event.clientY < rect.top || event.clientY > rect.bottom) {
+				// Cursor inside the wrapper but outside the container (short pages,
+				// side margins, fixed legend overlay area).
+				this._hideScrollDepthIndicator();
+				return;
+			}
+
+			// Container CSS height renders the full reference height, so a plain
+			// proportional mapping converts cursor Y to reference space correctly
+			// under any fit-scale / canvas-size-cap combination.
+			const offsetY = event.clientY - rect.top;
+			const refHeight = this.heatmapReferenceHeight || 0;
+			const referenceY = refHeight > 0 ? (offsetY / rect.height) * refHeight : offsetY;
+			const pct = this._getScrollReachAt(referenceY);
+			if (pct === null) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			// Denominator: prefer the canonical Views KPI (stats.total_views)
+			// so the absolute "N views" matches the header/KPI numbers; fall
+			// back to the scroll-file session count while stats are still
+			// loading (or if canonical views are 0 with orphan-only files).
+			// The reach % itself always comes from the scroll-file universe.
+			const scrollDepthDenominator = (this._statsTotalViews > 0)
+				? this._statsTotalViews
+				: (this._scrollDepthTotalSessions || 0);
+			const views = Math.round(scrollDepthDenominator * pct / 100);
+
+			// Lazily create the line/tooltip, re-appending if a re-render replaced
+			// the container's children (elements are cheap; container itself is
+			// stable but defensive re-append costs nothing).
+			if (!this._scrollDepthLineEl || !this._scrollDepthLineEl.isConnected) {
+				const line = document.createElement('div');
+				line.className = 'scroll-depth-indicator-line';
+				container.appendChild(line);
+				this._scrollDepthLineEl = line;
+			}
+			if (!this._scrollDepthTooltipEl || !this._scrollDepthTooltipEl.isConnected) {
+				const tip = document.createElement('div');
+				tip.className = 'scroll-depth-indicator-tooltip';
+				container.appendChild(tip);
+				this._scrollDepthTooltipEl = tip;
+			}
+
+			const line = this._scrollDepthLineEl;
+			const tip = this._scrollDepthTooltipEl;
+
+			line.style.top = offsetY + 'px';
+			line.style.display = 'block';
+
+			// Tooltip text: "<N> views (<P.P>%) reached up to this point" with the
+			// count and percent bolded (values are locally computed numbers, not
+			// user input, so innerHTML is safe here).
+			const template = (this.config && this.config.i18n && this.config.i18n.scroll_depth_tooltip) ||
+				'{views} views ({percent}%) reached up to this point';
+			tip.innerHTML = template
+				.replace('{views}', '<strong>' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(views) : String(views)) + '</strong>')
+				.replace('{percent}', '<strong>' + pct.toFixed(1) + '</strong>');
+			tip.style.display = 'block';
+
+			// Position tooltip above the line (below when clipped at the top),
+			// horizontally near the cursor, clamped inside the container.
+			const tipHeight = tip.offsetHeight || 30;
+			const tipWidth = tip.offsetWidth || 220;
+			const above = offsetY - tipHeight - 10;
+			tip.style.top = (above >= 4 ? above : offsetY + 10) + 'px';
+			const cursorX = event.clientX - rect.left;
+			const clampedX = Math.max(8, Math.min(cursorX - tipWidth / 2, rect.width - tipWidth - 8));
+			tip.style.left = clampedX + 'px';
+		}
+
+		/**
+		 * Hide the scroll-depth indicator line and tooltip (kept in the DOM for
+		 * cheap reuse).
+		 */
+		_hideScrollDepthIndicator() {
+			if (this._scrollDepthLineEl) {
+				this._scrollDepthLineEl.style.display = 'none';
+			}
+			if (this._scrollDepthTooltipEl) {
+				this._scrollDepthTooltipEl.style.display = 'none';
+			}
+			if (this._attentionTooltipEl) {
+				this._attentionTooltipEl.style.display = 'none';
+			}
+		}
+
+		/**
+		 * Share (0-1) of the page's total attention-density mass that falls
+		 * inside a viewport-height window centered on the given reference-space
+		 * Y. O(1) via the prefix sums cached by renderAttentionHeatmap().
+		 *
+		 * @param {number} referenceY Y in reference (page) pixel space.
+		 * @return {number|null} Share 0-1, or null when no attention data.
+		 */
+		_getAttentionShareAt(referenceY) {
+			const ab = this._attentionBands;
+			if (!ab || !ab.total || ab.total <= 0) {
+				return null;
+			}
+			const dispY = referenceY * ab.scaleY;
+			const halfWin = (ab.viewportH * ab.scaleY) / 2;
+			const n = ab.density.length;
+			let startBand = Math.floor((dispY - halfWin) / ab.bandHeight);
+			let endBand = Math.ceil((dispY + halfWin) / ab.bandHeight);
+			startBand = Math.max(0, Math.min(n, startBand));
+			endBand = Math.max(0, Math.min(n, endBand));
+			if (endBand <= startBand) {
+				return 0;
+			}
+			return (ab.prefix[endBand] - ab.prefix[startBand]) / ab.total;
+		}
+
+		/**
+		 * Zero-padded HH:MM:SS formatter for the attention tooltip's
+		 * "Avg time spent" value (formatTime() renders "3m 39s" style and is
+		 * left untouched for the header stat).
+		 */
+		_formatHMS(totalSeconds) {
+			const sec = Math.max(0, Math.round(totalSeconds || 0));
+			const h = Math.floor(sec / 3600);
+			const m = Math.floor((sec % 3600) / 60);
+			const s = sec % 60;
+			const pad = (v) => (v < 10 ? '0' : '') + v;
+			return pad(h) + ':' + pad(m) + ':' + pad(s);
+		}
+
+		/**
+		 * mousemove handler for the Attention tab: position the shared
+		 * indicator line under the cursor and show a Clarity-style tooltip with
+		 * the average time spent in the viewport-sized area at that depth and
+		 * its share of the average session length.
+		 */
+		_onAttentionTimeHover(event) {
+			if (this.currentType !== 'attention' || !this._attentionBands ||
+				!(this._lastAvgTime > 0)) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			const container = document.getElementById('heatmap-container');
+			if (!container) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			const rect = container.getBoundingClientRect();
+			if (!rect.height ||
+				event.clientX < rect.left || event.clientX > rect.right ||
+				event.clientY < rect.top || event.clientY > rect.bottom) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+
+			// Cursor -> reference (page) pixel space: container CSS height
+			// renders the full reference height, so proportional mapping is
+			// exact under any fit-scale / canvas-size-cap combination.
+			const offsetY = event.clientY - rect.top;
+			const refHeight = this.heatmapReferenceHeight || 0;
+			const referenceY = refHeight > 0 ? (offsetY / rect.height) * refHeight : offsetY;
+			const share = this._getAttentionShareAt(referenceY);
+			if (share === null) {
+				this._hideScrollDepthIndicator();
+				return;
+			}
+			const avgSeconds = this._lastAvgTime * share;
+			const pct = share * 100;
+
+			// Reuse the scroll-depth indicator line; lazily (re)create it and
+			// the attention tooltip if a re-render replaced container children.
+			if (!this._scrollDepthLineEl || !this._scrollDepthLineEl.isConnected) {
+				const line = document.createElement('div');
+				line.className = 'scroll-depth-indicator-line';
+				container.appendChild(line);
+				this._scrollDepthLineEl = line;
+			}
+			if (!this._attentionTooltipEl || !this._attentionTooltipEl.isConnected) {
+				const tip = document.createElement('div');
+				tip.className = 'attention-time-tooltip';
+				container.appendChild(tip);
+				this._attentionTooltipEl = tip;
+			}
+			// Never show the scroll tooltip variant on this tab.
+			if (this._scrollDepthTooltipEl) {
+				this._scrollDepthTooltipEl.style.display = 'none';
+			}
+
+			const line = this._scrollDepthLineEl;
+			const tip = this._attentionTooltipEl;
+
+			line.style.top = offsetY + 'px';
+			line.style.display = 'block';
+
+			// Two stacked label/value rows (locally computed values, not user
+			// input, so innerHTML is safe).
+			const i18n = (this.config && this.config.i18n) || {};
+			const timeLabel = i18n.attention_avg_time_label || 'Avg time spent';
+			const pctLabel = i18n.attention_session_pct_label || '% of session length';
+			tip.innerHTML =
+				'<span class="attention-tooltip-label">' + timeLabel + '</span>' +
+				'<span class="attention-tooltip-value">' + this._formatHMS(avgSeconds) + '</span>' +
+				'<span class="attention-tooltip-label">' + pctLabel + '</span>' +
+				'<span class="attention-tooltip-value">' + pct.toFixed(2) + '%</span>';
+			tip.style.display = 'block';
+
+			// Position above the line (below when clipped at the top),
+			// horizontally near the cursor, clamped inside the container.
+			const tipHeight = tip.offsetHeight || 88;
+			const tipWidth = tip.offsetWidth || 170;
+			const above = offsetY - tipHeight - 10;
+			tip.style.top = (above >= 4 ? above : offsetY + 10) + 'px';
+			const cursorX = event.clientX - rect.left;
+			const clampedX = Math.max(8, Math.min(cursorX - tipWidth / 2, rect.width - tipWidth - 8));
+			tip.style.left = clampedX + 'px';
+		}
+
+		/**
+		 * Phase 1 scroll-perf: install a passive scroll listener on the
+		 * .heatmap-canvas-wrapper scroller that flags "scroll in flight" and,
+		 * on a debounced scroll-stop, resumes work that was paused during scroll.
+		 *
+		 * The listener itself does NO per-event layout/paint work — it only
+		 * toggles a boolean and resets a timer. Heavy repaint sources
+		 * (incremental addData chunks, interactive re-projection) check that
+		 * boolean and defer, so scrolling composites cheaply. Idempotent.
+		 */
+		_installScrollPerfHandlers() {
+			if (this._scrollPerfInstalled) {
+				return;
+			}
+			const wrapper = document.querySelector('.heatmap-canvas-wrapper');
+			if (!wrapper) {
+				return;
+			}
+			this._scrollPerfInstalled = true;
+			this._scrollWrapperEl = wrapper;
+			this._boundOnWrapperScroll = this._onWrapperScroll.bind(this);
+			// Passive listener: never calls preventDefault, so the browser keeps
+			// the scroll on the fast (compositor) path.
+			wrapper.addEventListener('scroll', this._boundOnWrapperScroll, { passive: true });
+			this.debug('debug', 'Scroll-perf handlers installed on wrapper');
+		}
+
+		/**
+		 * Wrapper scroll handler. Cheap: set the in-flight flag and (re)arm the
+		 * scroll-stop debounce. No rendering here.
+		 */
+		_onWrapperScroll() {
+			this._scrollInFlight = true;
+			if (this._scrollStopTimer) {
+				clearTimeout(this._scrollStopTimer);
+			}
+			this._scrollStopTimer = setTimeout(() => {
+				this._scrollStopTimer = null;
+				this._onWrapperScrollStop();
+			}, 140);
+		}
+
+		/**
+		 * Debounced scroll-stop: clear the in-flight flag and resume anything
+		 * that was paused during the scroll (incremental addData chunk, and a
+		 * deferred interactive re-projection if a layout change was observed
+		 * mid-scroll).
+		 */
+		_onWrapperScrollStop() {
+			this._scrollInFlight = false;
+
+			// Phase 2: if the viewport left the rendered canvas window while
+			// scrolling, recenter the window and repaint it. Runs BEFORE the
+			// paused chunk resume below: the stashed chunk has not recorded its
+			// points yet (the in-flight check precedes recording), so the repaint
+			// and the resumed chunk never double-paint the same points.
+			this._repaintVisibleWindow();
+
+			// Resume the paused updateHeatmapOverlay() chunk from exactly where
+			// it stopped (guarded against a superseded load).
+			if (this._pendingChunkResume) {
+				const resume = this._pendingChunkResume;
+				this._pendingChunkResume = null;
+				if (!this.isStaleLoad(resume.loadId) && typeof resume.fn === 'function') {
+					requestAnimationFrame(resume.fn);
+				}
+			}
+
+			// Resume a deferred interactive live re-render (interactive mode only).
+			if (this._interactiveRepaintPendingDuringScroll) {
+				this._interactiveRepaintPendingDuringScroll = false;
+				const bundle = this._interactivePreviewObservers;
+				if (this.interactiveMode && bundle && typeof bundle.__schedule === 'function') {
+					bundle.__schedule('scroll-stop');
+				}
+			}
+		}
+
+		/**
+		 * Phase 2 scroll-perf: create the viewport-sized window container the
+		 * h337 canvas mounts into (click heatmaps only). The window spans a few
+		 * viewports of CANVAS-space pixels centered on the current scroll
+		 * position and is absolutely positioned inside #heatmap-overlay, so it
+		 * scrolls naturally with the page content — no per-frame JS needed.
+		 *
+		 * Falls back to the full overlay (previous behavior) when the scroll
+		 * wrapper cannot be found or the page is short enough that a window
+		 * would not save anything.
+		 *
+		 * @param {HTMLElement} overlay       #heatmap-overlay element.
+		 * @param {number}      overlayWidth  Canvas-space overlay width in px.
+		 * @param {number}      overlayHeight Canvas-space overlay height in px.
+		 * @return {HTMLElement} Element to use as the h337 container.
+		 */
+		_createHeatmapWindow(overlay, overlayWidth, overlayHeight) {
+			this._hmWindowEl = null;
+			this._hmWindowTop = 0;
+			this._hmWindowHeight = 0;
+
+			const wrapper = this._scrollWrapperEl || document.querySelector('.heatmap-canvas-wrapper');
+			if (!wrapper || !wrapper.clientHeight) {
+				return overlay; // fallback: previous full-height behavior
+			}
+
+			// One on-screen viewport expressed in canvas-space pixels.
+			const fitScale = this.canvasScaleFactor || 1;
+			const chs = this.canvasHeightScale || 1;
+			const viewCanvasPx = Math.max(200, Math.round((wrapper.clientHeight / fitScale) * chs));
+
+			// Window = 6 viewports (visible + ~2.5 above + ~2.5 below). If the
+			// whole page fits in that budget, windowing buys nothing — use the
+			// full overlay as before.
+			const windowHeight = viewCanvasPx * 6;
+			if (windowHeight >= overlayHeight) {
+				return overlay;
+			}
+
+			const scrollCanvasPx = Math.round(((wrapper.scrollTop || 0) / fitScale) * chs);
+			const windowTop = Math.max(0, Math.min(
+				overlayHeight - windowHeight,
+				scrollCanvasPx + Math.round(viewCanvasPx / 2) - Math.round(windowHeight / 2)
+			));
+
+			const winEl = document.createElement('div');
+			winEl.id = 'heatmap-window';
+			winEl.style.position = 'absolute';
+			winEl.style.left = '0';
+			winEl.style.top = windowTop + 'px';
+			winEl.style.width = overlayWidth + 'px';
+			winEl.style.height = windowHeight + 'px';
+			winEl.style.pointerEvents = 'none';
+			overlay.appendChild(winEl);
+
+			this._hmWindowEl = winEl;
+			this._hmWindowTop = windowTop;
+			this._hmWindowHeight = windowHeight;
+
+			this.debug('debug', 'Windowed heatmap canvas: ' + overlayWidth + 'x' + windowHeight +
+				' @y=' + windowTop + ' (page ' + overlayHeight + 'px, viewport ' + viewCanvasPx + 'px canvas-space)');
+
+			return winEl;
+		}
+
+		/**
+		 * Phase 2 scroll-perf: return the subset of full-canvas-space points that
+		 * fall inside the current window, converted to window-local Y. When
+		 * windowing is off, returns the input unchanged.
+		 *
+		 * @param {Array<{x:number,y:number,value:number}>} points Full canvas-space points.
+		 * @return {Array<{x:number,y:number,value:number}>} Window-local points.
+		 */
+		_windowSubset(points) {
+			if (!(this._hmWindowHeight > 0)) {
+				return points;
+			}
+			const top = this._hmWindowTop;
+			const bottom = top + this._hmWindowHeight;
+			const out = [];
+			for (let i = 0; i < points.length; i++) {
+				const p = points[i];
+				if (p.y >= top && p.y < bottom) {
+					out.push({ x: p.x, y: p.y - top, value: p.value });
+				}
+			}
+			return out;
+		}
+
+		/**
+		 * Phase 2 scroll-perf: on scroll-stop, recenter the canvas window on the
+		 * viewport and repaint it from _canvasSpacePoints — but only when the
+		 * viewport has drifted within one viewport of a window edge (or past
+		 * it). setData() on the small window canvas is cheap (few MB, one
+		 * colorize pass) compared to any full-page repaint.
+		 *
+		 * @param {number} loadId Load generation guard (defaults to the active load).
+		 */
+		_repaintVisibleWindow(loadId = this.activeLoadId) {
+			if (this.isStaleLoad(loadId)) {
+				return;
+			}
+			if (!this._hmWindowEl || !(this._hmWindowHeight > 0) ||
+				!this.heatmapInstance || !this._canvasSpacePoints) {
+				return;
+			}
+			const wrapper = this._scrollWrapperEl || document.querySelector('.heatmap-canvas-wrapper');
+			if (!wrapper) {
+				return;
+			}
+			const overlay = this._hmWindowEl.parentNode;
+			const overlayHeight = overlay ? (parseInt(overlay.style.height, 10) || 0) : 0;
+			if (!overlayHeight) {
+				return;
+			}
+
+			const fitScale = this.canvasScaleFactor || 1;
+			const chs = this.canvasHeightScale || 1;
+			const viewCanvasPx = Math.max(200, Math.round((wrapper.clientHeight / fitScale) * chs));
+			const scrollCanvasPx = Math.round(((wrapper.scrollTop || 0) / fitScale) * chs);
+
+			const winTop = this._hmWindowTop;
+			const winBottom = winTop + this._hmWindowHeight;
+			const visTop = scrollCanvasPx;
+			const visBottom = scrollCanvasPx + viewCanvasPx;
+
+			// Still comfortably inside the window (≥ 1 viewport of margin on each
+			// side, or the window already touches that document edge)? Nothing to do.
+			const margin = viewCanvasPx;
+			const topOk = (visTop - winTop >= margin) || winTop <= 0;
+			const bottomOk = (winBottom - visBottom >= margin) || winBottom >= overlayHeight;
+			if (topOk && bottomOk) {
+				return;
+			}
+
+			const newTop = Math.max(0, Math.min(
+				overlayHeight - this._hmWindowHeight,
+				scrollCanvasPx + Math.round(viewCanvasPx / 2) - Math.round(this._hmWindowHeight / 2)
+			));
+			if (newTop === winTop) {
+				return;
+			}
+
+			this._hmWindowTop = newTop;
+			this._hmWindowEl.style.top = newTop + 'px';
+
+			try {
+				this.heatmapInstance.setData({
+					max: this._hmDataMax,
+					data: this._windowSubset(this._canvasSpacePoints)
+				});
+			} catch (e) {
+				this.debug('error', 'Window repaint failed:', e);
+			}
+		}
+
+		/**
 		 * Create scroll heatmap legend (color scale indicator)
 		 * Styled to match the Attention Heatmap legend with fixed positioning
 		 */
@@ -4213,9 +8536,9 @@
 				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
 			`;
 
-			// High label
+			// High label (100% of visitors reached this depth)
 			const highLabel = document.createElement('div');
-			highLabel.textContent = (this.config.i18n && this.config.i18n.high) ? this.config.i18n.high : 'High';
+			highLabel.textContent = '100%';
 			highLabel.style.cssText = `
 				text-align: center;
 				font-size: 9px;
@@ -4246,9 +8569,9 @@
 			`;
 			legend.appendChild(gradientContainer);
 
-			// Low label
+			// Low label (0% of visitors reached this depth)
 			const lowLabel = document.createElement('div');
-			lowLabel.textContent = (this.config.i18n && this.config.i18n.low) ? this.config.i18n.low : 'Low';
+			lowLabel.textContent = '0%';
 			lowLabel.style.cssText = `
 				text-align: center;
 				font-size: 9px;
@@ -4258,9 +8581,9 @@
 			`;
 			legend.appendChild(lowLabel);
 
-			// Scroll label (matches "Attention" label style)
+			// Scroll label: % of visitors who scrolled this far
 			const scrollLabel = document.createElement('div');
-			scrollLabel.textContent = 'Scroll';
+			scrollLabel.textContent = (this.config.i18n && this.config.i18n.scroll_label) ? this.config.i18n.scroll_label : '% Scrolled';
 			scrollLabel.style.cssText = `
 				text-align: center;
 				font-size: 8px;
@@ -4305,7 +8628,10 @@
 				// Get dimensions
 				const width = overlay ? parseInt(overlay.style.width) || container.scrollWidth : container.scrollWidth;
 				const height = overlay ? parseInt(overlay.style.height) || container.scrollHeight : container.scrollHeight;
-				const scale = 2;
+				// 2x for a sharp image, lowered on long pages so the final canvas stays
+				// inside this browser's canvas limit (an oversized canvas is blank).
+				const sizeCap = getMaxSafeCanvasScale(width * 2, height * 2);
+				const scale = 2 * Math.min(sizeCap.scaleX, sizeCap.scaleY);
 
 				// Create final canvas
 				const finalCanvas = document.createElement('canvas');
@@ -4462,10 +8788,14 @@
 				// Draw heatmap overlay on top
 				if (overlay) {
 					this.debug('debug', 'Drawing heatmap overlay...');
-					const heatmapCanvas = overlay.querySelector('canvas');
+					const fullLayer = this._renderFullPageHeatLayer(overlay);
+					const heatmapCanvas = fullLayer ? fullLayer.canvas : overlay.querySelector('canvas');
 					if (heatmapCanvas) {
 						ctx.drawImage(heatmapCanvas, 0, 0, finalCanvas.width, finalCanvas.height);
-						this.debug('debug', 'Heatmap canvas drawn');
+						this.debug('debug', 'Heatmap canvas drawn' + (fullLayer ? ' (full-page layer)' : ''));
+					}
+					if (fullLayer) {
+						fullLayer.holder.remove();
 					}
 				}
 
@@ -4508,6 +8838,54 @@
 				if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
 					lucide.createIcons();
 				}
+			}
+		}
+
+		/**
+		 * Render the click heatmap of the WHOLE page into an off-screen canvas.
+		 *
+		 * On long pages the on-screen click canvas only covers a window of a few
+		 * viewports (#heatmap-window, see _createHeatmapWindow()). Stretching that
+		 * window over the full page made the downloaded PNG show the heat shifted
+		 * and paler than the screen. This draws every canvas-space point with the
+		 * same settings and the same global max, so the image matches the screen.
+		 *
+		 * @param {HTMLElement} overlay #heatmap-overlay element.
+		 * @return {{canvas: HTMLCanvasElement, holder: HTMLElement}|null} Null when
+		 *         the on-screen canvas already covers the whole page.
+		 */
+		_renderFullPageHeatLayer(overlay) {
+			if (!this._hmWindowEl || !this._hmWindowEl.isConnected || !(this._hmWindowHeight > 0) ||
+				!Array.isArray(this._canvasSpacePoints) || !this._hmConfig || !window.h337) {
+				return null;
+			}
+			const width = parseInt(overlay.style.width, 10) || 0;
+			const height = parseInt(overlay.style.height, 10) || 0;
+			if (!width || !height) {
+				return null;
+			}
+
+			const holder = document.createElement('div');
+			holder.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;' +
+				'width:' + width + 'px;height:' + height + 'px;';
+			document.body.appendChild(holder);
+
+			try {
+				const instance = window.h337.create(Object.assign({}, this._hmConfig, { container: holder }));
+				instance.setData({
+					max: this._hmDataMax,
+					data: this._canvasSpacePoints.slice()
+				});
+				const canvas = holder.querySelector('canvas');
+				if (!canvas) {
+					holder.remove();
+					return null;
+				}
+				return { canvas: canvas, holder: holder };
+			} catch (e) {
+				this.debug('warn', 'Full-page heat layer failed, using the on-screen canvas:', e);
+				holder.remove();
+				return null;
 			}
 		}
 

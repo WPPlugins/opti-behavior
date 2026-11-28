@@ -57,9 +57,9 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 		$limit        = max( 1, min( 100, absint( $args['limit'] ) ) );
 		$min_sessions = max( 0, absint( $args['min_sessions'] ) );
 
-		$sessions_table  = $wpdb->prefix . 'optibehavior_sessions';
-		$visitors_table  = $wpdb->prefix . 'optibehavior_visitors';
-		$pageviews_table = $wpdb->prefix . 'optibehavior_pageviews';
+		$sessions_table  = Opti_Behavior_DB::table( 'sessions' );
+		$visitors_table  = Opti_Behavior_DB::table( 'visitors' );
+		$pageviews_table = Opti_Behavior_DB::table( 'pageviews' );
 
 		if ( ! $this->table_exists( $sessions_table ) ) {
 			return array();
@@ -113,7 +113,7 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 			$prepared = $wpdb->prepare( $sql, $start_date, $end_date, $min_sessions, $limit );
 		}
 
-		$rows = $wpdb->get_results( $prepared, ARRAY_A );
+		$rows = Opti_Behavior_DB::db()->get_results( $prepared, ARRAY_A );
 		if ( ! $rows ) {
 			return array();
 		}
@@ -149,7 +149,7 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 			);
 		}
 
-		return apply_filters( 'opti_behavior_smart_insights_device_metrics', $metrics, array( 'start' => $start_date, 'end' => $end_date ) );
+		return apply_filters( 'opti_behavior_smart_insights_device_metrics', $metrics, array( 'start' => $start_date, 'end' => $end_date ), $args );
 	}
 
 	/** Alias for naming consistency. */
@@ -163,7 +163,7 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 		if ( isset( $this->table_exists[ $table ] ) ) {
 			return $this->table_exists[ $table ];
 		}
-		$this->table_exists[ $table ] = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$this->table_exists[ $table ] = (bool) Opti_Behavior_DB::db_for( $table )->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 		return $this->table_exists[ $table ];
 	}
 
@@ -174,25 +174,34 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 		if ( isset( $this->column_exists[ $key ] ) ) {
 			return $this->column_exists[ $key ];
 		}
-		$this->column_exists[ $key ] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s", DB_NAME, $table, $column ) );
+		$this->column_exists[ $key ] = (bool) Opti_Behavior_DB::db()->get_var( $wpdb->prepare( "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s", Opti_Behavior_DB::name(), $table, $column ) );
 		return $this->column_exists[ $key ];
 	}
 
 	/** Spam exclusion SQL matching dashboard behavior. */
 	private function get_spam_exclusion_clause( $table_alias = 's' ) {
 		global $wpdb;
-		$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			// One counting universe with Traffic (OPT-588): stored verdict only.
+			return Opti_Behavior_Stats_Spam_Filter::session_sql( $table_alias, 'AND', true );
+		}
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
 		$prefix         = $table_alias ? $table_alias . '.' : '';
 		$conditions     = array();
 
 		if ( $this->column_exists( $sessions_table, 'traffic_type' ) ) {
-			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type != 'spam')";
+			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type = '' OR " . $prefix . "traffic_type NOT IN ('spam', 'bot', 'automated'))";
 		}
 
 		if ( $this->column_exists( $sessions_table, 'duration' ) ) {
-			$settings = function_exists( 'get_option' ) ? get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true, 'spam_duration_threshold' => 10 ) ) : array();
-			if ( ! empty( $settings['spam_detection_enabled'] ) ) {
-				$conditions[] = $prefix . 'duration >= ' . max( 0, isset( $settings['spam_duration_threshold'] ) ? absint( $settings['spam_duration_threshold'] ) : 10 );
+			$settings = function_exists( 'get_option' ) ? get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true, 'spam_duration_threshold' => 3 ) ) : array();
+			if ( ! array_key_exists( 'spam_detection_enabled', $settings ) || ! empty( $settings['spam_detection_enabled'] ) ) {
+				$duration_condition = $prefix . 'duration >= ' . max( 0, isset( $settings['spam_duration_threshold'] ) ? absint( $settings['spam_duration_threshold'] ) : 3 );
+				if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) && $this->column_exists( $sessions_table, 'referrer' ) ) {
+					// A visit referred by another site passes the duration floor (OPT-562).
+					$duration_condition = Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( $duration_condition, $table_alias );
+				}
+				$conditions[] = $duration_condition;
 			}
 		}
 
@@ -201,7 +210,22 @@ class Opti_Behavior_Smart_Insights_Device_Aggregator {
 
 	/** Whether admin metrics currently exclude spam. */
 	private function is_spam_excluded() {
-		return isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
+		if ( isset( $GLOBALS['opti_behavior_exclude_spam'] ) ) {
+			return (bool) $GLOBALS['opti_behavior_exclude_spam'];
+		}
+
+		$traffic_settings = function_exists( 'get_option' ) ? get_option(
+			'opti_behavior_traffic_settings',
+			array(
+				'spam_detection_enabled' => true,
+			)
+		) : array();
+
+		if ( ! is_array( $traffic_settings ) ) {
+			return true;
+		}
+
+		return ! array_key_exists( 'spam_detection_enabled', $traffic_settings ) || ! empty( $traffic_settings['spam_detection_enabled'] );
 	}
 
 	/** Determine tracking coverage. */

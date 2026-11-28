@@ -1366,12 +1366,13 @@
 }
 
 
-/* Top Pages modern indicators */
+/* Top Pages — stacked layout: rank + wrapping title + edit icon on top row,
+   full URL on its own line below, metric pills wrap on a row underneath. */
 .opti-behavior-dashboard .top-pages .page-item {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 4px;
+	gap: 6px;
 	padding: 10px 12px;
 	border-radius: 8px;
 	border: 1px solid #e2e8f0;
@@ -1379,17 +1380,26 @@
 	margin-bottom: 8px;
 }
 
-.opti-behavior-dashboard .top-pages .page-info {
-	flex: 1;
-	min-width: 0;
-}
-
 .opti-behavior-dashboard .top-pages .page-title-row {
 	display: flex;
-	justify-content: space-between;
-	align-items: center;
+	align-items: flex-start;
 	gap: 8px;
-	margin-bottom: 4px;
+}
+
+.opti-behavior-dashboard .top-pages .page-rank {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 22px;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 6px;
+	background: #f1f5f9;
+	color: #64748b;
+	font-size: 11px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
 }
 
 .opti-behavior-dashboard .top-pages .page-title {
@@ -1397,10 +1407,24 @@
 	min-width: 0;
 	font-weight: 500;
 	color: #0f172a;
-	font-size: 13px;
+	font-size: 12px;
 	white-space: nowrap;
-	text-overflow: ellipsis;
 	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.opti-behavior-dashboard .top-pages .page-hot-badge {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #fff2e8;
+	color: #c2410c;
+	font-size: 10px;
+	font-weight: 700;
+	white-space: nowrap;
 }
 
 .opti-behavior-dashboard .top-pages .page-actions {
@@ -1411,14 +1435,15 @@
 }
 
 .opti-behavior-dashboard .top-pages .page-url {
-	display: inline-block;
+	display: block;
+	margin-left: 30px;
 	font-size: 11px;
 	color: #64748b;
 	text-decoration: none;
 	max-width: 100%;
-	text-overflow: ellipsis;
 	white-space: nowrap;
 	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .opti-behavior-dashboard .top-pages .page-url:hover {
@@ -1426,145 +1451,32 @@
 	text-decoration: underline;
 }
 
-.opti-behavior-dashboard .top-pages .page-stats {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 4px;
-	min-width: 180px;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-wrapper {
-	margin-bottom: 2px;
-}
-
-.opti-behavior-dashboard .top-pages .page-views {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	font-size: 11px;
-	color: #0f172a;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-icon {
-	width: 14px;
-	height: 14px;
-	color: #f97316;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-value {
-	font-weight: 600;
-}
-
-
-.opti-behavior-dashboard .top-pages .page-views-change {
-	margin-left: 6px;
-	font-size: 10px;
-	font-weight: 500;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-change.positive {
-	color: #16a34a;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-change.negative {
-	color: #dc2626;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-change.neutral {
-	color: #64748b;
-}
-
-.opti-behavior-dashboard .top-pages .page-views-label {
-	color: #64748b;
-}
-
-.opti-behavior-dashboard .top-pages .page-clicks-indicator {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	font-size: 10px;
-}
-
-.opti-behavior-dashboard .top-pages .click-pill {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 1px 6px;
-	border-radius: 999px;
-	background: #ecfdf5;
-	color: #15803d;
-	font-weight: 500;
-	font-size: 10px;
-}
-
-.opti-behavior-dashboard .top-pages .click-pill-icon {
-	width: 12px;
-	height: 12px;
-}
-
-.opti-behavior-dashboard .top-pages .click-percentage-pill {
-	padding: 2px 6px;
-	border-radius: 999px;
-	background: #eff6ff;
-	color: #1d4ed8;
-	font-weight: 500;
-}
-
-.opti-behavior-dashboard .top-pages .click-change {
-	font-weight: 500;
-}
-
-.opti-behavior-dashboard .top-pages .click-change.positive {
-	color: #16a34a;
-}
-
-.opti-behavior-dashboard .top-pages .click-change.negative {
-	color: #dc2626;
-}
-
-.opti-behavior-dashboard .top-pages .click-change.neutral {
-	color: #64748b;
-}
-
-.opti-behavior-dashboard .top-pages .page-item {
-	display: flex;
-	flex-direction: row;
-	justify-content: space-between;
-	align-items: flex-start;
-	gap: 16px;
-}
-
-.opti-behavior-dashboard .top-pages .page-left {
-	flex: 0 0 auto;
-	min-width: 0;
-}
-
-.opti-behavior-dashboard .top-pages .page-right {
-	flex: 1 1 auto;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 4px;
-}
-
-/* Top Pages compact metrics row (Level 2) */
+/* Top Pages metrics row (below title/URL, wraps as pills) */
 .opti-behavior-dashboard .top-pages .page-metrics {
 	display: flex;
+	/* Keep all three badges (sessions, clicks, avg time) on one line; compact
+	   sizing below absorbs wide values like "1m 52s" + trend. */
 	flex-wrap: nowrap;
 	align-items: center;
-	justify-content: flex-end;
-	gap: 16px;
-	margin-top: 2px;
-	margin-bottom: 2px;
+	justify-content: flex-start;
+	gap: 6px;
+	margin-left: 30px;
+	min-width: 0;
 }
 
 .opti-behavior-dashboard .top-pages .metric {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 3px;
 	font-size: 11px;
 	color: #0f172a;
+	padding: 4px 6px;
+	border-radius: 8px;
+	background: #f8fafc;
+	white-space: nowrap;
+	min-width: 0;
+	flex: 0 1 auto;
+	overflow: hidden;
 }
 
 .opti-behavior-dashboard .top-pages .metric-icon {
@@ -1576,8 +1488,16 @@
 	color: #f97316; /* flame */
 }
 
+.opti-behavior-dashboard .top-pages .metric-pageviews .metric-icon {
+	color: #2563eb; /* page views (OPT-1604) */
+}
+
 .opti-behavior-dashboard .top-pages .metric-clicks .metric-icon {
 	color: #0f766e; /* clicks */
+}
+
+.opti-behavior-dashboard .top-pages .metric-avg-time .metric-icon {
+	color: #6366f1; /* avg time spent */
 }
 
 .opti-behavior-dashboard .top-pages .metric-value {
@@ -1587,11 +1507,13 @@
 .opti-behavior-dashboard .top-pages .metric-change {
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: 1px;
 	font-size: 10px;
 	font-weight: 600;
-	padding: 2px 6px;
+	padding: 2px 4px;
 	border-radius: 999px;
+	flex-shrink: 0;
+	white-space: nowrap;
 }
 
 .opti-behavior-dashboard .top-pages .metric-arrow {
@@ -1937,6 +1859,17 @@
     color: #64748b;
     font-size: 12px;
     justify-content: flex-start;
+}
+
+.ob-smart-insights-detected-time {
+    color: #94a3b8;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.ob-smart-insights-meta .ob-smart-insights-detected-time {
+    margin-left: auto;
 }
 
 .ob-smart-insights-badge {
@@ -3447,4 +3380,611 @@
         overflow-wrap: anywhere;
         white-space: normal;
     }
+}
+
+/* Fallback metric alignment for Referrers, Countries, and Browsers. */
+.opti-behavior-dashboard-page .referrers-widget .referrers-table-container,
+.opti-behavior-dashboard-page .countries-widget .countries-table-container,
+.opti-behavior-dashboard-page .browsers-widget .browsers-table-container {
+	max-width: 100%;
+	margin-right: 0;
+	padding-right: 0;
+	overflow-x: hidden !important;
+	overflow-y: auto;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrers-table,
+.opti-behavior-dashboard-page .countries-widget .countries-table,
+.opti-behavior-dashboard-page .browsers-widget .browsers-table {
+	width: 100%;
+	min-width: 0 !important;
+	table-layout: fixed;
+}
+
+.opti-behavior-dashboard-page .referrers-widget tbody tr.ob-metric-row,
+.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+	display: table-row;
+	width: 100%;
+}
+
+.opti-behavior-dashboard-page .referrers-widget tbody td,
+.opti-behavior-dashboard-page .countries-widget tbody td,
+.opti-behavior-dashboard-page .browsers-widget tbody td {
+	display: table-cell;
+	vertical-align: middle;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrer-name-cell,
+.opti-behavior-dashboard-page .countries-widget .country-name-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-name-cell {
+	width: auto;
+	min-width: 0;
+	padding-right: 12px;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .referrer-visitors-cell,
+.opti-behavior-dashboard-page .countries-widget .country-visitors-cell,
+.opti-behavior-dashboard-page .browsers-widget .browser-visitors-cell {
+	width: 194px;
+	min-width: 194px;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-main,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-main,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-main {
+	max-width: 100%;
+	min-width: 0;
+	padding-right: 0;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-label,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-label,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-label,
+.opti-behavior-dashboard-page .referrers-widget .referrer-name,
+.opti-behavior-dashboard-page .countries-widget .country-name,
+.opti-behavior-dashboard-page .browsers-widget .browser-name {
+	display: inline-block;
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+	display: inline-grid;
+	grid-template-columns: 64px 48px 58px;
+	align-items: center;
+	justify-content: end;
+	column-gap: 8px;
+	width: 194px;
+	max-width: 100%;
+	margin-left: auto;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-count,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-count,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-count {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	min-width: 0;
+	max-width: 64px;
+	margin-right: 0;
+	box-sizing: border-box;
+	justify-self: stretch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-percentage,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-percentage,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-percentage {
+	width: 48px;
+	min-width: 0;
+	margin-right: 0;
+	text-align: right;
+	justify-self: end;
+}
+
+.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend,
+.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend,
+.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend {
+	display: inline-flex;
+	align-items: center;
+	width: 58px;
+	min-width: 0;
+	margin-left: 0;
+	margin-right: 0;
+	justify-content: flex-start;
+	justify-self: start;
+}
+
+@media (max-width: 782px) {
+	.opti-behavior-dashboard-page .referrers-widget .referrers-table-container,
+	.opti-behavior-dashboard-page .countries-widget .countries-table-container,
+	.opti-behavior-dashboard-page .browsers-widget .browsers-table-container {
+		overflow-x: hidden !important;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .referrers-table,
+	.opti-behavior-dashboard-page .countries-widget .countries-table,
+	.opti-behavior-dashboard-page .browsers-widget .browsers-table,
+	.opti-behavior-dashboard-page .referrers-widget tbody,
+	.opti-behavior-dashboard-page .countries-widget tbody,
+	.opti-behavior-dashboard-page .browsers-widget tbody {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody tr:not(.loading-row),
+	.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+	.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+		display: grid;
+		align-items: center;
+		column-gap: 10px;
+		grid-template-columns: minmax(0, calc(100% - 170px)) 160px;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget tbody td,
+	.opti-behavior-dashboard-page .countries-widget tbody td,
+	.opti-behavior-dashboard-page .browsers-widget tbody td {
+		display: block;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-main,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-main {
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .referrer-visitors-cell,
+	.opti-behavior-dashboard-page .countries-widget .country-visitors-cell,
+	.opti-behavior-dashboard-page .browsers-widget .browser-visitors-cell {
+		width: auto;
+		min-width: 0;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+		grid-template-columns: 56px 42px 50px;
+		column-gap: 6px;
+		width: 160px;
+	}
+}
+
+@media (max-width: 430px) {
+	.opti-behavior-dashboard-page .referrers-widget tbody tr:not(.loading-row),
+	.opti-behavior-dashboard-page .countries-widget tbody tr.ob-metric-row,
+	.opti-behavior-dashboard-page .browsers-widget tbody tr.ob-metric-row {
+		grid-template-columns: minmax(0, calc(100% - 144px)) 136px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values {
+		grid-template-columns: 42px 34px 50px;
+		column-gap: 5px;
+		width: 136px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend {
+		width: 50px;
+		max-width: 50px;
+		min-width: 0;
+		margin-left: 0;
+		margin-right: 0;
+		overflow: hidden;
+		font-size: 11.5px;
+		gap: 1px;
+	}
+
+	.opti-behavior-dashboard-page .referrers-widget .ob-metric-values .visitor-trend svg,
+	.opti-behavior-dashboard-page .countries-widget .ob-metric-values .visitor-trend svg,
+	.opti-behavior-dashboard-page .browsers-widget .ob-metric-values .visitor-trend svg {
+		width: 12px;
+		height: 12px;
+		flex: 0 0 12px;
+	}
+}
+
+/* Responsive fallback for dashboard assets loaded without dashboard_styles.css. */
+.dashboard-grid,
+.dashboard-widget,
+.widget-content,
+.dashboard-stats,
+.stat-card {
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.dashboard-grid {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+/* Wide screens: cap at the designed 3-column layout so 2+1 rows
+   (Real-time Visitors + Map, Top Users + Top Pages) never leave an
+   empty 4th track on the right. */
+@media (min-width: 1280px) {
+	.dashboard-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+.dashboard-stats {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 782px) {
+	.dashboard-grid,
+	.dashboard-stats {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* ============================================================
+   Collapsible dashboard sections (accordion)
+   ============================================================ */
+.dashboard-sections {
+	display: flex;
+	flex-direction: column;
+	gap: 1.5rem;
+}
+
+.ob-dash-section {
+	margin: 0;
+}
+
+/* Per-section grid keeps the existing widget spanning rules intact. */
+.ob-dash-section .ob-dash-section-body .dashboard-grid {
+	margin-bottom: 0;
+}
+
+/* KPI stat cards live inside Section 1's grid; span the full row. */
+.ob-dash-section .ob-dash-section-body .dashboard-grid > .dashboard-stats {
+	grid-column: 1 / -1;
+}
+
+/* ----------------------------------------------------------------
+   Modern SaaS section header (complements the purple header bar:
+   linear-gradient(135deg,#4f46e5,#7c3aed,#6d28d9)).
+   ---------------------------------------------------------------- */
+.ob-dash-section-header {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	min-height: 62px;
+	gap: 1rem;
+	margin: 0 0 1rem;
+	padding: 0.9rem 1.35rem 0.9rem 1.5rem;
+	background: linear-gradient(135deg, #ffffff 0%, #f7f7fe 100%);
+	border: 1px solid #e7e5f5;
+	border-radius: 16px;
+	box-shadow: 0 1px 2px rgba(76, 70, 229, 0.04), 0 6px 18px rgba(76, 70, 229, 0.05);
+	cursor: pointer;
+	text-align: left;
+	overflow: hidden;
+	transition: box-shadow 0.22s ease, border-color 0.22s ease, transform 0.22s ease, background 0.22s ease;
+}
+
+.ob-dash-section-header::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 0;
+	bottom: 0;
+	width: 4px;
+	background: linear-gradient(180deg, #4f46e5 0%, #7c3aed 50%, #6d28d9 100%);
+	opacity: 0;
+	transition: opacity 0.22s ease;
+}
+
+.ob-dash-section-header:hover {
+	border-color: #c7c2f0;
+	box-shadow: 0 2px 4px rgba(76, 70, 229, 0.08), 0 10px 26px rgba(76, 70, 229, 0.12);
+	transform: translateY(-1px);
+}
+
+.ob-dash-section-header:hover::before,
+.ob-dash-section:not(.is-collapsed) .ob-dash-section-header::before {
+	opacity: 1;
+}
+
+.ob-dash-section:not(.is-collapsed) .ob-dash-section-header {
+	background: linear-gradient(135deg, #f5f3ff 0%, #eef2ff 100%);
+	border-color: #c7c2f0;
+}
+
+.ob-dash-section-header:focus-visible {
+	outline: 2px solid #6d28d9;
+	outline-offset: 2px;
+}
+
+.ob-dash-section-heading {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex: 0 0 auto;
+	position: relative;
+	z-index: 2;
+}
+
+.ob-dash-section-marker {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+	box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.12);
+	flex: 0 0 auto;
+}
+
+.ob-dash-section-title {
+	font-size: 1.02rem;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	color: #1e1b4b;
+}
+
+/* --- Summary teaser chips --- */
+/* Pin the chips group to the TRUE horizontal center of the full header row
+   (independent of title/chevron width) so chip columns line up across every
+   section. Title stays left, chevron stays right (flex space-between). */
+.ob-dash-section-summary {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.6rem;
+	min-width: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+
+.ob-dash-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	/* Width follows the value (OPT-1630 D20): short figures stay compact,
+	   a page title gets the room it needs, nothing is cut. */
+	flex: 0 0 auto;
+	width: auto;
+	min-width: 132px;
+	max-width: 236px;
+	padding: 0.34rem 0.7rem;
+	background: rgba(255, 255, 255, 0.85);
+	border: 1px solid #e7e5f5;
+	border-radius: 9999px;
+	box-shadow: 0 1px 2px rgba(76, 70, 229, 0.05);
+	transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.ob-dash-section-header:hover .ob-dash-chip {
+	border-color: #d6d2f2;
+}
+
+.ob-dash-chip-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 8px;
+	background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+	color: #6d28d9;
+	flex: 0 0 auto;
+}
+
+.ob-dash-chip-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.ob-dash-chip-body {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.15;
+	min-width: 0;
+}
+
+.ob-dash-chip-label {
+	font-size: 0.64rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #8b87a8;
+	white-space: nowrap;
+}
+
+/* Never cut a figure (OPT-1630 D20): the value wraps on a second line
+   (between words, so "1,227 new · 424 ret." stays whole); a page title
+   longer than two lines is clamped, its full text is in the title. */
+.ob-dash-chip-value {
+	font-size: 0.82rem;
+	font-weight: 700;
+	color: #1e1b4b;
+	white-space: normal;
+	overflow-wrap: break-word;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
+}
+
+/* Empty/degraded chip value. */
+.ob-dash-chip.is-empty .ob-dash-chip-value {
+	color: #b6b2cc;
+	font-weight: 600;
+}
+
+.ob-dash-chip.is-empty .ob-dash-chip-icon {
+	color: #b6b2cc;
+	background: #f3f2fa;
+}
+
+/* Skeleton loading shimmer. */
+.ob-dash-chip.is-loading {
+	min-width: 138px;
+}
+
+.ob-dash-chip.is-loading .ob-dash-chip-icon {
+	background: #ece9f7;
+	color: transparent;
+}
+
+.ob-dash-chip.is-loading .ob-dash-chip-label,
+.ob-dash-chip.is-loading .ob-dash-chip-value {
+	border-radius: 4px;
+	background: linear-gradient(90deg, #ece9f7 25%, #f4f2fb 37%, #ece9f7 63%);
+	background-size: 400% 100%;
+	animation: obChipShimmer 1.4s ease infinite;
+	color: transparent;
+}
+
+.ob-dash-chip.is-loading .ob-dash-chip-label {
+	width: 48px;
+	height: 7px;
+	margin-bottom: 4px;
+}
+
+.ob-dash-chip.is-loading .ob-dash-chip-value {
+	width: 64px;
+	height: 10px;
+}
+
+@keyframes obChipShimmer {
+	0% { background-position: 100% 0; }
+	100% { background-position: 0 0; }
+}
+
+.ob-dash-section-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	background: rgba(124, 58, 237, 0.08);
+	color: #6d28d9;
+	flex: 0 0 auto;
+	position: relative;
+	z-index: 2;
+	transition: transform 0.25s ease, background 0.2s ease;
+}
+
+.ob-dash-section-header:hover .ob-dash-section-toggle {
+	background: rgba(124, 58, 237, 0.16);
+}
+
+.ob-dash-section-toggle svg {
+	width: 18px;
+	height: 18px;
+}
+
+/* Collapsed: hide body, rotate chevron to point right. */
+.ob-dash-section.is-collapsed .ob-dash-section-body {
+	display: none;
+}
+
+.ob-dash-section.is-collapsed .ob-dash-section-toggle {
+	transform: rotate(-90deg);
+}
+
+/* Smooth reveal when a section expands. */
+.ob-dash-section:not(.is-collapsed) .ob-dash-section-body {
+	animation: obSectionReveal 0.28s ease both;
+}
+
+@keyframes obSectionReveal {
+	from { opacity: 0; transform: translateY(-6px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+
+/* Hide teaser chips once a section is expanded (the real widgets show the data). */
+.ob-dash-section:not(.is-collapsed) .ob-dash-section-summary {
+	display: none;
+}
+
+/* OPT-1630 D20: between phone and wide screens the centred chips ran over
+   the section title; they sit in the row, right-aligned, instead. The title
+   keeps its full width; chips that do not fit wrap to a second row (never
+   over the title). Up to 1366px: centred chips still hit the longest title
+   with the WP menu open (-11px at 1181px). */
+@media (min-width: 783px) and (max-width: 1366px) {
+	.ob-dash-section-heading {
+		flex: 0 0 auto;
+		min-width: max-content;
+	}
+	.ob-dash-section-summary {
+		position: static;
+		transform: none;
+		flex: 1 1 0;
+		min-width: 0;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		row-gap: 0.4rem;
+		margin: 0 12px 0 0;
+	}
+}
+
+@media (max-width: 782px) {
+	.ob-dash-section-header {
+		flex-wrap: wrap;
+	}
+	.ob-dash-section-summary {
+		position: static;
+		transform: none;
+		order: 3;
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+		width: 100%;
+		justify-content: flex-start;
+		margin: 0.6rem 0 0;
+		pointer-events: auto;
+	}
+	.ob-dash-chip {
+		flex: 1 1 auto;
+		width: auto;
+		max-width: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ob-dash-section-header,
+	.ob-dash-section-toggle,
+	.ob-dash-chip {
+		transition: none;
+	}
+	.ob-dash-section:not(.is-collapsed) .ob-dash-section-body {
+		animation: none;
+	}
+	.ob-dash-chip.is-loading .ob-dash-chip-label,
+	.ob-dash-chip.is-loading .ob-dash-chip-value {
+		animation: none;
+	}
 }

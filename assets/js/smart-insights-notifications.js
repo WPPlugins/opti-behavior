@@ -86,6 +86,24 @@
 			});
 	}
 
+	function getRequestContext(override) {
+		var context = {};
+		var configured = config.requestContext || {};
+		Object.keys(configured).forEach(function(key) {
+			context[key] = configured[key];
+		});
+
+		if (window.opti_behaviorData && window.opti_behaviorData.excludeSpam !== undefined && context.exclude_spam === undefined) {
+			context.exclude_spam = window.opti_behaviorData.excludeSpam;
+		}
+
+		Object.keys(override || {}).forEach(function(key) {
+			context[key] = override[key];
+		});
+
+		return context;
+	}
+
 	function getBadgeText(count) {
 		count = parseInt(count, 10) || 0;
 		if (count > 99) {
@@ -142,11 +160,15 @@
 			return loadingPayload;
 		}
 
+		// OPT-1168: on the Smart Insights screen the launcher starts as the
+		// side point (config.startCompact), from the first paint.
+		var startCompact = !!config.startCompact;
+
 		loadingPayload = {
 			enabled: true,
-			state: 'visible',
-			display_state: 'visible',
-			is_compact: false,
+			state: startCompact ? 'compact' : 'visible',
+			display_state: startCompact ? 'compact' : 'visible',
+			is_compact: startCompact,
 			unread_count: 0,
 			highest_severity: '',
 			items: [],
@@ -158,7 +180,7 @@
 				mark_seen: 'mark_seen'
 			},
 			compact: {
-				enabled: false,
+				enabled: startCompact,
 				restore_action: 'restore',
 				compact_action: 'compact'
 			},
@@ -223,23 +245,114 @@
 		return '<span class="ob-si-notification-badge ' + escapeHtml(extraClass || '') + '" aria-label="' + escapeHtml(label) + '" aria-live="polite">' + escapeHtml(badge) + '</span>';
 	}
 
+	function renderItemTime(item) {
+		var human = item.detected_at_human || '';
+		var exact = item.detected_at_formatted || item.detected_at || '';
+
+		if (!human && !exact) {
+			return '';
+		}
+
+		var visible = human || exact;
+		var title = exact ? ' title="' + escapeHtml((i18n.detected || 'Detected') + ': ' + exact) + '"' : '';
+
+		return '<time class="ob-si-notification-time"' + title + ' aria-label="' + escapeHtml((i18n.detected || 'Detected') + ': ' + (exact || visible)) + '">' + escapeHtml(visible) + '</time>';
+	}
+
+	function sanitizeToken(value, fallback) {
+		var token = String(value === null || value === undefined ? '' : value).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+		return token || fallback;
+	}
+
+	// The enriched metric block is the card's headline answer: "how bad, compared
+	// to what". Every field is optional because older insights (and locked Pro
+	// previews) carry no comparison, so each piece degrades to nothing on its own
+	// instead of printing an empty row.
+	function renderItemMetric(item) {
+		var primary = item.primary_metric || null;
+		var secondary = item.secondary_metric || null;
+		var head = '';
+		var foot = '';
+
+		if (primary && primary.label && primary.value) {
+			var delta = primary.delta
+				? '<span class="ob-si-notification-delta is-' + escapeHtml(sanitizeToken(primary.sentiment, 'neutral')) + ' is-' + escapeHtml(sanitizeToken(primary.direction, 'flat')) + '"' +
+					(primary.hint ? ' title="' + escapeHtml(primary.hint) + '"' : '') + '>' + escapeHtml(primary.delta) + '</span>'
+				: '';
+
+			head = '<div class="ob-si-notification-metric-head">' +
+				'<span class="ob-si-notification-metric-label">' + escapeHtml(primary.label) + '</span>' +
+				'<span class="ob-si-notification-metric-value">' + escapeHtml(primary.value) + '</span>' +
+				delta +
+			'</div>';
+
+			if (primary.comparison) {
+				foot += '<span class="ob-si-notification-metric-baseline">' + escapeHtml(primary.comparison) + '</span>';
+			}
+		} else if (item.metric_label && item.metric_value) {
+			head = '<div class="ob-si-notification-metric-head">' +
+				'<span class="ob-si-notification-metric-label">' + escapeHtml(item.metric_label) + '</span>' +
+				'<span class="ob-si-notification-metric-value">' + escapeHtml(item.metric_value) + '</span>' +
+			'</div>';
+		}
+
+		if (secondary && secondary.label && secondary.value) {
+			foot += '<span class="ob-si-notification-metric-secondary">' + escapeHtml(secondary.label) + ' <strong>' + escapeHtml(secondary.value) + '</strong></span>';
+		}
+
+		if (!head && !foot) {
+			return '';
+		}
+
+		return '<div class="ob-si-notification-metric">' + head +
+			(foot ? '<div class="ob-si-notification-metric-foot">' + foot + '</div>' : '') +
+		'</div>';
+	}
+
+	function renderItemScores(item) {
+		var score = parseInt(item.priority_score, 10) || 0;
+		var html = '';
+
+		if (score > 0) {
+			html += '<span class="ob-si-notification-priority" title="' + escapeHtml(item.priority_score_aria || '') + '">' +
+				'<span class="ob-si-notification-priority-label">' + escapeHtml(i18n.priority || 'Priority') + '</span>' +
+				'<span class="ob-si-notification-priority-track" aria-hidden="true"><span class="ob-si-notification-priority-fill" style="width:' + Math.max(4, Math.min(100, score)) + '%"></span></span>' +
+				'<span class="ob-si-notification-priority-value">' + escapeHtml(item.priority_score_label || String(score)) + '</span>' +
+			'</span>';
+		}
+
+		if (item.confidence_label) {
+			html += '<span class="ob-si-notification-confidence">' + escapeHtml(i18n.confidence || 'Confidence') + ': <strong>' + escapeHtml(item.confidence_label) + '</strong></span>';
+		}
+
+		return html ? '<div class="ob-si-notification-scores">' + html + '</div>' : '';
+	}
+
 	function renderItem(item) {
-		var severity = String(item.severity || 'Low').toLowerCase().replace(/[^a-z0-9_-]/g, '');
-		var metric = item.metric_label && item.metric_value ? '<p class="ob-si-notification-metric"><span>' + escapeHtml(item.metric_label) + '</span><strong>' + escapeHtml(item.metric_value) + '</strong></p>' : '';
+		var severity = sanitizeToken(item.severity, 'low');
 		var locked = item.is_locked_preview ? '<span class="ob-si-notification-locked">' + escapeHtml(i18n.proLocked || 'Pro preview') + '</span>' : '';
 		var severityLabel = item.severity_label || item.severity || i18n.low || 'Low';
 		var statusLabel = item.status_label || item.status || i18n.statusNew || 'New';
+		var categoryLabel = item.category_label || item.category || '';
+		var category = categoryLabel ? '<span class="ob-si-notification-category">' + escapeHtml(categoryLabel) + '</span>' : '';
 
 		return '<article class="ob-si-notification-card is-' + escapeHtml(severity) + '">' +
 			'<div class="ob-si-notification-card-meta">' +
+				'<span class="ob-si-notification-pulse is-' + escapeHtml(severity) + '" aria-hidden="true"></span>' +
 				'<span class="ob-si-notification-severity">' + escapeHtml(severityLabel) + '</span>' +
-				'<span>' + escapeHtml(i18n.status || 'Status') + ': ' + escapeHtml(statusLabel) + '</span>' +
+				category +
+				'<span class="ob-si-notification-status" title="' + escapeHtml(i18n.status || 'Status') + '">' + escapeHtml(statusLabel) + '</span>' +
 				locked +
+				renderItemTime(item) +
 			'</div>' +
 			'<h3>' + escapeHtml(item.title || 'Smart Insight') + '</h3>' +
 			'<p class="ob-si-notification-entity">' + escapeHtml(item.entity_label || 'Site-wide') + '</p>' +
-			metric +
-			'<a class="ob-si-notification-open" href="' + escapeHtml(item.detail_url || '#') + '">' + escapeHtml(i18n.openInsight || 'Open insight') + '</a>' +
+			renderItemMetric(item) +
+			'<div class="ob-si-notification-card-foot">' +
+				renderItemScores(item) +
+				'<a class="ob-si-notification-open" href="' + escapeHtml(item.detail_url || '#') + '">' + escapeHtml(i18n.openInsight || 'Open insight') + '</a>' +
+			'</div>' +
 		'</article>';
 	}
 
@@ -375,7 +488,8 @@
 	}
 
 	function persistStateAction(action, previousPayload, mutationSequence) {
-		return postAjax(config.stateAction || 'optibehavior_smart_insights_notification_state', { state_action: action })
+		var requestData = getRequestContext({ state_action: action });
+		return postAjax(config.stateAction || 'optibehavior_smart_insights_notification_state', requestData)
 			.then(function(data) {
 				if (mutationSequence && mutationSequence !== stateMutationSequence) {
 					return payload;
@@ -449,6 +563,27 @@
 		return persistStateAction(action, payload ? clonePayload(payload) : null);
 	}
 
+	function refreshNotifications(context) {
+		if (!root) {
+			return Promise.resolve(payload);
+		}
+
+		config.requestContext = getRequestContext(context || {});
+
+		return postAjax(config.payloadAction || 'optibehavior_smart_insights_notifications', config.requestContext)
+			.then(function(data) {
+				isLoading = false;
+				payload = pendingDisplayState ? applyLocalState(data, pendingDisplayState) : data;
+				render(payload);
+				return payload;
+			})
+			.catch(function() {
+				return payload;
+			});
+	}
+
+	window.optiBehaviorSmartInsightNotificationsRefresh = refreshNotifications;
+
 	function bindRoot() {
 		root.addEventListener('click', function(event) {
 			var action = event.target.closest('[data-ob-si-action]');
@@ -485,22 +620,38 @@
 		payload = getLoadingPayload();
 		render(payload);
 		bindRoot();
-		var initialPayloadSequence = stateMutationSequence;
-		postAjax(config.payloadAction || 'optibehavior_smart_insights_notifications', {})
-			.then(function(data) {
-				if (completedStateMutationSequence > initialPayloadSequence && !pendingDisplayState) {
-					return;
-				}
-				isLoading = false;
-				payload = pendingDisplayState ? applyLocalState(data, pendingDisplayState) : data;
-				render(payload);
-			})
-			.catch(function() {
-				isLoading = false;
-				if (preserveCurrentDisplayAfterInitialPayloadFailure(initialPayloadSequence)) {
-					return;
-				}
-				root.innerHTML = '';
-			});
+
+		function fireInitial() {
+			var initialPayloadSequence = stateMutationSequence;
+			postAjax(config.payloadAction || 'optibehavior_smart_insights_notifications', getRequestContext())
+				.then(function(data) {
+					if (completedStateMutationSequence > initialPayloadSequence && !pendingDisplayState) {
+						return;
+					}
+					isLoading = false;
+					payload = pendingDisplayState ? applyLocalState(data, pendingDisplayState) : data;
+					render(payload);
+				})
+				.catch(function() {
+					isLoading = false;
+					if (preserveCurrentDisplayAfterInitialPayloadFailure(initialPayloadSequence)) {
+						return;
+					}
+					root.innerHTML = '';
+				});
+		}
+
+		// FIX 4 (Section-1 speed): on the analytics page, defer the bell's initial
+		// fetch until Section-1 KPIs resolve so it does not compete for the early
+		// connection budget. Other admin pages keep firing immediately.
+		if (window.optiBehaviorDeferSmartInsights) {
+			if (window.optiBehaviorSection1Ready) {
+				fireInitial();
+			} else {
+				window.addEventListener('optibehavior:section1ready', fireInitial, { once: true });
+			}
+		} else {
+			fireInitial();
+		}
 	});
 })();

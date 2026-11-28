@@ -1,3 +1,136 @@
+window.optiBehaviorCurrentExcludeSpamFlag = window.optiBehaviorCurrentExcludeSpamFlag || function() {
+	const params = new URLSearchParams(window.location.search);
+	if (params.has('exclude_spam')) {
+		return params.get('exclude_spam') === '1' ? '1' : '0';
+	}
+	return (window.opti_behaviorData && window.opti_behaviorData.excludeSpam === '1') ? '1' : '0';
+};
+window.optiBehaviorCurrentForceRefreshFlag = window.optiBehaviorCurrentForceRefreshFlag || function() {
+	const params = new URLSearchParams(window.location.search);
+	return params.get('force_refresh') === '1' ? '1' : '0';
+};
+// A change of null = the previous period has no data: no percentage, a dash
+// with a tooltip instead of "+100%" (OPT-590). baseClass resets the classes.
+// notComparable (OPT-1624) = the previous period is incomplete: own tooltip.
+window.optiBehaviorSetNoPreviousChange = window.optiBehaviorSetNoPreviousChange || function(el, baseClass, notComparable) {
+	const i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+	const tip = notComparable
+		? (i18n.notComparable || 'Not comparable: previous period incomplete')
+		: (i18n.noPreviousData || 'No data for the previous period');
+	el.textContent = '—';
+	el.setAttribute('title', tip);
+	if (baseClass) {
+		el.className = baseClass + ' neutral';
+	} else {
+		el.classList.remove('positive', 'negative');
+		el.classList.add('neutral');
+	}
+};
+// KPI change text (OPT-1624): a count in % ("+12% vs last period"), a rate
+// in points ("+18.4 pts vs last period", unit 'pts' sent by the server).
+window.optiBehaviorChangeText = window.optiBehaviorChangeText || function(change, unit) {
+	const i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+	const c = Number(change) || 0;
+	const sign = c > 0 ? '+' : '';
+	if (unit === 'pts') {
+		const v = Math.round(c * 10) / 10;
+		const num = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(v, { maximumFractionDigits: 1 }) : String(v));
+		return sign + num + (i18n.ptsVsLastPeriod || ' pts vs last period');
+	}
+	return sign + Math.round(c) + (i18n.vsLastPeriod || '% vs last period');
+};
+// Trend chip of a widget row (Referrers, Countries, Browsers, Devices, OS).
+// No previous figure (absent or 0) = a dash with a tooltip, never "+100%"
+// (OPT-1636: every row showed "↑100%" because the server sends no previous count).
+// OPT-2293: rows carry `previous_count`; notComparable (payload
+// `previous_not_comparable`) = previous period incomplete → dash + own tooltip.
+window.optiBehaviorRowTrendHTML = window.optiBehaviorRowTrendHTML || function(currentCount, previousCount, notComparable) {
+	const cur = Number(currentCount) || 0;
+	const prev = Number(previousCount) || 0;
+	if (notComparable || prev <= 0) {
+		const i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
+		const tipText = notComparable
+			? (i18n.notComparable || 'Not comparable: previous period incomplete')
+			: (i18n.noPreviousData || 'No data for the previous period');
+		const tip = String(tipText).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+		return '<span class="visitor-trend trend-neutral" title="' + tip + '">—</span>';
+	}
+	const change = Math.round(((cur - prev) / prev) * 100);
+	if (change > 0) {
+		return '<span class="visitor-trend trend-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>' + change + '%</span>';
+	}
+	if (change < 0) {
+		return '<span class="visitor-trend trend-down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>' + Math.abs(change) + '%</span>';
+	}
+	return '<span class="visitor-trend trend-neutral"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>0%</span>';
+};
+
+
+// Browser icon SVG helper (window.optiBehaviorBrowserIconSVG) moved to the
+// shared filter-UI module opti-behavior-filter-ui.js (enqueued as a
+// dependency of this file). Also exposed as OptiBehaviorFilterUI.browserIconSVG.
+
+// Smart Insights (and any other deep link) can arrive with the segment the
+// link promised already in the query string. Decode it into the advanced-
+// filters field names BEFORE the payload below is built, so the very first
+// widget request is scoped and the dashboard never renders site-wide data
+// under a link that said "Mobile". Only fields the dashboard can genuinely
+// filter by are read; unmapped params (page_id, insight_id, ...) stay
+// context-only. Empty object when no param is present, so an ordinary page
+// load behaves exactly as before.
+window.optiBehaviorIncomingFilterScope = window.optiBehaviorIncomingFilterScope || (function() {
+	// Incoming param => advanced-filters field. Order matters: the first
+	// param that carries a value wins for a given field, so the explicit
+	// destination-native name (device_type) beats the generic alias (device).
+	const INCOMING_FILTER_PARAMS = [
+		['device_type', 'device_type'],
+		['device', 'device_type'],
+		['browser', 'browser'],
+		['country', 'country'],
+		['os', 'os'],
+		['utm_source', 'utm_source'],
+		['utm_campaign', 'utm_campaign'],
+		['utm_medium', 'utm_medium'],
+		['traffic_channel', 'traffic_channel'],
+		['visitor_type', 'visitor_type'],
+		['referrer', 'referrer'],
+		['entry_page', 'entry_page'],
+		['exit_page', 'exit_page']
+	];
+	const scope = {};
+	let params;
+	try {
+		params = new URLSearchParams(window.location.search);
+	} catch (e) {
+		return scope;
+	}
+	INCOMING_FILTER_PARAMS.forEach(function(pair) {
+		if (Object.prototype.hasOwnProperty.call(scope, pair[1])) return;
+		const value = ('' + (params.get(pair[0]) || '')).trim();
+		// Internal segment keys ("utm:google", "campaign:x|y|z") are never
+		// column values; the link builder sends the decoded form alongside
+		// them, so anything still carrying the prefix is skipped here.
+		if (value === '' || value.indexOf(':') === 0 || /^(utm|referrer|campaign):/i.test(value)) return;
+		scope[pair[1]] = value;
+	});
+	return scope;
+})();
+
+// Advanced Filters panel state (FREE Analytics Dashboard "Filters" toggle).
+// Flat object of allow-listed field => scalar value, e.g. { browser: 'Chrome' }.
+// Empty object = unfiltered. Read by the widget loader below to append
+// `advanced_filters` (JSON) to every widget AJAX request and to fold a hash
+// of the current filters into each widget's cache/in-flight signature so a
+// filter change is always treated as a new request instead of reusing a
+// stale cached/in-flight response.
+window.optiBehaviorAdvancedFilters = window.optiBehaviorAdvancedFilters || Object.assign({}, window.optiBehaviorIncomingFilterScope);
+window.optiBehaviorAdvancedFiltersHash = window.optiBehaviorAdvancedFiltersHash || function() {
+	const filters = window.optiBehaviorAdvancedFilters || {};
+	const keys = Object.keys(filters).sort();
+	if (!keys.length) return '';
+	return keys.map(function(k) { return k + '=' + filters[k]; }).join('&');
+};
+
 		// ========================================
 		// ASYNC WIDGET LOADER - Performance Optimization
 		// ========================================
@@ -5,6 +138,19 @@
 		// Each widget loads independently via AJAX
 		(function() {
 			'use strict';
+
+			function optiBehaviorCurrentExcludeSpamFlag() {
+				const params = new URLSearchParams(window.location.search);
+				if (params.has('exclude_spam')) {
+					return params.get('exclude_spam') === '1' ? '1' : '0';
+				}
+				return (window.opti_behaviorData && window.opti_behaviorData.excludeSpam === '1') ? '1' : '0';
+			}
+
+			function optiBehaviorCurrentForceRefreshFlag() {
+				const params = new URLSearchParams(window.location.search);
+				return params.get('force_refresh') === '1' ? '1' : '0';
+			}
 
 			function initSmartInsightsDashboardContext() {
 				const params = new URLSearchParams(window.location.search);
@@ -19,6 +165,22 @@
 				banner.className = 'smart-insights-context-chip';
 				banner.style.cssText = 'margin:12px 0;padding:10px 12px;border-radius:10px;background:#eef2ff;color:#3730a3;font-weight:600;';
 				banner.textContent = 'Smart Insights context: analytics opened for ' + contextLabel;
+				// Name the filters the link actually pre-applied. Field labels are
+				// read from the panel's own (already translated) <label> elements
+				// so this adds no new untranslated copy.
+				const applied = window.optiBehaviorIncomingFilterScope || {};
+				const appliedNames = Object.keys(applied).map(function(field) {
+					const id = window.optiBehaviorAdvancedFilterFieldIds && window.optiBehaviorAdvancedFilterFieldIds[field];
+					const label = id ? document.querySelector('label[for="' + id + '"]') : null;
+					return (label ? label.textContent.trim() : field) + ': ' + applied[field];
+				});
+				if (appliedNames.length) {
+					const note = document.createElement('span');
+					note.className = 'smart-insights-context-chip-filters';
+					note.style.cssText = 'display:block;margin-top:4px;font-weight:500;';
+					note.textContent = appliedNames.join(' · ');
+					banner.appendChild(note);
+				}
 				const target = document.querySelector('.wrap, .opti-behavior-dashboard, #wpbody-content') || document.body;
 				target.insertBefore(banner, target.firstChild);
 			}
@@ -33,6 +195,36 @@
 			const widgetLoaders = [];
 			let loadingInProgress = false;
 
+			// SINGLE-FLIGHT de-dupe: map of widget-request signature -> in-flight Promise.
+			// Collapses identical concurrent widget requests (same widget+period+dates+spam)
+			// into one network call so a period switch + bfcache restore + initial load
+			// cannot fire the same query 2-3x in parallel and saturate MySQL/PHP-FPM.
+			const widgetInFlight = {};
+
+			// MODULE-LEVEL per-(slug+signature) LOAD STATE.
+			// widgetInFlight only de-dupes CONCURRENT requests — it is deleted in
+			// the request .finally, so once a widget RESOLVES its entry is gone and a
+			// later re-entry re-fires it. The closure-local w._loaded/_loading flags
+			// (built fresh inside every initAsyncWidgets() invocation) also cannot
+			// block a re-entry, because the chart-render guard's re-call of
+			// initAsyncWidgets() builds a brand-new widgets[] array with fresh flags.
+			// This map survives across initAsyncWidgets() invocations and is keyed by
+			// "slug|period|startDate|endDate|excludeSpam" (identical to the request sig
+			// at loadWidgetWithTimeout), so a date-range / period / spam change yields a
+			// NEW key and is allowed to reload, while a same-params re-entry (the
+			// spurious chart-guard tick) is blocked from re-firing already-loaded
+			// widgets. Values: { status: 'loading'|'loaded', promise }.
+			const widgetLoadState = {};
+
+			// Force-reload hook for the manual Refresh button (same date-range, so the
+			// sig is unchanged and would otherwise be treated as already-loaded). Clears
+			// both the per-signature load state and any lingering in-flight entries so a
+			// subsequent loader run re-fetches every widget live.
+			window.optiBehaviorResetWidgetLoadState = function() {
+				Object.keys(widgetLoadState).forEach(function(k){ delete widgetLoadState[k]; });
+				Object.keys(widgetInFlight).forEach(function(k){ delete widgetInFlight[k]; });
+			};
+
 			/**
 			 * Show loading indicator for a widget
 			 */
@@ -44,6 +236,7 @@
 				if (overlay) {
 					overlay.classList.remove('hidden');
 				}
+				widget.setAttribute('aria-busy', 'true');
 			}
 
 			/**
@@ -57,16 +250,120 @@
 				if (overlay) {
 					overlay.classList.add('hidden');
 				}
+				widget.setAttribute('aria-busy', 'false');
+			}
+
+			/**
+			 * OB-18: one explicit state per widget request. A failed / timed-out /
+			 * unreadable answer used to leave the widget blank or on its "no data"
+			 * text. Now: a line saying it failed, "Retry", and the time of the last
+			 * figures still shown (never a "no data" claim we did not receive).
+			 */
+			const widgetLastOk = {};
+			/**
+			 * Every DOM block a single AJAX widget paints.
+			 *
+			 * One request can fill several cards (the AI row: `ai_bots` paints
+			 * ai-companies-widget + ai-pages-widget + ai-intents-widget). Only the
+			 * first one was released, so the two others stayed on "Loading" for
+			 * ever even though the data had arrived. Loading, error, retry and
+			 * "last figures" now apply to the whole list.
+			 */
+			function widgetIdsOf(widgetDef) {
+				if (!widgetDef) return [];
+				const ids = [widgetDef.widgetId];
+				if (Array.isArray(widgetDef.extraWidgetIds)) {
+					widgetDef.extraWidgetIds.forEach(function(id) { if (id && ids.indexOf(id) === -1) ids.push(id); });
+				}
+				return ids;
+			}
+			function clearWidgetError(widgetId) {
+				const widget = document.getElementById(widgetId);
+				const box = widget ? widget.querySelector('.ob-widget-error') : null;
+				if (box) box.remove();
+			}
+			function showWidgetError(widgetDef, isTimeout) {
+				widgetIdsOf(widgetDef).forEach(function(id) { showWidgetErrorIn(id, widgetDef, isTimeout); });
+			}
+			function showWidgetErrorIn(widgetId, widgetDef, isTimeout) {
+				const widget = document.getElementById(widgetId);
+				if (!widget) return;
+				const S = (window.opti_behaviorData && window.opti_behaviorData.strings) || {};
+				const content = widget.querySelector('.widget-content') || widget;
+				let box = widget.querySelector('.ob-widget-error');
+				if (!box) {
+					box = document.createElement('div');
+					box.className = 'ob-widget-error';
+					box.setAttribute('role', 'alert');
+					content.insertBefore(box, content.firstChild);
+				}
+				box.textContent = '';
+				const line = document.createElement('p');
+				line.className = 'ob-widget-error__text';
+				line.textContent = isTimeout
+					? (S.widgetTimeout || 'This block took too long to load.')
+					: (S.widgetLoadError || 'This block could not be loaded.');
+				box.appendChild(line);
+				const last = widgetLastOk[widgetId];
+				if (last) {
+					const when = (typeof OptiBehaviorLocale === 'object') ? OptiBehaviorLocale.time(last) : last.toTimeString().slice(0, 5);
+					const note = document.createElement('p');
+					note.className = 'ob-widget-error__last';
+					note.textContent = (S.widgetLastData || 'Showing the figures loaded at %s.').replace('%s', when);
+					box.appendChild(note);
+				} else {
+					// Nothing was ever received: the "no data" text would be a false claim.
+					const empty = widget.querySelector('.optibehavior-empty-state');
+					if (empty) empty.classList.remove('is-visible');
+				}
+				const retry = document.createElement('button');
+				retry.type = 'button';
+				retry.className = 'button button-small ob-widget-error__retry';
+				retry.textContent = S.widgetRetry || 'Retry';
+				retry.addEventListener('click', function() {
+					widgetIdsOf(widgetDef).forEach(clearWidgetError);
+					if (typeof window.optiBehaviorRetryWidget === 'function') window.optiBehaviorRetryWidget(widgetDef);
+				});
+				box.appendChild(retry);
+			}
+			window.optiBehaviorShowWidgetError = showWidgetError;
+
+			/**
+			 * Release the Traffic Overview chart's loading overlay.
+			 *
+			 * `sessions-chart-widget` is the ONLY overlay-bearing widget with no
+			 * AJAX widget of its own: the chart paints from the `daily_history`
+			 * series already inside the `summary_stats` payload, so its
+			 * server-rendered overlay (the markup ships WITHOUT `.hidden`) was
+			 * cleared exclusively inside that one success callback. Every other
+			 * terminal outcome of the summary_stats request — network error,
+			 * aborted/blocked admin-ajax, `success: false`, or a payload with no
+			 * `daily_history` — left the chart trapped under a permanent spinner
+			 * with no error state (QA-B-DASH-022: exactly 1 stuck
+			 * `.widget-loading-overlay` with every admin-ajax request aborted).
+			 * Callers below release it on ALL of those paths.
+			 */
+			function releaseSessionsChartLoading() {
+				hideWidgetLoading('sessions-chart-widget');
 			}
 
 		// Expose to window object for use by other widgets
 		window.showWidgetLoading = showWidgetLoading;
 		window.hideWidgetLoading = hideWidgetLoading;
+		window.optiBehaviorReleaseSessionsChartLoading = releaseSessionsChartLoading;
 
 			/**
 			 * Initialize async widget loading on page load
 			 */
 			function initAsyncWidgets() {
+
+				// SINGLE-FLIGHT: never run two full dashboard batches concurrently.
+				// Overlapping triggers (DOMContentLoaded, pageshow, the chart-guard
+				// fallback) collapse into the batch that is already running.
+				if ( loadingInProgress ) { return; }
+				loadingInProgress = true;
+				// OB-18: widgets still under their first loading overlay are busy for screen readers.
+				document.querySelectorAll('.dashboard-widget > .widget-loading-overlay:not(.hidden)').forEach(function(o) { o.parentNode.setAttribute('aria-busy', 'true'); });
 
 				// Function to update stats cards with loaded data
 				function updateStatsCards(data) {
@@ -104,16 +401,20 @@
 							} else if (mapping.format === 'percent') {
 								displayValue = displayValue.toFixed(1) + '%';
 							} else {
-								displayValue = Number(displayValue).toLocaleString();
+								displayValue = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(displayValue) : String(displayValue));
 							}
 							targetValue.textContent = displayValue;
 						}
 
-						if (targetChange && mapping.change !== undefined) {
-							const sign = mapping.change > 0 ? '+' : '';
+						if (targetChange && mapping.change === null) {
+							window.optiBehaviorSetNoPreviousChange(targetChange, 'stat-change', data.changes_not_comparable === true);
+						} else if (targetChange && mapping.change !== undefined) {
 							const _i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
-							targetChange.textContent = sign + Math.round(mapping.change) + (_i18n.vsLastPeriod || '% vs last period');
-							targetChange.className = 'stat-change ' + (mapping.change >= 0 ? 'positive' : 'negative');
+							targetChange.textContent = window.optiBehaviorChangeText(mapping.change, (data.change_units || {})[mapping.id]);
+							// Bounce rate is an inverted metric: an increase is bad (red), a decrease is good (green).
+							const isGood = mapping.id === 'bounce_rate' ? mapping.change <= 0 : mapping.change >= 0;
+							targetChange.className = 'stat-change ' + (isGood ? 'positive' : 'negative');
+							targetChange.removeAttribute('title');
 						}
 					});
 
@@ -140,16 +441,16 @@
 							} else if (statKey === 'avg_scroll_depth' || statKey === 'bounce_rate') {
 								displayValue = displayValue.toFixed(1) + '%';
 							} else {
-								displayValue = Number(displayValue).toLocaleString();
+								displayValue = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(displayValue) : String(displayValue));
 							}
 							valueEl.textContent = displayValue;
 						}
 
-						if (statKey && changeEl && changes[statKey] !== undefined) {
-							const change = changes[statKey];
-							const sign = change > 0 ? '+' : '';
-							const _i18n2 = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
-							changeEl.textContent = sign + Math.round(change) + (_i18n2.vsLastPeriod || '% vs last period');
+						if (statKey && changeEl && changes[statKey] === null) {
+							window.optiBehaviorSetNoPreviousChange(changeEl, null, data.changes_not_comparable === true);
+						} else if (statKey && changeEl && changes[statKey] !== undefined) {
+							changeEl.textContent = window.optiBehaviorChangeText(changes[statKey], (data.change_units || {})[statKey]);
+							changeEl.removeAttribute('title');
 						}
 					});
 
@@ -170,16 +471,62 @@
 							if (typeof window.initStatHistoryCharts === 'function') {
 								window.initStatHistoryCharts();
 							}
+							// Render the Traffic Overview chart straight from the per-day
+							// series already in this payload, instead of issuing a second
+							// (heavy) sessions_chart query. The series is byte-identical to
+							// the old sessions_chart response (same canonical traffic source,
+							// range, and spam policy), so the chart is unchanged - it just
+							// paints with zero extra round-trips and no transient dependency.
+							// Paint the Traffic Overview chart from this payload. The chart
+							// object is created by a separate init loop; if it is not ready
+							// yet (Chart.js still loading), retry briefly so we never leave
+							// the spinner up over an unpainted chart.
+							if (typeof optiBehaviorDailyHistoryToTraffic === 'function') {
+								const trafficSeries = optiBehaviorDailyHistoryToTraffic(data.daily_history);
+								let chartTries = 0;
+								const paintTrafficChart = function() {
+									if (window.sessionsChart && typeof updateSessionsChart === 'function') {
+										try { updateSessionsChart(trafficSeries); } catch (e) {}
+										// The chart no longer has its own AJAX widget, so nothing
+										// else clears its loading overlay - hide it once painted.
+										if (typeof hideWidgetLoading === 'function') {
+											try { hideWidgetLoading('sessions-chart-widget'); } catch (e) {}
+										}
+										return;
+									}
+									if (chartTries++ < 50) {
+										setTimeout(paintTrafficChart, 150);
+									} else if (typeof hideWidgetLoading === 'function') {
+										// Chart.js never produced sessionsChart; don't trap the
+										// user under a permanent spinner.
+										try { hideWidgetLoading('sessions-chart-widget'); } catch (e) {}
+									}
+								};
+								paintTrafficChart();
+							} else {
+								// No converter available: nothing will paint the chart,
+								// so do not leave the spinner up over it.
+								releaseSessionsChartLoading();
+							}
+						} else {
+							// A successful payload that carries no per-day series still
+							// has to release the chart overlay (empty range, filtered-out
+							// dataset, trimmed payload).
+							releaseSessionsChartLoading();
 						}
 					} },
-					{ name: 'sessions_chart', widgetId: 'sessions-chart-widget', callback: function(data) { if (data.sessions_chart && typeof updateSessionsChart === 'function') updateSessionsChart(data.sessions_chart); } },
-					{ name: 'browsers', widgetId: 'browsers-widget', callback: function(data) { if (typeof updateBrowsers === 'function') updateBrowsers(data.browsers || []); } },
+					// sessions_chart is intentionally NOT an AJAX widget. The Traffic
+					// Overview chart is rendered from the per-day series already returned
+					// inside the summary_stats payload (daily_history), so it needs no
+					// second query. See externalWidgets below for the no-fetch loader.
+					{ name: 'browsers', widgetId: 'browsers-widget', callback: function(data) { if (typeof updateBrowsers === 'function') updateBrowsers(data.browsers || [], !!data.previous_not_comparable); } },
 					{ name: 'device_types', widgetId: 'device-types-widget', callback: function(data) {
 						if (data.device_types) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
 							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
 							window.opti_behaviorData.dashboard.charts.device_types = data.device_types;
+							window.opti_behaviorData.dashboard.charts.device_types_not_comparable = !!data.previous_not_comparable;
 							if (typeof initDeviceTypesWidget === 'function') initDeviceTypesWidget();
 						}
 					} },
@@ -189,6 +536,7 @@
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
 							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
 							window.opti_behaviorData.dashboard.charts.operating_systems = data.operating_systems;
+							window.opti_behaviorData.dashboard.charts.operating_systems_not_comparable = !!data.previous_not_comparable;
 							if (typeof initOperatingSystemsWidget === 'function') initOperatingSystemsWidget();
 						}
 					} },
@@ -200,16 +548,17 @@
 							if (typeof initUserIntentWidget === 'function') initUserIntentWidget();
 						}
 					} },
-					{ name: 'countries', widgetId: 'countries-widget', callback: function(data) { if (typeof updateCountries === 'function') updateCountries(data.countries || []); } },
+					{ name: 'countries', widgetId: 'countries-widget', callback: function(data) { if (typeof updateCountries === 'function') updateCountries(data.countries || [], !!data.previous_not_comparable); } },
 					{ name: 'realtime', widgetId: 'realtime-widget', callback: function(data) { if (data.active_visitors && typeof updateRealtimeVisitors === 'function') updateRealtimeVisitors(data.active_visitors); } },
 					{ name: 'top_pages', widgetId: 'top-pages-widget', callback: function(data) { if (typeof updateTopPagesEnhanced === 'function') updateTopPagesEnhanced(data.top_pages || []); } },
-					{ name: 'referrers', widgetId: 'referrers-widget', callback: function(data) { if (typeof updateReferrers === 'function') updateReferrers(data.referrers || []); } },
+					{ name: 'referrers', widgetId: 'referrers-widget', callback: function(data) { if (typeof updateReferrers === 'function') updateReferrers(data.referrers || [], !!data.previous_not_comparable); } },
 					{ name: 'screen_resolutions', widgetId: 'screen-resolution-widget', callback: function(data) {
 						if (data.screen_resolutions) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
 							window.opti_behaviorData.dashboard.charts = window.opti_behaviorData.dashboard.charts || {};
 							window.opti_behaviorData.dashboard.charts.screen_resolutions = data.screen_resolutions;
+							window.opti_behaviorData.dashboard.charts.screen_resolutions_not_comparable = !!data.previous_not_comparable;
 							if (typeof initScreenResolutionChart === 'function') initScreenResolutionChart();
 						}
 					} },
@@ -217,7 +566,7 @@
 						if (data.traffic_classification) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
-							window.opti_behaviorData.dashboard.traffic_classification = data.traffic_classification;
+							window.opti_behaviorData.dashboard.traffic_classification = Array.isArray(data.traffic_classification) ? {} : data.traffic_classification; // answered: [] = empty
 							if (typeof initTrafficClassificationWidget === 'function') initTrafficClassificationWidget();
 						}
 					} },
@@ -225,15 +574,25 @@
 						if (data.bot_traffic) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
-							window.opti_behaviorData.dashboard.bot_traffic = data.bot_traffic;
+							window.opti_behaviorData.dashboard.bot_traffic = Array.isArray(data.bot_traffic) ? {} : data.bot_traffic; // answered: [] = empty
 							if (typeof initBotTrafficWidget === 'function') initBotTrafficWidget();
+						}
+					} },
+					// One request paints the 3 cards of the AI row: the 2 others must be
+					// released (and must show the error + Retry) with the first one.
+					{ name: 'ai_bots', widgetId: 'ai-companies-widget', extraWidgetIds: ['ai-pages-widget', 'ai-intents-widget'], callback: function(data) {
+						if (data.ai_bots) {
+							window.opti_behaviorData = window.opti_behaviorData || {};
+							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
+							window.opti_behaviorData.dashboard.ai_bots = Array.isArray(data.ai_bots) ? {} : data.ai_bots; // answered: [] = empty
+							if (typeof initAiRowWidgets === 'function') initAiRowWidgets();
 						}
 					} },
 					{ name: 'new_vs_returning', widgetId: 'new-vs-returning-widget', callback: function(data) {
 						if (data.new_vs_returning) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
-							window.opti_behaviorData.dashboard.new_vs_returning = data.new_vs_returning;
+							window.opti_behaviorData.dashboard.new_vs_returning = Array.isArray(data.new_vs_returning) ? {} : data.new_vs_returning; // answered: [] = empty
 							if (typeof initNewVsReturningWidget === 'function') initNewVsReturningWidget();
 						}
 					} },
@@ -241,7 +600,7 @@
 						if (data.visited_directories) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
-							window.opti_behaviorData.dashboard.visited_directories = data.visited_directories;
+							window.opti_behaviorData.dashboard.visited_directories = Array.isArray(data.visited_directories) ? {} : data.visited_directories; // answered: [] = empty
 							if (typeof initVisitedDirectoriesWidget === 'function') initVisitedDirectoriesWidget();
 						}
 					} },
@@ -249,7 +608,7 @@
 						if (data.new_registered_users) {
 							window.opti_behaviorData = window.opti_behaviorData || {};
 							window.opti_behaviorData.dashboard = window.opti_behaviorData.dashboard || {};
-							window.opti_behaviorData.dashboard.new_registered_users = data.new_registered_users;
+							window.opti_behaviorData.dashboard.new_registered_users = Array.isArray(data.new_registered_users) ? {} : data.new_registered_users; // answered: [] = empty
 							if (typeof initNewRegisteredUsersWidget === 'function') initNewRegisteredUsersWidget();
 						}
 					} }
@@ -268,7 +627,23 @@
 				// Load a single widget with timeout
 				function loadWidgetWithTimeout(widget) {
 					const widgetStartTime = performance.now();
-					showWidgetLoading(widget.widgetId);
+
+					const period = window.opti_behaviorData?.period || 'last30days';
+					const startDate = window.opti_behaviorData?.startDate || '';
+					const endDate = window.opti_behaviorData?.endDate || '';
+					const excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
+					const advancedFilters = window.optiBehaviorAdvancedFilters || {};
+					const filtersHash = window.optiBehaviorAdvancedFiltersHash();
+
+					// SINGLE-FLIGHT: if an identical request is already running, reuse it
+					// instead of issuing a duplicate (same widget + period + range + spam
+					// + advanced-filters selection).
+					const sig = widget.name + '|' + period + '|' + startDate + '|' + endDate + '|' + excludeSpam + '|' + filtersHash;
+					if (widgetInFlight[sig]) {
+						return widgetInFlight[sig];
+					}
+
+					widgetIdsOf(widget).forEach(showWidgetLoading);
 
 					const controller = new AbortController();
 					const timeoutId = setTimeout(() => controller.abort(), WIDGET_TIMEOUT);
@@ -277,21 +652,39 @@
 					formData.append('action', 'optibehavior_dashboard_data');
 					formData.append('widget', widget.name);
 					formData.append('nonce', nonce);
-					formData.append('period', window.opti_behaviorData?.period || 'last30days');
-					if (window.opti_behaviorData?.startDate) formData.append('start_date', window.opti_behaviorData.startDate);
-					if (window.opti_behaviorData?.endDate) formData.append('end_date', window.opti_behaviorData.endDate);
-					formData.append('exclude_spam', window.opti_behaviorData?.excludeSpam || '0');
+					formData.append('period', period);
+					if (startDate) formData.append('start_date', startDate);
+					if (endDate) formData.append('end_date', endDate);
+					formData.append('exclude_spam', excludeSpam);
+					formData.append('force_refresh', optiBehaviorCurrentForceRefreshFlag());
+					if (filtersHash) {
+						formData.append('advanced_filters', JSON.stringify(advancedFilters));
+					}
 
-					return fetch(ajaxUrl, {
-						method: 'POST',
-						body: formData,
-						credentials: 'same-origin',
-						signal: controller.signal
-					})
-					.then(response => response.json())
+					// FIX 5 (Section-1 speed): if the inline early-prefetch already fired
+					// the identical summary_stats request near TTFB, ADOPT its in-flight
+					// response instead of issuing a second identical query (single-flight).
+					let jsonPromise;
+					if (widget.name === 'summary_stats'
+						&& window.optiBehaviorEarlyKpi
+						&& window.optiBehaviorEarlyKpi.sig === sig
+						&& window.optiBehaviorEarlyKpi.promise) {
+						jsonPromise = window.optiBehaviorEarlyKpi.promise;
+						// Consume once so a later refresh (same sig) does not reuse a stale payload.
+						window.optiBehaviorEarlyKpi = null;
+					} else {
+						jsonPromise = fetch(ajaxUrl, {
+							method: 'POST',
+							body: formData,
+							credentials: 'same-origin',
+							signal: controller.signal
+						}).then(response => response.json());
+					}
+
+					const request = jsonPromise
 					.then(result => {
 						clearTimeout(timeoutId);
-						hideWidgetLoading(widget.widgetId);
+						widgetIdsOf(widget).forEach(hideWidgetLoading);
 						const widgetEndTime = performance.now();
 
 						if (result.success && result.data) {
@@ -313,15 +706,30 @@
 								Object.assign(window.opti_behaviorData.dashboard.charts, result.data);
 							}
 
+							const okAt = new Date();
+							widgetIdsOf(widget).forEach(function(id) { widgetLastOk[id] = okAt; clearWidgetError(id); });
 							widget.callback(result.data);
+						} else {
+							if (widget.name === 'summary_stats') {
+								// `success:false` / malformed payload: the summary_stats
+								// callback never runs, so the Traffic Overview overlay would
+								// stay up forever (it has no widgetId of its own).
+								releaseSessionsChartLoading();
+							}
+							showWidgetError(widget, false);
+							return { widget: widget.name, success: false };
 						}
 						return { widget: widget.name, success: true };
 					})
 					.catch(error => {
 						clearTimeout(timeoutId);
-						hideWidgetLoading(widget.widgetId);
+						widgetIdsOf(widget).forEach(hideWidgetLoading);
+						if (widget.name === 'summary_stats') {
+							releaseSessionsChartLoading();
+						}
 						const widgetEndTime = performance.now();
 						const isTimeout = error.name === 'AbortError';
+						showWidgetError(widget, isTimeout);
 
 						if (isTimeout) {
 							if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.warning('[Widget TIMEOUT] ' + widget.name + ' exceeded ' + (WIDGET_TIMEOUT/1000) + 's', 'dashboard');
@@ -329,14 +737,317 @@
 							if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('Widget load error: ' + widget.name, 'dashboard', error);
 						}
 						return { widget: widget.name, success: false, timeout: isTimeout };
-					});
+					})
+					.finally(() => { delete widgetInFlight[sig]; });
+
+					widgetInFlight[sig] = request;
+					return request;
 				}
+				window.optiBehaviorRetryWidget = loadWidgetWithTimeout;
 
 				// PARALLEL LOADING: All widgets load simultaneously for fastest total time
 				// Total time = slowest widget (not sum of all widgets)
 
-				Promise.all(widgets.map(widget => loadWidgetWithTimeout(widget)));
+				// ============================================================
+				// SECTION-AWARE SEQUENTIAL PRELOAD
+				// ============================================================
+				// Section 1 (Key Metrics) loads first, in parallel, so the page is
+				// interactive in a few seconds. Sections 2-4 are then preloaded ONE
+				// BY ONE in the background (sequential = no MySQL/PHP-FPM saturation),
+				// even while their accordion stays visually collapsed. Every widget
+				// is still fetched fresh on each page load (force-live, never cached
+				// server-side) - "preload" only means fetch-ahead within this page.
+				const SECTION_BY_WIDGET = {
+					summary_stats: 1, realtime: 1, sessions_chart: 1,
+					top_users: 2, top_pages: 2, visitor_heatmap: 2,
+					new_vs_returning: 3, visited_directories: 3, new_registered_users: 3,
+					traffic_classification: 3, bot_traffic: 3, user_intent: 3,
+					ai_bots: 3,
+					referrers: 4, countries: 4, browsers: 4,
+					device_types: 4, operating_systems: 4, screen_resolutions: 4
+				};
+
+				// External loaders own their AJAX endpoint (Top Engaged Users and the
+				// Visitor Activity Heatmap). They are joined into the same queue as
+				// pseudo-widgets so they obey the identical sequential ordering and no
+				// longer fire on their own at page load.
+				const externalWidgets = [
+					{ name: 'top_users', widgetId: 'top-users-widget', external: true,
+						loader: function() { return window.optiBehaviorLoadTopUsers ? window.optiBehaviorLoadTopUsers() : Promise.resolve(); } },
+					{ name: 'visitor_heatmap', widgetId: 'visitor-heatmap-widget', external: true,
+						loader: function() { return window.optiBehaviorLoadVisitorHeatmap ? window.optiBehaviorLoadVisitorHeatmap() : Promise.resolve(); } }
+				];
+
+				const allWidgets = widgets.concat(externalWidgets);
+				allWidgets.forEach(function(w) { w.section = SECTION_BY_WIDGET[w.name] || 4; });
+
+				// Current request signature for a widget slug. MUST match the sig used
+				// inside loadWidgetWithTimeout (~name|period|startDate|endDate|excludeSpam
+				// |advancedFiltersHash) so the module-level guard and the in-flight
+				// de-dupe share one key space.
+				function widgetSignature(name) {
+					const period = window.opti_behaviorData?.period || 'last30days';
+					const startDate = window.opti_behaviorData?.startDate || '';
+					const endDate = window.opti_behaviorData?.endDate || '';
+					const excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
+					const filtersHash = window.optiBehaviorAdvancedFiltersHash();
+					return name + '|' + period + '|' + startDate + '|' + endDate + '|' + excludeSpam + '|' + filtersHash;
+				}
+
+				// Widget cache-affinity dependencies: a dependent widget is held until
+				// its dependency resolves so it can reuse server-side state the
+				// dependency primed, instead of recomputing an identical heavy query in
+				// parallel. Currently empty - the Traffic Overview chart no longer makes
+				// its own request at all (it renders from the summary_stats payload), so
+				// there is nothing to gate. The mechanism is kept for future use.
+				const WIDGET_DEPS = {};
+
+				// Run a single widget (internal per-widget AJAX or external loader).
+				// Idempotent across initAsyncWidgets() invocations: the MODULE-LEVEL
+				// widgetLoadState (keyed by slug+sig) is the authority, so a chart-guard
+				// re-entry never re-fires a widget already loaded/loading for the CURRENT
+				// date-range signature. The closure-local w._loaded/_loading flags are
+				// kept too (harmless) but only guard within a single invocation.
+				function runWidget(w) {
+					const sig = widgetSignature(w.name);
+					const st = widgetLoadState[sig];
+					if (st && (st.status === 'loaded' || st.status === 'loading')) {
+						return st.promise || Promise.resolve();
+					}
+					if (w._loaded || w._loading) { return w._promise || Promise.resolve(); }
+					w._loading = true;
+					// Resolve cache-affinity dependencies first (e.g. prime the shared
+					// traffic-series transient via summary_stats before sessions_chart).
+					const depNames = WIDGET_DEPS[w.name] || [];
+					let depGate = Promise.resolve();
+					if (depNames.length) {
+						depGate = Promise.all(depNames.map(function(dn) {
+							if (dn === w.name) { return Promise.resolve(); }
+							const dw = allWidgets.find(function(x) { return x.name === dn; });
+							return dw ? runWidget(dw) : Promise.resolve();
+						})).catch(function() {});
+					}
+					const runSelf = w.external
+						? function() { return Promise.resolve().then(w.loader); }
+						: function() { return loadWidgetWithTimeout(w); };
+					const p = depNames.length ? depGate.then(runSelf) : runSelf();
+					w._promise = Promise.resolve(p)
+						.catch(function() {})
+						.finally(function() {
+							w._loading = false;
+							w._loaded = true;
+							// SINGLE RELEASE POINT for every widget in the registry.
+							// A widget that has SETTLED must never still show a spinner,
+							// whatever the outcome or the code path: internal fetch,
+							// external loader (top_users / visitor_heatmap), an immediate
+							// network error from a blocked/aborted admin-ajax request, a
+							// `success:false` payload, or a throw inside a callback. The
+							// per-path hide calls below/above stay (they release earlier,
+							// which is nicer), but this is the guarantee that satisfies
+							// QA-B-DASH-022: "no widget may stay stuck behind a loading
+							// overlay" once section 1 and the cascade have settled.
+							widgetIdsOf(w).forEach(hideWidgetLoading);
+							// The Traffic Overview chart rides on summary_stats and has no
+							// widgetId of its own, so it is released with its owner.
+							if (w.name === 'summary_stats') { releaseSessionsChartLoading(); }
+						});
+					// Record module-level state so a later invocation's runWidget(sig)
+					// short-circuits instead of issuing a duplicate fetch. The early-KPI
+					// adopt path (summary_stats) flows through here too, so summary_stats
+					// is marked loaded and a re-entry will not re-fire it.
+					widgetLoadState[sig] = { status: 'loading', promise: w._promise };
+					w._promise.finally(function() {
+						if (widgetLoadState[sig]) { widgetLoadState[sig].status = 'loaded'; }
+					});
+					return w._promise;
+				}
+
+				// ============================================================
+				// PROGRESSIVE / LAZY BLOCK-LIST LOADING
+				// ============================================================
+				// Replaces the old unconditional background preloader. On init we load
+				// ONLY list 1 (Section 1 / Traffic Overview). Lists 2-4 stay completely
+				// un-fetched (ZERO AJAX) until the user clicks a section chevron. That
+				// first click ARMS an auto-cascade: the requested list loads (parallel
+				// within), and on completion the next list is enqueued automatically,
+				// one list at a time, ascending, until every list is loaded.
+				//
+				// Ordering guarantees:
+				//   - PARALLEL within a list   -> Promise.all(list.map(runWidget))
+				//   - SEQUENTIAL between lists  -> single-pump FIFO + ascending sort
+				// Markup coupling: data-section-index is 1-based; listIndex = index - 1.
+
+				// Ordered list registry derived from SECTION_BY_WIDGET (the source of
+				// truth). listsInOrder[0] = Section 1 widgets, [1] = Section 2, ...
+				// External blocks (top_users / visitor_heatmap) ride in their own list
+				// via their .section tag, so they obey the identical gating.
+				const listsInOrder = [];
+				(function buildListRegistry() {
+					let maxSection = 1;
+					allWidgets.forEach(function(w) { if (w.section > maxSection) { maxSection = w.section; } });
+					for (let s = 1; s <= maxSection; s++) {
+						listsInOrder.push(allWidgets.filter(function(w) { return w.section === s; }));
+					}
+				})();
+
+				const listState = [];    // per index: undefined | 'loading' | 'loaded'
+				const listPromise = [];  // per index: Promise for that list's load
+				const listQueue = [];    // pending list indices (ascending FIFO)
+				let listPumpRunning = false;
+				let cascadeArmed = false; // armed when list 1 finishes (or earlier chevron)
+				let chipsKicked = false;  // section_summaries fires once, never at init
+
+				// Bounded-concurrency runner. Instead of firing every widget in a list
+				// at once (Promise.all over up to 6 widgets), run at most N in flight at
+				// a time. On shared hosting a cold dashboard load is disk-I/O bound: 6
+				// heavy GROUP BY scans launched simultaneously thrash a cold InnoDB
+				// buffer pool and each finishes SLOWER than if drip-fed. A small pool
+				// keeps the DB warm-ish and steady. Pure scheduling change: same widgets,
+				// same queries, same (always-live/just-cached) results - only WHEN they
+				// fire changes, so stats stay exactly as fresh as before. Tunable via
+				// window.optiBehaviorListConcurrency (default 2).
+				function runWithPool(items, worker, limit) {
+					limit = Math.max(1, parseInt(limit, 10) || 1);
+					return new Promise(function(resolve) {
+						const queue = items.slice();
+						let active = 0;
+						let settled = 0;
+						const total = items.length;
+						if (total === 0) { resolve(); return; }
+						function next() {
+							while (active < limit && queue.length) {
+								const item = queue.shift();
+								active++;
+								Promise.resolve()
+									.then(function() { return worker(item); })
+									.catch(function() {})
+									.finally(function() {
+										active--;
+										settled++;
+										if (settled >= total) { resolve(); }
+										else { next(); }
+									});
+							}
+						}
+						next();
+					});
+				}
+
+				// Parallel-within-list loader (Req 5), now bounded. Idempotent per index.
+				function loadList(i) {
+					if (i < 0 || i >= listsInOrder.length) { return Promise.resolve(); }
+					if (listState[i] === 'loaded' || listState[i] === 'loading') {
+						return listPromise[i] || Promise.resolve();
+					}
+					listState[i] = 'loading';
+					const poolLimit = parseInt(window.optiBehaviorListConcurrency, 10);
+					listPromise[i] = runWithPool(listsInOrder[i], runWidget, poolLimit > 0 ? poolLimit : 2)
+						.catch(function() {})
+						.finally(function() {
+							listState[i] = 'loaded';
+							// CASCADE-COMPLETE SIGNAL: when the final list finishes, mark the
+							// whole cascade done. The realtime poller waits on this (not on
+							// section1ready) so it never competes with lists 2-4 for DB/PHP-FPM
+							// during the first-load cascade (the source of 20-25s contention
+							// spikes on shared hosting).
+							if (i >= listsInOrder.length - 1) {
+								window.optiBehaviorCascadeComplete = true;
+								try { window.dispatchEvent(new Event('optibehavior:cascadecomplete')); } catch (e) {}
+							}
+							// AUTO-CASCADE (user-confirmed): once armed, chain the next list so
+							// list N+1 starts only AFTER list N fully loads. Cascade is armed in
+							// list 1's init .finally, so 1->2->3->4 flows automatically with no
+							// chevron click required.
+							if (cascadeArmed) { requestList(i + 1); }
+						});
+					return listPromise[i];
+				}
+
+				// Sequential-between-lists gate (Req 4): FIFO, ascending, one at a time.
+				function requestList(i) {
+					if (i < 0 || i >= listsInOrder.length) { return; }
+					if (listState[i] === 'loaded' || listState[i] === 'loading') { return; }
+					if (listQueue.indexOf(i) !== -1) { return; }
+					listQueue.push(i);
+					listQueue.sort(function(a, b) { return a - b; });
+					pumpLists();
+				}
+
+				function pumpLists() {
+					if (listPumpRunning) { return; }
+					const i = listQueue.shift();
+					if (i === undefined) { return; }
+					listPumpRunning = true;
+					loadList(i).finally(function() { listPumpRunning = false; pumpLists(); });
+				}
+
+				// Arm the cascade and lazily load a user-requested list. This is the
+				// ONLY entry point for lists 2+ full block data. The section_summaries
+				// teaser chips already fire at init (see below), so chipsKicked is normally
+				// true here; the guard remains only as a defensive fallback.
+				function expandList(sectionIndex) {
+					sectionIndex = parseInt(sectionIndex, 10);
+					if (isNaN(sectionIndex)) { return; }
+					cascadeArmed = true;
+					if (!chipsKicked) {
+						chipsKicked = true;
+						if (window.OptiBehaviorSectionSummaries && typeof window.OptiBehaviorSectionSummaries.load === 'function') {
+							try { window.OptiBehaviorSectionSummaries.load(); } catch (e) {}
+						}
+					}
+					requestList(sectionIndex - 1);
+				}
+
+				// Public hook (back-compat). Old callers used bumpSection(sectionIndex)
+				// to reprioritize the preloader; it now arms the cascade and lazily
+				// loads that section's list. isWidgetReady kept for chart-guard/export.
+				window.OptiBehaviorPreloadQueue = {
+					bumpSection: expandList,
+					expandSection: expandList,
+					requestList: requestList,
+					isWidgetReady: function(name) {
+						const w = allWidgets.find(function(x) { return x.name === name; });
+						return !!(w && w._loaded);
+					}
+				};
+
+				// STEP 1: load ONLY list 1 (Section 1) on init - parallel within the
+				// list. Lists 2-4 full block data is NOT touched here; it stays un-fetched
+				// (zero block AJAX) until a chevron click arms the auto-cascade (see
+				// expandList).
+				//
+				// Teaser chips: the lightweight section_summaries AJAX is fired here in
+				// PARALLEL with list 1 (NOT deferred to chevron click) so the collapsed
+				// section headers (Engagement / Audience / Visitor Environment) fill in
+				// immediately instead of showing skeletons forever. It is one small summary
+				// query and runs concurrently, so it does not delay list-1 KPI paint.
+				chipsKicked = true;
+				if (window.OptiBehaviorSectionSummaries && typeof window.OptiBehaviorSectionSummaries.load === 'function') {
+					try { window.OptiBehaviorSectionSummaries.load(); } catch (e) {}
+				}
+				loadList(0)
+					.finally(function() {
+						loadingInProgress = false;
+						// Release secondary live calls (e.g. smart-insights notifications)
+						// only AFTER the gating Section-1 KPI requests resolve, so they
+						// never compete with the gating KPI request near first paint.
+						if (!window.optiBehaviorSection1Ready) {
+							window.optiBehaviorSection1Ready = true;
+							try { window.dispatchEvent(new Event('optibehavior:section1ready')); } catch (e) {}
+						}
+						// AUTO-CASCADE (user-confirmed): list 1 (Traffic Overview) is fully
+						// loaded -> automatically begin loading the remaining lists in the
+						// background WITHOUT requiring any chevron click. Arm the cascade and
+						// request list 2; each list's own .finally then chains the next
+						// (list 3 after 2, list 4 after 3) one at a time, sequentially.
+						cascadeArmed = true;
+						requestList(1);
+					});
 			}
+
+			// Expose the parallel loader so the chart-render guard (and any other code)
+			// can re-trigger a live widget load without re-firing the slow no-widget path.
+			window.optiBehaviorLoadAllWidgets = initAsyncWidgets;
 
 			// Initialize on DOM ready
 			if (document.readyState === 'loading') {
@@ -348,24 +1059,8 @@
 		})();
 
 		// Global helper function to get trend HTML with chevron icons
-		function getTrendHTML(currentCount, previousCount) {
-		  if (!previousCount || previousCount === 0) {
-		    if (currentCount > 0) {
-		      return '<span class="visitor-trend trend-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>100%</span>';
-		    }
-		    return '<span class="visitor-trend trend-neutral">0%</span>';
-		  }
-
-		  const change = ((currentCount - previousCount) / previousCount) * 100;
-		  const changeAbs = Math.abs(change).toFixed(0);
-
-		  if (change > 0) {
-		    return `<span class="visitor-trend trend-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>${changeAbs}%</span>`;
-		  } else if (change < 0) {
-		    return `<span class="visitor-trend trend-down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>${changeAbs}%</span>`;
-		  } else {
-		    return '<span class="visitor-trend trend-neutral">0%</span>';
-		  }
+		function getTrendHTML(currentCount, previousCount, notComparable) {
+		  return window.optiBehaviorRowTrendHTML(currentCount, previousCount, notComparable);
 		}
 
 		// Device Types Widget with Donut Chart + Styled Legend Table
@@ -381,6 +1076,8 @@
 		  function updateDeviceTypesLegend(data) {
 		    const legendBody = document.getElementById('device-types-legend-body');
 		    if (!legendBody) return;
+		    // OPT-2293: previous period incomplete (flag of the widget AJAX payload)
+		    const notComparable = !!(window.opti_behaviorData?.dashboard?.charts?.device_types_not_comparable);
 
 		    legendBody.innerHTML = '';
 
@@ -397,7 +1094,7 @@
 		        name: deviceLabels[name],
 		        rawName: name,
 		        count: item ? (item.count || 0) : 0,
-		        prevCount: item ? (item.prevCount || 0) : 0,
+		        prevCount: item ? (item.previous_count || 0) : 0,
 		        color: DEVICE_COLORS[name]
 		      };
 		    });
@@ -422,7 +1119,7 @@
 		        <td class="device-stats-cell">
 		          <span class="visitor-count">${type.count}</span>
 		          <span class="visitor-percentage">${type.percentage}%</span>
-		          ${getTrendHTML(type.count, type.prevCount)}
+		          ${getTrendHTML(type.count, type.prevCount, notComparable)}
 		        </td>
 		      `;
 		      legendBody.appendChild(row);
@@ -469,15 +1166,16 @@
 		      if (table) {
 		        table.style.display = 'none';
 		      }
-		      // Show empty state
+		      // Show empty state (force: destroy any stale chart first)
 		      if (window.optibehavior_showEmptyStateForCanvas) {
 		        const emptyMsg = i18n.noDeviceData || 'No device data available';
-		        window.optibehavior_showEmptyStateForCanvas('device-types-pie', 'device', emptyMsg);
+		        window.optibehavior_showEmptyStateForCanvas('device-types-pie', 'device', emptyMsg, true);
 		      }
 		      return;
 		    }
 
 		    // We have data - show the table and hide empty state
+		    ctx.style.display = ''; // restore canvas if a previous empty state hid it
 		    const table = document.querySelector('.device-types-legend');
 		    if (table) {
 		      table.style.display = '';
@@ -523,7 +1221,7 @@
 		                  const value = context.parsed || 0;
 		                  const total = (context.dataset && context.dataset.data || []).reduce((a, b) => a + (+b || 0), 0);
 		                  const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-		                  return label + ': ' + value.toLocaleString() + ' (' + percentage + '%)';
+		                  return label + ': ' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value)) + ' (' + percentage + '%)';
 		                } catch(e) {
 		                  return (context.label || '') + ': ' + (context.parsed || 0);
 		                }
@@ -550,8 +1248,12 @@
 
 		    let osData = data.dashboard.charts.operating_systems || [];
 
-		    // Fallback: derive from visitors if no operating_systems data
-		    if (!osData.length && data.dashboard.visitors) {
+		    // Fallback: derive from visitors if no operating_systems data.
+		    // NEVER when advanced filters are active - the visitors list is the
+		    // unfiltered page-load payload, so deriving from it would resurrect
+		    // unfiltered numbers on an empty filtered result.
+		    const osFiltersActive = Object.keys(window.optiBehaviorAdvancedFilters || {}).length > 0;
+		    if (!osData.length && !osFiltersActive && data.dashboard.visitors) {
 		      const map = {};
 		      (data.dashboard.visitors || []).forEach(v => {
 		        const os = (v.os || '').trim();
@@ -569,9 +1271,12 @@
 		    });
 
 		    if (!osData.length) {
-		      // Show empty state
+		      // Clear stale legend rows so a previous (unfiltered) render cannot survive.
+		      const staleLegend = document.getElementById('os-legend-body');
+		      if (staleLegend) staleLegend.innerHTML = '';
+		      // Show empty state (force: destroy any stale chart first)
 		      if (window.optibehavior_showEmptyStateForCanvas) {
-		        window.optibehavior_showEmptyStateForCanvas('operating-systems-chart', 'os', 'No operating system data available');
+		        window.optibehavior_showEmptyStateForCanvas('operating-systems-chart', 'os', ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.noOperatingSystemData)||'No operating system data available'), true);
 		      }
 		      return;
 		    }
@@ -587,12 +1292,22 @@
 		    };
 
 		    // Hide empty state if it exists (data is available)
+		    ctx.style.display = ''; // restore canvas if a previous empty state hid it
 		    const container = ctx.parentElement;
 		    if (container) {
 		      const emptyState = container.querySelector('.optibehavior-empty-state');
 		      if (emptyState) {
 		        emptyState.style.display = 'none';
 		      }
+		    }
+
+		    // Restore the OS legend table container if a previous empty state hid it
+		    if (container) {
+		      container.querySelectorAll('.os-table-container').forEach(function(tc){ tc.style.display = ''; });
+		    }
+		    const osWidgetEl = ctx.closest('.dashboard-widget');
+		    if (osWidgetEl) {
+		      osWidgetEl.querySelectorAll('.os-table-container').forEach(function(tc){ tc.style.display = ''; });
 		    }
 
 		    // Update legend table
@@ -603,14 +1318,16 @@
 		      // Calculate total and percentages
 		      const total = osData.reduce((sum, os) => sum + (os.count || 0), 0);
 
+		      // OPT-2293: rows carry previous_count; flag of the widget AJAX payload
+		      const osNotComparable = !!data.dashboard.charts.operating_systems_not_comparable;
 		      osData.forEach(os => {
 		        const count = os.count || 0;
-		        const prevCount = os.prevCount || 0;
+		        const prevCount = os.previous_count || os.prevCount || 0;
 		        const percentage = total > 0 ? ((count / total) * 100).toFixed(1) : 0;
 		        const color = OS_COLORS[os.os] || OS_COLORS[os.name] || '#6b7280';
 
 		        // Get trend HTML using the global getTrendHTML function
-		        const trendHTML = getTrendHTML(count, prevCount);
+		        const trendHTML = getTrendHTML(count, prevCount, osNotComparable);
 
 		        const row = document.createElement('tr');
 		        row.innerHTML = `
@@ -664,7 +1381,7 @@
 		                  const value = context.parsed || 0;
 		                  const total = (context.dataset && context.dataset.data || []).reduce((a, b) => a + (+b || 0), 0);
 		                  const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-		                  return label + ': ' + value.toLocaleString() + ' (' + percentage + '%)';
+		                  return label + ': ' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value)) + ' (' + percentage + '%)';
 		                } catch(e) {
 		                  return (context.label || '') + ': ' + (context.parsed || 0);
 		                }
@@ -692,7 +1409,7 @@
       Chart.defaults.scales = Chart.defaults.scales || {};
       Chart.defaults.scales.linear = Chart.defaults.scales.linear || {};
       Chart.defaults.scales.linear.ticks = Chart.defaults.scales.linear.ticks || {};
-      Chart.defaults.scales.linear.ticks.callback = function(value){ try{ return new Intl.NumberFormat().format(value); }catch(e){ return value; } };
+      Chart.defaults.scales.linear.ticks.callback = function(value){ try{ return (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value)); }catch(e){ return value; } };
       // Legibility for legends and tooltips
       Chart.defaults.plugins = Chart.defaults.plugins || {};
       Chart.defaults.plugins.legend = Chart.defaults.plugins.legend || {};
@@ -726,7 +1443,7 @@
 					}catch(e){}
 				}
 
-      Chart.defaults.plugins.tooltip.callbacks.label = function(ctx){ var v = ctx.raw || 0; var name = (ctx.dataset && ctx.dataset.label) ? ctx.dataset.label+': ' : ''; try{ return name + new Intl.NumberFormat().format(v); }catch(e){ return name + v; } };
+      Chart.defaults.plugins.tooltip.callbacks.label = function(ctx){ var v = ctx.raw || 0; var name = (ctx.dataset && ctx.dataset.label) ? ctx.dataset.label+': ' : ''; try{ return name + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(v) : String(v)); }catch(e){ return name + v; } };
       // Line elements: no point radius to avoid wobbles
       Chart.defaults.elements = Chart.defaults.elements || {};
       Chart.defaults.elements.point = Object.assign({}, Chart.defaults.elements.point || {}, { radius: 0, hoverRadius: 3, hitRadius: 6 });
@@ -789,10 +1506,10 @@ x = Math.min(x, maxX);
 		    // Browsers
 		    var brEl = document.getElementById('browsers-chart');
 		    if (brEl && charts.browsers) {
-		      var items = charts.browsers.filter(i=> i && i.browser && String(i.browser).toLowerCase() !== 'unknown');
+		      var items = charts.browsers.filter(i=> i && i.browser && String(i.browser).trim());
 		      var bl = items.map(i=>i.browser);
 		      var bd = items.map(i=>i.count||0);
-		      (function(){ try{ var inst = Chart.getChart(brEl); if(inst){ inst.data.labels = bl; inst.data.datasets[0].data = bd; inst.update('none'); } else { new Chart(brEl, { type:'bar', data:{ labels: bl, datasets: [{ label: 'Browsers', data: bd, backgroundColor: colors(bd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8, right: 64, bottom: 8, left: 12 } }, plugins: { legend: { display: false } }, elements: { bar: { borderRadius: 6, borderSkipped: false } }, scales: { x: { display: false, grid: { display: false, drawBorder: false } }, y: {  ticks: { color: '#6b7280', font: { size: 12 } }, grid: { display: false } } } } }); } } catch(e){ try{ new Chart(brEl, { type:'bar', data:{ labels: bl, datasets: [{ label: 'Browsers', data: bd, backgroundColor: colors(bd.length) }] }, options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8, right: 8, bottom: 24, left: 8 } }, plugins: { legend: { display: false } }, elements: { bar: { borderRadius: 6, borderSkipped: false } }, scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 45, minRotation: 45, align: 'end', color: '#6b7280', font: { size: 12 } } }, y: { beginAtZero: true, ticks: { color: '#6b7280', font: { size: 12 } }, grid: { color: '#E5E7EB' } } } } }); }catch(_e){} } })();
+		      (function(){ try{ var inst = Chart.getChart(brEl); if(inst){ inst.data.labels = bl; inst.data.datasets[0].data = bd; inst.update('none'); } else { new Chart(brEl, { type:'bar', data:{ labels: bl, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartBrowsers)||'Browsers'), data: bd, backgroundColor: colors(bd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8, right: 64, bottom: 8, left: 12 } }, plugins: { legend: { display: false } }, elements: { bar: { borderRadius: 6, borderSkipped: false } }, scales: { x: { display: false, grid: { display: false, drawBorder: false } }, y: {  ticks: { color: '#6b7280', font: { size: 12 } }, grid: { display: false } } } } }); } } catch(e){ try{ new Chart(brEl, { type:'bar', data:{ labels: bl, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartBrowsers)||'Browsers'), data: bd, backgroundColor: colors(bd.length) }] }, options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8, right: 8, bottom: 24, left: 8 } }, plugins: { legend: { display: false } }, elements: { bar: { borderRadius: 6, borderSkipped: false } }, scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 45, minRotation: 45, align: 'end', color: '#6b7280', font: { size: 12 } } }, y: { beginAtZero: true, ticks: { color: '#6b7280', font: { size: 12 } }, grid: { color: '#E5E7EB' } } } } }); }catch(_e){} } })();
 		    }
 		    // Operating Systems (prefer server data; fallback to visitors table)
 		    var osEl = document.getElementById('os-chart');
@@ -813,7 +1530,7 @@ x = Math.min(x, maxX);
 		          data: {
 		            labels: ol,
 		            datasets: [{
-		              label: 'Operating Systems',
+		              label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartOperatingSystems)||'Operating Systems'),
 		              data: od,
 		              backgroundColor: colors(od.length)
 		            }]
@@ -850,7 +1567,7 @@ x = Math.min(x, maxX);
 		      var cd = charts.countries.map(i=>i.count||0);
 		      new Chart(cEl, {
 		        type: 'bar',
-		        data: { labels: cl, datasets: [{ label: 'Countries', data: cd, backgroundColor: colors(cd.length) }] },
+		        data: { labels: cl, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartCountries)||'Countries'), data: cd, backgroundColor: colors(cd.length) }] },
 		        plugins: [optibehaviorValueLabelsPlugin],
 		        options: {
 		          indexAxis: 'y',
@@ -883,7 +1600,7 @@ x = Math.min(x, maxX);
 
 				  new Chart(rEl, {
 				    type: 'bar',
-				    data: { labels: rl, datasets: [{ label: 'Referrers', data: rd, backgroundColor: colors(rd.length) }] },
+				    data: { labels: rl, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartReferrers)||'Referrers'), data: rd, backgroundColor: colors(rd.length) }] },
             plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
 				    options: {
 				      indexAxis: 'y',
@@ -979,7 +1696,7 @@ x = Math.min(x, maxX);
 
 
 			// Global helper: show a modern empty-state inside a widget canvas container based on type
-			window.optibehavior_showEmptyStateForCanvas = function(id, type, message){
+			window.optibehavior_showEmptyStateForCanvas = function(id, type, message, force){
 				try{
 					var i18n = window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n ? window.opti_behaviorDashboard.i18n : {};
 					var cv = document.getElementById(id); if(!cv) return;
@@ -1044,6 +1761,13 @@ x = Math.min(x, maxX);
 						return inst;
 					}
 					var inst = getInst(cv);
+					// force=true: caller KNOWS the current dataset is empty (e.g. a
+					// filtered reload returned no rows). Destroy any stale chart so the
+					// old unfiltered drawing cannot survive and suppress the empty state.
+					if (force && inst) {
+						try { if (typeof inst.destroy === 'function') { inst.destroy(); } } catch(_) {}
+						inst = null;
+					}
 					var has = false;
 					try{
 						if(inst && inst.data){
@@ -1110,7 +1834,7 @@ x = Math.min(x, maxX);
 		      // Browsers
 		      var brEl = document.getElementById('browsers-chart');
 		      if (brEl) {
-		        (function(){ try{ var inst = Chart.getChart(brEl); var items = (charts.browsers||[]).filter(function(i){ var n=(i&&i.browser)?String(i.browser).trim():''; return n && n.toLowerCase()!=='unknown'; }); var bl = items.map(function(i){ return i.browser; }); var bd = items.map(function(i){ return i.count||0; }); if (!bl.length) return; if(inst){ inst.data.labels = bl; inst.data.datasets[0].data = bd; inst.data.datasets[0].backgroundColor = colors(bd.length); inst.update('none'); } else { new Chart(brEl, { type:'bar', data:{ labels: bl, datasets:[{ label:'Browsers', data: bd, backgroundColor: colors(bd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
+		        (function(){ try{ var inst = Chart.getChart(brEl); var items = (charts.browsers||[]).filter(function(i){ var n=(i&&i.browser)?String(i.browser).trim():''; return n; }); var bl = items.map(function(i){ return i.browser; }); var bd = items.map(function(i){ return i.count||0; }); if (!bl.length) return; if(inst){ inst.data.labels = bl; inst.data.datasets[0].data = bd; inst.data.datasets[0].backgroundColor = colors(bd.length); inst.update('none'); } else { new Chart(brEl, { type:'bar', data:{ labels: bl, datasets:[{ label:((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartBrowsers)||'Browsers'), data: bd, backgroundColor: colors(bd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
 		      }
 			  function colors(n){ var base=['#6366F1','#10B981','#F59E0B','#EF4444','#3B82F6','#8B5CF6','#14B8A6','#F472B6','#84CC16','#06B6D4']; return Array.from({length:n}, function(_,i){ return base[i%base.length]; }); }
 
@@ -1139,7 +1863,7 @@ x = Math.min(x, maxX);
                 data: {
                   labels: ol,
                   datasets: [{
-                    label: 'Operating Systems',
+                    label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartOperatingSystems)||'Operating Systems'),
                     data: od,
                     backgroundColor: colors(od.length)
                   }]
@@ -1174,12 +1898,12 @@ x = Math.min(x, maxX);
 		      var cEl = document.getElementById('countries-chart');
 
 		      if (cEl) {
-		        (function(){ try{ var inst = Chart.getChart(cEl); var cl = (charts.countries||[]).map(function(i){ return i.country_name||i.country||((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.unknown:'Unknown'); }); var cd = (charts.countries||[]).map(function(i){ return i.count||0; }); if (!cl.length) return; if(inst){ inst.data.labels = cl; inst.data.datasets[0].data = cd; inst.data.datasets[0].backgroundColor = colors(cd.length); inst.update('none'); } else { new Chart(cEl, { type:'bar', data:{ labels: cl, datasets:[{ label:'Countries', data: cd, backgroundColor: colors(cd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{ ticks:{ autoSkip:false, color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
+		        (function(){ try{ var inst = Chart.getChart(cEl); var cl = (charts.countries||[]).map(function(i){ return i.country_name||i.country||((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.unknown:'Unknown'); }); var cd = (charts.countries||[]).map(function(i){ return i.count||0; }); if (!cl.length) return; if(inst){ inst.data.labels = cl; inst.data.datasets[0].data = cd; inst.data.datasets[0].backgroundColor = colors(cd.length); inst.update('none'); } else { new Chart(cEl, { type:'bar', data:{ labels: cl, datasets:[{ label:((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartCountries)||'Countries'), data: cd, backgroundColor: colors(cd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false } }, y:{ ticks:{ autoSkip:false, color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
 		      }
 			      // Referrers
 			      var rEl = document.getElementById('referrers-chart');
 			      if (rEl) {
-			        (function(){ try{ var inst = Chart.getChart(rEl); var rItems = (charts.referrers||[]); var rl = rItems.map(function(i){ return i.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'); }); var rd = rItems.map(function(i){ return i.count || 0; }); if (!rl.length) return; if(inst){ inst.data.labels = rl; inst.data.datasets[0].data = rd; inst.data.datasets[0].backgroundColor = colors(rd.length); inst.update('none'); } else { new Chart(rEl, { type:'bar', data:{ labels: rl, datasets:[{ label:'Referrers', data: rd, backgroundColor: colors(rd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false }, display:false }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
+			        (function(){ try{ var inst = Chart.getChart(rEl); var rItems = (charts.referrers||[]); var rl = rItems.map(function(i){ return i.referrer || ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.directNone:'Direct / None'); }); var rd = rItems.map(function(i){ return i.count || 0; }); if (!rl.length) return; if(inst){ inst.data.labels = rl; inst.data.datasets[0].data = rd; inst.data.datasets[0].backgroundColor = colors(rd.length); inst.update('none'); } else { new Chart(rEl, { type:'bar', data:{ labels: rl, datasets:[{ label:((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartReferrers)||'Referrers'), data: rd, backgroundColor: colors(rd.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []), options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:8, right:64, bottom:8, left:12 } }, plugins:{ legend:{ display:false } }, elements:{ bar:{ borderRadius:6, borderSkipped:false } }, scales:{ x:{ display:false, grid:{ display:false, drawBorder:false }, display:false }, y:{  ticks:{ color:'#6b7280', font:{ size:12 } }, grid:{ display:false } } } } }); } } catch(e){} })();
 			      // Show empty-states immediately while awaiting data (device-types-pie handled by master function)
 			      try{
 			        var typeMap = {'sessions-chart':'sessions','browsers-chart':'browsers','os-chart':'os','countries-chart':'countries','referrers-chart':'referrers','screen-resolution-chart':'resolution'};
@@ -1204,18 +1928,14 @@ x = Math.min(x, maxX);
 		    var charts = dash && dash.charts ? dash.charts : null;
 		    var hasAnyData = !!(charts && ((charts.device_types&&charts.device_types.length) || (charts.browsers&&charts.browsers.length) || (charts.operating_systems&&charts.operating_systems.length) || (charts.countries&&charts.countries.length) || (charts.referrers&&charts.referrers.length)));
 		    if (!hasAnyData){
-		      var ajaxUrl = (window.opti_behaviorData && (window.opti_behaviorData.ajaxUrl||window.opti_behaviorData.ajaxurl)) || (window.ajaxurl) || '/wp-admin/admin-ajax.php';
-		      var per = document.getElementById('dashboard-period') ? (document.getElementById('dashboard-period').value||'last30days') : 'last30days';
-		      var s = document.getElementById('start-date') ? (document.getElementById('start-date').value||'') : '';
-		      var e = document.getElementById('end-date') ? (document.getElementById('end-date').value||'') : '';
-		      var urlParams = new URLSearchParams(window.location.search);
-		      var excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
-		      var body = 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(per) + '&nonce=' + encodeURIComponent((window.opti_behaviorData&&window.opti_behaviorData.nonce)||'') + '&exclude_spam=' + excludeSpam;
-		      if (per==='custom' && s && e){ body += '&start_date='+encodeURIComponent(s)+'&end_date='+encodeURIComponent(e); }
-		      fetch(ajaxUrl, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body })
-		        .then(function(r){ return r.json(); })
-		        .then(function(resp){ if(resp && resp.success && resp.data){ window.opti_behaviorData = window.opti_behaviorData||{}; window.opti_behaviorData.dashboard = resp.data; buildCharts(); } })
-		        .finally(function(){ setTimeout(ensure, 500); });
+		      // Load every widget LIVE in parallel via the per-widget '&widget=' path instead
+		      // of firing the slow no-widget monolith (get_dashboard_data_impl ~= 28 serial
+		      // aggregations). The loader is single-flight guarded, so repeated ensure()
+		      // ticks / bfcache restores cannot stack concurrent batches.
+		      if (typeof window.optiBehaviorLoadAllWidgets === 'function') {
+		        window.optiBehaviorLoadAllWidgets();
+		      }
+		      setTimeout(ensure, 800);
 		      return;
 		    }
 		    var needsInit = false;
@@ -1263,12 +1983,14 @@ x = Math.min(x, maxX);
 
 				if (overrides.excludeSpam !== undefined || overrides.exclude_spam !== undefined) {
 					excludeSpam = normalizeDashboardExportFlag(overrides.excludeSpam !== undefined ? overrides.excludeSpam : overrides.exclude_spam);
+				} else if (typeof window.optiBehaviorCurrentExcludeSpamFlag === 'function') {
+					excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
 				} else if (excludeSpamBtn) {
 					excludeSpam = (excludeSpamBtn.classList.contains('active') || excludeSpamBtn.getAttribute('aria-pressed') === 'true') ? '1' : '0';
 				} else if (data.excludeSpam !== undefined) {
 					excludeSpam = normalizeDashboardExportFlag(data.excludeSpam);
 				} else {
-					excludeSpam = params.get('exclude_spam') === '1' ? '1' : '0';
+					excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
 				}
 
 				return {
@@ -1480,10 +2202,11 @@ x = Math.min(x, maxX);
 
 				if (applyBtn) {
 					applyBtn.addEventListener('click', function() {
+						var applied = periodEl && periodEl.value ? periodEl.value : 'custom';
 						updateDashboardExportLinks({
-							period: 'custom',
-							startDate: startEl ? startEl.value : '',
-							endDate: endEl ? endEl.value : ''
+							period: applied,
+							startDate: applied === 'custom' && startEl ? startEl.value : '',
+							endDate: applied === 'custom' && endEl ? endEl.value : ''
 						});
 					});
 				}
@@ -1512,24 +2235,26 @@ x = Math.min(x, maxX);
 
 		// Date range wiring
 		document.getElementById('apply-range')?.addEventListener('click', function(){
-			const s = document.getElementById('start-date')?.value;
-			const e = document.getElementById('end-date')?.value;
-			if(!s || !e){ alert('Please select start and end dates.'); return; }
-			const ps = document.getElementById('dashboard-period');
-			if(ps) ps.value = 'custom';
+			// OPT-1916: Apply used to force "Custom Range" with the two fields, so
+			// "Last 7 Days" + Apply (before the reload of the list finished) came
+			// back on the old 30-day dates. The list now decides.
 			const params = new URLSearchParams(window.location.search);
-			params.set('period','custom'); params.set('start_date', s); params.set('end_date', e);
+			if (!window.optiBehaviorSetDashboardPeriodParams(params)) { alert(((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.selectStartEndDates)||'Please select start and end dates.')); return; }
+			const period = params.get('period');
+			const s = params.get('start_date') || '';
+			const e = params.get('end_date') || '';
 			// Preserve exclude_spam state
-			const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
-			if (excludeSpamBtn && excludeSpamBtn.classList.contains('active')) {
+			if (window.optiBehaviorCurrentExcludeSpamFlag() === '1') {
 				params.set('exclude_spam', '1');
+			} else {
+				params.set('exclude_spam', '0');
 			}
 			if (window.optibehaviorUpdateDashboardExportLinks) {
 				window.optibehaviorUpdateDashboardExportLinks({
-					period: 'custom',
+					period: period,
 					startDate: s,
 					endDate: e,
-					excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+					excludeSpam: window.optiBehaviorCurrentExcludeSpamFlag()
 				});
 			}
 			const newUrl = window.location.pathname + '?' + params.toString();
@@ -1541,18 +2266,84 @@ x = Math.min(x, maxX);
 			if(period !== 'custom'){
 				const params = new URLSearchParams(window.location.search);
 				params.set('period', period); params.delete('start_date'); params.delete('end_date');
+				params.set('exclude_spam', window.optiBehaviorCurrentExcludeSpamFlag());
 				if (window.optibehaviorUpdateDashboardExportLinks) {
 					window.optibehaviorUpdateDashboardExportLinks({
 						period: period,
 						startDate: '',
 						endDate: '',
-						excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+						excludeSpam: window.optiBehaviorCurrentExcludeSpamFlag()
 					});
 				}
 				const newUrl = window.location.pathname + '?' + params.toString();
 				window.location.href = newUrl; // full page reload for preset periods
 			}
 		});
+
+		function optiBehaviorTrafficOverviewCount(value) {
+			const numericValue = Number(value);
+			return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : 0;
+		}
+
+		function optiBehaviorNormalizeTrafficOverviewData(chartData) {
+			if (!Array.isArray(chartData)) {
+				return [];
+			}
+
+			return chartData.map(function(item) {
+				const point = item && typeof item === 'object' ? item : {};
+
+				return {
+					date: point.date === undefined || point.date === null ? '' : String(point.date),
+					visitors: optiBehaviorTrafficOverviewCount(point.visitors),
+					sessions: optiBehaviorTrafficOverviewCount(point.sessions),
+					pageviews: optiBehaviorTrafficOverviewCount(point.pageviews)
+				};
+			});
+		}
+
+		function optiBehaviorTrimTrafficOverviewLeadingEmptyDays(chartData) {
+			if (!Array.isArray(chartData)) {
+				return [];
+			}
+
+			const firstTrafficIndex = chartData.findIndex(function(point) {
+				if (!point || typeof point !== 'object') {
+					return false;
+				}
+
+				return point.visitors > 0 || point.sessions > 0 || point.pageviews > 0;
+			});
+
+			return firstTrafficIndex === -1 ? [] : chartData.slice(firstTrafficIndex);
+		}
+
+		// Custom ranges are explicit user choices - never shorten their X axis.
+		function optiBehaviorIsCustomDashboardPeriod() {
+			var period = (window.opti_behaviorData && window.opti_behaviorData.period) || '';
+			return period === 'custom';
+		}
+
+		function optiBehaviorApplyTrafficOverviewZeroOriginOptions(chart) {
+			if (!chart || !chart.options || !chart.options.scales) {
+				return;
+			}
+
+			const xScaleOptions = chart.options.scales.x;
+			const yScaleOptions = chart.options.scales.y;
+
+			if (xScaleOptions) {
+				xScaleOptions.offset = false;
+				if (xScaleOptions.grid) {
+					xScaleOptions.grid.offset = false;
+				}
+			}
+
+			if (yScaleOptions) {
+				yScaleOptions.beginAtZero = true;
+				yScaleOptions.min = 0;
+			}
+		}
 
 		// Initialize Traffic Overview Chart (Chart.js v4.5.0 compatible)
 		(function initTrafficOverviewChart() {
@@ -1574,11 +2365,12 @@ x = Math.min(x, maxX);
 					return;
 				}
 
-				const chartData = (window.opti_behaviorData && window.opti_behaviorData.dashboard && window.opti_behaviorData.dashboard.charts && window.opti_behaviorData.dashboard.charts.sessions_chart) ? window.opti_behaviorData.dashboard.charts.sessions_chart : [];
+				const normalizedInitialChartData = optiBehaviorNormalizeTrafficOverviewData((window.opti_behaviorData && window.opti_behaviorData.dashboard && window.opti_behaviorData.dashboard.charts && window.opti_behaviorData.dashboard.charts.sessions_chart) ? window.opti_behaviorData.dashboard.charts.sessions_chart : []);
+				const chartData = optiBehaviorIsCustomDashboardPeriod() ? normalizedInitialChartData : optiBehaviorTrimTrafficOverviewLeadingEmptyDays(normalizedInitialChartData);
 				const labels = chartData.map(item => item.date);
-				const sessions = chartData.map(item => item.sessions || 0);
-				const visitors = chartData.map(item => item.visitors || 0);
-				const pageviews = chartData.map(item => item.pageviews || 0);
+				const sessions = chartData.map(item => item.sessions);
+				const visitors = chartData.map(item => item.visitors);
+				const pageviews = chartData.map(item => item.pageviews);
 
 				// Create gradient fills for better visual appeal
 				const createGradient = (ctx, color1, color2) => {
@@ -1738,7 +2530,7 @@ x = Math.min(x, maxX);
 										if (label) {
 											label += ': ';
 										}
-										label += context.parsed.y.toLocaleString();
+										label += (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(context.parsed.y) : String(context.parsed.y));
 										return label;
 									}
 								}
@@ -1747,6 +2539,7 @@ x = Math.min(x, maxX);
 						scales: {
 							y: {
 								beginAtZero: true,
+								min: 0,
 								grace: '5%',
 								grid: {
 									color: function(context) {
@@ -1779,18 +2572,18 @@ x = Math.min(x, maxX);
 										if (value >= 1000) {
 											return (value / 1000).toFixed(1) + 'k';
 										}
-										return value.toLocaleString();
+										return (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value));
 									}
 								}
 							},
 							x: {
-								offset: true,
+								offset: false,
 								grid: {
 									display: true,
 									color: 'rgba(229, 231, 235, 0.3)',
 									drawBorder: false,
 									lineWidth: 1,
-									offset: true
+									offset: false
 								},
 								border: {
 									display: false
@@ -1824,6 +2617,7 @@ x = Math.min(x, maxX);
 						}
 					}
 				});
+				optiBehaviorApplyTrafficOverviewZeroOriginOptions(window.sessionsChart);
 			}
 
 			// Start initialization
@@ -1850,10 +2644,9 @@ x = Math.min(x, maxX);
 			      let key = (it && it.browser) ? String(it.browser).trim() : '';
 			      key = key ? key : 'Unknown';
 			      const low = key.toLowerCase();
-			      if (low === 'unknown' || low === 'undefined' || low === 'other') key = 'Unknown';
+			      if (low === 'unknown' || low === 'undefined') key = 'Unknown';
 			      labelMap.set(key, (labelMap.get(key) || 0) + Number(it?.count || 0));
 			    }
-			    labelMap.delete('Unknown');
 			    const labels = Array.from(labelMap.keys());
 			    const data = Array.from(labelMap.values());
 			    // Destroy existing chart if it exists
@@ -1861,7 +2654,7 @@ x = Math.min(x, maxX);
 			    if (existingChart) existingChart.destroy();
 			    new Chart(brEl, {
 			      type: 'bar',
-			      data: { labels, datasets: [{ label: 'Browsers', data, backgroundColor: colors(data.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
+			      data: { labels, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartBrowsers)||'Browsers'), data, backgroundColor: colors(data.length) }] }, plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
 			      options: { indexAxis: 'y',
 			        responsive: true,
 			        maintainAspectRatio: false,
@@ -1905,7 +2698,7 @@ x = Math.min(x, maxX);
         data: {
           labels,
           datasets: [{
-            label: 'Operating Systems',
+            label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartOperatingSystems)||'Operating Systems'),
             data,
             backgroundColor: colors(data.length),
             borderWidth: 0
@@ -1948,7 +2741,7 @@ x = Math.min(x, maxX);
 			    if (existingCountriesChart) existingCountriesChart.destroy();
 			    new Chart(cEl, {
 			      type: 'bar',
-			      data: { labels, datasets: [{ label: 'Countries', data, backgroundColor: colors(data.length) }] },
+			      data: { labels, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartCountries)||'Countries'), data, backgroundColor: colors(data.length) }] },
 			      plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
 			      options: {
 			        indexAxis: 'y',
@@ -1985,7 +2778,7 @@ x = Math.min(x, maxX);
 			    new Chart(rEl, {
       plugins: (window.optibehaviorValueLabelsPlugin ? [window.optibehaviorValueLabelsPlugin] : []),
 			      type: 'bar',
-			      data: { labels, datasets: [{ label: 'Referrers', data, backgroundColor: colors(data.length) }] },
+			      data: { labels, datasets: [{ label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartReferrers)||'Referrers'), data, backgroundColor: colors(data.length) }] },
 			      options: {
         indexAxis: 'y',
 			        responsive: true,
@@ -2084,6 +2877,16 @@ x = Math.min(x, maxX);
 			    const prevMediumSessions = intentData.prev_medium_sessions || 0;
 			    const prevHighSessions = intentData.prev_high_sessions || 0;
 
+				    // No sessions: hide the legend so the card shows only its empty state,
+				    // like the other dashboard cards (no rows of zeros).
+				    const legendTable = tbody.closest('table');
+				    if ((lowSessions + mediumSessions + highSessions) <= 0) {
+				      tbody.innerHTML = '';
+				      if (legendTable) legendTable.style.display = 'none';
+				      return;
+				    }
+				    if (legendTable) legendTable.style.display = '';
+
 			    // Helper function to create trend HTML
 			    function getTrendHTML(currentCount, previousCount) {
 			      let trendClass = 'trend-neutral';
@@ -2175,6 +2978,8 @@ x = Math.min(x, maxX);
 			    }
 
 			    if (labels.length > 0) {
+			      // Restore canvas if a previous empty state hid it
+			      intentEl.style.display = '';
 			      // Hide empty state if it exists (data is available)
 			      const container = intentEl.parentElement;
 			      if (container) {
@@ -2193,7 +2998,7 @@ x = Math.min(x, maxX);
 			        data: {
 			          labels: labels,
 			          datasets: [{
-			              label: 'User Intent',
+			              label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartUserIntent)||'User Intent'),
 			              data: data,
 			              backgroundColor: backgroundColors.slice(0, data.length),
 			              borderWidth: 0
@@ -2222,6 +3027,15 @@ x = Math.min(x, maxX);
 			            }
 			          }
 			        });
+			      } else {
+			      // No sessions in current payload (e.g. filtered result is empty):
+			      // destroy any stale donut and show the empty state instead of
+			      // leaving the previous render visible.
+			      const staleIntentChart = (typeof Chart !== 'undefined') ? Chart.getChart(intentEl) : null;
+			      if (staleIntentChart) staleIntentChart.destroy();
+			      if (window.optibehavior_showEmptyStateForCanvas) {
+			        window.optibehavior_showEmptyStateForCanvas('user-intent-chart', 'sessions', ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.noDataYet)||'No data available'), true);
+			      }
 			      }
 			  }
 
@@ -2321,7 +3135,7 @@ x = Math.min(x, maxX);
 		    if (!ctx) return;
 
 		    const data = window.opti_behaviorData;
-		    if (!data || !data.dashboard || !data.dashboard.new_vs_returning) return;
+		    if (!data || !data.dashboard || !data.dashboard.new_vs_returning || Array.isArray(data.dashboard.new_vs_returning)) return; // OB-18: [] = page placeholder, not an answer
 
 		    const visitorData = data.dashboard.new_vs_returning;
 
@@ -2390,7 +3204,7 @@ x = Math.min(x, maxX);
 		                const total = (ctx.dataset.data || []).reduce((a, b) => a + (+b || 0), 0);
 		                const v = ctx.parsed || 0;
 		                const pct = total ? ((v / total) * 100).toFixed(1) : 0;
-		                return (ctx.label || '') + ': ' + v.toLocaleString() + ' (' + pct + '%)';
+		                return (ctx.label || '') + ': ' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(v) : String(v)) + ' (' + pct + '%)';
 		              }
 		            }
 		          }
@@ -2478,6 +3292,9 @@ x = Math.min(x, maxX);
 			  }
 
 			  function initNewRegisteredUsersWidget() {
+			    // OB-18: [] = the page placeholder printed before the AJAX answer: keep loading.
+			    const pendingUsers = window.opti_behaviorData?.dashboard?.new_registered_users;
+			    if (!pendingUsers || Array.isArray(pendingUsers)) return;
 			    // Hide loading overlay first
 			    if (typeof window.hideWidgetLoading === 'function') {
 			      window.hideWidgetLoading('new-registered-users-widget');
@@ -2543,7 +3360,7 @@ x = Math.min(x, maxX);
 			                const label = context.label || '';
 			                const value = context.parsed || 0;
 			                const percentage = total > 0 ? Math.round((value / total) * 100) : 0;
-			                return label + ': ' + value.toLocaleString() + ' (' + percentage + '%)';
+			                return label + ': ' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value)) + ' (' + percentage + '%)';
 			              }
 			            }
 			          }
@@ -2601,26 +3418,111 @@ x = Math.min(x, maxX);
 	      const taxonomyColors = {
 	        'home': '#3B82F6',       // Blue
 	        'category': '#10B981',   // Green
-	        'post_tag': '#F59E0B',   // Amber
-	        'product_cat': '#8B5CF6', // Purple
-	        'product_tag': '#EC4899', // Pink
-	        'system': '#EF4444',     // Red
-	        'post_type_archive': '#14B8A6', // Teal
+	        'tag': '#F59E0B',        // Amber
+	        'search': '#8B5CF6',     // Purple
+	        'page': '#14B8A6',       // Teal
 	        'other': '#6B7280'       // Gray
 	      };
 
 	      return taxonomyColors[taxonomy] || taxonomyColors['other'];
 	    }
 
+	    // Helper function to safely render backend-provided text in HTML.
+	    function escapeHTML(value) {
+	      return String(value || '')
+	        .replace(/&/g, '&amp;')
+	        .replace(/</g, '&lt;')
+	        .replace(/>/g, '&gt;')
+	        .replace(/"/g, '&quot;')
+	        .replace(/'/g, '&#039;');
+	    }
+
+	    // Helper function to keep the widget on generic dashboard categories even
+	    // if stale cached data still contains a content-specific slug or label.
+	    function normalizeDirectoryTaxonomy(value) {
+	      const normalized = String(value || '')
+	        .toLowerCase()
+	        .replace(/[_\s]+/g, '-')
+	        .trim();
+
+	      const aliases = {
+	        'home': 'home',
+	        'category': 'category',
+	        'categories': 'category',
+	        'product-cat': 'category',
+	        'product-category': 'category',
+	        'tag': 'tag',
+	        'tags': 'tag',
+	        'post-tag': 'tag',
+	        'product-tag': 'tag',
+	        'search': 'search',
+	        'page': 'page',
+	        'post': 'page',
+	        'post-type-archive': 'page',
+	        'other': 'other',
+	        'unknown': 'other'
+	      };
+
+	      return aliases[normalized] || 'other';
+	    }
+
+	    // Helper function to format generic directory labels only.
+	    function formatDirectoryLabel(label, fallback) {
+	      const genericLabels = {
+	        home: 'Home',
+	        category: 'Category',
+	        tag: 'Tag',
+	        search: 'Search',
+	        page: 'Page',
+	        other: 'Other'
+	      };
+
+	      let formattedLabel = String(label || fallback || 'Other');
+
+	      if (/%[0-9A-Fa-f]{2}/.test(formattedLabel)) {
+	        try {
+	          formattedLabel = decodeURIComponent(formattedLabel);
+	        } catch (error) {
+	          // Leave malformed percent sequences unchanged and sanitize below.
+	        }
+	      }
+
+	      formattedLabel = formattedLabel
+	        .replace(/[\\/]/g, ' ')
+	        .replace(/[-_+]+/g, ' ')
+	        .replace(/\s+/g, ' ')
+	        .trim();
+
+	      const normalizedLabel = normalizeDirectoryTaxonomy(formattedLabel);
+	      const normalizedFallback = normalizeDirectoryTaxonomy(fallback);
+	      const genericKey = normalizedLabel !== 'other' ? normalizedLabel : normalizedFallback;
+
+	      return genericLabels[genericKey] || genericLabels.other;
+	    }
+
+	    // Helper function to prevent unsafe URL schemes in rendered links.
+	    function normalizeDirectoryUrl(url) {
+	      if (!url) {
+	        return '#';
+	      }
+
+	      try {
+	        const parsedUrl = new URL(String(url), window.location.origin);
+	        return /^https?:$/.test(parsedUrl.protocol) ? parsedUrl.href : '#';
+	      } catch (error) {
+	        return '#';
+	      }
+	    }
+
 	    // Create rows for each directory
 	    directories.forEach(dir => {
-	      const type = dir.type || 'Other';
+	      const taxonomy = normalizeDirectoryTaxonomy(dir.taxonomy || dir.type || 'other');
+	      const type = formatDirectoryLabel(dir.type, taxonomy);
 	      const sessions = parseInt(dir.sessions) || 0;
 	      const change = dir.change || 0;
-	      const taxonomy = dir.taxonomy || 'other';
 	      const color = getDirectoryColor(taxonomy);
 	      // Use URL from backend (already properly formatted by WordPress)
-	      const directoryUrl = dir.url || '#';
+	      const directoryUrl = normalizeDirectoryUrl(dir.url || '#');
 
 	      // Calculate percentage
 	      const percentage = totalSessions > 0 ? Math.round((sessions / totalSessions) * 100) : 0;
@@ -2630,7 +3532,7 @@ x = Math.min(x, maxX);
 	        <td class="traffic-type-cell">
 	          <span>
 	            <span class="traffic-color-dot" style="background-color: ${color};"></span>
-	            <a href="${directoryUrl}" class="traffic-type-name" style="color: #1f2937; text-decoration: none; font-weight: 400; font-size: 13px; line-height: 1.4; white-space: nowrap;" target="_blank">${type}</a>
+	            <a href="${escapeHTML(directoryUrl)}" class="traffic-type-name" style="color: #1f2937; text-decoration: none; font-weight: 400; font-size: 13px; line-height: 1.4; white-space: nowrap;" target="_blank" rel="noopener noreferrer">${escapeHTML(type)}</a>
 	          </span>
 	        </td>
 	        <td class="traffic-stats-cell">
@@ -2646,6 +3548,7 @@ x = Math.min(x, maxX);
 		  // Initialize visited directories widget
 		  function initVisitedDirectoriesWidget() {
 		    const data = window.opti_behaviorData;
+		    if (data && data.dashboard && Array.isArray(data.dashboard.visited_directories)) return; // OB-18: [] = page placeholder, not an answer
 		    if (!data || !data.dashboard || !data.dashboard.visited_directories) {
 		      if (typeof window.hideWidgetLoading === 'function') {
 		        window.hideWidgetLoading('visited-directories-widget');
@@ -2700,10 +3603,47 @@ x = Math.min(x, maxX);
 		  initVisitedDirectoriesWidget();
 
 		// Refresh button functionality
+		// OPT-1916: the range to show = what the period list says NOW. A preset
+		// (Today, Last 7 Days…) wins and drops the two date fields (the server
+		// computes its dates); only "Custom Range" reads the fields. Apply and
+		// Refresh both go through this, so a click made while the reload started
+		// by the list is still running can no longer bring back the old range.
+		// Returns false when "Custom Range" misses a date.
+		window.optiBehaviorSetDashboardPeriodParams = function(params) {
+			const ps = document.getElementById('dashboard-period');
+			const period = (ps && ps.value) || 'last30days';
+			if (period !== 'custom') {
+				params.set('period', period);
+				params.delete('start_date');
+				params.delete('end_date');
+				return true;
+			}
+			const s = document.getElementById('start-date')?.value;
+			const e = document.getElementById('end-date')?.value;
+			if (!s || !e) {
+				return false;
+			}
+			params.set('period', 'custom');
+			params.set('start_date', s);
+			params.set('end_date', e);
+			return true;
+		};
+
+		// Typing a date = a custom range: the list follows, so Apply uses the fields.
+		['start-date', 'end-date'].forEach(function(id) {
+			document.getElementById(id)?.addEventListener('change', function() {
+				const ps = document.getElementById('dashboard-period');
+				if (ps && this.value) {
+					ps.value = 'custom';
+				}
+			});
+		});
+
 		document.getElementById('refresh-dashboard')?.addEventListener('click', function() {
 			// Full page reload with force_refresh=1 so the server bypasses the
 			// dashboard transient cache and re-aggregates fresh numbers.
 			const params = new URLSearchParams(window.location.search);
+			window.optiBehaviorSetDashboardPeriodParams(params);
 			params.set('force_refresh', '1');
 			if (window.optibehaviorUpdateDashboardExportLinks) {
 				window.optibehaviorUpdateDashboardExportLinks();
@@ -2718,19 +3658,18 @@ x = Math.min(x, maxX);
 			if (period !== 'custom') {
 				const params = new URLSearchParams(window.location.search);
 				params.set('period', period); params.delete('start_date'); params.delete('end_date');
-				// Preserve exclude_spam state
-				const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
-				if (excludeSpamBtn && excludeSpamBtn.classList.contains('active')) {
+				// Preserve explicit exclude_spam state, including "0" to override the global default.
+				if (window.optiBehaviorCurrentExcludeSpamFlag() === '1') {
 					params.set('exclude_spam', '1');
 				} else {
-					params.delete('exclude_spam');
+					params.set('exclude_spam', '0');
 				}
 				if (window.optibehaviorUpdateDashboardExportLinks) {
 					window.optibehaviorUpdateDashboardExportLinks({
 						period: period,
 						startDate: '',
 						endDate: '',
-						excludeSpam: params.get('exclude_spam') === '1' ? '1' : '0'
+						excludeSpam: window.optiBehaviorCurrentExcludeSpamFlag()
 					});
 				}
 				const newUrl = window.location.pathname + '?' + params.toString();
@@ -2742,33 +3681,32 @@ x = Math.min(x, maxX);
 		(function() {
 			const excludeSpamBtn = document.getElementById('exclude-spam-toggle');
 			if (!excludeSpamBtn) return;
+			const updateExcludeSpamButtonState = function(button, isActive) {
+				button.classList.toggle('active', isActive);
+				button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+				button.setAttribute('aria-label', isActive ? ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.excludingSpam)||'Excluding Spam') : ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.includingSpam)||'Including Spam'));
+				button.setAttribute('title', isActive ? ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.spamExcludedTitle)||'Spam traffic is excluded from all statistics') : ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.spamIncludedTitle)||'Spam traffic is included in all statistics'));
+				const iconEl = button.querySelector('.filter-icon i');
+				if (iconEl) iconEl.setAttribute('data-lucide', isActive ? 'shield-check' : 'shield-off');
+				const labelEl = button.querySelector('.filter-label');
+				if (labelEl) labelEl.textContent = isActive ? ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.excludingSpam)||'Excluding Spam') : ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.includingSpam)||'Including Spam');
+			};
 
-			// Initialize state from URL parameter
-			const params = new URLSearchParams(window.location.search);
-			if (params.get('exclude_spam') === '1') {
-				excludeSpamBtn.classList.add('active');
-				excludeSpamBtn.setAttribute('aria-pressed', 'true');
-				// Update icon to shield-check when active
-				const iconEl = excludeSpamBtn.querySelector('.filter-icon i');
-				if (iconEl) iconEl.setAttribute('data-lucide', 'shield-check');
-			}
+			// Initialize from the effective URL/button state. Explicit URL overrides
+			// such as exclude_spam=0 must win over the shared default setting.
+			const initialExcludeSpam = window.optiBehaviorCurrentExcludeSpamFlag() === '1';
+			updateExcludeSpamButtonState(excludeSpamBtn, initialExcludeSpam);
 
 			// Toggle handler
 			excludeSpamBtn.addEventListener('click', function() {
-				const isActive = this.classList.toggle('active');
-				this.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+				const isActive = !(this.classList.contains('active') || this.getAttribute('aria-pressed') === 'true');
+				updateExcludeSpamButtonState(this, isActive);
 				const params = new URLSearchParams(window.location.search);
 
 				if (isActive) {
 					params.set('exclude_spam', '1');
-					// Update icon
-					const iconEl = this.querySelector('.filter-icon i');
-					if (iconEl) iconEl.setAttribute('data-lucide', 'shield-check');
 				} else {
-					params.delete('exclude_spam');
-					// Update icon
-					const iconEl = this.querySelector('.filter-icon i');
-					if (iconEl) iconEl.setAttribute('data-lucide', 'shield-off');
+					params.set('exclude_spam', '0');
 				}
 
 				// Reload page with new parameter
@@ -2787,33 +3725,469 @@ x = Math.min(x, maxX);
 			}
 		})();
 
-		// Safe auto-refresh for real-time visitors every 5 seconds with guards
+		// ============================================================
+		// ADVANCED FILTERS PANEL ("Filters" toggle button)
+		// ============================================================
+		// FREE-side counterpart of the PRO Session Recordings advanced-filters
+		// panel (opti-behavior-pro/assets/js/recording-player.js). Field set is
+		// adapted to what the FREE schema/queries support (see spec.md section
+		// 2.2). Applying/resetting filters does not reload the page - it clears
+		// the per-signature widget load state and re-runs the same in-page
+		// widget loader (window.optiBehaviorLoadAllWidgets, exposed above) so
+		// the whole cascade (all 4 sections) re-fetches with/without the
+		// `advanced_filters` payload.
+		(function() {
+			const panel = document.getElementById('advanced-filters-panel');
+			const toggleBtn = document.getElementById('toggle-advanced-filters');
+			if (!panel || !toggleBtn) return;
+
+			// Maps allow-listed filter field => panel input/select element id.
+			// MUST mirror get_advanced_filters_allowed_fields() in
+			// class-opti-behavior-heatmap-dashboard.php.
+			const FIELD_IDS = {
+				browser: 'filter-browser',
+				country: 'filter-country',
+				device_type: 'filter-device',
+				os: 'filter-os',
+				visitor_type: 'filter-visitor-type',
+				duration_min: 'filter-duration-min',
+				duration_max: 'filter-duration-max',
+				page_count_min: 'filter-page-count-min',
+				page_count_max: 'filter-page-count-max',
+				entry_page: 'filter-entry-page',
+				exit_page: 'filter-exit-page',
+				referrer: 'filter-referrer',
+				traffic_channel: 'filter-traffic-channel',
+				utm_campaign: 'filter-utm-campaign',
+				utm_source: 'filter-utm-source',
+				utm_medium: 'filter-utm-medium'
+			};
+
+			// Exposed so the Smart Insights context chip can name the pre-applied
+			// filters using the panel's own translated <label> text.
+			window.optiBehaviorAdvancedFilterFieldIds = FIELD_IDS;
+
+			// Scope signature of the last successful options fetch. Options are
+			// count-annotated and scoped to the dashboard's date range + spam
+			// toggle, so a change in any of those must trigger a refetch the
+			// next time the panel opens (empty string = never loaded).
+			let optionsSig = '';
+
+			// Same period/range/spam sources the widget loader reads, so option
+			// counts always describe the dataset the widgets are showing.
+			function filterOptionsScope() {
+				return {
+					period: (window.opti_behaviorData && window.opti_behaviorData.period) || 'last30days',
+					startDate: (window.opti_behaviorData && window.opti_behaviorData.startDate) || '',
+					endDate: (window.opti_behaviorData && window.opti_behaviorData.endDate) || '',
+					excludeSpam: (typeof window.optiBehaviorCurrentExcludeSpamFlag === 'function') ? window.optiBehaviorCurrentExcludeSpamFlag() : '0'
+				};
+			}
+
+			function filterOptionsScopeSig(scope) {
+				return scope.period + '|' + scope.startDate + '|' + scope.endDate + '|' + scope.excludeSpam;
+			}
+
+			// Shared filter-UI helpers (withCount / populateSelect /
+			// annotateStaticSelect / enhanceSuggestInput / enhanceIconSelect and
+			// the icon helpers they use) moved verbatim to the shared module
+			// opti-behavior-filter-ui.js (window.OptiBehaviorFilterUI), enqueued
+			// as a dependency of this file. Behaviour unchanged.
+			const FUI = window.OptiBehaviorFilterUI;
+			if (!FUI) {
+				if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('OptiBehaviorFilterUI module missing - advanced filters disabled', 'dashboard');
+				return;
+			}
+			const withCount = FUI.withCount;
+			const populateSelect = FUI.populateSelect;
+			const annotateStaticSelect = FUI.annotateStaticSelect;
+
+			// ---- Custom suggestion dropdowns (Entry Page / Exit Page / Referrer) --
+			const enhanceSuggestInput = FUI.enhanceSuggestInput;
+
+			const suggestInputs = {
+				entry_pages: enhanceSuggestInput('filter-entry-page'),
+				exit_pages: enhanceSuggestInput('filter-exit-page'),
+				referrers: enhanceSuggestInput('filter-referrer')
+			};
+
+			function populateSuggestions(key, items) {
+				if (suggestInputs[key]) suggestInputs[key].setItems(items);
+			}
+
+			// ---- Icon dropdowns (Browser / Country / Device / OS) -------------
+			const enhanceIconSelect = FUI.enhanceIconSelect;
+
+			enhanceIconSelect('filter-browser', 'browser');
+			enhanceIconSelect('filter-country', 'country');
+			enhanceIconSelect('filter-device', 'device');
+			enhanceIconSelect('filter-os', 'os');
+			enhanceIconSelect('filter-utm-campaign', 'utm');
+			enhanceIconSelect('filter-utm-source', 'utm');
+			enhanceIconSelect('filter-utm-medium', 'utm');
+
+			// ---- Incoming deep-link scope ------------------------------------
+			// window.optiBehaviorAdvancedFilters was already seeded from the URL
+			// at the top of this file (so the first widget request is scoped);
+			// what is left is to make the panel SHOW that scope, otherwise the
+			// UI reads "All ..." while the data is filtered. Values are matched
+			// case-insensitively against the live option list because the link
+			// carries the internal segment key casing ("mobile") while the
+			// column value is "Mobile"; MySQL's collation already matches both,
+			// so this is a label concern only.
+			function selectFieldValue(el, value) {
+				if (!el || value === undefined || value === null || value === '') return;
+				const wanted = ('' + value).trim();
+				if (el.tagName !== 'SELECT') {
+					el.value = wanted;
+					return;
+				}
+				let match = null;
+				Array.prototype.forEach.call(el.options, function(o) {
+					if (!match && o.value !== '' && ('' + o.value).toLowerCase() === wanted.toLowerCase()) match = o;
+				});
+				if (!match) {
+					// Option lists are capped/lazily loaded; keep the promised
+					// value visible instead of silently falling back to "All".
+					match = document.createElement('option');
+					match.value = wanted;
+					match.textContent = wanted;
+					el.appendChild(match);
+				}
+				if (el.multiple) {
+					match.selected = true;
+				} else {
+					el.value = match.value;
+				}
+				if (typeof el._obIconSync === 'function') el._obIconSync();
+			}
+
+			function syncPanelToIncomingScope() {
+				const scope = window.optiBehaviorIncomingFilterScope || {};
+				const fields = Object.keys(scope);
+				if (!fields.length) return false;
+				fields.forEach(function(field) {
+					if (!FIELD_IDS[field]) return;
+					selectFieldValue(document.getElementById(FIELD_IDS[field]), scope[field]);
+				});
+				return true;
+			}
+
+			// Populate every dropdown/datalist from live, count-aggregated data
+			// (option values chosen from real rows in the DB, labels annotated
+			// with per-option session counts: "Chrome (123)"). Fetched lazily on
+			// panel open; refetched only when the date range / spam scope
+			// changed since the last successful load (server side is transient-
+			// cached too, so refetches within the TTL cost zero SQL).
+			function loadFilterOptions() {
+				const scope = filterOptionsScope();
+				const sig = filterOptionsScopeSig(scope);
+				if (optionsSig === sig) return;
+				optionsSig = sig;
+				const ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || window.ajaxurl || '/wp-admin/admin-ajax.php';
+				const nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
+				const qs = new URLSearchParams({
+					action: 'opti_behavior_get_dashboard_filter_options',
+					nonce: nonce,
+					period: scope.period,
+					exclude_spam: scope.excludeSpam
+				});
+				if (scope.startDate) qs.set('start_date', scope.startDate);
+				if (scope.endDate) qs.set('end_date', scope.endDate);
+				fetch(ajaxUrl + '?' + qs.toString(), { method: 'GET', credentials: 'same-origin' })
+					.then(function(r) { return r.json(); })
+					.then(function(result) {
+						// Stale-response guard: if the scope changed while this
+						// request was in flight, a newer fetch owns the panel -
+						// discard this payload instead of overwriting it.
+						if (optionsSig !== sig) return;
+						if (!result || !result.success || !result.data) return;
+						const data = result.data;
+						// Backward-compatible mapper: new payload items are
+						// {value, count} objects; a plain-string item (old
+						// cached response shape) still renders without count.
+						const vc = function(item) {
+							if (item && typeof item === 'object') {
+								return { value: item.value, label: withCount(item.value, item.count) };
+							}
+							return { value: item, label: item };
+						};
+						populateSelect('filter-browser', data.browsers, vc);
+						populateSelect('filter-country', data.countries, function(c) {
+							if (!c) return null;
+							return { value: c.country, label: withCount(c.country_name || c.country, c.count) };
+						});
+						populateSelect('filter-device', data.devices, vc);
+						populateSelect('filter-os', data.os, vc);
+						populateSelect('filter-utm-campaign', data.utm_campaigns, vc);
+						populateSelect('filter-utm-source', data.utm_sources, vc);
+						populateSelect('filter-utm-medium', data.utm_mediums, vc);
+						annotateStaticSelect('filter-visitor-type', data.visitor_types, 'value');
+						annotateStaticSelect('filter-traffic-channel', data.traffic_channels, 'value');
+						populateSuggestions('entry_pages', data.entry_pages);
+						populateSuggestions('exit_pages', data.exit_pages);
+						populateSuggestions('referrers', data.referrers);
+						// populateSelect() rebuilds the option list and only
+						// preserves picks by exact value, so a deep-link value
+						// that differs in case would be dropped here. Re-apply
+						// it against the freshly populated, canonical options.
+						syncPanelToIncomingScope();
+						// The re-applied picks can change the active count.
+						refreshToggleBadge();
+					})
+					.catch(function() {
+						// Allow a retry on next panel open - but only if no newer
+						// fetch has taken ownership of the signature meanwhile.
+						if (optionsSig === sig) optionsSig = '';
+						if (window.OptiBehaviorDebug) window.OptiBehaviorDebug.error('Failed to load dashboard filter options', 'dashboard');
+					});
+			}
+
+			function isPanelOpen() {
+				return panel.style.display !== 'none';
+			}
+
+			function setPanelOpen(open) {
+				panel.style.display = open ? '' : 'none';
+				toggleBtn.classList.toggle('active', open);
+				toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+				if (open) loadFilterOptions();
+			}
+
+			toggleBtn.addEventListener('click', function() {
+				setPanelOpen(!isPanelOpen());
+			});
+
+			// Active-filter counter on the Filters toggle. Counting is delegated to
+			// the shared badge module so every report screen shows the same
+			// "Filters (N)" affordance; the extra() below adds the one scope that
+			// lives OUTSIDE the panel: a custom analysis window (either picked in
+			// the toolbar or carried by a Smart Insights deep link).
+			const FB = window.OptiBehaviorFilterBadge || null;
+			const badgeFields = Object.keys(FIELD_IDS).map(function(field) { return FIELD_IDS[field]; });
+
+			function customRangeActive() {
+				const periodEl = document.getElementById('dashboard-period');
+				return periodEl && periodEl.value === 'custom' ? 1 : 0;
+			}
+
+			function refreshToggleBadge() {
+				if (!FB) return 0;
+				return FB.render(
+					toggleBtn,
+					FB.countFields(badgeFields) + customRangeActive()
+				);
+			}
+
+			// Legacy signature kept for the call sites below: the count argument is
+			// ignored because the badge is now derived from the controls themselves
+			// (a filter is "active" when it differs from its "All ..." default),
+			// which keeps the badge correct after Apply, Reset AND a deep-link
+			// arrival without three different counting rules.
+			function updateToggleBadge() {
+				return refreshToggleBadge();
+			}
+
+			// Recount as soon as any panel control changes, so the badge tracks the
+			// panel live instead of only after Apply.
+			badgeFields.forEach(function(id) {
+				const el = document.getElementById(id);
+				if (!el) return;
+				el.addEventListener('change', refreshToggleBadge);
+				el.addEventListener('input', refreshToggleBadge);
+			});
+
+			// A deep link arriving with a segment already applied opens the panel
+			// so the pre-applied values are visible without a click. No params =>
+			// nothing runs and the panel keeps its default closed/empty state.
+			if (syncPanelToIncomingScope()) {
+				setPanelOpen(true);
+			}
+			refreshToggleBadge();
+
+			// Since 1.8.1.2 the server computes ALL six daily_history series live
+			// when a filter is active (traffic from the filtered timeseries,
+			// time/scroll/bounce from get_dashboard_filtered_metric_history), so
+			// the sparklines always show real filtered data and are never dimmed.
+			// The class is still cleared here in case it lingers from a previous
+			// build. See dashboard_styles.css
+			// `.dashboard-stats.advanced-filters-active .stat-history`.
+			function updateSparklineDimming(active) {
+				document.querySelectorAll('.dashboard-stats').forEach(function(el) {
+					el.classList.remove('advanced-filters-active');
+				});
+			}
+
+			// Re-fetch every widget in-place (no page reload) with the current
+			// window.optiBehaviorAdvancedFilters payload. Clears the per-signature
+			// load-state guard first so the (now filter-tagged) sig is treated as
+			// a fresh request, then re-runs the same parallel/sectioned loader
+			// used at initial page load.
+			function reloadFilteredWidgets() {
+				if (typeof window.optiBehaviorResetWidgetLoadState === 'function') {
+					window.optiBehaviorResetWidgetLoadState();
+				}
+				updateSparklineDimming(Object.keys(window.optiBehaviorAdvancedFilters || {}).length > 0);
+				if (typeof window.optiBehaviorLoadAllWidgets === 'function') {
+					window.optiBehaviorLoadAllWidgets();
+				}
+			}
+
+			const applyBtn = document.getElementById('apply-advanced-filters');
+			if (applyBtn) {
+				applyBtn.addEventListener('click', function() {
+					const filters = {};
+					Object.keys(FIELD_IDS).forEach(function(field) {
+						const el = document.getElementById(FIELD_IDS[field]);
+						if (!el) return;
+						// Multi-select fields (icon dropdowns) send an array of the
+						// picked values; a single pick stays a plain string so the
+						// payload matches the original scalar contract.
+						if (el.tagName === 'SELECT' && el.multiple) {
+							const vals = Array.prototype.filter.call(el.options, function(o) {
+								return o.selected && ('' + o.value).trim() !== '';
+							}).map(function(o) { return ('' + o.value).trim(); });
+							if (vals.length === 1) {
+								filters[field] = vals[0];
+							} else if (vals.length > 1) {
+								filters[field] = vals;
+							}
+							return;
+						}
+						const val = ('' + (el.value || '')).trim();
+						if (val !== '') filters[field] = val;
+					});
+					window.optiBehaviorAdvancedFilters = filters;
+					updateToggleBadge(Object.keys(filters).length);
+					reloadFilteredWidgets();
+					setPanelOpen(false);
+				});
+			}
+
+			const resetBtn = document.getElementById('reset-advanced-filters');
+			if (resetBtn) {
+				resetBtn.addEventListener('click', function() {
+					Object.keys(FIELD_IDS).forEach(function(field) {
+						const el = document.getElementById(FIELD_IDS[field]);
+						if (el) {
+							if (el.tagName === 'SELECT' && el.multiple) {
+								Array.prototype.forEach.call(el.options, function(o) { o.selected = false; });
+							} else {
+								el.value = '';
+							}
+							// Icon dropdowns mirror the hidden select; refresh their button.
+							if (typeof el._obIconSync === 'function') el._obIconSync();
+						}
+					});
+					window.optiBehaviorAdvancedFilters = {};
+					updateToggleBadge(0);
+					reloadFilteredWidgets();
+				});
+			}
+
+			// ---- Filter Profiles cluster wiring ---------------------------------
+			// Read the panel into the scalar/array payload contract (single
+			// multi-select pick collapses to a string), matching the Apply build.
+			function collectAdvancedFiltersPayload() {
+				const filters = {};
+				Object.keys(FIELD_IDS).forEach(function(field) {
+					const el = document.getElementById(FIELD_IDS[field]);
+					if (!el) return;
+					if (el.tagName === 'SELECT' && el.multiple) {
+						const vals = Array.prototype.filter.call(el.options, function(o) {
+							return o.selected && ('' + o.value).trim() !== '';
+						}).map(function(o) { return ('' + o.value).trim(); });
+						if (vals.length === 1) {
+							filters[field] = vals[0];
+						} else if (vals.length > 1) {
+							filters[field] = vals;
+						}
+						return;
+					}
+					const val = ('' + (el.value || '')).trim();
+					if (val !== '') filters[field] = val;
+				});
+				return filters;
+			}
+
+			if (window.OptiBehaviorFilterProfiles && typeof window.OptiBehaviorFilterProfiles.init === 'function') {
+				// Profile-key => { id, type } map for the module's default populate.
+				const PROFILE_FIELD_TYPES = {
+					browser: 'multi', country: 'multi', device_type: 'multi', os: 'multi',
+					utm_campaign: 'multi', utm_source: 'multi', utm_medium: 'multi',
+					visitor_type: 'static', traffic_channel: 'static',
+					duration_min: 'numeric', duration_max: 'numeric',
+					page_count_min: 'numeric', page_count_max: 'numeric',
+					entry_page: 'text', exit_page: 'text', referrer: 'text'
+				};
+				const profileFieldIds = {};
+				Object.keys(FIELD_IDS).forEach(function(field) {
+					profileFieldIds[field] = { id: FIELD_IDS[field], type: PROFILE_FIELD_TYPES[field] || 'text' };
+				});
+				window.OptiBehaviorFilterProfiles.init({
+					fieldIds: profileFieldIds,
+					collect: collectAdvancedFiltersPayload,
+					onLoaded: function(payload) {
+						// Store as the applied filter set + reuse the existing reload
+						// path (no new reload). Mirrors the Apply button behavior.
+						window.optiBehaviorAdvancedFilters = payload || {};
+						updateToggleBadge(Object.keys(window.optiBehaviorAdvancedFilters).length);
+						reloadFilteredWidgets();
+						setPanelOpen(false);
+					}
+				});
+			}
+		})();
+
+		// Safe auto-refresh for real-time visitors every 5 seconds with guards.
+		// PERF: poll the LIGHTWEIGHT widget=realtime endpoint (active_visitors +
+		// recent_sessions) instead of the no-widget call, which ran the heavy
+		// get_dashboard_stats_only() monolith (full KPI cards + daily history) every
+		// 5s. On live that cost 3-26s per tick and competed with the cascade for
+		// PHP/DB. Also hold off polling until list 1 is ready so the realtime tick
+		// never steals resources from the first-paint widgets.
 		(function(){
 			let optibehaviorRefreshing = false;
+			// Safety net: never strand the realtime tick if the cascade-complete signal is
+			// missed (JS error in a widget, etc.). Releases the poller after 120s regardless.
+			setTimeout(function(){ window.optiBehaviorCascadeComplete = true; }, 120000);
 			setInterval(function(){
 				if (document.hidden) return;
+				// Hold the poller until the ENTIRE cascade (lists 1-4) has loaded, not just
+				// list 1. Polling during lists 2-4 caused a feedback loop on shared hosting:
+				// the 5s realtime tick stole DB/PHP-FPM from the cascade (and vice versa),
+				// inflating both to 8-22s. Once the cascade is done the tick runs alone (~0.5s).
+				if (!window.optiBehaviorCascadeComplete) return;
 				if (optibehaviorRefreshing) return;
 				optibehaviorRefreshing = true;
 				const period = document.getElementById('dashboard-period')?.value || 'last30days';
-				const urlParams = new URLSearchParams(window.location.search);
-				const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
+				const excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
 				fetch(ajaxurl, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam
+					body: 'action=optibehavior_dashboard_data&widget=realtime&period=' + encodeURIComponent(period) + '&nonce=' + encodeURIComponent(opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam
 				})
 				.then(r => r.json())
 				.then(data => {
-					if (data && data.success && data.data && data.data.realtime) {
-						updateRealtimeVisitors(data.data.realtime.active_visitors || []);
+					if (data && data.success && data.data) {
+						// widget=realtime returns { active_visitors, recent_sessions }.
+						var av = data.data.active_visitors || (data.data.realtime && data.data.realtime.active_visitors) || [];
+						updateRealtimeVisitors(av);
 					}
 				})
 				.catch(() => {})
 				.finally(() => { optibehaviorRefreshing = false; });
-			}, 5000);
+			}, 15000); // 1.9.0.6: 5 s -> 15 s (each tick = live query on sessions while trackers write to it)
 		})();
 
 		function refreshDashboard(period) {
+			// Manual Refresh = explicit force-reload at the SAME date-range, so the
+			// per-signature widget load state would otherwise mark everything as
+			// already-loaded and block a fresh fetch on any subsequent loader run.
+			// Clear it (plus in-flight entries) so the dashboard re-fetches live.
+			if (typeof window.optiBehaviorResetWidgetLoadState === 'function') {
+				window.optiBehaviorResetWidgetLoadState();
+			}
 			// Show loading state
 			const refreshBtn = document.getElementById('refresh-dashboard');
 			if (refreshBtn) {
@@ -2824,18 +4198,22 @@ x = Math.min(x, maxX);
 			const s = document.getElementById('start-date')?.value || '';
 			const e = document.getElementById('end-date')?.value || '';
 			const urlParams = new URLSearchParams(window.location.search);
-			const excludeSpam = urlParams.get('exclude_spam') === '1' ? '1' : '0';
+			const excludeSpam = window.optiBehaviorCurrentExcludeSpamFlag();
 			fetch(ajaxurl, {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/x-www-form-urlencoded',
 				},
-				body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&start_date=' + encodeURIComponent(s) + '&end_date=' + encodeURIComponent(e) + '&nonce=' + (opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam
+				body: 'action=optibehavior_dashboard_data&period=' + encodeURIComponent(period) + '&start_date=' + encodeURIComponent(s) + '&end_date=' + encodeURIComponent(e) + '&nonce=' + (opti_behaviorData?.nonce || '') + '&exclude_spam=' + excludeSpam + (Object.keys(window.optiBehaviorAdvancedFilters || {}).length > 0 ? '&advanced_filters=' + encodeURIComponent(JSON.stringify(window.optiBehaviorAdvancedFilters)) : '')
 			})
 			.then(response => response.json())
 			.then(data => {
 				if (data.success) {
 					updateDashboardData(data.data);
+				}
+				// Refresh the collapsed-section teaser chips with live values too.
+				if (window.OptiBehaviorSectionSummaries && typeof window.OptiBehaviorSectionSummaries.load === 'function') {
+					window.OptiBehaviorSectionSummaries.load();
 				}
 			})
 			.catch(error => {
@@ -2871,12 +4249,16 @@ x = Math.min(x, maxX);
 					const card = document.querySelector('.stat-card[data-stat="' + key + '"]') || Array.from(document.querySelectorAll('.stat-card')).find(c => (c.querySelector('.stat-label')?.textContent||'').toLowerCase().includes(key.replace(/_/g,'')) );
 					if (!card) return;
 					const el = card.querySelector('.stat-change'); if (!el) return;
+					if (delta === null) { window.optiBehaviorSetNoPreviousChange(el, 'stat-change', data.changes_not_comparable === true); return; }
+					el.removeAttribute('title');
 					const d = Math.round(delta||0);
 					const i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 					const vsLastPeriod = i18n.vsLastPeriod || '% vs last period';
-					el.textContent = (d>0?'+':'') + d + vsLastPeriod;
+					el.textContent = window.optiBehaviorChangeText(delta, (data.change_units || {})[key]);
 					el.classList.remove('positive','negative','neutral');
-					el.classList.add(d>0?'positive':(d<0?'negative':'neutral'));
+					// Bounce rate is an inverted metric: an increase is bad (red), a decrease is good (green).
+					const goodDir = key === 'bounce_rate' ? -d : d;
+					el.classList.add(goodDir>0?'positive':(goodDir<0?'negative':'neutral'));
 				} catch(e){} };
 				upd('visitors', data.changes.visitors);
 				upd('sessions', data.changes.sessions);
@@ -2948,8 +4330,8 @@ x = Math.min(x, maxX);
 
 			let html = '';
 			topPages.forEach(page => {
-				const title = page.title || '';
-				const url = page.url || '#';
+				const title = escapeHtml(page.title || '');
+				const url = escapeHtml(page.url || '#');
 				html += `
 					<div class="page-item">
 						<div class="page-info">
@@ -2989,19 +4371,55 @@ x = Math.min(x, maxX);
 				}
 
 				const i18n = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
-				const interactionsLabel = i18n.interactions || 'Heatmap sessions';
+				const visitsLabel = i18n.topPagesVisits || 'Visits';
+				const viewsLabel = i18n.topPagesViews || 'Page views';
 				const clicksLabel = i18n.clicks || 'Clicks';
+				const avgTimeLabel = i18n.avgTimeSpent || 'Average time spent';
+
+				// Mirrors the PHP format_top_pages_avg_time() helper ("45s", "1m 32s", "1h 5m").
+				function formatAvgTime(seconds) {
+					const s = Math.max(0, Math.round(seconds) || 0);
+					if (s < 60) return s + 's';
+					if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+					return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+				}
+
+				// Rows with the same title show their short path under it (OPT-1635).
+				const titleCounts = {};
+				topPages.forEach(p => {
+					const t = String((p && p.title) || '').trim();
+					titleCounts[t] = (titleCounts[t] || 0) + 1;
+				});
+				const shortPath = function(raw) {
+					try {
+						const u = new URL(String(raw || ''), window.location.origin);
+						return (u.pathname || '/') + (u.search || '');
+					} catch (e) {
+						return String(raw || '');
+					}
+				};
 
 				let html = '';
-				topPages.forEach(page => {
-					const title = page.title || '';
-					const url = page.url || '#';
+				topPages.forEach((page, pageIndex) => {
+					const rank = pageIndex + 1;
+					const title = escapeHtml(page.title || '');
+					const urlText = (titleCounts[String(page.title || '').trim()] || 0) > 1
+						? escapeHtml(shortPath(page.url))
+						: escapeHtml(page.url || '#');
+					// Only http(s) URLs become links (a stored javascript: URL must never be clickable).
+					const url = escapeHtml(page.url || '#');
+					const urlHref = /^javascript:|^data:|^vbscript:/i.test(String(page.url || '').trim()) ? '#' : url;
 					const viewsRaw = page.views || 0;
 					const sessionsRaw = page.sessions || 0;
 					const clicksRaw = page.clicks || 0;
 					const views = typeof viewsRaw === 'number' ? viewsRaw : parseInt(viewsRaw, 10) || 0;
 					const sessions = typeof sessionsRaw === 'number' ? sessionsRaw : parseInt(sessionsRaw, 10) || 0;
 					const clicks = typeof clicksRaw === 'number' ? clicksRaw : parseInt(clicksRaw, 10) || 0;
+					// Visits and page views side by side (OPT-1604): page views = the KPI
+					// "Page Views" counted for this page, same figure as the site report.
+					const formatCount = n => (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(n) : String(n));
+					const sessionsText = formatCount(sessions);
+					const viewsText = formatCount(views);
 
 					const viewsChangeRaw = page.views_change || 0;
 					const clicksChangeRaw = page.clicks_change || 0;
@@ -3009,6 +4427,15 @@ x = Math.min(x, maxX);
 					const clicksChange = typeof clicksChangeRaw === 'number' ? clicksChangeRaw : parseInt(clicksChangeRaw, 10) || 0;
 					const viewsTrend = page.views_trend || 'neutral';
 					const clicksTrend = page.clicks_trend || 'neutral';
+
+					const avgTimeRaw = page.avg_time || 0;
+					const avgTime = typeof avgTimeRaw === 'number' ? avgTimeRaw : parseInt(avgTimeRaw, 10) || 0;
+					const avgTimeFormatted = typeof page.avg_time_formatted === 'string' && page.avg_time_formatted
+						? page.avg_time_formatted
+						: formatAvgTime(avgTime);
+					const avgTimeChangeRaw = page.avg_time_change || 0;
+					const avgTimeChange = typeof avgTimeChangeRaw === 'number' ? avgTimeChangeRaw : parseInt(avgTimeChangeRaw, 10) || 0;
+					const avgTimeTrend = page.avg_time_trend || 'neutral';
 
 					let viewsTrendClass = 'neutral';
 					let viewsArrow = '–';
@@ -3030,35 +4457,71 @@ x = Math.min(x, maxX);
 						clicksArrow = '↓';
 					}
 
+					let avgTimeTrendClass = 'neutral';
+					let avgTimeArrow = '–';
+					if (avgTimeTrend === 'up') {
+						avgTimeTrendClass = 'positive';
+						avgTimeArrow = '↑';
+					} else if (avgTimeTrend === 'down') {
+						avgTimeTrendClass = 'negative';
+						avgTimeArrow = '↓';
+					}
+
 					const viewsChangeDisplay = Math.abs(viewsChange);
 					const clicksChangeDisplay = Math.abs(clicksChange);
+					const avgTimeChangeDisplay = Math.abs(avgTimeChange);
+
+					const editUrl = typeof page.edit_url === 'string' ? page.edit_url : '';
+					const editLabel = i18n.editPage || 'Edit this page';
+					const editLinkHtml = editUrl
+						? `<a class="page-edit-link" href="${escapeHtml(editUrl)}" title="${escapeHtml(editLabel)}"><i data-lucide="pencil"></i></a>`
+						: '';
+
+					// "Hot" needs a real base (OPT-590): the server decides it per row
+					// (is_top_page_hot), a row with no previous data is never hot.
+					const isHot = page.is_hot === true;
+					const hotBadgeHtml = isHot ? `<span class="page-hot-badge">🔥 Hot</span>` : '';
+
+					// Trend "new" = no data in the previous period: a dash with a tooltip.
+					const noBaseTip = escapeHtml(i18n.noPreviousData || 'No data for the previous period');
+					const changeHtml = function(trend, trendClass, arrow, changeDisplay) {
+						if (trend === 'new') {
+							return `<span class="metric-change neutral" title="${noBaseTip}"><span class="metric-percent">—</span></span>`;
+						}
+						return `<span class="metric-change ${trendClass}">
+											<span class="metric-arrow">${arrow}</span>
+											<span class="metric-percent">${changeDisplay}%</span>
+										</span>`;
+					};
 
 					html += `
 						<div class="page-item">
-							<div class="page-left">
-								<div class="page-title-row">
-									<div class="page-title" title="${title}">${title}</div>
-									<a class="page-url" href="${url}" target="_blank" rel="noopener noreferrer" title="${url}">${url}</a>
-								</div>
+							<div class="page-title-row">
+								<span class="page-rank">${rank}</span>
+								<div class="page-title" title="${title}">${title}</div>
+								${editLinkHtml}
+								${hotBadgeHtml}
 							</div>
-							<div class="page-right">
-								<div class="page-metrics">
-									<div class="metric metric-views" title="${interactionsLabel}">
-										<i class="metric-icon" data-lucide="flame"></i>
-										<span class="metric-value">${sessions.toLocaleString()}</span>
-										<span class="metric-change ${viewsTrendClass}">
-											<span class="metric-arrow">${viewsArrow}</span>
-											<span class="metric-percent">${viewsChangeDisplay}%</span>
-										</span>
-									</div>
-									<div class="metric metric-clicks" title="${clicksLabel}">
-										<i class="metric-icon" data-lucide="mouse-pointer-click"></i>
-										<span class="metric-value">${clicks.toLocaleString()}</span>
-										<span class="metric-change ${clicksTrendClass}">
-											<span class="metric-arrow">${clicksArrow}</span>
-											<span class="metric-percent">${clicksChangeDisplay}%</span>
-										</span>
-									</div>
+							<a class="page-url" href="${urlHref}" target="_blank" rel="noopener noreferrer" title="${url}">${urlText}</a>
+							<div class="page-metrics">
+								<div class="metric metric-views" title="${escapeHtml(visitsLabel)}" aria-label="${escapeHtml(visitsLabel + ': ' + sessionsText)}">
+									<i class="metric-icon" data-lucide="users"></i>
+									<span class="metric-value">${sessionsText}</span>
+								</div>
+								<div class="metric metric-pageviews" title="${escapeHtml(viewsLabel)}" aria-label="${escapeHtml(viewsLabel + ': ' + viewsText)}">
+									<i class="metric-icon" data-lucide="eye"></i>
+									<span class="metric-value">${viewsText}</span>
+									${changeHtml(viewsTrend, viewsTrendClass, viewsArrow, viewsChangeDisplay)}
+								</div>
+								<div class="metric metric-clicks" title="${clicksLabel}">
+									<i class="metric-icon" data-lucide="mouse-pointer-click"></i>
+									<span class="metric-value">${(typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(clicks) : String(clicks))}</span>
+									${changeHtml(clicksTrend, clicksTrendClass, clicksArrow, clicksChangeDisplay)}
+								</div>
+								<div class="metric metric-avg-time" title="${avgTimeLabel}">
+									<i class="metric-icon" data-lucide="clock"></i>
+									<span class="metric-value">${escapeHtml(avgTimeFormatted)}</span>
+									${changeHtml(avgTimeTrend, avgTimeTrendClass, avgTimeArrow, avgTimeChangeDisplay)}
 								</div>
 							</div>
 						</div>
@@ -3092,13 +4555,44 @@ x = Math.min(x, maxX);
 
 
 
+		// Convert the summary_stats daily_history (parallel arrays keyed by metric)
+		// into the array-of-points shape updateSessionsChart expects. The numbers are
+		// the canonical Dashboard traffic series, identical to the old sessions_chart
+		// AJAX response.
+		function optiBehaviorDailyHistoryToTraffic(dh) {
+			if (!dh || typeof dh !== 'object') { return []; }
+			const dates = Array.isArray(dh.dates) ? dh.dates : [];
+			const visitors = Array.isArray(dh.visitors) ? dh.visitors : [];
+			const sessions = Array.isArray(dh.sessions) ? dh.sessions : [];
+			const pageviews = Array.isArray(dh.pageviews) ? dh.pageviews : [];
+			const out = [];
+			for (let i = 0; i < dates.length; i++) {
+				out.push({
+					date: dates[i],
+					visitors: parseInt(visitors[i], 10) || 0,
+					sessions: parseInt(sessions[i], 10) || 0,
+					pageviews: parseInt(pageviews[i], 10) || 0
+				});
+			}
+			return out;
+		}
+		window.optiBehaviorDailyHistoryToTraffic = optiBehaviorDailyHistoryToTraffic;
+
 		function updateSessionsChart(chartData) {
 			if (!window.sessionsChart) return;
 
+			const normalizedSeries = optiBehaviorNormalizeTrafficOverviewData(chartData);
+			const normalizedChartData = optiBehaviorIsCustomDashboardPeriod() ? normalizedSeries : optiBehaviorTrimTrafficOverviewLeadingEmptyDays(normalizedSeries);
+
 			// Check if we have any data
-			const hasData = chartData && chartData.length > 0;
+			const hasData = normalizedChartData.length > 0;
 
 			if (!hasData) {
+				// Clear stale series first so the empty-state helper does not read
+				// leftover unfiltered data from the live chart instance.
+				window.sessionsChart.data.labels = [];
+				(window.sessionsChart.data.datasets || []).forEach(function(ds){ if (ds) { ds.data = []; } });
+				try { window.sessionsChart.update('none'); } catch(_) {}
 				// Show empty state
 				if (window.optibehavior_showEmptyStateForCanvas) {
 					const i18n = window.opti_behaviorData?.strings || {}; window.optibehavior_showEmptyStateForCanvas('sessions-chart', 'sessions', i18n.noVisitorData || 'No visitor data available');
@@ -3106,61 +4600,46 @@ x = Math.min(x, maxX);
 				return;
 			}
 
-			const labels = chartData.map(item => item.date);
-			const sessions = chartData.map(item => item.sessions || 0);
-			const visitors = chartData.map(item => item.visitors || 0);
-			const pageviews = chartData.map(item => item.pageviews || 0);
+			// Restore canvas in case a previous empty state hid it
+			const sessionsCanvas = document.getElementById('sessions-chart');
+			if (sessionsCanvas) {
+				sessionsCanvas.style.display = '';
+				const sessionsWrap = sessionsCanvas.parentElement;
+				const sessionsEmpty = sessionsWrap ? sessionsWrap.querySelector('.optibehavior-empty-state') : null;
+				if (sessionsEmpty) { sessionsEmpty.style.display = 'none'; }
+			}
+
+			const labels = normalizedChartData.map(item => item.date);
+			const sessions = normalizedChartData.map(item => item.sessions);
+			const visitors = normalizedChartData.map(item => item.visitors);
+			const pageviews = normalizedChartData.map(item => item.pageviews);
 			window.sessionsChart.data.labels = labels;
-			window.sessionsChart.data.datasets = [
-				{
-					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.visitorsLabel:'Visitors'),
-					data: visitors,
-					borderColor: '#1f77b4',
-					backgroundColor: 'rgba(31,119,180,0.15)',
-					borderWidth: 2,
-					fill: false,
-					tension: 0.35,
-					pointRadius: 5,
-					pointHoverRadius: 7,
-					pointBackgroundColor: '#1f77b4',
-					pointBorderColor: '#fff',
-					pointBorderWidth: 2
-				},
-				{
-					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.sessionsLabel:'Sessions'),
-					data: sessions,
-					borderColor: '#ff7f0e',
-					backgroundColor: 'rgba(255,127,14,0.15)',
-					borderWidth: 2,
-					fill: true,
-					tension: 0.35,
-					pointRadius: 5,
-					pointHoverRadius: 7,
-					pointBackgroundColor: '#ff7f0e',
-					pointBorderColor: '#fff',
-					pointBorderWidth: 2
-				},
-				{
-					label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.pageViewsLabel:'Page Views'),
-					data: pageviews,
-					borderColor: '#2ca02c',
-					backgroundColor: 'rgba(44,160,44,0.15)',
-					borderWidth: 2,
-					fill: false,
-					tension: 0.35,
-					pointRadius: 5,
-					pointHoverRadius: 7,
-					pointBackgroundColor: '#2ca02c',
-					pointBorderColor: '#fff',
-					pointBorderWidth: 2
-				}
-			];
+			window.sessionsChart.data.datasets = window.sessionsChart.data.datasets || [];
+			window.sessionsChart.data.datasets[0] = window.sessionsChart.data.datasets[0] || {
+				label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.visitorsLabel:'Visitors'),
+				borderColor: '#6366F1',
+				backgroundColor: 'rgba(99, 102, 241, 0.15)'
+			};
+			window.sessionsChart.data.datasets[1] = window.sessionsChart.data.datasets[1] || {
+				label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.sessionsLabel:'Sessions'),
+				borderColor: '#F59E0B',
+				backgroundColor: 'rgba(245, 158, 11, 0.15)'
+			};
+			window.sessionsChart.data.datasets[2] = window.sessionsChart.data.datasets[2] || {
+				label: ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n)?window.opti_behaviorDashboard.i18n.pageViewsLabel:'Page Views'),
+				borderColor: '#10B981',
+				backgroundColor: 'rgba(16, 185, 129, 0.15)'
+			};
+			window.sessionsChart.data.datasets[0].data = visitors;
+			window.sessionsChart.data.datasets[1].data = sessions;
+			window.sessionsChart.data.datasets[2].data = pageviews;
+			optiBehaviorApplyTrafficOverviewZeroOriginOptions(window.sessionsChart);
 			window.sessionsChart.update();
 		}
 
 
 			// Update browsers table
-			function updateBrowsers(items) {
+			function updateBrowsers(items, notComparable) {
 				const tbody = document.getElementById('browsers-table-body');
 				if (!tbody) return;
 
@@ -3174,12 +4653,12 @@ x = Math.min(x, maxX);
 					// Show empty state outside the table
 					const widgetContent = tbody.closest('.widget-content');
 					if (widgetContent) {
+						const i18n = window.opti_behaviorData?.strings || {};
 						let emptyState = widgetContent.querySelector('.optibehavior-empty-state');
 						if (!emptyState) {
 							emptyState = document.createElement('div');
-							emptyState.className = 'optibehavior-empty-state is-visible';
+							emptyState.className = 'optibehavior-empty-state';
 							emptyState.innerHTML = `
-t					const i18n = window.opti_behaviorData?.strings || {};
 								<i data-lucide="compass" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
 								<div class="optibehavior-empty-title">${i18n.noBrowserData || "No browser data available"}</div>
 								<div class="optibehavior-empty-sub">${i18n.tryBroadeningDateRange || "Try broadening the date range or check back later."}</div>
@@ -3190,7 +4669,10 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 								lucide.createIcons();
 							}
 						}
+						emptyState.classList.add('is-visible');
 					}
+					// Clear stale rows so a later un-hide cannot resurrect them
+					tbody.innerHTML = '';
 					return;
 				}
 
@@ -3210,92 +4692,52 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				// Clear loading state
 				tbody.innerHTML = '';
 
-				// Aggregate duplicate labels and normalize Unknown
+				// Aggregate duplicate labels; fold Unknown/undefined/empty into "Other"
+				// so unidentified browsers show as a single catch-all row.
+				// The previous counts follow the same folding (OPT-2293).
 				const labelMap = new Map();
+				const prevMap = new Map();
 				(items || []).forEach(it => {
 					let key = (it && it.browser) ? String(it.browser).trim() : '';
-					key = key ? key : 'Unknown';
 					const low = key.toLowerCase();
-					if (low === 'unknown' || low === 'undefined' || low === 'other') key = 'Unknown';
+					if (!key || low === 'unknown' || low === 'undefined' || low === 'other') key = 'Other';
 					labelMap.set(key, (labelMap.get(key) || 0) + Number(it?.count || 0));
+					prevMap.set(key, (prevMap.get(key) || 0) + Number(it?.previous_count || 0));
 				});
-				labelMap.delete('Unknown');
 
 				// Get total count for percentage calculation
 				const totalCount = Array.from(labelMap.values()).reduce((sum, count) => sum + count, 0);
 
-				// Helper function to get browser icon - supports ANY browser in the world
-				function getBrowserIconSVG(browserName) {
-					const name = browserName.toLowerCase();
+				// Browser icon helper is shared at window scope (top of this file).
+				const getBrowserIconSVG = window.optiBehaviorBrowserIconSVG;
 
-					// Browser icon mapping with brand colors
-					const browserIcons = {
-						// Major browsers
-						'chrome': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M12 1a11 11 0 1 0 11 11A11 11 0 0 0 12 1zm0 2a9 9 0 0 1 7.87 4.5H12a4.5 4.5 0 0 0-3.9 2.25L4.65 5.4A9 9 0 0 1 12 3z" fill="#DB4437"/><path d="M4.65 5.4l3.45 6.35A4.5 4.5 0 0 0 12 16.5a4.47 4.47 0 0 0 2.25-.6l-3.45 6A9 9 0 0 1 4.65 5.4z" fill="#0F9D58"/><path d="M19.87 7.5A9 9 0 0 1 10.8 21.9l3.45-6A4.5 4.5 0 0 0 16.5 12a4.47 4.47 0 0 0-.6-2.25z" fill="#F4B400"/><circle cx="12" cy="12" r="4.5" fill="#4285F4"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg>',
-						'firefox': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><radialGradient id="ffGrad1"><stop offset="0%" stop-color="#FFBD4F"/><stop offset="100%" stop-color="#FF9640"/></radialGradient><radialGradient id="ffGrad2"><stop offset="0%" stop-color="#FF9640"/><stop offset="100%" stop-color="#E63950"/></radialGradient></defs><circle cx="12" cy="12" r="11" fill="url(#ffGrad1)"/><path d="M12 2C8 2 5 4 4 7c0 0 2-1 4-1 0-2 2-3 4-3 3 0 5 2 5 5 0 2-1 3-2 4-2 1-3 2-3 4v1h3v-1c0-1 1-2 2-3 2-1 3-3 3-5 0-4-3-7-8-7z" fill="url(#ffGrad2)"/><ellipse cx="12" cy="19" rx="2" ry="2.5" fill="#fff"/><path d="M8 10c1-2 3-3 5-3 1 0 2 0 3 1-1-2-3-3-5-3-3 0-5 2-5 5 0 1 0 2 1 3 0-1 0-2 1-3z" fill="#FFF44F" opacity="0.8"/></svg>',
-						'safari': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="safGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1AC8FC"/><stop offset="100%" stop-color="#0D66D0"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#safGrad)"/><circle cx="12" cy="12" r="9" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2" stroke="#fff" stroke-width="0.8"/><path d="M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4" stroke="#fff" stroke-width="0.5"/><path d="M12 12L8 16" fill="#fff"/><path d="M12 12L16 8" fill="#E63950"/><polygon points="12,12 8,16 10,14 12,12" fill="#fff"/><polygon points="12,12 16,8 14,10 12,12" fill="#E63950"/></svg>',
-						'edge': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="edgeGrad1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0078D4"/><stop offset="100%" stop-color="#1490DF"/></linearGradient><linearGradient id="edgeGrad2" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#2DCCFF"/><stop offset="100%" stop-color="#00BCF2"/></linearGradient></defs><path d="M3 12c0-2 1-4 2-5 2-2 5-4 9-4 3 0 5 1 7 3-1-2-3-3-6-3-5 0-9 4-9 9 0 3 1 5 3 7 1 1 3 2 5 2h1c-3 0-6-1-8-3-2-2-4-4-4-6z" fill="url(#edgeGrad1)"/><path d="M21 9c1 1 2 3 2 5 0 5-4 9-9 9-2 0-4-1-6-2 2 1 4 2 6 2 5 0 9-4 9-9 0-2-1-4-2-5z" fill="url(#edgeGrad2)"/><path d="M12 7c-3 0-5 2-5 5h10c0-3-2-5-5-5z" fill="#0078D4"/></svg>',
-						'opera': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><radialGradient id="opGrad"><stop offset="0%" stop-color="#FF1B2D"/><stop offset="100%" stop-color="#A02020"/></radialGradient></defs><circle cx="12" cy="12" r="11" fill="url(#opGrad)"/><ellipse cx="12" cy="12" rx="5" ry="8" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M12 4c-2.5 0-4.5 3.5-4.5 8s2 8 4.5 8 4.5-3.5 4.5-8-2-8-4.5-8z" fill="#fff" opacity="0.3"/></svg>',
-						'brave': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="braveGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FB542B"/><stop offset="100%" stop-color="#CD3A1F"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#braveGrad)"/><path d="M12 4l-1 3-2-1-1 3-3 1 1 2-2 2 3 1v3l2-1 2 1v-3l3-1-2-2 1-2-3-1-1-3z" fill="#fff"/><circle cx="12" cy="12" r="2" fill="#FB542B"/></svg>',
-						'vivaldi': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="vivGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#EF3939"/><stop offset="100%" stop-color="#C72828"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#vivGrad)"/><path d="M6 12 Q12 6 18 12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="14" r="3" fill="#fff"/></svg>',
-						'yandex': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="yandexGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FF0000"/><stop offset="100%" stop-color="#CC0000"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#yandexGrad)"/><path d="M10 6h2c2 0 3 1 3 3 0 1-1 2-2 2l3 7h-2l-3-7h-1v7H8V6h2zm0 2v3h1c1 0 2 0 2-1s-1-2-2-2h-1z" fill="#fff"/></svg>',
-						'samsung': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="samsungGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#7B4FFF"/><stop offset="100%" stop-color="#5A2FD6"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#samsungGrad)"/><path d="M8 8h8v8H8z" fill="none" stroke="#fff" stroke-width="1.5" rx="1"/><circle cx="12" cy="12" r="3" fill="#fff"/><circle cx="12" cy="12" r="1.5" fill="url(#samsungGrad)"/></svg>',
-						'android': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="androidGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#A4C639"/><stop offset="100%" stop-color="#7FA82E"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#androidGrad)"/><path d="M8 9h8v6c0 1-1 2-2 2h-4c-1 0-2-1-2-2V9z" fill="#fff"/><circle cx="10" cy="11" r="0.8" fill="url(#androidGrad)"/><circle cx="14" cy="11" r="0.8" fill="url(#androidGrad)"/><path d="M9 7l-1-2M15 7l1-2" stroke="#fff" stroke-width="1" stroke-linecap="round"/><rect x="7" y="15" width="1.5" height="3" rx="0.5" fill="#fff"/><rect x="15.5" y="15" width="1.5" height="3" rx="0.5" fill="#fff"/></svg>',
-						'webview': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="androidGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#A4C639"/><stop offset="100%" stop-color="#7FA82E"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#androidGrad)"/><path d="M8 9h8v6c0 1-1 2-2 2h-4c-1 0-2-1-2-2V9z" fill="#fff"/><circle cx="10" cy="11" r="0.8" fill="url(#androidGrad)"/><circle cx="14" cy="11" r="0.8" fill="url(#androidGrad)"/><path d="M9 7l-1-2M15 7l1-2" stroke="#fff" stroke-width="1" stroke-linecap="round"/><rect x="7" y="15" width="1.5" height="3" rx="0.5" fill="#fff"/><rect x="15.5" y="15" width="1.5" height="3" rx="0.5" fill="#fff"/></svg>',
-						'huawei': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="huaweiGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FF0000"/><stop offset="100%" stop-color="#C00000"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#huaweiGrad)"/><path d="M12 6l-3 6h2v6l3-6h-2V6z" fill="#fff"/><circle cx="12" cy="12" r="1" fill="url(#huaweiGrad)"/></svg>',
-						// Additional browsers
-						'tor': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="torGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#7D4698"/><stop offset="100%" stop-color="#59316B"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#torGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>',
-						'uc': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="ucGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FF6600"/><stop offset="100%" stop-color="#CC5200"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#ucGrad)"/><path d="M8 7v6c0 2 2 4 4 4s4-2 4-4V7h-2v6c0 1-1 2-2 2s-2-1-2-2V7H8z" fill="#fff"/></svg>',
-						'maxthon': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="maxGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00A2E8"/><stop offset="100%" stop-color="#0078A8"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#maxGrad)"/><path d="M12 5l-5 7h3v5l5-7h-3V5z" fill="#fff"/></svg>',
-						'seamonkey': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="seaGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0099CC"/><stop offset="100%" stop-color="#006699"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#seaGrad)"/><path d="M7 12c0-3 2-5 5-5s5 2 5 5-2 5-5 5-5-2-5-5zm2 0c0 2 1 3 3 3s3-1 3-3-1-3-3-3-3 1-3 3z" fill="#fff"/></svg>',
-						'pale moon': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="paleGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#4A90D9"/><stop offset="100%" stop-color="#2E5C8A"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#paleGrad)"/><path d="M12 5l-2 4-4 1 3 3-1 4 4-2 4 2-1-4 3-3-4-1z" fill="#fff"/></svg>',
-						'waterfox': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="waterGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0099FF"/><stop offset="100%" stop-color="#0066CC"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#waterGrad)"/><path d="M12 4c-2 0-4 1-5 3 0 0 1-1 2-1 0-1 1-2 3-2 2 0 3 1 3 3s-1 2-2 3c-1 1-2 1-2 2v1h2v-1c0-1 1-1 2-2 1-1 2-2 2-3 0-3-2-5-5-5z" fill="#fff"/><circle cx="12" cy="17" r="1.5" fill="#fff"/></svg>',
-						'qutebrowser': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="quteGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00AA00"/><stop offset="100%" stop-color="#007700"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#quteGrad)"/><path d="M12 5c-4 0-7 3-7 7s3 7 7 7c2 0 4-1 5-2l-2-2c-1 1-2 1-3 1-3 0-5-2-5-5s2-5 5-5c1 0 2 0 3 1l2-2c-1-1-3-2-5-2z" fill="#fff"/></svg>',
-						'falkon': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="falkGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#3DAEE9"/><stop offset="100%" stop-color="#1D99D2"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#falkGrad)"/><path d="M12 5l-4 7h3v5l4-7h-3V5z" fill="#fff"/></svg>',
-						'midori': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="midGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#8BC34A"/><stop offset="100%" stop-color="#689F38"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#midGrad)"/><path d="M12 5c-4 0-7 3-7 7s3 7 7 7 7-3 7-7-3-7-7-7zm0 2c3 0 5 2 5 5s-2 5-5 5-5-2-5-5 2-5 5-5z" fill="#fff"/></svg>',
-						'epiphany': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="epiGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#4A86CF"/><stop offset="100%" stop-color="#2E5C8A"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#epiGrad)"/><circle cx="12" cy="12" r="7" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M12 5v14M5 12h14" stroke="#fff" stroke-width="1.5"/></svg>',
-						'konqueror': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="konqGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0057AE"/><stop offset="100%" stop-color="#003D7A"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#konqGrad)"/><path d="M8 7h8l-4 10-4-10z" fill="#fff"/></svg>',
-						'lynx': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="lynxGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#666666"/><stop offset="100%" stop-color="#333333"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#lynxGrad)"/><path d="M7 9h10v2H7zm0 4h10v2H7z" fill="#fff"/></svg>',
-						'links': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="linksGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#888888"/><stop offset="100%" stop-color="#555555"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#linksGrad)"/><path d="M7 8h10v2H7zm0 4h10v2H7zm0 4h10v2H7z" fill="#fff"/></svg>',
-						'w3m': '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="w3mGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#777777"/><stop offset="100%" stop-color="#444444"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#w3mGrad)"/><path d="M6 8l2 8h2l2-6 2 6h2l2-8h-2l-1 6-2-6h-2l-2 6-1-6H6z" fill="#fff"/></svg>'
-					};
-
-					// Check if we have a predefined icon for this browser
-					for (const [key, icon] of Object.entries(browserIcons)) {
-						if (name.includes(key)) {
-							return icon;
-						}
-					}
-
-					// Default browser icon (generic compass with gradient)
-					return '<svg viewBox="0 0 24 24" style="width:20px;height:20px;"><defs><linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#9CA3AF"/><stop offset="100%" stop-color="#6B7280"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#defGrad)"/><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="0.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3" stroke="#fff" stroke-width="1"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>';
-				}
-
-				// Populate table rows
-				const entries = Array.from(labelMap.entries());
+				// Populate table rows: highest count first, catch-all "Other" always last
+				const entries = Array.from(labelMap.entries()).sort((a, b) => {
+					if (a[0] === 'Other') return 1;
+					if (b[0] === 'Other') return -1;
+					return b[1] - a[1];
+				});
 				entries.forEach(([browser, count]) => {
 					const percentage = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
 					const browserIconSVG = getBrowserIconSVG(browser);
 
-					// Calculate trend (for now, show as new since we don't have previous data)
-					const trendValue = 100;
-					const trendClass = 'trend-up';
-					const trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+					// Trend vs previous period; no previous figure = a dash (OPT-1636, OPT-2293)
+					const trendHTML = window.optiBehaviorRowTrendHTML(count, prevMap.get(browser), notComparable);
 
 					const row = document.createElement('tr');
+					row.className = 'ob-metric-row';
 					row.innerHTML = `
 						<td class="browser-name-cell">
-							<span>
+							<span class="ob-metric-main">
 								<span class="browser-icon-svg">${browserIconSVG}</span>
-								<span class="browser-name">${browser}</span>
+								<span class="browser-name ob-metric-label" title="${escapeHtml(browser)}">${escapeHtml(browser)}</span>
 							</span>
 						</td>
 						<td class="browser-visitors-cell">
-							<span class="visitor-count">${count}</span>
-							<span class="visitor-percentage">${percentage}%</span>
-							<span class="visitor-trend ${trendClass}">
-								${trendIcon}
-								${Math.abs(trendValue)}%
+							<span class="ob-metric-values">
+								<span class="visitor-count">${count}</span>
+								<span class="visitor-percentage">${percentage}%</span>
+								${trendHTML}
 							</span>
 						</td>
 					`;
@@ -3321,6 +4763,41 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			})();
 
 			// Update traffic classification legend
+			function updateTrafficSpamSummaryCard(data) {
+				const card = document.getElementById('traffic-spam-summary-card');
+				if (!card || !data) return;
+
+				const spamCount = (data.spam && typeof data.spam.detected_count !== 'undefined')
+					? (Number(data.spam.detected_count) || 0)
+					: (typeof data.spam_detected_count !== 'undefined')
+						? (Number(data.spam_detected_count) || 0)
+						: ((data.spam && Number(data.spam.count)) || 0);
+				const total = Number(data.total) || 0;
+				const detectedTotal = (data.spam && Number(data.spam.detected_total)) || Number(data.all_sessions_total) || total;
+				const spamPercentage = data.spam && typeof data.spam.detected_percentage !== 'undefined'
+					? Number(data.spam.detected_percentage) || 0
+					: typeof data.spam_detected_percentage !== 'undefined'
+						? Number(data.spam_detected_percentage) || 0
+						: data.spam && typeof data.spam.percentage !== 'undefined'
+							? Number(data.spam.percentage) || 0
+							: (detectedTotal > 0 ? (spamCount / detectedTotal) * 100 : 0);
+				const countEl = document.getElementById('traffic-spam-count');
+				const percentageEl = document.getElementById('traffic-spam-percentage');
+
+				card.style.display = (total > 0 || spamCount > 0) ? '' : 'none';
+				card.classList.toggle('has-spam', spamCount > 0);
+				card.classList.toggle('is-zero', spamCount <= 0);
+
+				if (countEl) {
+					countEl.textContent = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(spamCount) : String(spamCount));
+				}
+
+				if (percentageEl) {
+					const formattedPercentage = spamPercentage % 1 === 0 ? String(spamPercentage) : spamPercentage.toFixed(1);
+					percentageEl.textContent = `${formattedPercentage}%`;
+				}
+			}
+
 			function updateTrafficClassificationLegend(data) {
 				const tbody = document.getElementById('traffic-classification-legend-body');
 				if (!tbody || !data) return;
@@ -3331,18 +4808,15 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				// Get current period data
 				const humanCount = (data.human && data.human.count) || 0;
 				const automatedCount = (data.automated && data.automated.count) || 0;
-				const spamCount = (data.spam && data.spam.count) || 0;
 				const total = data.total || 0;
 
 				// Get previous period data (if available)
 				const prevHumanCount = (data.human && data.human.previous_count) || 0;
 				const prevAutomatedCount = (data.automated && data.automated.previous_count) || 0;
-				const prevSpamCount = (data.spam && data.spam.previous_count) || 0;
 
 				// Calculate percentages
 				const humanPct = total > 0 ? Math.round((humanCount / total) * 100) : 0;
 				const automatedPct = total > 0 ? Math.round((automatedCount / total) * 100) : 0;
-				const spamPct = total > 0 ? Math.round((spamCount / total) * 100) : 0;
 
 				// Helper function to create trend HTML
 				function getTrendHTML(currentCount, previousCount) {
@@ -3380,8 +4854,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				const i18nTC = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 				const trafficTypes = [
 					{ name: i18nTC.humanTraffic || 'Human Traffic', count: humanCount, percentage: humanPct, prevCount: prevHumanCount, color: '#10B981' },
-					{ name: i18nTC.automated || 'Automated', count: automatedCount, percentage: automatedPct, prevCount: prevAutomatedCount, color: '#F59E0B' },
-					{ name: i18nTC.spamTraffic || 'Spam Traffic', count: spamCount, percentage: spamPct, prevCount: prevSpamCount, color: '#EF4444' }
+					{ name: i18nTC.automated || 'Automated', count: automatedCount, percentage: automatedPct, prevCount: prevAutomatedCount, color: '#F59E0B' }
 				];
 
 				trafficTypes.forEach(type => {
@@ -3414,13 +4887,28 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				if (!ctx) return;
 
 				const data = window.opti_behaviorData;
-				if (!data || !data.dashboard || !data.dashboard.traffic_classification) return;
+				if (!data || !data.dashboard || !data.dashboard.traffic_classification || Array.isArray(data.dashboard.traffic_classification)) return; // OB-18: [] = page placeholder, not an answer
 
 				const trafficData = data.dashboard.traffic_classification;
+				updateTrafficSpamSummaryCard(trafficData);
 
 				// Check if we have data
 				const total = trafficData.total || 0;
-				if (total === 0) return; // No data, keep empty state visible
+				const detectedSpamCount = (trafficData.spam && Number(trafficData.spam.detected_count)) || Number(trafficData.spam_detected_count) || 0;
+				if (total === 0 && detectedSpamCount === 0) {
+					// No data for the CURRENT payload (e.g. filtered result is empty).
+					// A previous render may have left rows + a drawn donut behind, so
+					// actively clear them instead of bailing out.
+					updateTrafficClassificationLegend(trafficData); // renders zero rows
+					const staleChart = Chart.getChart(ctx);
+					if (staleChart) staleChart.destroy();
+					const emptyWidget = ctx.closest('.dashboard-widget');
+					if (emptyWidget) {
+						const emptyState = emptyWidget.querySelector('.optibehavior-empty-state');
+						if (emptyState) emptyState.classList.add('is-visible');
+					}
+					return;
+				}
 
 				// Hide empty state and show widget content
 				const widget = ctx.closest('.dashboard-widget');
@@ -3469,7 +4957,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 											const value = context.parsed || 0;
 											const total = (context.dataset && context.dataset.data || []).reduce((a, b) => a + (+b || 0), 0);
 											const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-											return label + ': ' + value.toLocaleString() + ' (' + percentage + '%)';
+											return label + ': ' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(value) : String(value)) + ' (' + percentage + '%)';
 										} catch(e) {
 											return (context.label || '') + ': ' + (context.parsed || 0);
 										}
@@ -3496,24 +4984,31 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				const cleaned = (items||[]).filter(it=>{ const s=((it?.os)||(it?.name)||'').trim().toLowerCase(); return s && s!=='unknown' && s!=='undefined' && s!=='other'; });
 				let labels = cleaned.map(i=>i.os||i.name);
 				let data = cleaned.map(i=>i.count||0);
-				if(!labels.length && window.opti_behaviorData?.dashboard?.visitors){
+				// Visitors fallback: never when advanced filters are active (visitors
+				// list is the unfiltered page-load payload).
+				const osUpdFiltersActive = Object.keys(window.optiBehaviorAdvancedFilters || {}).length > 0;
+				if(!labels.length && !osUpdFiltersActive && window.opti_behaviorData?.dashboard?.visitors){
 					const map={}; (window.opti_behaviorData.dashboard.visitors||[]).forEach(v=>{ const k=(v.os?String(v.os).trim():''); const lk=k.toLowerCase(); if(!k||lk==='unknown'||lk==='undefined'||lk==='other') return; map[k]=(map[k]||0)+1; });
 					labels = Object.keys(map); data = labels.map(k=>map[k]);
 				}
 				if(!labels.length) {
-					// Show empty state
+					// Clear stale legend + destroy stale chart, then show empty state
+					const staleOsLegend = document.getElementById('os-legend-body');
+					if (staleOsLegend) staleOsLegend.innerHTML = '';
+					if (window.osPie) { try { window.osPie.destroy(); } catch(e){} window.osPie = null; }
 					if (window.optibehavior_showEmptyStateForCanvas) {
-						window.optibehavior_showEmptyStateForCanvas('operating-systems-chart', 'os', 'No operating system data available');
+						window.optibehavior_showEmptyStateForCanvas('operating-systems-chart', 'os', ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.noOperatingSystemData)||'No operating system data available'), true);
 					}
 					return;
 				}
+				el.style.display = ''; // restore canvas if a previous empty state hid it
 				if(!window.osPie){
 					window.osPie = new Chart(el,{
 						type:'pie',
 						data:{
 							labels,
 							datasets:[{
-								label:'Operating Systems',
+								label:((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.chartOperatingSystems)||'Operating Systems'),
 								data,
 								backgroundColor:['#06B6D4','#84CC16','#8B5CF6','#F472B6','#F59E0B']
 							}]
@@ -3544,7 +5039,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				else { window.osPie.data.labels = labels; window.osPie.data.datasets[0].data = data; window.osPie.update(); }
 			}
 
-			function updateCountries(items){
+			function updateCountries(items, notComparable){
 				const tbody = document.getElementById('countries-table-body');
 				if(!tbody) return;
 
@@ -3656,29 +5151,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					// Use flagcdn.com for professional flag icons
 					const flagUrl = `https://flagcdn.com/w40/${isoCode}.png`;
 
-					// Calculate trend (random for demo - replace with actual comparison logic)
-					const previousCount = item.previous_count || 0;
-					let trendClass = 'trend-neutral';
-					let trendIcon = '';
-					let trendValue = 0;
-
-					if (previousCount > 0) {
-						trendValue = Math.round(((count - previousCount) / previousCount) * 100);
-						if (trendValue > 0) {
-							trendClass = 'trend-up';
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
-						} else if (trendValue < 0) {
-							trendClass = 'trend-down';
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-						} else {
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-						}
-					} else {
-						// New country - show as positive trend
-						trendValue = 100;
-						trendClass = 'trend-up';
-						trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
-					}
+					// Trend vs previous period; no previous figure = a dash (OPT-1636, OPT-2293)
+					const trendHTML = window.optiBehaviorRowTrendHTML(count, item.previous_count, notComparable);
 
 					const row = document.createElement('tr');
 					row.className = 'ob-metric-row';
@@ -3686,17 +5160,14 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						<td class="country-name-cell">
 							<div class="ob-metric-main">
 								<span class="country-flag" style="background-image: url('${flagUrl}');"></span>
-								<span class="country-name ob-metric-label">${countryName}</span>
+								<span class="country-name ob-metric-label">${String(countryName).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</span>
 							</div>
 						</td>
 						<td class="country-visitors-cell">
 							<div class="ob-metric-values">
-								<span class="visitor-count">${count.toLocaleString()}</span>
+								<span class="visitor-count">${(typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(count) : String(count))}</span>
 								<span class="visitor-percentage">${percentage}%</span>
-								<span class="visitor-trend ${trendClass}">
-									${trendIcon}
-									${Math.abs(trendValue)}%
-								</span>
+								${trendHTML}
 							</div>
 						</td>
 					`;
@@ -3722,7 +5193,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			})();
 
 			// Update referrers table
-			function updateReferrers(items) {
+			function updateReferrers(items, notComparable) {
 				const tbody = document.getElementById('referrers-table-body');
 				if (!tbody) return;
 
@@ -3740,7 +5211,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						let emptyState = widgetContent.querySelector('.optibehavior-empty-state');
 						if (!emptyState) {
 							emptyState = document.createElement('div');
-							emptyState.className = 'optibehavior-empty-state is-visible';
+							emptyState.className = 'optibehavior-empty-state';
 							emptyState.innerHTML = `
 								<i data-lucide="link" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
 								<div class="optibehavior-empty-title">${i18n.noReferrerData || 'No referrer data available'}</div>
@@ -3752,7 +5223,10 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 								lucide.createIcons();
 							}
 						}
+						emptyState.classList.add('is-visible');
 					}
+					// Clear any stale rows from a previous render
+					tbody.innerHTML = '';
 					return;
 				}
 
@@ -3975,34 +5449,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					const faviconUrl = item.favicon_url || '';
 					const domain = item.domain || '';
 
-					// Calculate trend (for now, show as new since we don't have previous data)
-					const previousCount = item.previous_count || 0;
-					let trendClass = 'trend-neutral';
-					let trendIcon = '';
-					let trendValue = 0;
-
-					if (previousCount > 0) {
-						trendValue = Math.round(((count - previousCount) / previousCount) * 100);
-						if (trendValue > 0) {
-							trendClass = 'trend-up';
-
-
-
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
-						} else if (trendValue < 0) {
-							trendClass = 'trend-down';
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-						} else {
-							trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-						}
-					} else {
-						// New referrer - show as positive trend
-						trendValue = 100;
-						trendClass = 'trend-up';
-						trendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
-					}
+					// Trend vs previous period; no previous figure = a dash (OPT-1636, OPT-2294)
+					const trendHTML = window.optiBehaviorRowTrendHTML(count, item.previous_count, notComparable);
 
 					const row = document.createElement('tr');
+					row.className = 'ob-metric-row';
 					// Store favicon data as data attributes
 					if (faviconUrl) {
 						row.setAttribute('data-favicon-url', faviconUrl);
@@ -4014,17 +5465,14 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						<td class="referrer-name-cell">
 							<span class="ob-metric-main">
 								<span class="referrer-icon-svg">${referrerIconSVG}</span>
-								<span class="referrer-name ob-metric-label" title="${referrer}">${referrer}</span>
+								<span class="referrer-name ob-metric-label" title="${escapeHtml(referrer)}">${escapeHtml(referrer)}</span>
 							</span>
 						</td>
 						<td class="referrer-visitors-cell">
 							<span class="ob-metric-values">
 								<span class="visitor-count">${count}</span>
 								<span class="visitor-percentage">${percentage}%</span>
-								<span class="visitor-trend ${trendClass}">
-									${trendIcon}
-									${Math.abs(trendValue)}%
-								</span>
+								${trendHTML}
 							</span>
 						</td>
 					`;
@@ -4052,12 +5500,14 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			})();
 
 		function updateRealtimeVisitors(visitors) {
+			// Visitor rows carry tracker-supplied strings: escape before innerHTML.
+			function escRT(s){ return (s === null || s === undefined ? '' : String(s)).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 			function shortIP(ip){
 				ip = (ip||'').toString().trim();
 				// Treat empty/null IP as Anonymous — NULL ip means the ip was not stored (GDPR-safe fallback)
 				if(!ip || ip === 'Anonymous') { return '<span class="visitor-ip-pill visitor-ip-anon"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;margin-right:3px;"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Anonymous</span>'; }
-				if (ip.indexOf(':') !== -1) { return '<span class="visitor-ip-pill">' + ip.slice(0,7) + '\u2026' + ip.slice(-7) + '</span>'; }
-				return '<span class="visitor-ip-pill">' + ip + '</span>';
+				if (ip.indexOf(':') !== -1) { return '<span class="visitor-ip-pill">' + escRT(ip.slice(0,7)) + '\u2026' + escRT(ip.slice(-7)) + '</span>'; }
+				return '<span class="visitor-ip-pill">' + escRT(ip) + '</span>';
 			}
 
 			const container = document.getElementById('realtime-visitors');
@@ -4088,14 +5538,16 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			visitors.forEach(visitor => {
 				// Get country code for flag icon
 				const countryCode = (visitor.country_code || '').toLowerCase();
-				const flagUrl = countryCode && countryCode.length === 2 ? `https://flagcdn.com/w40/${countryCode}.png` : '';
-				const flagHtml = flagUrl ? `<img src="${flagUrl}" alt="${visitor.country}" class="visitor-flag-icon" />` : '<span class="visitor-flag">${visitor.flag}</span>';
+				const flagUrl = /^[a-z]{2}$/.test(countryCode) ? `https://flagcdn.com/w40/${countryCode}.png` : '';
+				const flagHtml = flagUrl ? `<img src="${flagUrl}" alt="${escRT(visitor.country)}" class="visitor-flag-icon" />` : `<span class="visitor-flag">${escRT(visitor.flag)}</span>`;
+				const currentUrl = visitor.current_url || '';
+				const urlHref = /^https?:\/\//i.test(currentUrl) ? currentUrl : '#';
 
 				html += `
 					<div class="visitor-item grid">
-						<span class="visitor-datetime">${(visitor.visited_at || '') + (visitor.time_ago ? ' - <span class="ago">' + visitor.time_ago + '</span>' : '')}</span>
-						<span class="visitor-flag-country">${flagHtml} <span class="visitor-location">${visitor.country}</span></span>
-						<span class="visitor-pageblock"><span class="visitor-title">${visitor.page_title || ''}</span><a class="visitor-url" href="${visitor.current_url || '#'}" target="_blank" rel="noopener">${visitor.current_url || ''}</a></span>
+						<span class="visitor-datetime">${escRT(visitor.visited_at) + (visitor.time_ago ? ' - <span class="ago">' + escRT(visitor.time_ago) + '</span>' : '')}</span>
+						<span class="visitor-flag-country">${flagHtml} <span class="visitor-location">${escRT(visitor.country)}</span></span>
+						<span class="visitor-pageblock"><span class="visitor-title">${escRT(visitor.page_title)}</span><a class="visitor-url" href="${escRT(urlHref)}" target="_blank" rel="noopener">${escRT(currentUrl)}</a></span>
 						<span class="visitor-ip-col">${shortIP(visitor.ip)}<\/span>
 					</div>
 				`;
@@ -4205,12 +5657,22 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						});
 						var ids = Object.keys(markers);
 						try { map.invalidateSize(false); } catch(e){}
-						if(ids.length){
+						// Frame every live country (OPT-1630 D19): refit each time the set
+						// of countries changes, not only on the first update; one point =
+						// capped zoom (country level), none = back to the world view.
+						var fitKey = ids.slice().sort().join('|');
+						var mapSize = map.getSize();
+						if(fitKey !== window.rtMapFitKey && mapSize.x > 0 && mapSize.y > 0){
 							try {
-								var bounds = L.latLngBounds(ids.map(function(id){ return markers[id].getLatLng(); }));
-								if(bounds.isValid()){
-									if(!window.rtMapDidAutoFit){ map.fitBounds(bounds, { padding:[20,20], animate:false }); window.rtMapDidAutoFit = true; }
+								if(!ids.length){
+									map.setView([20,0], 2, { animate:false });
+								} else if(ids.length === 1){
+									map.setView(markers[ids[0]].getLatLng(), 4, { animate:false });
+								} else {
+									var bounds = L.latLngBounds(ids.map(function(id){ return markers[id].getLatLng(); }));
+									if(bounds.isValid()){ map.fitBounds(bounds, { padding:[36,36], maxZoom:4, animate:false }); }
 								}
+								window.rtMapFitKey = fitKey;
 							} catch(e){}
 						}
 					});
@@ -4218,7 +5680,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 					// Fallback message if Leaflet fails to load within 5s (e.g., offline)
 					var i18nOffline = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 					var mapUnavailableOffline = i18nOffline.mapUnavailableOffline || 'Map unavailable (offline)';
-					setTimeout(function(){ if(!window.L){ var el=document.getElementById('realtime-map'); if(el && !el.querySelector('.map-fallback')){ el.innerHTML='<div class="map-fallback">' + mapUnavailableOffline + '</div>'; } } }, 5000);
+					// Same class of defect as sessions-chart-widget: when Leaflet never
+					// arrives, tryInit() keeps retrying forever and nothing clears the
+					// map widget's server-rendered overlay, so the offline fallback copy
+					// rendered UNDER a spinner. Release it with the fallback.
+					setTimeout(function(){ if(!window.L){ var el=document.getElementById('realtime-map'); if(el && !el.querySelector('.map-fallback')){ el.innerHTML='<div class="map-fallback">' + mapUnavailableOffline + '</div>'; } if (typeof window.hideWidgetLoading === 'function') { window.hideWidgetLoading('realtime-map-widget'); } } }, 5000);
 
 			})();
 				if (typeof window.updateRealtimeMap === 'function') { window.updateRealtimeMap(visitors); }
@@ -4236,7 +5702,9 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				var mapEl = document.getElementById('realtime-map');
 				if(mapEl && window.L && typeof window.realtimeMap === 'undefined'){
 					try {
-						window.realtimeMap = L.map(mapEl, { worldCopyJump:false, attributionControl:false, minZoom:1, zoomAnimation:false, markerZoomAnimation:false, zoomSnap:1, maxBounds:[[-85,-180],[85,180]], maxBoundsViscosity:0.0 });
+						// minZoom 0 + quarter zoom steps (OPT-1630 D19): the widget is ~270 px wide,
+						// so visitors on several continents only fit below zoom 1.
+						window.realtimeMap = L.map(mapEl, { worldCopyJump:false, attributionControl:false, minZoom:0, zoomAnimation:false, markerZoomAnimation:false, zoomSnap:0.25, maxBounds:[[-85,-180],[85,180]], maxBoundsViscosity:0.0 });
 						L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 5, attribution: '', noWrap:true, continuousWorld:false }).addTo(window.realtimeMap);
 						window.rtMapMarkers = {};
 						window.realtimeMap.setView([20,0], 2);
@@ -4257,6 +5725,17 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				} else if(!window.L) {
 					// Leaflet not loaded yet, try again
 					setTimeout(tryInit, 100);
+				} else {
+					// Leaflet IS here but this branch cannot initialise: either
+					// #realtime-map is absent from the DOM, or window.realtimeMap
+					// already exists (a second init pass). The old code fell through
+					// with no retry and no release, so the widget kept its
+					// server-rendered overlay forever — one of the three stuck
+					// overlays in QA-B-DASH-022. A widget that will never initialise
+					// must not sit behind a spinner.
+					if (typeof window.hideWidgetLoading === 'function') {
+						window.hideWidgetLoading('realtime-map-widget');
+					}
 				}
 			}
 			if(document.readyState === 'loading'){
@@ -4269,6 +5748,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	// ---- Top Users Widget ----
 	(function(){
 		function fmt(t){ t=parseInt(t||0,10); if(t<60) return t+'s'; var h=Math.floor(t/3600), m=Math.floor((t%3600)/60), s=t%60; return (h?(h+':'):'')+('0'+m).slice(-2)+':'+('0'+s).slice(-2); }
+		function num(n){ n=parseFloat(n); return isNaN(n) ? 0 : n; }
 		function esc(s){ return (s||'').toString().replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 		function loadTU(){
 			// Show loading indicator
@@ -4287,10 +5767,16 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			fd.append('period', per);
 			// Add exclude_spam parameter
 			var urlParams = new URLSearchParams(window.location.search);
-			fd.append('exclude_spam', urlParams.get('exclude_spam') === '1' ? '1' : '0');
+			fd.append('exclude_spam', window.optiBehaviorCurrentExcludeSpamFlag());
 			if ((per === 'custom') || (sEl && eEl && sEl.value && eEl.value)) {
 				fd.append('start_date', sEl && sEl.value ? sEl.value : '');
 				fd.append('end_date', eEl && eEl.value ? eEl.value : '');
+			}
+			// Advanced filters: mirror the main widget loader so Top Engaged Users
+			// obeys the same filter panel (see initAsyncWidgets / dashboard_data path).
+			var tuAdvFilters = window.optiBehaviorAdvancedFilters || {};
+			if (Object.keys(tuAdvFilters).length > 0) {
+				fd.append('advanced_filters', JSON.stringify(tuAdvFilters));
 			}
 			// Function to get flag image HTML for a country code
 			function getFlagHTML(cc, countryName) {
@@ -4309,7 +5795,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				return '<span style="margin-right:6px;">🌐</span>';
 			}
 
-			fetch('' + opti_behaviorDashboard.ajaxUrl + '', {method:'POST', credentials:'same-origin', body: fd})
+			return fetch('' + opti_behaviorDashboard.ajaxUrl + '', {method:'POST', credentials:'same-origin', body: fd})
 			.then(r=>r.json()).then(function(resp){
 				var body = document.getElementById('optibehavior-tu2-body'); if(!body) return;
 				if(!resp || !resp.success || !resp.data || !resp.data.items || !resp.data.items.length){
@@ -4344,26 +5830,18 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				}
 
 				var rows = resp.data.items.map(function(it,idx){
-					// Display username with profile link if available, otherwise show visitor ID
-					var isLoggedIn = it.user_id && it.user_id > 0 && it.display_name;
-					var visitorDisplay = '';
-					if (isLoggedIn) {
-						// User is a logged-in WordPress user - show display name with profile link
-						visitorDisplay = '<a href="' + esc(it.profile_url||'') + '" target="_blank" rel="noopener" title="View user profile">' +
-							esc(it.display_name) + '</a>';
-					} else {
-						// Anonymous visitor - show visitor ID
-						visitorDisplay = esc(it.visitor_id||'');
-					}
+					// OPT-1689: same anonymous label for every visitor, never a login / name / profile link.
+					var isLoggedIn = !!it.logged_in;
+					var visitorDisplay = esc(it.visitor_label||'');
 
 					return '<tr'+ (isLoggedIn ? ' class="tu-logged-in-user"' : '') +'>'+
 						'<td class="tu-rank">'+ (idx+1) +'</td>'+
 						'<td class="tu-visitor">'+ visitorDisplay +'</td>'+
-						'<td class="tu-num">'+ (it.daily_freq||0).toFixed(2) +'</td>'+
+						'<td class="tu-num">'+ num(it.daily_freq).toFixed(2) +'</td>'+
 						'<td class="tu-num"><span class="tu-chip">'+ fmt(it.avg_session_time||0) +'</span></td>'+
 						'<td class="tu-num">'+ fmt(it.total_time||0) +'</td>'+
 						'<td class="tu-num"><span class="tu-badge">'+ (it.sessions||0) +'</span></td>'+
-						'<td class="tu-num">'+ (it.pages_per_session||0).toFixed(2) +'</td>'+
+						'<td class="tu-num">'+ num(it.pages_per_session).toFixed(2) +'</td>'+
 						'<td>'+ getFlagHTML(it.country_code, it.country_name) +'<span class="tu-country-name">'+ esc(it.country_name||'') +'</span></td>'+
 						'<td class="tu-last">'+ esc(it.last_seen_human||'') +'</td>'+
 					'</tr>';
@@ -4376,7 +5854,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				}
 			}).catch(function(){
 				var body = document.getElementById('optibehavior-tu2-body');
-				if(body) body.innerHTML = '<tr><td colspan="9">Error loading data</td></tr>';
+				if(body) body.innerHTML = '<tr><td colspan="9">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.errorLoadingData)||'Error loading data') + '</td></tr>';
 
 				// Hide loading indicator on error
 				if (typeof window.hideWidgetLoading === 'function') {
@@ -4384,6 +5862,10 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				}
 			});
 		}
+		// Expose the loader so the section-aware sequential preloader (Section 2) can
+		// drive it. It no longer fires on its own at page load.
+		window.optiBehaviorLoadTopUsers = loadTU;
+
 		// Check if DOM is already loaded (inline scripts run after DOMContentLoaded)
 		if (document.readyState === 'loading') {
 			document.addEventListener('DOMContentLoaded', initTopUsers);
@@ -4395,7 +5877,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			var apply = document.getElementById('apply-range'); if(apply) apply.addEventListener('click', function(e){ e.preventDefault(); loadTU(); });
 			var refresh = document.getElementById('refresh-dashboard'); if(refresh) refresh.addEventListener('click', function(e){ e.preventDefault(); loadTU(); });
 			var periodEl = document.getElementById('dashboard-period'); if(periodEl) periodEl.addEventListener('change', loadTU);
-			loadTU();
+			// Initial load is orchestrated by the Section 2 preload queue, not here.
 		}
 	})();
 
@@ -4432,13 +5914,18 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			formData.append('period', period);
 			// Add exclude_spam parameter
 			var urlParams = new URLSearchParams(window.location.search);
-			formData.append('exclude_spam', urlParams.get('exclude_spam') === '1' ? '1' : '0');
+			formData.append('exclude_spam', window.optiBehaviorCurrentExcludeSpamFlag());
 			if (period === 'custom' && startEl && endEl && startEl.value && endEl.value) {
 				formData.append('start_date', startEl.value);
 				formData.append('end_date', endEl.value);
 			}
+			// Carry active advanced filters so the heatmap reflects the filtered dataset
+			var hmAdvFilters = window.optiBehaviorAdvancedFilters || {};
+			if (Object.keys(hmAdvFilters).length > 0) {
+				formData.append('advanced_filters', JSON.stringify(hmAdvFilters));
+			}
 
-			fetch(ajaxUrl, {
+			return fetch(ajaxUrl, {
 				method: 'POST',
 				credentials: 'same-origin',
 				body: formData
@@ -4449,7 +5936,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				hideWidgetLoading('visitor-heatmap-widget');
 
 				if (!resp || !resp.success || !resp.data) {
-					container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="flame" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">No visitor data available</div><div class="optibehavior-empty-sub">Data will appear as visitors interact with your site.</div></div>';
+					container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="flame" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.noVisitorData)||'No visitor data available') + '</div><div class="optibehavior-empty-sub">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.dataWillAppear)||'Data will appear as visitors interact with your site.') + '</div></div>';
 					// Initialize Lucide icons
 					if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
 						lucide.createIcons();
@@ -4463,13 +5950,13 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				// Hide loading indicator on error
 				hideWidgetLoading('visitor-heatmap-widget');
 				// console.error('Visitor heatmap load error:', err);
-				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><div class="optibehavior-empty-title">Error loading heatmap</div></div>';
+				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><div class="optibehavior-empty-title">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.errorLoadingHeatmap)||'Error loading heatmap') + '</div></div>';
 			});
 		}
 
 		function renderHeatmap(container, data) {
 			if (!data || Object.keys(data).length === 0) {
-				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="flame" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">No visitor data available</div><div class="optibehavior-empty-sub">Data will appear as visitors interact with your site.</div></div>';
+				container.innerHTML = '<div class="optibehavior-empty-state is-visible"><i data-lucide="flame" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i><div class="optibehavior-empty-title">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.noVisitorData)||'No visitor data available') + '</div><div class="optibehavior-empty-sub">' + ((window.opti_behaviorDashboard&&window.opti_behaviorDashboard.i18n&&window.opti_behaviorDashboard.i18n.dataWillAppear)||'Data will appear as visitors interact with your site.') + '</div></div>';
 				// Initialize Lucide icons
 				if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
 					lucide.createIcons();
@@ -4599,12 +6086,9 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			return 'rgb(' + r + ',' + g + ',' + b + ')';
 		}
 
-		// Load heatmap on page load
-		if (document.readyState === 'loading') {
-			document.addEventListener('DOMContentLoaded', loadVisitorHeatmap);
-		} else {
-			loadVisitorHeatmap();
-		}
+		// Expose the loader so the section-aware sequential preloader (Section 2) can
+		// drive it. It no longer fires on its own at page load.
+		window.optiBehaviorLoadVisitorHeatmap = loadVisitorHeatmap;
 
 		// Reload on period change
 		var periodEl = document.getElementById('dashboard-period');
@@ -4642,6 +6126,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			if (!data || !data.dashboard || !data.dashboard.charts) return;
 
 			var resolutionData = data.dashboard.charts.screen_resolutions || [];
+			// OPT-2294: previous period incomplete (flag of the widget AJAX payload)
+			var notComparable = !!data.dashboard.charts.screen_resolutions_not_comparable;
 
 			// Resolution colors
 			var RESOLUTION_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#3B82F6', '#8B5CF6', '#14B8A6', '#F472B6', '#84CC16', '#06B6D4'];
@@ -4658,11 +6144,16 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				if (tableContainer) {
 					tableContainer.style.display = 'none';
 				}
-				// Show empty state - use localized string
+				// Clear stale legend rows from a previous render
+				var staleResLegend = document.getElementById('resolution-legend-body');
+				if (staleResLegend) {
+					staleResLegend.innerHTML = '';
+				}
+				// Show empty state - use localized string (force: destroy any stale chart)
 				if (window.optibehavior_showEmptyStateForCanvas) {
 					var i18nRes = (window.opti_behaviorDashboard && window.opti_behaviorDashboard.i18n) || {};
 					var noDataMsg = i18nRes.noScreenResolutionData || 'No screen resolution data available';
-					window.optibehavior_showEmptyStateForCanvas('screen-resolution-chart', 'resolution', noDataMsg);
+					window.optibehavior_showEmptyStateForCanvas('screen-resolution-chart', 'resolution', noDataMsg, true);
 				}
 				return;
 			}
@@ -4672,6 +6163,9 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			if (tableContainer) {
 				tableContainer.style.display = '';
 			}
+
+			// Restore canvas in case a previous empty state hid it
+			ctx.style.display = '';
 
 			// Hide empty state if it exists (data is available)
 			var container = ctx.parentElement;
@@ -4706,7 +6200,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 				validData.forEach(function(item, index) {
 					var count = parseInt(item.count) || 0;
-					var prevCount = parseInt(item.prevCount) || 0;
+					var prevCount = parseInt(item.previous_count != null ? item.previous_count : item.prevCount) || 0;
 					var percentage = total > 0 ? ((count / total) * 100).toFixed(1) : 0;
 					var color = RESOLUTION_COLORS[index % RESOLUTION_COLORS.length];
 
@@ -4721,7 +6215,7 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 						<td class="resolution-stats-cell">
 							<span class="visitor-count">${count}</span>
 							<span class="visitor-percentage">${percentage}%</span>
-							${getTrendHTML(count, prevCount)}
+							${getTrendHTML(count, prevCount, notComparable)}
 						</td>
 					`;
 					legendBody.appendChild(tr);
@@ -4804,15 +6298,200 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		window.initScreenResolutionChart = initScreenResolutionChart;
 	})();
 
+	// AI row of the Traffic screen (OPT-2825): "Which AIs read your site" pie,
+	// the page table, and the "Why AIs visit" ring. Every label and every
+	// figure comes from the ai_bots widget answer, nothing is computed here.
+	const OB_AI_COMPANY_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#ef4444', '#64748b'];
+	const OB_AI_INTENT_COLORS = {
+		user_responses: '#10b981',
+		indexing_search: '#6366f1',
+		model_training: '#f59e0b',
+		data_collection: '#64748b'
+	};
+
+	function obAiEsc(value) {
+		return String(value == null ? '' : value).replace(/[&<>"']/g, function(c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+		});
+	}
+
+	function obAiNumber(value) {
+		const n = parseInt(value, 10) || 0;
+		return (typeof OptiBehaviorLocale === 'object' && OptiBehaviorLocale) ? OptiBehaviorLocale.number(n) : String(n);
+	}
+
+	function obAiRenderRows(tbodyId, rows, colorFor) {
+		const body = document.getElementById(tbodyId);
+		if (!body) return;
+		let html = '';
+		(rows || []).forEach(function(row, index) {
+			const color = colorFor(row, index);
+			// OPT-2859: same markup and same classes as Traffic Classification
+			// (`traffic-color-dot` is 12 px and styled, `legend-color-dot` had no
+			// CSS at all = an invisible dot), and the dot colour is the slice
+			// colour of the chart, so a line can be read against the ring.
+			html += '<tr>'
+				+ '<td class="traffic-type-cell"><span>'
+				+ '<span class="traffic-color-dot" style="background-color: ' + obAiEsc(color) + ';"></span>'
+				+ '<span class="traffic-type-name">' + obAiEsc(row.label) + '</span>'
+				+ '</span></td>'
+				+ '<td class="traffic-stats-cell">'
+				+ '<span class="visitor-count">' + obAiNumber(row.count) + '</span>'
+				+ '<span class="visitor-percentage">' + obAiEsc(row.percentage) + '%</span>'
+				+ '</td>'
+				+ '</tr>';
+		});
+		body.innerHTML = html;
+	}
+
+	function obAiRenderDonut(canvasId, rows, colorFor, total) {
+		const canvas = document.getElementById(canvasId);
+		if (!canvas || typeof Chart === 'undefined') return;
+		const existing = Chart.getChart(canvas);
+		if (existing) existing.destroy();
+		new Chart(canvas, {
+			type: 'doughnut',
+			data: {
+				labels: (rows || []).map(function(r) { return r.label; }),
+				datasets: [{
+					data: (rows || []).map(function(r) { return parseInt(r.count, 10) || 0; }),
+					backgroundColor: (rows || []).map(colorFor),
+					borderWidth: 0
+				}]
+			},
+			options: {
+				responsive: true,
+				maintainAspectRatio: false,
+				cutout: '70%',
+				plugins: {
+					legend: { display: false },
+					tooltip: {
+						callbacks: {
+							label: function(context) {
+								const count = context.parsed || 0;
+								const pct = total > 0 ? ((count / total) * 100).toFixed(1) : 0;
+								return context.label + ': ' + count + ' (' + pct + '%)';
+							}
+						}
+					}
+				}
+			}
+		});
+	}
+
+	function obAiSentUrl(row) {
+		const ids = (row.page_ids || []).filter(function(id) { return parseInt(id, 10) > 0; });
+		if (!ids.length) return '';
+		const period = (window.opti_behaviorData && window.opti_behaviorData.period) || 'last30days';
+		return 'admin.php?page=opti-behavior-recordings&page_ids=' + encodeURIComponent(ids.join(','))
+			+ '&traffic_channel=' + encodeURIComponent('AI Assistants')
+			+ '&date_range=' + encodeURIComponent(period);
+	}
+
+	function initAiRowWidgets() {
+		const store = window.opti_behaviorData && window.opti_behaviorData.dashboard;
+		if (!store || !store.ai_bots || Array.isArray(store.ai_bots)) return; // [] = page placeholder, not an answer
+
+		const data = store.ai_bots;
+		const total = parseInt(data.total, 10) || 0;
+		const widgets = ['ai-companies-widget', 'ai-pages-widget', 'ai-intents-widget'].map(function(id) {
+			return document.getElementById(id);
+		});
+
+		widgets.forEach(function(widget) {
+			if (!widget) return;
+			const empty = widget.querySelector('.optibehavior-empty-state');
+			const content = widget.querySelector('.user-intent-chart-container, .ob-ai-pages');
+			if (total === 0) {
+				if (empty) empty.classList.add('is-visible');
+				if (content) content.style.display = 'none';
+				return;
+			}
+			if (empty) empty.classList.remove('is-visible');
+			if (content) content.style.display = '';
+		});
+
+		// OPT-2881: ONE sentence for the whole row (it used to be printed under
+		// each of the three widgets, in orange, over the end of the legend), and
+		// the true "most-read of N pages" line under the list title.
+		const rowNote = document.getElementById('ai-row-note');
+		if (rowNote) {
+			const noteText = total > 0 ? String(data.retention_note || '') : '';
+			rowNote.textContent = noteText;
+			rowNote.style.display = noteText ? '' : 'none';
+		}
+		const countLine = document.getElementById('ai-pages-count');
+		if (countLine) {
+			const countText = total > 0 ? String(data.pages_line || '') : '';
+			countLine.textContent = countText;
+			countLine.style.display = countText ? '' : 'none';
+		}
+
+		const meta = document.getElementById('ai-companies-meta');
+		const totalSpan = document.getElementById('ai-companies-total');
+		if (meta) meta.style.display = total === 0 ? 'none' : '';
+		if (totalSpan) totalSpan.textContent = obAiNumber(total);
+
+		if (total === 0) return;
+
+		const companyColor = function(row, index) {
+			return OB_AI_COMPANY_COLORS[(index || 0) % OB_AI_COMPANY_COLORS.length];
+		};
+		obAiRenderRows('ai-companies-legend-body', data.companies, companyColor);
+		obAiRenderDonut('ai-companies-chart', data.companies, function(row, index) { return companyColor(row, index); }, total);
+
+		const intentColor = function(row) {
+			return OB_AI_INTENT_COLORS[row && row.key] || '#9ca3af';
+		};
+		obAiRenderRows('ai-intents-legend-body', data.intents, intentColor);
+		obAiRenderDonut('ai-intents-chart', data.intents, intentColor, total);
+
+		const body = document.getElementById('ai-pages-body');
+		if (body) {
+			let html = '';
+			(data.pages || []).forEach(function(row) {
+				let pills = '';
+				(data.intents || []).forEach(function(intent) {
+					const count = parseInt((row.counts || {})[intent.key], 10) || 0;
+					if (!count) return;
+					pills += '<span class="ob-ai-pill ob-ai-pill--' + obAiEsc(String(intent.key).replace(/_/g, '-')) + '"'
+						+ ' title="' + obAiEsc(intent.label) + '">'
+						+ obAiNumber(count) + '</span>';
+				});
+				const sent = parseInt(row.sent, 10) || 0;
+				const sentUrl = sent > 0 ? obAiSentUrl(row) : '';
+				const sentCell = sent > 0 && sentUrl
+					? '<a href="' + obAiEsc(sentUrl) + '">' + obAiNumber(sent) + '</a>'
+					: obAiNumber(sent);
+				// A page with no stored title answers its path as title: printing
+				// the path again under it wrote the same text twice.
+				const rowTitle = String(row.title || '').trim();
+				const rowPath = String(row.path || '').trim();
+				// OPT-2881: dir="auto" so an Arabic or Japanese title / path reads
+				// in its own direction inside the left-to-right table.
+				const pathLine = (rowPath && rowPath !== rowTitle)
+					? '<span class="ob-ai-page-path" dir="auto">' + obAiEsc(rowPath) + '</span>'
+					: '';
+				html += '<tr>'
+					+ '<td class="ob-ai-page-cell"><span class="ob-ai-page-title" dir="auto" title="' + obAiEsc(rowTitle) + '">' + obAiEsc(rowTitle) + '</span>'
+					+ pathLine + '</td>'
+					+ '<td class="ob-ai-pills">' + pills + '</td>'
+					+ '<td class="ob-ai-sent">' + sentCell + '</td>'
+					+ '</tr>';
+			});
+			body.innerHTML = html;
+		}
+	}
+
+	window.initAiRowWidgets = initAiRowWidgets;
+
 	// Bot Traffic Widget - Render bot traffic data
 	function initBotTrafficWidget() {
 		const data = window.opti_behaviorData;
-		if (!data || !data.dashboard || !data.dashboard.bot_traffic) return;
+		if (!data || !data.dashboard || !data.dashboard.bot_traffic || Array.isArray(data.dashboard.bot_traffic)) return; // OB-18: [] = page placeholder, not an answer
 
 		const botData = data.dashboard.bot_traffic;
 		const total = botData.total || 0;
-
-		if (total === 0) return; // No data, keep empty state visible
 
 		// Get widget elements
 		const widget = document.querySelector('.bot-traffic-widget');
@@ -4821,6 +6500,14 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		const emptyState = widget.querySelector('.optibehavior-empty-state');
 		const botList = widget.querySelector('#bot-traffic-list');
 		const metaDiv = widget.querySelector('#bot-traffic-meta');
+
+		// OB-18: the empty state is no longer printed visible before the answer.
+		if (total === 0) {
+			if (emptyState) emptyState.classList.add('is-visible');
+			if (botList) botList.style.display = 'none';
+			if (metaDiv) metaDiv.style.display = 'none';
+			return;
+		}
 		const totalSpan = widget.querySelector('#bot-traffic-total');
 		const changeSpan = widget.querySelector('#bot-traffic-change');
 		const changeValueSpan = widget.querySelector('#bot-traffic-change-value');
@@ -4831,14 +6518,23 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 		if (metaDiv) metaDiv.style.display = '';
 
 		// Update total count
-		if (totalSpan) totalSpan.textContent = total.toLocaleString();
+		if (totalSpan) totalSpan.textContent = (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(total) : String(total));
 
-		// Update change percentage
-		const changePct = botData.change_percentage || 0;
-		if (changeSpan && changeValueSpan && changePct !== 0) {
-			changeSpan.style.display = '';
-			changeSpan.className = 'change-indicator ' + (changePct > 0 ? 'positive' : 'negative');
-			changeValueSpan.textContent = (changePct > 0 ? '↑' : '↓') + ' ' + Math.abs(changePct) + '%';
+		// Update change percentage. OPT-2824: null = no comparison at all (the
+		// crawler log only keeps 30 days), so a dash, never "↑ 100%".
+		const notComparable = botData.changes_not_comparable === true;
+		const changePct = typeof botData.change_percentage === 'number' ? botData.change_percentage : null;
+		if (changeSpan && changeValueSpan) {
+			if (changePct === null) {
+				changeSpan.style.display = '';
+				changeSpan.className = 'change-indicator';
+				window.optiBehaviorSetNoPreviousChange(changeValueSpan, null, notComparable);
+			} else if (changePct !== 0) {
+				changeSpan.style.display = '';
+				changeSpan.className = 'change-indicator ' + (changePct > 0 ? 'positive' : 'negative');
+				changeValueSpan.removeAttribute('title');
+				changeValueSpan.textContent = (changePct > 0 ? '↑' : '↓') + ' ' + Math.abs(changePct) + '%';
+			}
 		}
 
 		// Render bot list
@@ -4850,8 +6546,26 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			botEntries.forEach(([botType, botInfo]) => {
 				const count = botInfo.count || 0;
 				const percentage = botInfo.percentage || 0;
+				// OPT-2824: null / absent = nothing to compare with, "—".
+				const hasChange = typeof botInfo.change === 'number' && isFinite(botInfo.change);
+				const change = hasChange ? botInfo.change : 0;
 				const botLabel = getBotLabel(botType);
 				const botIcon = getBotIcon(botType);
+
+				let trendClass, trendIcon;
+				if (!hasChange) {
+					trendClass = 'trend-neutral';
+					trendIcon = '';
+				} else if (change > 0) {
+					trendClass = 'trend-up';
+					trendIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+				} else if (change < 0) {
+					trendClass = 'trend-down';
+					trendIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+				} else {
+					trendClass = 'trend-neutral';
+					trendIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+				}
 
 				html += '<div class="bot-item ob-metric-row">';
 				html += '  <div class="bot-info ob-metric-main">';
@@ -4859,14 +6573,11 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				html += '    <span class="bot-label ob-metric-label">' + escapeHtml(botLabel) + '</span>';
 				html += '  </div>';
 				html += '  <div class="bot-stats ob-metric-values">';
-				html += '    <span class="visitor-count">' + count.toLocaleString() + '</span>';
+				html += '    <span class="visitor-count">' + (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.number(count) : String(count)) + '</span>';
 				html += '    <span class="visitor-percentage">' + percentage.toFixed(1) + '%</span>';
-				html += '    <span class="visitor-trend trend-up">';
-				html += '      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">';
-				html += '        <path d="M5 12l5-5 5 5"></path>';
-				html += '      </svg>';
-				html += '      100%';
-				html += '    </span>';
+				html += '    ' + (hasChange
+					? '<span class="visitor-trend ' + trendClass + '">' + trendIcon + Math.abs(change) + '%</span>'
+					: window.optiBehaviorRowTrendHTML(0, 0, notComparable));
 				html += '  </div>';
 				html += '</div>';
 			});
@@ -4883,6 +6594,47 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	// Helper function to get bot label
 	function getBotLabel(botType) {
 		const labels = {
+			'oai-searchbot': 'OAI SearchBot',
+			'oai-adsbot': 'OAI AdsBot',
+			'gptbot': 'GPTBot',
+			'chatgpt-user': 'ChatGPT User',
+			'claudebot': 'ClaudeBot',
+			'claude-user': 'Claude User',
+			'claude-searchbot': 'Claude SearchBot',
+			'claude-web': 'Claude Web',
+			'anthropic-ai': 'Anthropic AI',
+			'perplexitybot': 'PerplexityBot',
+			'perplexity-user': 'Perplexity User',
+			'google-extended': 'Google-Extended',
+			'googleother': 'GoogleOther',
+			'googleother-image': 'GoogleOther Image',
+			'googleother-video': 'GoogleOther Video',
+			'gemini': 'Gemini',
+			'bard': 'Bard',
+			'ccbot': 'Common Crawl',
+			'bytespider': 'Bytespider',
+			'amazonbot': 'Amazonbot',
+			'applebot-extended': 'Applebot Extended',
+			'applebot': 'Applebot',
+			'meta-externalagent': 'Meta External Agent',
+			'meta-facebookbot': 'FacebookBot',
+			'diffbot': 'Diffbot',
+			'cohere-ai': 'Cohere AI',
+			'cohere-training-data-crawler': 'Cohere Training Crawler',
+			'youbot': 'YouBot',
+			'omgilibot': 'Omgilibot',
+			'omgili': 'Omgili',
+			'ai2bot': 'AI2Bot',
+			'allenai': 'AllenAI',
+			'duckassistbot': 'DuckAssistBot',
+			'grokbot': 'GrokBot',
+			'xai-bot': 'xAI Bot',
+			'xai': 'xAI',
+			'grok': 'Grok',
+			'mistralai-user': 'MistralAI User',
+			'mistral-ai': 'Mistral AI',
+			'deepseekbot': 'DeepSeekBot',
+			'deepseek': 'DeepSeek',
 			'googlebot': 'Googlebot',
 			'googlebot-image': 'Googlebot Image',
 			'googlebot-news': 'Googlebot News',
@@ -4892,9 +6644,27 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			'duckduckbot': 'DuckDuckBot',
 			'baiduspider': 'Baiduspider',
 			'yandexbot': 'YandexBot',
+			'petalbot': 'PetalBot',
+			'sogou': 'Sogou',
+			'exabot': 'Exabot',
+			'seznambot': 'SeznamBot',
+			'facebookbot': 'Facebook Bot',
 			'facebookexternalhit': 'Facebook Bot',
 			'twitterbot': 'Twitter Bot',
 			'linkedinbot': 'LinkedIn Bot',
+			'pinterestbot': 'Pinterest Bot',
+			'whatsapp': 'WhatsApp',
+			'ahrefsbot': 'AhrefsBot',
+			'semrushbot': 'SemrushBot',
+			'mj12bot': 'MJ12bot',
+			'dotbot': 'DotBot',
+			'blexbot': 'BLEXBot',
+			'dataforseobot': 'DataForSeoBot',
+			'siteauditbot': 'SiteAuditBot',
+			'screaming-frog': 'Screaming Frog',
+			'uptimerobot': 'UptimeRobot',
+			'pingdom': 'Pingdom',
+			'statuspage': 'StatusPage',
 			'slackbot': 'Slackbot',
 			'telegrambot': 'Telegram Bot',
 			'other': 'Other Bots'
@@ -4904,6 +6674,21 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 	// Helper function to get bot icon
 	function getBotIcon(botType) {
+		const aiBotTypes = new Set([
+			'oai-searchbot', 'oai-adsbot', 'gptbot', 'chatgpt-user',
+			'claudebot', 'claude-user', 'claude-searchbot', 'claude-web', 'anthropic-ai',
+			'perplexitybot', 'perplexity-user', 'google-extended', 'gemini', 'bard',
+			'ccbot', 'bytespider', 'amazonbot', 'applebot-extended', 'meta-externalagent',
+			'meta-facebookbot', 'diffbot', 'cohere-ai', 'cohere-training-data-crawler',
+			'youbot', 'omgilibot', 'omgili', 'ai2bot', 'allenai', 'duckassistbot',
+			'grokbot', 'xai-bot', 'xai', 'grok', 'mistralai-user', 'mistral-ai',
+			'deepseekbot', 'deepseek'
+		]);
+
+		if (aiBotTypes.has(botType)) {
+			return '<i data-lucide="bot"></i>';
+		}
+
 		const icons = {
 			'googlebot': '<i data-lucide="search"></i>',
 			'googlebot-image': '<i data-lucide="image"></i>',
@@ -4914,9 +6699,27 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			'duckduckbot': '<i data-lucide="search"></i>',
 			'baiduspider': '<i data-lucide="search"></i>',
 			'yandexbot': '<i data-lucide="search"></i>',
+			'petalbot': '<i data-lucide="search"></i>',
+			'sogou': '<i data-lucide="search"></i>',
+			'exabot': '<i data-lucide="search"></i>',
+			'seznambot': '<i data-lucide="search"></i>',
+			'facebookbot': '<i data-lucide="share-2"></i>',
 			'facebookexternalhit': '<i data-lucide="share-2"></i>',
 			'twitterbot': '<i data-lucide="twitter"></i>',
 			'linkedinbot': '<i data-lucide="linkedin"></i>',
+			'pinterestbot': '<i data-lucide="share-2"></i>',
+			'whatsapp': '<i data-lucide="message-circle"></i>',
+			'ahrefsbot': '<i data-lucide="bar-chart-3"></i>',
+			'semrushbot': '<i data-lucide="bar-chart-3"></i>',
+			'mj12bot': '<i data-lucide="bar-chart-3"></i>',
+			'dotbot': '<i data-lucide="bar-chart-3"></i>',
+			'blexbot': '<i data-lucide="bar-chart-3"></i>',
+			'dataforseobot': '<i data-lucide="bar-chart-3"></i>',
+			'siteauditbot': '<i data-lucide="bar-chart-3"></i>',
+			'screaming-frog': '<i data-lucide="activity"></i>',
+			'uptimerobot': '<i data-lucide="activity"></i>',
+			'pingdom': '<i data-lucide="activity"></i>',
+			'statuspage': '<i data-lucide="activity"></i>',
 			'slackbot': '<i data-lucide="message-square"></i>',
 			'telegrambot': '<i data-lucide="send"></i>',
 			'other': '<i data-lucide="bot"></i>'
@@ -4925,10 +6728,15 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	}
 
 	// Helper function to escape HTML
+	// Safe for HTML text AND quoted attributes: escapes & < > " '.
 	function escapeHtml(text) {
-		const div = document.createElement('div');
-		div.textContent = text;
-		return div.innerHTML;
+		if (text === null || typeof text === 'undefined') return '';
+		return String(text)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#039;');
 	}
 
 	/**
@@ -4953,8 +6761,18 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 
 		// Format dates for display (e.g., "Dec 1", "Dec 2")
 		const labels = dates.map(dateStr => {
-			const date = new Date(dateStr);
-			return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+			const safeDate = String(dateStr || '');
+			const parts = safeDate.split('-');
+			if (parts.length === 3) {
+				const year = parseInt(parts[0], 10);
+				const month = parseInt(parts[1], 10);
+				const day = parseInt(parts[2], 10);
+				if (!Number.isNaN(year) && !Number.isNaN(month) && !Number.isNaN(day)) {
+					const localDate = new Date(year, month - 1, day);
+					return (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.date(localDate, { month: 'short', day: 'numeric' }) : new Date(localDate).toDateString());
+				}
+			}
+			return safeDate;
 		});
 
 		// Define color scheme for each metric
@@ -4965,6 +6783,63 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 			avg_session_time: '#14b8a6', // Teal
 			avg_scroll_depth: '#6366f1', // Indigo
 			bounce_rate: '#ef4444'       // Red
+		};
+
+		// Shared external HTML tooltip for the sparklines.
+		// The default Chart.js tooltip is painted inside the 280x50 canvas bitmap,
+		// so it gets clipped by the tiny canvas. An external tooltip appended to
+		// <body> with position:fixed escapes the canvas and floats above the bar.
+		const getOrCreateSparklineTooltip = () => {
+			let el = document.getElementById('opti-behavior-sparkline-tooltip');
+			if (!el) {
+				el = document.createElement('div');
+				el.id = 'opti-behavior-sparkline-tooltip';
+				el.style.position = 'fixed';
+				el.style.pointerEvents = 'none';
+				el.style.zIndex = '999999';
+				el.style.background = 'rgba(0, 0, 0, 0.85)';
+				el.style.color = '#fff';
+				el.style.padding = '6px 8px';
+				el.style.borderRadius = '4px';
+				el.style.fontSize = '11px';
+				el.style.lineHeight = '1.3';
+				el.style.whiteSpace = 'nowrap';
+				el.style.textAlign = 'center';
+				el.style.transform = 'translate(-50%, -100%)';
+				el.style.opacity = '0';
+				el.style.transition = 'opacity .12s ease';
+				document.body.appendChild(el);
+			}
+			return el;
+		};
+
+		const externalTooltipHandler = (context) => {
+			const chart = context.chart;
+			const tooltip = context.tooltip;
+			const el = getOrCreateSparklineTooltip();
+
+			if (!tooltip || tooltip.opacity === 0) {
+				el.style.opacity = '0';
+				return;
+			}
+
+			const titleText = (tooltip.title || []).join(' ');
+			const bodyText = (tooltip.body || []).map((b) => (b.lines || []).join(' ')).join(' ');
+
+			el.textContent = '';
+			const titleDiv = document.createElement('div');
+			titleDiv.textContent = titleText;
+			titleDiv.style.fontWeight = '600';
+			const bodyDiv = document.createElement('div');
+			bodyDiv.textContent = bodyText;
+			el.appendChild(titleDiv);
+			el.appendChild(bodyDiv);
+
+			const rect = chart.canvas.getBoundingClientRect();
+			// 8px gap above the hovered bar; translate(-50%,-100%) anchors bottom-center.
+			el.style.left = (rect.left + tooltip.caretX) + 'px';
+			el.style.top = (rect.top + tooltip.caretY - 8) + 'px';
+			el.style.opacity = '1';
 		};
 
 		// Chart configuration template
@@ -4990,9 +6865,8 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 				plugins: {
 					legend: { display: false },
 					tooltip: {
-						enabled: true,
-						backgroundColor: 'rgba(0, 0, 0, 0.8)',
-						padding: 8,
+						enabled: false, // use external HTML tooltip so it is not clipped by the tiny canvas
+						external: externalTooltipHandler,
 						displayColors: false,
 						callbacks: {
 							title: (tooltipItems) => tooltipItems[0].label,
@@ -5087,3 +6961,226 @@ t					const i18n = window.opti_behaviorData?.strings || {};
 	window.initScreenResolutionChart = initScreenResolutionChart;
 	window.initStatHistoryCharts = initStatHistoryCharts;
 })();
+
+	// ========================================
+	// COLLAPSIBLE DASHBOARD SECTIONS (ACCORDION)
+	// ========================================
+	// Section 1 starts expanded; sections 2-4 start collapsed. Their widget data is
+	// NOT fetched until the user expands a section (lazy block-list loading - see the
+	// list registry / expandList above). Expanding a collapsed section arms the
+	// auto-cascade and lazily loads that list (parallel within), reveals already-loaded
+	// cards instantly, and nudges responsive charts that rendered while hidden to
+	// re-measure.
+	(function() {
+		'use strict';
+
+		function setSectionState(section, expanded) {
+			if (!section) { return; }
+			var header = section.querySelector('.ob-dash-section-header');
+			section.classList.toggle('is-collapsed', !expanded);
+			if (header) {
+				header.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+			}
+			if (expanded) {
+				var index = parseInt(section.getAttribute('data-section-index'), 10);
+				if (window.OptiBehaviorPreloadQueue && !isNaN(index)) {
+					window.OptiBehaviorPreloadQueue.bumpSection(index);
+				}
+				// Re-measure responsive charts that were rendered while display:none,
+				// and (re)draw any lucide icons now in the visible subtree.
+				try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+				if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+					lucide.createIcons();
+				}
+			}
+		}
+
+		function initSections() {
+			var headers = document.querySelectorAll('.ob-dash-section .ob-dash-section-header');
+			headers.forEach(function(header) {
+				header.addEventListener('click', function() {
+					var section = header.closest('.ob-dash-section');
+					var expanded = section.classList.contains('is-collapsed');
+					setSectionState(section, expanded);
+				});
+			});
+		}
+
+		if (document.readyState === 'loading') {
+			document.addEventListener('DOMContentLoaded', initSections);
+		} else {
+			initSections();
+		}
+	})();
+
+	// ========================================
+	// SECTION SUMMARY TEASER CHIPS
+	// ========================================
+	// Fetches one lightweight AJAX payload (widget=section_summaries) with the
+	// top value for each collapsed section and fills the header chips. The call
+	// is async and never blocks first paint: skeleton chips render server-side,
+	// then this module swaps in the live values. Data is always LIVE/EXACT
+	// (no caching) and degrades each chip to "—" when a value is empty.
+	(function() {
+		'use strict';
+
+		var EMPTY = '\u2014'; // em dash
+
+		function buildChip(chip) {
+			var el = document.createElement('span');
+			el.className = 'ob-dash-chip';
+			var hasData = chip && chip.has_data && chip.value;
+			if (!hasData) {
+				el.classList.add('is-empty');
+			}
+
+			var iconWrap = document.createElement('span');
+			iconWrap.className = 'ob-dash-chip-icon';
+			var icon = document.createElement('i');
+			icon.setAttribute('data-lucide', (chip && chip.icon) ? chip.icon : 'circle');
+			iconWrap.appendChild(icon);
+
+			var body = document.createElement('span');
+			body.className = 'ob-dash-chip-body';
+
+			var label = document.createElement('span');
+			label.className = 'ob-dash-chip-label';
+			label.textContent = (chip && chip.label) ? chip.label : '';
+
+			var value = document.createElement('span');
+			value.className = 'ob-dash-chip-value';
+			value.textContent = hasData ? chip.value : EMPTY;
+			if (hasData) {
+				value.setAttribute('title', chip.value);
+			}
+			// Optional explanation of the figure (OPT-1633: Bot Traffic chip).
+			if (hasData && chip.tip) {
+				el.setAttribute('title', chip.tip);
+				value.setAttribute('title', chip.value + ' — ' + chip.tip);
+			}
+
+			body.appendChild(label);
+			body.appendChild(value);
+			el.appendChild(iconWrap);
+			el.appendChild(body);
+			return el;
+		}
+
+		function renderSection(container, chips) {
+			if (!container) { return; }
+			container.innerHTML = '';
+			(chips || []).forEach(function(chip) {
+				container.appendChild(buildChip(chip));
+			});
+		}
+
+		// Replace any still-shimmering skeletons with a graceful empty fallback.
+		function fallbackEmpty() {
+			document.querySelectorAll('.ob-dash-section-summary').forEach(function(container) {
+				container.querySelectorAll('.ob-dash-chip.is-loading').forEach(function(skeleton) {
+					skeleton.classList.remove('is-loading');
+					skeleton.classList.add('is-empty');
+					var value = skeleton.querySelector('.ob-dash-chip-value');
+					if (value) { value.textContent = EMPTY; }
+				});
+			});
+			refreshIcons();
+		}
+
+		function refreshIcons() {
+			if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+				lucide.createIcons();
+			}
+		}
+
+		var loadStarted = false;
+
+		function load() {
+			// FIX 4 (Section-1 speed): in-flight guard against concurrent double-load.
+			// Reset on settle (.finally) so the manual Refresh button can reload.
+			// FIX B (v1.6.17): always return a promise so the orchestrator can defer
+			// the Section 2-4 background preload until the chips request settles.
+			if (loadStarted) { return Promise.resolve(); }
+			var containers = document.querySelectorAll('.ob-dash-section-summary');
+			if (!containers.length) { return Promise.resolve(); }
+			loadStarted = true;
+
+			var ajaxUrl = (window.opti_behaviorData && window.opti_behaviorData.ajaxUrl) || window.ajaxurl || '/wp-admin/admin-ajax.php';
+			var nonce = (window.opti_behaviorData && window.opti_behaviorData.nonce) || '';
+			var period = (window.opti_behaviorData && window.opti_behaviorData.period) || 'last30days';
+			var startDate = (window.opti_behaviorData && window.opti_behaviorData.startDate) || '';
+			var endDate = (window.opti_behaviorData && window.opti_behaviorData.endDate) || '';
+			var excludeSpam = (typeof window.optiBehaviorCurrentExcludeSpamFlag === 'function') ? window.optiBehaviorCurrentExcludeSpamFlag() : '0';
+			var forceRefresh = (typeof window.optiBehaviorCurrentForceRefreshFlag === 'function') ? window.optiBehaviorCurrentForceRefreshFlag() : '0';
+
+			var body = new FormData();
+			body.append('action', 'optibehavior_dashboard_data');
+			body.append('widget', 'section_summaries');
+			body.append('nonce', nonce);
+			body.append('period', period);
+			if (startDate) { body.append('start_date', startDate); }
+			if (endDate) { body.append('end_date', endDate); }
+			body.append('exclude_spam', excludeSpam);
+			body.append('force_refresh', forceRefresh);
+			// Carry active advanced filters so the teaser chips match the filtered widgets
+			var chipsAdvFilters = window.optiBehaviorAdvancedFilters || {};
+			if (Object.keys(chipsAdvFilters).length > 0) {
+				body.append('advanced_filters', JSON.stringify(chipsAdvFilters));
+			}
+
+			var controller = new AbortController();
+			// FIX C (v1.6.17): raise the defensive abort from 15s to 60s. On large
+			// datasets the chips request can legitimately take ~50s; the old 15s abort
+			// killed it (NS_BINDING_ABORTED) and painted every chip "—". A+B remove the
+			// saturation that made it slow; this is the defensive backstop.
+			var timeoutId = setTimeout(function() { controller.abort(); }, 60000);
+
+			return fetch(ajaxUrl, {
+				method: 'POST',
+				body: body,
+				credentials: 'same-origin',
+				signal: controller.signal
+			})
+			.then(function(r) { return r.json(); })
+			.then(function(result) {
+				clearTimeout(timeoutId);
+				var summaries = result && result.success && result.data && result.data.section_summaries;
+				if (!summaries) { fallbackEmpty(); return; }
+				containers.forEach(function(container) {
+					var key = container.getAttribute('data-section-summary');
+					if (key && summaries[key]) {
+						renderSection(container, summaries[key]);
+					} else {
+						// No data for this section: degrade its skeletons.
+						container.querySelectorAll('.ob-dash-chip.is-loading').forEach(function(skeleton) {
+							skeleton.classList.remove('is-loading');
+							skeleton.classList.add('is-empty');
+							var value = skeleton.querySelector('.ob-dash-chip-value');
+							if (value) { value.textContent = EMPTY; }
+						});
+					}
+				});
+				refreshIcons();
+			})
+			.catch(function() {
+				clearTimeout(timeoutId);
+				fallbackEmpty();
+			})
+			.finally(function() {
+				// Release the in-flight guard so explicit refreshes can reload.
+				loadStarted = false;
+			});
+		}
+
+		window.OptiBehaviorSectionSummaries = { load: load };
+
+		// FIX 4 (Section-1 speed): on the analytics page the orchestrator drives
+		// section_summaries AFTER Section-1 KPIs resolve. Elsewhere, auto-fire as before.
+		if (!window.optiBehaviorAnalyticsPage) {
+			if (document.readyState === 'loading') {
+				document.addEventListener('DOMContentLoaded', load);
+			} else {
+				load();
+			}
+		}
+	})();

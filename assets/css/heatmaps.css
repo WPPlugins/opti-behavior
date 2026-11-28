@@ -188,6 +188,27 @@
 	color: #6c757d;
 }
 
+/* KPI loading skeleton — shown while optibehavior_heatmaps_stats AJAX resolves. */
+.stat-number .opti-stat-skeleton {
+	display: inline-block;
+	width: 64px;
+	height: 22px;
+	border-radius: 6px;
+	vertical-align: middle;
+	background: linear-gradient(90deg, #ececec 25%, #f5f5f5 37%, #ececec 63%);
+	background-size: 400% 100%;
+	animation: opti-stat-shimmer 1.2s ease-in-out infinite;
+}
+
+.stats-grid.is-loading .stat-change {
+	min-height: 14px;
+}
+
+@keyframes opti-stat-shimmer {
+	0% { background-position: 100% 0; }
+	100% { background-position: 0 0; }
+}
+
 /* Content Layout */
 .heatmaps-content {
 	padding: 20px 30px;
@@ -400,7 +421,14 @@
 .heatmaps-panel .heatmap-table th, .heatmaps-panel .heatmap-table td { padding: 10px 8px !important; box-sizing: border-box; }
 .heatmaps-panel .heatmap-table th:first-child,
 .heatmaps-panel .heatmap-table td.page-info { width: 200px !important; max-width: 200px !important; }
-.heatmaps-panel .heatmap-table th:nth-child(6), .heatmaps-panel .heatmap-table td.actions { width: 265px !important; }
+.heatmaps-panel .heatmap-table th:nth-child(6), .heatmaps-panel .heatmap-table td.actions { width: 340px !important; }
+/* Keep the Actions cell a real table cell. dashboard.css makes it a nowrap
+   flex box aligned right: with the third "Dossier" button the buttons no
+   longer fit and spilled LEFT over "Last Updated". A table cell keeps them
+   inside the column and lets them wrap on narrow screens instead. The mobile
+   grid rules further down still win (same specificity, later). */
+.heatmaps-panel .heatmap-table td.actions { display: table-cell !important; white-space: normal !important; }
+.heatmaps-panel .heatmap-table td.actions .heatmap-action-btn { margin: 3px 6px 3px 0; }
 .heatmaps-panel .simplified-heatmap-table { overflow-x: hidden !important; }
 .heatmaps-panel .heatmap-table .page-url { display:block !important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
@@ -458,6 +486,81 @@
 	color: #1e293b !important;
 	text-transform: uppercase !important;
 	letter-spacing: 0.05em !important;
+}
+
+.heatmaps-panel .opti-heatmap-sort-link {
+	position: relative;
+	z-index: 2;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: inherit;
+	text-decoration: none;
+	vertical-align: middle;
+}
+
+.heatmaps-panel .opti-heatmap-sort-link:hover,
+.heatmaps-panel .opti-heatmap-sort-link:focus {
+	color: #2563eb;
+	text-decoration: none;
+}
+
+.heatmaps-panel .opti-heatmap-sort-direction {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1em;
+	font-size: 12px;
+	line-height: 1;
+}
+
+.heatmaps-panel .opti-heatmap-sort-spinner {
+	display: none;
+	width: 12px;
+	height: 12px;
+	border: 2px solid #cbd5e1;
+	border-top-color: #2563eb;
+	border-radius: 50%;
+	flex: 0 0 auto;
+	animation: opti-heatmap-sort-spin .75s linear infinite;
+}
+
+/* Plugin-owned visually-hidden rule for the accessible sort-pending text.
+   The span also carries WP core's .screen-reader-text, but that global rule
+   can be stripped/broken by third-party admin CSS minification (seen live:
+   "LOADING SORT RESULTS..." rendered visibly inside the column headers).
+   Owning the clip here guarantees the text stays screen-reader-only. */
+.opti-heatmap-sort-pending-text {
+	position: absolute !important;
+	width: 1px !important;
+	height: 1px !important;
+	margin: -1px !important;
+	padding: 0 !important;
+	border: 0 !important;
+	overflow: hidden !important;
+	clip: rect(1px, 1px, 1px, 1px);
+	clip-path: inset(50%);
+	white-space: nowrap;
+	word-wrap: normal !important;
+}
+
+.heatmaps-panel .opti-heatmap-sort-link.is-pending {
+	cursor: progress;
+	opacity: .82;
+}
+
+.heatmaps-panel .opti-heatmap-sort-link.is-pending .opti-heatmap-sort-spinner {
+	display: inline-block;
+}
+
+.heatmaps-panel .opti-heatmap-sort-link.is-pending .opti-heatmap-sort-direction {
+	opacity: .35;
+}
+
+@keyframes opti-heatmap-sort-spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 
 .heatmaps-modern-table tbody tr.heatmap-table-row {
@@ -577,6 +680,47 @@
 .sessions-count {
 	font-size: 16px;
 	color: #1a1a1a;
+}
+
+.sessions-count {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.sessions-interactions,
+.sessions-all-time {
+	font-size: 12px;
+	font-weight: 400;
+	color: #6c757d;
+}
+
+.sessions-desync-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-size: 11px;
+	font-weight: 500;
+	color: #b45309;
+	background: #fef3c7;
+	border-radius: 999px;
+	padding: 2px 7px;
+	width: 100%;
+}
+
+.sessions-desync-badge a.sessions-repair-link {
+	color: #b45309;
+	text-decoration: underline;
+}
+
+.sessions-desync-badge a.sessions-repair-link:hover {
+	color: #92400e;
+}
+
+.sessions-desync-badge.is-repairing a.sessions-repair-link {
+	pointer-events: none;
+	opacity: 0.6;
 }
 
 .device-info {
@@ -1195,4 +1339,365 @@
 	.page-url {
 		font-size: 9px;
 	}
+}
+
+/* Responsive admin usability hardening. */
+.opti-behavior-heatmaps-modern,
+.opti-behavior-heatmaps-modern * {
+	box-sizing: border-box;
+}
+
+.opti-behavior-heatmaps-modern,
+.heatmaps-header,
+.heatmaps-content,
+.heatmaps-panel,
+.heatmaps-card,
+.stats-grid,
+.heatmap-card-grid,
+.heatmap-card {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.heatmaps-header {
+	margin: -1px 0 24px 0;
+}
+
+.heatmaps-header-content,
+.heatmaps-controls,
+.control-group {
+	min-width: 0;
+	max-width: 100%;
+	flex-wrap: wrap;
+}
+
+.simplified-heatmap-table,
+.heatmaps-panel .simplified-heatmap-table {
+	max-width: 100%;
+	overflow-x: auto !important;
+	-webkit-overflow-scrolling: touch;
+}
+
+.heatmap-table {
+	min-width: 680px;
+}
+
+.heatmap-table th,
+.heatmap-table td,
+.heatmap-url,
+.heatmap-title {
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 782px) {
+	.heatmaps-header {
+		padding: 22px 20px;
+	}
+
+	.heatmaps-header-content {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.heatmaps-controls,
+	.control-group {
+		width: 100%;
+	}
+
+	.heatmaps-controls select,
+	.heatmaps-controls input,
+	.heatmaps-controls button,
+	.control-group > * {
+		width: 100%;
+		max-width: 100%;
+	}
+
+	.stats-grid,
+	.heatmap-card-grid {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+	}
+}
+
+@media (max-width: 600px) {
+	.heatmaps-header {
+		padding: 20px 16px;
+	}
+
+	.stats-grid,
+	.heatmap-card-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table {
+		min-width: 724px;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:first-child,
+	.heatmaps-panel .heatmaps-modern-table td.page-info {
+		width: 164px !important;
+		max-width: 164px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(2),
+	.heatmaps-panel .heatmaps-modern-table td.interactions-count {
+		width: 96px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(3),
+	.heatmaps-panel .heatmaps-modern-table td.sessions-count {
+		width: 88px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(4),
+	.heatmaps-panel .heatmaps-modern-table td.device-info {
+		width: 104px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(5),
+	.heatmaps-panel .heatmaps-modern-table td.last-updated {
+		width: 92px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(6),
+	.heatmaps-panel .heatmaps-modern-table td.actions {
+		width: 156px !important;
+		min-width: 156px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table th:nth-child(6) {
+		text-align: center !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions {
+		display: grid !important;
+		grid-template-columns: 1fr !important;
+		gap: 8px !important;
+		align-content: center !important;
+		justify-items: stretch !important;
+		white-space: normal !important;
+		padding-left: 8px !important;
+		padding-right: 8px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions .heatmap-action-btn {
+		width: 100% !important;
+		min-width: 0 !important;
+		min-height: 36px !important;
+		margin: 0 !important;
+		padding: 7px 8px !important;
+		justify-content: center !important;
+		font-size: 10.5px !important;
+		line-height: 1.2 !important;
+		text-align: center !important;
+		white-space: normal !important;
+	}
+
+	.heatmaps-panel .simplified-heatmap-table {
+		overflow-x: visible !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table,
+	.heatmaps-panel .heatmaps-modern-table tbody,
+	.heatmaps-panel .heatmaps-modern-table tr,
+	.heatmaps-panel .heatmaps-modern-table td {
+		display: block;
+		width: 100% !important;
+		max-width: 100% !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table {
+		min-width: 0 !important;
+		border-collapse: separate !important;
+		background: transparent !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table thead {
+		display: none;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table tbody {
+		display: grid;
+		gap: 14px;
+		padding: 16px;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table tbody tr.heatmap-table-row {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+		padding: 16px;
+		border: 1px solid #e2e8f0;
+		border-radius: 16px;
+		background: #fff;
+		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+	}
+
+	.heatmaps-panel .heatmaps-modern-table tbody tr.heatmap-table-row:hover {
+		transform: none;
+		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+		background: #fff !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td {
+		min-width: 0 !important;
+		padding: 0 !important;
+		border: 0 !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.page-info {
+		grid-column: 1 / -1;
+		width: 100% !important;
+		max-width: 100% !important;
+		padding-bottom: 2px !important;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table .page-title-link {
+		text-decoration: none;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table .page-title {
+		margin: 0 0 6px;
+		font-size: 14px;
+		line-height: 1.4;
+		white-space: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table .heatmap-page-url,
+	.heatmaps-panel .heatmaps-modern-table .page-url {
+		font-size: 11px !important;
+		line-height: 1.45;
+		white-space: normal !important;
+		overflow: hidden !important;
+		text-overflow: ellipsis;
+		display: -webkit-box !important;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		word-break: break-word;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.interactions-count,
+	.heatmaps-panel .heatmaps-modern-table td.sessions-count,
+	.heatmaps-panel .heatmaps-modern-table td.device-info,
+	.heatmaps-panel .heatmaps-modern-table td.last-updated {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 4px;
+		padding: 12px !important;
+		border-radius: 12px;
+		background: #f8fafc;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.interactions-count::before,
+	.heatmaps-panel .heatmaps-modern-table td.sessions-count::before,
+	.heatmaps-panel .heatmaps-modern-table td.device-info::before,
+	.heatmaps-panel .heatmaps-modern-table td.last-updated::before,
+	.heatmaps-panel .heatmaps-modern-table td.actions::before {
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #64748b;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.interactions-count::before {
+		content: "Clicks";
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.sessions-count::before {
+		content: "Sessions";
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.device-info::before {
+		content: "Device Split";
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.last-updated::before {
+		content: "Last Updated";
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.interactions-count strong,
+	.heatmaps-panel .heatmaps-modern-table td.sessions-count strong,
+	.heatmaps-panel .heatmaps-modern-table td.device-info .mobile-percentage,
+	.heatmaps-panel .heatmaps-modern-table td.last-updated {
+		font-size: 13px;
+		line-height: 1.4;
+		color: #0f172a;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions {
+		grid-column: 1 / -1;
+		display: grid !important;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px !important;
+		padding: 12px !important;
+		border-radius: 12px;
+		background: #f8fafc;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions::before {
+		content: "Open Heatmap";
+		grid-column: 1 / -1;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions .heatmap-action-btn {
+		min-height: 38px !important;
+		padding: 8px 10px !important;
+		font-size: 11px !important;
+	}
+
+	.heatmaps-panel .table-pagination {
+		padding: 14px 16px;
+	}
+}
+
+@media (max-width: 430px) {
+	.heatmaps-panel .heatmaps-modern-table tbody {
+		padding: 14px;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table tbody tr.heatmap-table-row {
+		gap: 9px;
+		padding: 14px;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions {
+		grid-template-columns: 1fr;
+	}
+
+	.heatmaps-panel .heatmaps-modern-table td.actions .heatmap-action-btn {
+		font-size: 10.5px !important;
+	}
+}
+
+/* Locked Page X-Ray "Dossier" button: PRO badge at 7.9:1 (the menu badge is 4.47:1). */
+.heatmaps-modern-table .heatmap-action-xray.is-locked .opti-menu-pro-badge {
+	margin-left: 6px;
+	padding: 0 5px;
+	font-size: 10px;
+	background: #4338ca;
+}
+
+/* OPT-1630 D23: one sort arrow. The active column already prints its arrow
+   in .opti-heatmap-sort-direction; the dashboard.css ::after arrow stays
+   only as the faded "sortable" hint of the other columns. */
+.simplified-heatmap-table thead a.opti-heatmap-sort-link[data-active="1"]::after {
+	content: none;
+}
+
+/* OPT-1630 D23: "Mobile (0)" = disabled look (aria-disabled, click cancelled
+   in heatmaps.js). Dashed border + grey fill so it never reads like the
+   white "Folder" button; #4b5563 on #f3f4f6 = 6.9:1, tooltip kept. */
+.heatmaps-modern-table .optibehavior-btn-mobile.button.is-disabled,
+.heatmaps-modern-table .optibehavior-btn-mobile.button.is-disabled:hover {
+	background: #f3f4f6 !important;
+	border: 1px dashed #9ca3af !important;
+	color: #4b5563 !important;
+	cursor: not-allowed;
 }

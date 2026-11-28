@@ -45,6 +45,10 @@ class Opti_Behavior_AB_Test_Page {
 	private function init_hooks() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ), 12 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		// Self-heal a drifted A/B cron slot from admin loads only; activation
+		// alone never repairs an install upgraded from an older version
+		// (QA-B-AB-019). Costs one cron-array read.
+		add_action( 'admin_init', array( 'Opti_Behavior_AB_Test_Manager', 'ensure_cron_schedules' ) );
 	}
 
 	/**
@@ -100,7 +104,7 @@ class Opti_Behavior_AB_Test_Page {
 				'chart-js',
 				plugins_url( 'assets/js/chart.umd.min.js', dirname( __FILE__ ) ),
 				array(),
-				'4.4.1',
+				'4.4.1-' . OPTI_BEHAVIOR_HEATMAP_VERSION, // Lib ver + plugin ver so updates cache-bust.
 				true
 			);
 		}
@@ -134,7 +138,13 @@ class Opti_Behavior_AB_Test_Page {
 				'has_woo'            => class_exists( 'WooCommerce' ),
 				'home_url'           => home_url(),
 				'visual_editor_url'  => admin_url( 'admin.php?page=opti-behavior-ab-visual-editor' ),
+				'exclude_spam'       => $this->resolve_spam_exclusion_from_request( $_GET ) ? '1' : '0', // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
 				'free_limits'        => $free_limits,
+				'target_picker'      => array(
+					'search_action' => 'opti_behavior_ab_search_targets',
+					'per_page'      => 20,
+					'quick_targets' => $this->get_ab_target_picker_quick_targets(),
+				),
 				'strings'            => $this->get_js_strings(),
 			)
 		);
@@ -155,7 +165,7 @@ class Opti_Behavior_AB_Test_Page {
 			'confirm_stop_button'   => __( 'Stop Test', 'opti-behavior' ),
 			'confirm_cancel'        => __( 'Cancel', 'opti-behavior' ),
 			'confirm_winner_title'  => __( 'Declare Best-Performing Variant', 'opti-behavior' ),
-			'confirm_winner'        => __( 'Opti Behavior will declare the variant with the highest conversion rate as the winner based on the current test results.', 'opti-behavior' ),
+			'confirm_winner'        => __( 'Opti-Behavior will declare the variant with the highest conversion rate as the winner based on the current test results.', 'opti-behavior' ),
 			'confirm_winner_button' => __( 'Declare Best Performer', 'opti-behavior' ),
 			'confirm_revert_title'  => __( 'Disable Applied Winner', 'opti-behavior' ),
 			'confirm_revert'        => __( 'This will disable the permanent winner change and return the test to Completed. The declared winner and historical data will be preserved.', 'opti-behavior' ),
@@ -172,6 +182,7 @@ class Opti_Behavior_AB_Test_Page {
 			'status_completed' => __( 'Completed', 'opti-behavior' ),
 			'status_deleted'   => __( 'Deleted', 'opti-behavior' ),
 			'pro_required'     => __( 'This feature requires Opti-Behavior Pro.', 'opti-behavior' ),
+			'insight_prefill_title' => __( 'Started from a Smart Insight', 'opti-behavior' ),
 			'step_type'        => __( 'Test Type', 'opti-behavior' ),
 			'step_target'      => __( 'Target', 'opti-behavior' ),
 			'step_variants'    => __( 'Variants', 'opti-behavior' ),
@@ -221,6 +232,19 @@ class Opti_Behavior_AB_Test_Page {
 			'review_goal_any_purchase'    => __( 'Any purchase', 'opti-behavior' ),
 			'review_goal_bounce_stays'    => __( 'Stays on page', 'opti-behavior' ),
 			'review_goal_bounce_bounces'  => __( 'Bounces off page', 'opti-behavior' ),
+
+			// Enhanced Element target picker.
+			'target_picker_content_mode'       => __( 'WordPress Content', 'opti-behavior' ),
+			'target_picker_url_mode'           => __( 'URL', 'opti-behavior' ),
+			'target_picker_search_placeholder' => __( 'Search pages, posts, products, and public content...', 'opti-behavior' ),
+			'target_picker_searching'          => __( 'Searching targets...', 'opti-behavior' ),
+			'target_picker_no_results'         => __( 'No matching targets found.', 'opti-behavior' ),
+			'target_picker_load_more'          => __( 'Load more results', 'opti-behavior' ),
+			'target_picker_change'             => __( 'Change', 'opti-behavior' ),
+			'target_picker_clear'              => __( 'Clear target', 'opti-behavior' ),
+			'target_picker_selected'           => __( 'Selected target', 'opti-behavior' ),
+			'target_picker_quick_targets'      => __( 'Quick targets', 'opti-behavior' ),
+			'target_picker_url_invalid'        => __( 'Please enter a same-site URL.', 'opti-behavior' ),
 
 			// Tooltip HTML strings for JS-rendered elements (pre-rendered by PHP).
 			'tooltip_variant_name'       => function_exists( 'opti_behavior_tooltip' ) ? opti_behavior_tooltip(
@@ -313,7 +337,332 @@ class Opti_Behavior_AB_Test_Page {
 				__( 'The confidence level, traffic percentage, and duration thresholds that govern when a winner can be declared.', 'opti-behavior' ),
 				'', '', array( 'position' => 'right' )
 			) : '',
+
+			// Wizard validation + navigation.
+			'validate_select_type'    => __( 'Please select a test type.', 'opti-behavior' ),
+			'validate_enter_name'     => __( 'Please enter a test name.', 'opti-behavior' ),
+			'validate_select_product' => __( 'Please select a WooCommerce product.', 'opti-behavior' ),
+			'validate_select_target'  => __( 'Please select WordPress content or enter a same-site URL.', 'opti-behavior' ),
+			'validate_min_variants'   => __( 'You need at least 2 variants.', 'opti-behavior' ),
+			'validate_min_goals'      => __( 'You need at least 1 goal.', 'opti-behavior' ),
+			'validate_goal_selector'  => __( 'This is not a CSS selector, so clicks would never be counted (XPath is not supported). Example: #menu a, .buy-button', 'opti-behavior' ),
+			/* translators: %s: current total of variant traffic weights as a percentage. */
+			'validate_weights_total'  => __( 'Variant traffic weights must total 100%. Current total: %s%.', 'opti-behavior' ),
+			'launch_test'             => __( 'Launch Test', 'opti-behavior' ),
+			'save_draft'              => __( 'Save Draft', 'opti-behavior' ),
+
+			// Step 2 titles / descriptions.
+			'step2_title_product'     => __( 'Select Product', 'opti-behavior' ),
+			'step2_desc_page'         => __( 'Choose which page or post this test applies to.', 'opti-behavior' ),
+			'step2_desc_product'      => __( 'Choose the WooCommerce product you want to A/B test.', 'opti-behavior' ),
+			'step2_desc_element'      => __( 'Choose WordPress content or enter a same-site URL for this Element test.', 'opti-behavior' ),
+
+			// Target fallback labels.
+			'target_post_fallback'    => __( 'Post #', 'opti-behavior' ),
+			'target_type_content'     => __( 'Content', 'opti-behavior' ),
+
+			// Visual editor / variant cards.
+			'variant_redirect_url_label'       => __( 'Redirect URL', 'opti-behavior' ),
+			'variant_redirect_url_placeholder' => __( 'https://example.com/variant-page', 'opti-behavior' ),
+			've_open_editor'          => __( 'Open Visual Editor', 'opti-behavior' ),
+			've_no_changes_yet'       => __( 'No changes yet', 'opti-behavior' ),
+			've_add_changes_hint'     => __( 'Add changes via Visual Editor', 'opti-behavior' ),
+			've_no_target_page'       => __( 'No target page', 'opti-behavior' ),
+			've_configure_target_hint' => __( 'Configure a target in Step 2', 'opti-behavior' ),
+			've_original_no_mods'     => __( 'Original page — no modifications', 'opti-behavior' ),
+			've_control_desc'         => __( 'Visitors in this group see the unmodified page. This is the baseline your variants are compared against.', 'opti-behavior' ),
+			've_control_desc_short'   => __( 'Visitors in this group see the unmodified page.', 'opti-behavior' ),
+			've_no_visual_changes'    => __( 'No visual changes configured yet.', 'opti-behavior' ),
+			've_no_preview'           => __( 'No preview', 'opti-behavior' ),
+			'preview_variant'         => __( 'Variant preview', 'opti-behavior' ),
+			'preview_original_page'   => __( 'Original page', 'opti-behavior' ),
+
+			// Visual-change label words.
+			'change_one'   => __( 'change', 'opti-behavior' ),
+			'change_many'  => __( 'changes', 'opti-behavior' ),
+			'vc_block'     => __( 'Block', 'opti-behavior' ),
+			'vc_after'     => __( 'after', 'opti-behavior' ),
+			'vc_page'      => __( 'page', 'opti-behavior' ),
+			'vc_duplicate' => __( 'Duplicate', 'opti-behavior' ),
+			'vc_hide'      => __( 'Hide', 'opti-behavior' ),
+			'vc_move'      => __( 'Move', 'opti-behavior' ),
+			'vc_edit'      => __( 'Edit', 'opti-behavior' ),
+			'vc_style'     => __( 'Style', 'opti-behavior' ),
+			'vc_unknown'   => __( 'Unknown', 'opti-behavior' ),
+			'vc_styled'    => __( 'styled', 'opti-behavior' ),
+			'vc_added'     => __( 'added', 'opti-behavior' ),
+			'vc_hidden'    => __( 'hidden', 'opti-behavior' ),
+			'vc_edited'    => __( 'edited', 'opti-behavior' ),
+
+			// Variant row.
+			'variant_badge_control'   => __( 'Control', 'opti-behavior' ),
+			'variant_badge_variant'   => __( 'Variant', 'opti-behavior' ),
+			'variant_name_placeholder' => __( 'Variant name', 'opti-behavior' ),
+			'variant_weight_title'    => __( 'Traffic weight', 'opti-behavior' ),
+			'remove'                  => __( 'Remove', 'opti-behavior' ),
+			'pro_badge'               => __( 'Pro', 'opti-behavior' ),
+			'pro_suffix'              => __( ' (Pro)', 'opti-behavior' ),
+
+			// Save-draft / visual-editor toasts.
+			've_saving_draft_retry'    => __( 'Saving draft. Click Open Visual Editor again after the direct link appears.', 'opti-behavior' ),
+			've_draft_save_failed'     => __( 'Could not save draft. Please try again.', 'opti-behavior' ),
+			've_draft_saved_retry'     => __( 'Draft saved. Click Open Visual Editor again to open the direct link.', 'opti-behavior' ),
+			've_draft_saved_no_variant' => __( 'Draft saved but could not find variant. Please save the draft, then use the direct Visual Editor link.', 'opti-behavior' ),
+			've_draft_saved_no_data'   => __( 'Draft saved but variant data could not be loaded. Please save the draft, then use the direct Visual Editor link.', 'opti-behavior' ),
+			'default_test_name_suffix' => __( ' Test', 'opti-behavior' ),
+
+			// Review summary.
+			'review_test_info'        => __( 'Test Info', 'opti-behavior' ),
+			'review_name'             => __( 'Name', 'opti-behavior' ),
+			'review_type'             => __( 'Type', 'opti-behavior' ),
+			'review_target'           => __( 'Target', 'opti-behavior' ),
+			'review_woo_title_prefix' => __( 'title: ', 'opti-behavior' ),
+			'review_woo_price_prefix' => __( 'price: ', 'opti-behavior' ),
+			'review_visual_editor'    => __( '(Visual Editor)', 'opti-behavior' ),
+			'review_weight'           => __( 'Weight: ', 'opti-behavior' ),
+			'review_element_one'      => __( 'element', 'opti-behavior' ),
+			'review_element_many'     => __( 'elements', 'opti-behavior' ),
+			'review_confidence'       => __( 'Confidence', 'opti-behavior' ),
+			'review_traffic'          => __( 'Traffic %', 'opti-behavior' ),
+			'review_min_sample'       => __( 'Min Sample Size', 'opti-behavior' ),
+			'review_min_duration'     => __( 'Min Duration', 'opti-behavior' ),
+			'day_one'                 => __( 'day', 'opti-behavior' ),
+			'day_many'                => __( 'days', 'opti-behavior' ),
+
+			// Review goal detail labels referenced by JS (added so they translate).
+			'review_goal_detected_form'    => __( 'Detected form', 'opti-behavior' ),
+			'review_goal_per_variant_form' => __( 'Per-variant form selector', 'opti-behavior' ),
+			'review_goal_revenue_category' => __( 'Category ID', 'opti-behavior' ),
+			'review_goal_revenue_min'      => __( 'Min value', 'opti-behavior' ),
+			'review_goal_revenue_product'  => __( 'Current page product', 'opti-behavior' ),
+			'review_goal_cart_product'     => __( 'Product ID', 'opti-behavior' ),
+			'review_goal_cart_current'     => __( 'Current page product', 'opti-behavior' ),
+			'review_goal_purchase_min'     => __( 'Min value', 'opti-behavior' ),
+			'review_goal_purchase_current' => __( 'Current page product', 'opti-behavior' ),
+
+			// Goal type display labels.
+			'goal_label_page_visit'      => __( 'Page Visit', 'opti-behavior' ),
+			'goal_label_click'           => __( 'Click', 'opti-behavior' ),
+			'goal_label_form_submit'     => __( 'Form Submit', 'opti-behavior' ),
+			'goal_label_scroll_depth'    => __( 'Scroll Depth', 'opti-behavior' ),
+			'goal_label_time_on_page'    => __( 'Time on Page', 'opti-behavior' ),
+			'goal_label_revenue'         => __( 'Revenue', 'opti-behavior' ),
+			'goal_label_bounce_rate'     => __( 'Bounce Rate', 'opti-behavior' ),
+			'goal_label_woo_add_to_cart' => __( 'Woo Add to Cart', 'opti-behavior' ),
+			'goal_label_woo_purchase'    => __( 'Woo Purchase', 'opti-behavior' ),
+
+			// Goal type hints.
+			'goal_hint_page_visit'      => __( 'Counts a conversion each time a visitor loads the target URL.', 'opti-behavior' ),
+			'goal_hint_click'           => __( 'Counts a conversion each time a visitor clicks an element matching any of the selectors below.', 'opti-behavior' ),
+			'goal_hint_form_submit'     => __( 'Counts a conversion each time a visitor submits a form matching the selector.', 'opti-behavior' ),
+			'goal_hint_scroll_depth'    => __( 'Counts a conversion when the visitor scrolls at least this far down the page.', 'opti-behavior' ),
+			'goal_hint_time_on_page'    => __( 'Counts a conversion when the visitor stays on the page for at least this long.', 'opti-behavior' ),
+			'goal_hint_revenue'         => __( 'Aggregates revenue from WooCommerce orders attributed to the test.', 'opti-behavior' ),
+			'goal_hint_bounce_rate'     => __( 'Session is a “non-bounce” when it lasts longer than this threshold.', 'opti-behavior' ),
+			'goal_hint_woo_add_to_cart' => __( 'Counts a conversion when the visitor adds the test product to their cart.', 'opti-behavior' ),
+			'goal_hint_woo_purchase'    => __( 'Counts a conversion when the visitor completes a purchase of the test product.', 'opti-behavior' ),
+
+			// Goal type conversion labels.
+			'goal_conv_page_visit'   => __( 'Page Visits', 'opti-behavior' ),
+			'goal_conv_click'        => __( 'Clicks', 'opti-behavior' ),
+			'goal_conv_form_submit'  => __( 'Form Submissions', 'opti-behavior' ),
+			'goal_conv_scroll_depth' => __( 'Scroll Conversions', 'opti-behavior' ),
+			'goal_conv_time_on_page' => __( 'Time Conversions', 'opti-behavior' ),
+			'goal_conv_revenue'      => __( 'Revenue Conversions', 'opti-behavior' ),
+			'goal_conv_bounce_rate'  => __( 'Bounce Conversions', 'opti-behavior' ),
+			'goal_conv_woo_add_to_cart' => __( 'Add-to-Cart Conversions', 'opti-behavior' ),
+			'goal_conv_woo_purchase'    => __( 'Purchases', 'opti-behavior' ),
+			'conversions'            => __( 'Conversions', 'opti-behavior' ),
+
+			// WooCommerce variant modal.
+			'woo_modal_control_title' => __( 'Product Info — Control (Original)', 'opti-behavior' ),
+			'woo_modal_edit_title'    => __( 'Edit Variant — ', 'opti-behavior' ),
+			'close'                   => __( 'Close', 'opti-behavior' ),
+			'woo_product_image_alt'   => __( 'Product image', 'opti-behavior' ),
+			'woo_field_title'         => __( 'Title', 'opti-behavior' ),
+			'woo_ph_title'            => __( 'Original product title', 'opti-behavior' ),
+			'woo_field_short_desc'    => __( 'Short description', 'opti-behavior' ),
+			'woo_ph_short_desc'       => __( 'Original short description', 'opti-behavior' ),
+			'woo_field_regular_price' => __( 'Regular price', 'opti-behavior' ),
+			'woo_field_sale_price'    => __( 'Sale price', 'opti-behavior' ),
+			'woo_field_cta'           => __( 'Button text (CTA)', 'opti-behavior' ),
+			'woo_ph_cta'              => __( 'Original button text', 'opti-behavior' ),
+			'woo_save_changes'        => __( 'Save Changes', 'opti-behavior' ),
+			'woo_variant_updated'     => __( 'Variant updated successfully.', 'opti-behavior' ),
+			'woo_save_failed'         => __( 'Failed to save.', 'opti-behavior' ),
+			'network_error'           => __( 'Network error.', 'opti-behavior' ),
+
+			// WooCommerce variant info card.
+			'woo_view_product_info'   => __( 'View Product Info', 'opti-behavior' ),
+			'woo_view_edit_variant'   => __( 'View / Edit Variant', 'opti-behavior' ),
+			'woo_change_title'        => __( 'Title', 'opti-behavior' ),
+			'woo_change_description'  => __( 'Description', 'opti-behavior' ),
+			'woo_change_price'        => __( 'Price', 'opti-behavior' ),
+			'woo_change_sale_price'   => __( 'Sale price', 'opti-behavior' ),
+			'woo_change_cta'          => __( 'CTA', 'opti-behavior' ),
+			'woo_change_image'        => __( 'Image', 'opti-behavior' ),
+
+			// Goal selector / tabs.
+			'goal_primary_suffix'     => __( ' (Primary)', 'opti-behavior' ),
+			'primary'                 => __( 'Primary', 'opti-behavior' ),
+
+			// Goal config display (legacy badge area).
+			'gc_url_label'       => __( 'URL:', 'opti-behavior' ),
+			'gc_selector_label'  => __( 'Selector:', 'opti-behavior' ),
+			'gc_form_label'      => __( 'Form:', 'opti-behavior' ),
+			'gc_depth_label'     => __( 'Depth:', 'opti-behavior' ),
+			'gc_time_label'      => __( 'Time:', 'opti-behavior' ),
+			'gc_threshold_label' => __( 'Threshold:', 'opti-behavior' ),
+
+			// Goal configuration card.
+			'gcc_type'         => __( 'Type', 'opti-behavior' ),
+			'gcc_url'          => __( 'URL', 'opti-behavior' ),
+			'gcc_any_page'     => __( 'Any page', 'opti-behavior' ),
+			'gcc_selectors'    => __( 'Selectors', 'opti-behavior' ),
+			'gcc_selector'     => __( 'Selector', 'opti-behavior' ),
+			'gcc_any_click'    => __( 'Any click', 'opti-behavior' ),
+			'gcc_form'         => __( 'Form', 'opti-behavior' ),
+			'gcc_depth'        => __( 'Depth', 'opti-behavior' ),
+			'gcc_depth_value'  => __( '% of the page', 'opti-behavior' ),
+			'gcc_time'         => __( 'Time', 'opti-behavior' ),
+			'gcc_time_value'   => __( 'seconds on page', 'opti-behavior' ),
+			'gcc_threshold'    => __( 'Threshold', 'opti-behavior' ),
+			'gcc_seconds'      => __( 'seconds', 'opti-behavior' ),
+			'gcc_source'       => __( 'Source', 'opti-behavior' ),
+			'gcc_source_value' => __( 'All WooCommerce orders attributed to this test', 'opti-behavior' ),
+			'gcc_mode'         => __( 'Mode', 'opti-behavior' ),
+			'gcc_inverse'      => __( 'Inverse', 'opti-behavior' ),
+			'gcc_inverse_desc' => __( '(session longer than threshold = conversion)', 'opti-behavior' ),
+			'gcc_product'      => __( 'Product', 'opti-behavior' ),
+			'gcc_test_product' => __( 'Test product', 'opti-behavior' ),
+
+			// Significance hints.
+			'sig_reached'    => __( 'Statistical significance reached! The result is reliable.', 'opti-behavior' ),
+			/* translators: 1: current confidence percentage, 2: remaining percentage points, 3: target threshold percentage. */
+			'sig_progress'   => __( 'Current confidence: %1$s%. Need %2$s more percentage points to reach %3$s% significance threshold.', 'opti-behavior' ),
+			'sig_collecting' => __( 'Collecting data — more visitors are needed to reach statistical significance.', 'opti-behavior' ),
+
+			// Variant result cards.
+			'pp_vs_control_suffix' => __( ' pp vs control', 'opti-behavior' ),
+			'pp_suffix'            => __( ' pp', 'opti-behavior' ),
+			'no_difference'        => __( 'No difference', 'opti-behavior' ),
+			'vs_control_suffix'    => __( '% vs control', 'opti-behavior' ),
+			'baseline'             => __( 'Baseline', 'opti-behavior' ),
+			'original_suffix'      => __( '(original)', 'opti-behavior' ),
+			'visitors'             => __( 'Visitors', 'opti-behavior' ),
+			'ci_95'                => __( '95% CI', 'opti-behavior' ),
+			'p_value'              => __( 'p-value', 'opti-behavior' ),
+			'vs_badge'             => __( 'VS', 'opti-behavior' ),
+			'winner'               => __( 'Winner', 'opti-behavior' ),
+			'chart_variant_prefix' => __( 'Variant ', 'opti-behavior' ),
+
+			// Winner action toasts.
+			'winner_declared'         => __( 'Winner declared!', 'opti-behavior' ),
+			'applied_winner_disabled' => __( 'Applied winner disabled.', 'opti-behavior' ),
+
+			// Apply-winner diff dialog.
+			'diff_edit_link'        => __( 'Edit ↗', 'opti-behavior' ),
+			'diff_changes_prefix'   => __( 'Changes will apply to ', 'opti-behavior' ),
+			'diff_no_field_changes' => __( 'No field changes detected.', 'opti-behavior' ),
+			'diff_no_change_badge'  => __( 'no change', 'opti-behavior' ),
+			'diff_title'            => __( 'Apply Winner Permanently — Review Changes', 'opti-behavior' ),
+			'diff_th_field'         => __( 'Field', 'opti-behavior' ),
+			'diff_th_before'        => __( 'Before', 'opti-behavior' ),
+			'diff_th_after'         => __( 'After', 'opti-behavior' ),
+			'diff_snapshot_note'    => __( 'A snapshot will be saved automatically — you’ll be able to revert in the next update.', 'opti-behavior' ),
+			'diff_commit'           => __( 'Review & Commit', 'opti-behavior' ),
+			/* translators: %s: number of fields updated. */
+			'diff_applied_one'      => __( 'Applied — %s field updated.', 'opti-behavior' ),
+			/* translators: %s: number of fields updated. */
+			'diff_applied_many'     => __( 'Applied — %s fields updated.', 'opti-behavior' ),
+			'diff_winner_applied'   => __( 'Winner applied permanently.', 'opti-behavior' ),
+
+			// Diff field labels.
+			'diff_field_title'             => __( 'Title', 'opti-behavior' ),
+			'diff_field_content'           => __( 'Content', 'opti-behavior' ),
+			'diff_field_excerpt'           => __( 'Excerpt', 'opti-behavior' ),
+			'diff_field_short_description' => __( 'Short Description', 'opti-behavior' ),
+			'diff_field_full_description'  => __( 'Full Description', 'opti-behavior' ),
+			'diff_field_regular_price'     => __( 'Regular Price', 'opti-behavior' ),
+			'diff_field_sale_price'        => __( 'Sale Price', 'opti-behavior' ),
+			'diff_field_price'             => __( 'Price', 'opti-behavior' ),
+			'diff_field_image_id'          => __( 'Featured Image', 'opti-behavior' ),
+			'diff_field_gallery_image_ids' => __( 'Gallery Images', 'opti-behavior' ),
+			'diff_field_add_to_cart_text'  => __( 'Add to Cart Text', 'opti-behavior' ),
+			'diff_field_element_changes'   => __( 'Visual Changes', 'opti-behavior' ),
+			'diff_field_redirect'          => __( 'Redirect URL', 'opti-behavior' ),
+
+			// Diff type labels.
+			'diff_type_headline'        => __( 'Headline Test', 'opti-behavior' ),
+			'diff_type_element'         => __( 'Element Test', 'opti-behavior' ),
+			'diff_type_page_split'      => __( 'Page Split Test', 'opti-behavior' ),
+			'diff_type_woocommerce'     => __( 'WooCommerce Product', 'opti-behavior' ),
+			'diff_type_generic_suffix'  => __( ' Test', 'opti-behavior' ),
+			'diff_type_ab'              => __( 'A/B Test', 'opti-behavior' ),
+
+			// Diff type-aware sentences.
+			'diff_sentence_default_name' => __( 'the winning variant', 'opti-behavior' ),
+			/* translators: %s: product or page name. */
+			'diff_sentence_woocommerce'  => __( 'This will update the product page content (title, price, image, CTA) for “%s” permanently.', 'opti-behavior' ),
+			/* translators: %s: product or page name. */
+			'diff_sentence_page_split'   => __( 'This will register a permanent 301 redirect from the control URL to the winning page for “%s”.', 'opti-behavior' ),
+			/* translators: %s: product or page name. */
+			'diff_sentence_element'      => __( 'This will permanently apply the winning variant’s visual changes to “%s”.', 'opti-behavior' ),
+			/* translators: %s: product or page name. */
+			'diff_sentence_default'      => __( 'This will permanently apply the winning variant content to “%s”.', 'opti-behavior' ),
+
+			// Diff value rendering.
+			'diff_empty'     => __( '(empty)', 'opti-behavior' ),
+			'diff_none'      => __( '(none)', 'opti-behavior' ),
+			'diff_show_full' => __( 'Show full', 'opti-behavior' ),
+			'diff_show_less' => __( 'Show less', 'opti-behavior' ),
+
+			// Test list cards / pagination.
+			'untitled_test'             => __( 'Untitled Test', 'opti-behavior' ),
+			'tooltip_winning_variant'   => __( 'Winning variant', 'opti-behavior' ),
+			'winner_prefix'             => __( 'Winner: ', 'opti-behavior' ),
+			'started_prefix'            => __( 'Started: ', 'opti-behavior' ),
+			'ended_prefix'              => __( 'Ended: ', 'opti-behavior' ),
+			'stat_impressions'          => __( 'Impressions', 'opti-behavior' ),
+			'stat_primary_conversions'  => __( 'Primary Conversions', 'opti-behavior' ),
+			'tooltip_primary_rate'      => __( 'Primary-goal conversion rate (primary conversions / impressions)', 'opti-behavior' ),
+			'stat_primary_rate'         => __( 'Primary Rate', 'opti-behavior' ),
+			'tooltip_all_goal_conv'     => __( 'All goal conversions can exceed impressions when a visitor completes multiple goals.', 'opti-behavior' ),
+			'stat_all_goal_conv'        => __( 'All-Goal Conv.', 'opti-behavior' ),
+			'card_edit'                 => __( 'Edit', 'opti-behavior' ),
+			'card_start'                => __( 'Start', 'opti-behavior' ),
+			'card_results'              => __( 'Results', 'opti-behavior' ),
+			'card_pause'                => __( 'Pause', 'opti-behavior' ),
+			'card_resume'               => __( 'Resume', 'opti-behavior' ),
+			'tooltip_duplicate'         => __( 'Duplicate', 'opti-behavior' ),
+			'tooltip_delete'            => __( 'Delete', 'opti-behavior' ),
+			/* translators: 1: range start, 2: range end, 3: total count. */
+			'pagination_info'           => __( 'Showing %1$s–%2$s of %3$s tests', 'opti-behavior' ),
+			'action_done'               => __( 'Done!', 'opti-behavior' ),
 		);
+	}
+
+	/**
+	 * Resolve spam exclusion state from request input, falling back to Traffic Behavior settings.
+	 *
+	 * @param array|null $source Optional request source.
+	 * @return bool
+	 */
+	private function resolve_spam_exclusion_from_request( $source = null ) {
+		if ( null === $source ) {
+			$source = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
+		}
+
+		if ( is_array( $source ) && array_key_exists( 'exclude_spam', $source ) ) {
+			return '1' === (string) sanitize_text_field( wp_unslash( $source['exclude_spam'] ) );
+		}
+
+		$settings = get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true ) );
+		if ( ! is_array( $settings ) ) {
+			return true;
+		}
+
+		return ! array_key_exists( 'spam_detection_enabled', $settings ) || ! empty( $settings['spam_detection_enabled'] );
 	}
 
 	/**
@@ -396,15 +745,15 @@ class Opti_Behavior_AB_Test_Page {
 
 		$is_pro                     = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
 		$opti_behavior_ab_tooltips  = function_exists( 'opti_behavior_get_ab_testing_tooltips' ) ? opti_behavior_get_ab_testing_tooltips() : array();
+		$exclude_spam               = $this->resolve_spam_exclusion_from_request( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
 		?>
 		<!-- Purple gradient header matching Heatmaps / Funnels -->
 		<div class="opti-ab-page-header">
 			<div class="opti-ab-page-header__content">
 				<div class="opti-ab-page-header__title-section">
-					<div class="opti-ab-page-header__icon">
-						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/><path d="M16.5 21.5 12 17"/></svg>
-					</div>
+					<?php Opti_Behavior_Admin_Brand::render_mark(); ?>
 					<div>
+						<?php Opti_Behavior_Admin_Brand::render_name(); ?>
 						<h1 class="opti-ab-page-header__title">
 							<?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?>
 							<?php if ( ! empty( $opti_behavior_ab_tooltips['ab_testing_heading'] ) ) : ?>
@@ -415,6 +764,10 @@ class Opti_Behavior_AB_Test_Page {
 					</div>
 				</div>
 				<div class="opti-ab-page-header__actions">
+					<button type="button" class="filter-btn opti-ab-exclude-spam <?php echo $exclude_spam ? 'active' : ''; ?>" id="opti-ab-exclude-spam-toggle" aria-pressed="<?php echo esc_attr( $exclude_spam ? 'true' : 'false' ); ?>" aria-label="<?php esc_attr_e( 'Exclude spam traffic', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Exclude spam traffic from A/B testing analytics', 'opti-behavior' ); ?>">
+						<span class="filter-icon"><i data-lucide="<?php echo esc_attr( $exclude_spam ? 'shield-check' : 'shield-off' ); ?>" aria-hidden="true"></i></span>
+						<span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>
+					</button>
 					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::MENU_SLUG . '&view=builder' ) ); ?>" class="opti-ab-btn-create">
 						<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
 						<?php esc_html_e( 'New Test', 'opti-behavior' ); ?>
@@ -571,7 +924,7 @@ class Opti_Behavior_AB_Test_Page {
 					intval( $free_limits['max_goals_per_test'] )
 				);
 				?>
-				<a href="https://opti-behavior.com/pro" target="_blank" rel="noopener"><?php esc_html_e( 'Upgrade to Pro for unlimited tests →', 'opti-behavior' ); ?></a>
+				<a href="<?php echo esc_url( class_exists( 'Opti_Behavior_Trial_Invite' ) ? Opti_Behavior_Trial_Invite::link_url( 'ab-tests-limits' ) : '' ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Upgrade to Pro for unlimited tests →', 'opti-behavior' ); ?></a>
 			</p>
 		</div>
 		<?php endif; ?>
@@ -583,6 +936,217 @@ class Opti_Behavior_AB_Test_Page {
 	// =========================================================================
 	// View: Builder Wizard
 	// =========================================================================
+
+	/**
+	 * Build normalized metadata for a preselected Element target.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array|null
+	 */
+	private function get_ab_target_picker_selected_target( $post_id ) {
+		$post_id = absint( $post_id );
+
+		if ( ! $post_id ) {
+			return null;
+		}
+
+		$post = get_post( $post_id );
+
+		if ( ! $post ) {
+			return null;
+		}
+
+		$post_type_object = get_post_type_object( $post->post_type );
+		$type_label       = $post_type_object && ! empty( $post_type_object->labels->singular_name ) ? $post_type_object->labels->singular_name : $post->post_type;
+		$title            = get_the_title( $post );
+		$permalink        = get_permalink( $post );
+
+		return array(
+			'id'         => (int) $post->ID,
+			'title'      => '' !== $title ? $title : __( '(no title)', 'opti-behavior' ),
+			'post_type'  => $post->post_type,
+			'type_label' => $type_label,
+			'url'        => $permalink ? $permalink : '',
+			'status'     => $post->post_status,
+		);
+	}
+
+	/**
+	 * Build same-site quick targets for Element URL mode.
+	 *
+	 * @return array[]
+	 */
+	private function get_ab_target_picker_quick_targets() {
+		$quick_targets = array(
+			array(
+				'id'          => 'home',
+				'label'       => __( 'Homepage', 'opti-behavior' ),
+				'description' => __( 'Use the site home URL.', 'opti-behavior' ),
+				'url'         => home_url( '/' ),
+			),
+		);
+
+		$posts_page_id = absint( get_option( 'page_for_posts' ) );
+
+		if ( $posts_page_id ) {
+			$posts_page_url = get_permalink( $posts_page_id );
+
+			if ( $posts_page_url && untrailingslashit( $posts_page_url ) !== untrailingslashit( home_url( '/' ) ) ) {
+				$quick_targets[] = array(
+					'id'          => 'posts_page',
+					'label'       => __( 'Posts Page', 'opti-behavior' ),
+					'description' => __( 'Use the configured blog posts page.', 'opti-behavior' ),
+					'url'         => $posts_page_url,
+				);
+			}
+		}
+
+		return $quick_targets;
+	}
+
+	/**
+	 * Read the Smart Insight the builder was opened from.
+	 *
+	 * @since 1.3.9
+	 * @return int Insight ID, 0 when the builder was opened normally.
+	 */
+	private function get_builder_origin_insight_id() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only deep-link state.
+		return isset( $_GET['origin_insight_id'] ) ? absint( wp_unslash( $_GET['origin_insight_id'] ) ) : 0;
+	}
+
+	/**
+	 * Resolve the builder prefill for an insight-originated test.
+	 *
+	 * Free core owns the contract but never fills it: the hypothesis and the
+	 * suggested experiment setup are produced by the Smart Insights Pro
+	 * hypothesis builder. When nothing answers the filter the builder renders
+	 * exactly as before.
+	 *
+	 * @since 1.3.9
+	 *
+	 * @param int $insight_id Originating insight ID.
+	 * @param int $test_id    Test being edited (prefill only applies to new tests).
+	 * @return array Prefill payload, empty when unavailable.
+	 */
+	private function get_builder_insight_prefill( $insight_id, $test_id = 0 ) {
+		$insight_id = absint( $insight_id );
+		if ( ! $insight_id || $test_id ) {
+			return array();
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return array();
+		}
+
+		/**
+		 * Filter the A/B builder prefill for a Smart Insight story.
+		 *
+		 * Providers return `array( name, test_type, target_url, target_post_id,
+		 * description, goal, min_sample_size, min_duration_days, targeting,
+		 * hypothesis )`. An empty array leaves the builder untouched.
+		 *
+		 * @since 1.3.9
+		 *
+		 * @param array $prefill    Prefill payload.
+		 * @param int   $insight_id Originating Smart Insight ID.
+		 */
+		$prefill = apply_filters( 'opti_behavior_ab_builder_insight_prefill', array(), $insight_id );
+		$prefill = is_array( $prefill ) ? $prefill : array();
+
+		// QA-B-AB-073: no provider answered (Free install, or Pro without a
+		// stored hypothesis). The deep link still carries real context, so fall
+		// back to the insight row itself instead of dropping the origin
+		// silently - the builder then renders `data-insight-prefill` and the
+		// "Started from a Smart Insight" notice like any other prefill.
+		if ( empty( $prefill ) ) {
+			$prefill = $this->build_insight_prefill_fallback( $insight_id );
+		}
+
+		return $prefill;
+	}
+
+	/**
+	 * Build a minimal builder prefill straight from a Smart Insight row.
+	 *
+	 * Carries only what Free can know for sure: the subject of the insight as
+	 * the suggested test name, and its hypothesis statement (or, when the story
+	 * has no stored hypothesis yet, its interpretation) for the banner.
+	 *
+	 * @since 1.9.0.8
+	 *
+	 * @param int $insight_id Originating Smart Insight ID.
+	 * @return array Prefill payload, empty when the insight is unusable.
+	 */
+	private function build_insight_prefill_fallback( $insight_id ) {
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Repository' ) ) {
+			return array();
+		}
+
+		$repository = new Opti_Behavior_Smart_Insights_Repository();
+		$insight    = $repository->get_insight( absint( $insight_id ) );
+
+		if ( empty( $insight ) || ! is_array( $insight ) ) {
+			return array();
+		}
+
+		// An `ab_test_opportunity` story carries its suggested experiment in
+		// `experiment_json` (hypothesis + target). Read it too, otherwise a
+		// deep link from such an insight renders no prefill at all.
+		$experiment = ( ! empty( $insight['experiment'] ) && is_array( $insight['experiment'] ) ) ? $insight['experiment'] : array();
+
+		$experiment_statement = '';
+		if ( ! empty( $experiment['hypothesis'] ) ) {
+			if ( is_array( $experiment['hypothesis'] ) && ! empty( $experiment['hypothesis']['statement'] ) ) {
+				$experiment_statement = (string) $experiment['hypothesis']['statement'];
+			} elseif ( is_string( $experiment['hypothesis'] ) ) {
+				$experiment_statement = $experiment['hypothesis'];
+			}
+		}
+
+		$statement = '';
+		if ( ! empty( $insight['hypothesis'] ) && is_array( $insight['hypothesis'] ) && ! empty( $insight['hypothesis']['statement'] ) ) {
+			$statement = (string) $insight['hypothesis']['statement'];
+		} elseif ( '' !== $experiment_statement ) {
+			$statement = $experiment_statement;
+		} elseif ( ! empty( $insight['interpretation'] ) ) {
+			$statement = (string) $insight['interpretation'];
+		} elseif ( ! empty( $insight['why_it_matters'] ) ) {
+			$statement = (string) $insight['why_it_matters'];
+		}
+
+		$statement = trim( wp_strip_all_tags( $statement ) );
+		if ( '' === $statement ) {
+			return array();
+		}
+
+		$label = '';
+		if ( ! empty( $insight['entity_label'] ) ) {
+			$label = (string) $insight['entity_label'];
+		} elseif ( ! empty( $insight['signal_name'] ) ) {
+			$label = (string) $insight['signal_name'];
+		} elseif ( ! empty( $insight['title'] ) ) {
+			$label = (string) $insight['title'];
+		}
+
+		$prefill = array(
+			'hypothesis' => array( 'statement' => $statement ),
+		);
+
+		if ( '' !== $label ) {
+			$prefill['name'] = sanitize_text_field( $label );
+		}
+
+		if ( ! empty( $experiment['target_url'] ) && is_string( $experiment['target_url'] ) ) {
+			$prefill['target_url'] = esc_url_raw( $experiment['target_url'] );
+		}
+
+		if ( ! empty( $experiment['target_post_id'] ) ) {
+			$prefill['target_post_id'] = absint( $experiment['target_post_id'] );
+		}
+
+		return $prefill;
+	}
 
 	/**
 	 * Render the test builder wizard.
@@ -604,6 +1168,20 @@ class Opti_Behavior_AB_Test_Page {
 
 		$is_pro                    = function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active();
 		$opti_behavior_ab_tooltips = function_exists( 'opti_behavior_get_ab_testing_tooltips' ) ? opti_behavior_get_ab_testing_tooltips() : array();
+		$opti_ab_target_post_id    = $test ? absint( $test->target_post_id ) : 0;
+		$opti_ab_saved_target_url  = $test ? (string) $test->target_url : '';
+		$opti_ab_selected_target   = $this->get_ab_target_picker_selected_target( $opti_ab_target_post_id );
+		$opti_ab_is_element_test   = $test && 'element' === $test->test_type;
+		$opti_ab_target_url_value  = $opti_ab_saved_target_url;
+		$opti_ab_target_mode       = $opti_ab_selected_target ? 'content' : ( $opti_ab_saved_target_url ? 'url' : 'content' );
+		$opti_ab_quick_targets     = $this->get_ab_target_picker_quick_targets();
+
+		if ( $opti_ab_is_element_test && '' === $opti_ab_target_url_value && $opti_ab_selected_target && ! empty( $opti_ab_selected_target['url'] ) ) {
+			$opti_ab_target_url_value = $opti_ab_selected_target['url'];
+		}
+
+		$opti_ab_origin_insight_id = $this->get_builder_origin_insight_id();
+		$opti_ab_insight_prefill   = $this->get_builder_insight_prefill( $opti_ab_origin_insight_id, $test_id );
 		?>
 		<!-- Purple gradient header for builder -->
 		<div class="opti-ab-subpage-header">
@@ -613,9 +1191,15 @@ class Opti_Behavior_AB_Test_Page {
 						<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
 						<?php esc_html_e( 'Back to Tests', 'opti-behavior' ); ?>
 					</a>
-					<h1 class="opti-ab-subpage-header__title">
-						<?php echo $test_id ? esc_html__( 'Edit Test', 'opti-behavior' ) : esc_html__( 'Create New Test', 'opti-behavior' ); ?>
-					</h1>
+					<div class="ob-brand-title">
+						<?php Opti_Behavior_Admin_Brand::render_mark(); ?>
+						<div>
+							<?php Opti_Behavior_Admin_Brand::render_name(); ?>
+							<h1 class="opti-ab-subpage-header__title">
+								<?php echo $test_id ? esc_html__( 'Edit Test', 'opti-behavior' ) : esc_html__( 'Create New Test', 'opti-behavior' ); ?>
+							</h1>
+						</div>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -684,7 +1268,9 @@ class Opti_Behavior_AB_Test_Page {
 			data-test-id="<?php echo esc_attr( $test_id ); ?>"
 			data-test="<?php echo $test ? esc_attr( wp_json_encode( $test ) ) : ''; ?>"
 			data-variants="<?php echo esc_attr( wp_json_encode( $variants ) ); ?>"
-			data-goals="<?php echo esc_attr( wp_json_encode( $goals ) ); ?>">
+			data-goals="<?php echo esc_attr( wp_json_encode( $goals ) ); ?>"
+			data-origin-insight-id="<?php echo esc_attr( $opti_ab_origin_insight_id ); ?>"
+			data-insight-prefill="<?php echo $opti_ab_insight_prefill ? esc_attr( wp_json_encode( $opti_ab_insight_prefill ) ) : ''; ?>">
 
 			<!-- Step 1: Test Type -->
 			<div class="opti-ab-wizard-panel active" data-step="1">
@@ -753,42 +1339,175 @@ class Opti_Behavior_AB_Test_Page {
 						<?php endif; ?>
 					</label>
 					<input type="url" id="opti-ab-target-url" class="opti-ab-input opti-ab-input--full"
-						value="<?php echo $test ? esc_attr( $test->target_url ) : ''; ?>"
+						value="<?php echo esc_attr( $opti_ab_target_url_value ); ?>"
 						placeholder="<?php echo esc_attr( home_url( '/your-page/' ) ); ?>">
 					<p class="opti-ab-help-text"><?php esc_html_e( 'The original page where the test runs.', 'opti-behavior' ); ?></p>
 				</div>
-				<div class="opti-ab-form-group" id="opti-ab-target-post-group" style="display:none;">
-					<label for="opti-ab-target-post">
-						<?php esc_html_e( 'Target Page / Post', 'opti-behavior' ); ?>
-						<?php if ( ! empty( $opti_behavior_ab_tooltips['target_post'] ) ) : ?>
-						<?php opti_behavior_tooltip_e( $opti_behavior_ab_tooltips['target_post']['title'], $opti_behavior_ab_tooltips['target_post']['content'], '', '', array( 'position' => 'right' ) ); ?>
-						<?php endif; ?>
-					</label>
-					<select id="opti-ab-target-post" class="opti-ab-select opti-ab-select--full">
-						<option value=""><?php esc_html_e( '— Select —', 'opti-behavior' ); ?></option>
-						<?php
-						$opti_ab_posts = get_posts(
-							array(
-								'post_type'      => class_exists( 'WooCommerce' )
-									? array( 'page', 'post', 'product' )
-									: array( 'page', 'post' ),
-								'post_status'    => 'publish',
-								'posts_per_page' => 200,
-								'orderby'        => 'title',
-								'order'          => 'ASC',
-							)
-						);
-						foreach ( $opti_ab_posts as $opti_ab_post ) :
-							?>
-							<option value="<?php echo esc_attr( $opti_ab_post->ID ); ?>"
-								data-url="<?php echo esc_attr( get_permalink( $opti_ab_post->ID ) ); ?>"
-								<?php selected( $test && (int) $test->target_post_id === $opti_ab_post->ID ); ?>>
-								<?php echo esc_html( $opti_ab_post->post_title ); ?>
-								(<?php echo esc_html( $opti_ab_post->post_type ); ?>)
-							</option>
-						<?php endforeach; ?>
-					</select>
+				<div class="opti-ab-form-group opti-ab-target-picker-group" id="opti-ab-target-post-group" style="display:none;">
+					<div
+						id="opti-ab-element-target-picker"
+						class="opti-ab-target-picker"
+						data-initial-mode="<?php echo esc_attr( $opti_ab_target_mode ); ?>"
+						data-url-field="opti-ab-target-url"
+						data-post-field="opti-ab-target-post"
+						data-selected-target="<?php echo esc_attr( wp_json_encode( $opti_ab_selected_target ) ); ?>"
+						data-quick-targets="<?php echo esc_attr( wp_json_encode( $opti_ab_quick_targets ) ); ?>">
+
+						<div class="opti-ab-target-picker__header">
+							<div>
+								<span class="opti-ab-target-picker__label">
+									<?php esc_html_e( 'Element Target', 'opti-behavior' ); ?>
+									<?php if ( ! empty( $opti_behavior_ab_tooltips['target_post'] ) ) : ?>
+									<?php opti_behavior_tooltip_e( $opti_behavior_ab_tooltips['target_post']['title'], $opti_behavior_ab_tooltips['target_post']['content'], '', '', array( 'position' => 'right' ) ); ?>
+									<?php endif; ?>
+								</span>
+								<p class="opti-ab-help-text"><?php esc_html_e( 'Choose a WordPress page/post or enter a same-site URL for archives, the homepage, or custom routes.', 'opti-behavior' ); ?></p>
+							</div>
+						</div>
+
+						<input type="hidden" id="opti-ab-target-source" value="<?php echo esc_attr( $opti_ab_target_mode ); ?>">
+						<input type="hidden" id="opti-ab-target-label" value="<?php echo esc_attr( $opti_ab_selected_target ? $opti_ab_selected_target['title'] : $opti_ab_saved_target_url ); ?>">
+						<select id="opti-ab-target-post" class="opti-ab-select opti-ab-target-picker__compat-select" aria-hidden="true" tabindex="-1" style="display:none;">
+							<option value=""><?php esc_html_e( '- Select -', 'opti-behavior' ); ?></option>
+							<?php if ( $opti_ab_selected_target ) : ?>
+								<option
+									value="<?php echo esc_attr( $opti_ab_selected_target['id'] ); ?>"
+									data-url="<?php echo esc_attr( $opti_ab_selected_target['url'] ); ?>"
+									data-title="<?php echo esc_attr( $opti_ab_selected_target['title'] ); ?>"
+									data-post-type="<?php echo esc_attr( $opti_ab_selected_target['post_type'] ); ?>"
+									data-type-label="<?php echo esc_attr( $opti_ab_selected_target['type_label'] ); ?>"
+									data-status="<?php echo esc_attr( $opti_ab_selected_target['status'] ); ?>"
+									selected>
+									<?php echo esc_html( $opti_ab_selected_target['title'] ); ?>
+									(<?php echo esc_html( $opti_ab_selected_target['type_label'] ); ?>)
+								</option>
+							<?php endif; ?>
+						</select>
+
+						<div class="opti-ab-target-picker__modes" role="tablist" aria-label="<?php esc_attr_e( 'Element target mode', 'opti-behavior' ); ?>">
+							<button
+								type="button"
+								class="button opti-ab-target-picker__mode<?php echo 'content' === $opti_ab_target_mode ? ' is-active' : ''; ?>"
+								id="opti-ab-target-mode-content"
+								role="tab"
+								aria-selected="<?php echo 'content' === $opti_ab_target_mode ? 'true' : 'false'; ?>"
+								aria-controls="opti-ab-target-content-panel"
+								data-target-mode="content">
+								<?php esc_html_e( 'WordPress Content', 'opti-behavior' ); ?>
+							</button>
+							<button
+								type="button"
+								class="button opti-ab-target-picker__mode<?php echo 'url' === $opti_ab_target_mode ? ' is-active' : ''; ?>"
+								id="opti-ab-target-mode-url"
+								role="tab"
+								aria-selected="<?php echo 'url' === $opti_ab_target_mode ? 'true' : 'false'; ?>"
+								aria-controls="opti-ab-target-url-panel"
+								data-target-mode="url">
+								<?php esc_html_e( 'URL', 'opti-behavior' ); ?>
+							</button>
+						</div>
+
+						<div
+							class="opti-ab-target-picker__panel opti-ab-target-picker__panel--content"
+							id="opti-ab-target-content-panel"
+							role="tabpanel"
+							aria-labelledby="opti-ab-target-mode-content"
+							<?php echo 'content' === $opti_ab_target_mode ? '' : 'style="display:none;"'; ?>>
+							<div
+								id="opti-ab-target-selected"
+								class="opti-ab-target-picker__selected"
+								<?php echo $opti_ab_selected_target ? '' : 'style="display:none;"'; ?>>
+								<div class="opti-ab-target-picker__selected-body">
+									<span class="opti-ab-target-picker__selected-label"><?php esc_html_e( 'Selected target', 'opti-behavior' ); ?></span>
+									<h4 id="opti-ab-target-selected-title"><?php echo $opti_ab_selected_target ? esc_html( $opti_ab_selected_target['title'] ) : ''; ?></h4>
+									<div class="opti-ab-target-picker__selected-meta">
+										<span id="opti-ab-target-selected-type"><?php echo $opti_ab_selected_target ? esc_html( $opti_ab_selected_target['type_label'] ) : ''; ?></span>
+										<span id="opti-ab-target-selected-status"><?php echo $opti_ab_selected_target && ! empty( $opti_ab_selected_target['status'] ) ? esc_html( $opti_ab_selected_target['status'] ) : ''; ?></span>
+									</div>
+									<a
+										id="opti-ab-target-selected-url"
+										href="<?php echo $opti_ab_selected_target && ! empty( $opti_ab_selected_target['url'] ) ? esc_url( $opti_ab_selected_target['url'] ) : '#'; ?>"
+										target="_blank"
+										rel="noopener">
+										<?php echo $opti_ab_selected_target && ! empty( $opti_ab_selected_target['url'] ) ? esc_html( preg_replace( '#^https?://#', '', untrailingslashit( $opti_ab_selected_target['url'] ) ) ) : ''; ?>
+									</a>
+								</div>
+								<div class="opti-ab-target-picker__selected-actions">
+									<button type="button" class="button" id="opti-ab-target-change"><?php esc_html_e( 'Change', 'opti-behavior' ); ?></button>
+									<button type="button" class="button-link-delete" id="opti-ab-target-clear"><?php esc_html_e( 'Clear', 'opti-behavior' ); ?></button>
+								</div>
+							</div>
+
+							<div id="opti-ab-target-search-wrap" class="opti-ab-target-picker__search">
+								<label for="opti-ab-target-search" class="screen-reader-text"><?php esc_html_e( 'Search WordPress content', 'opti-behavior' ); ?></label>
+								<input
+									type="search"
+									id="opti-ab-target-search"
+									class="opti-ab-input opti-ab-input--full"
+									autocomplete="off"
+									placeholder="<?php esc_attr_e( 'Search pages, posts, products, and public content...', 'opti-behavior' ); ?>">
+								<p class="opti-ab-help-text"><?php esc_html_e( 'Search is paginated so large sites are not preloaded into this builder.', 'opti-behavior' ); ?></p>
+							</div>
+
+							<div id="opti-ab-target-search-status" class="opti-ab-target-picker__status" aria-live="polite"></div>
+							<div id="opti-ab-target-results" class="opti-ab-target-picker__results" role="listbox" aria-label="<?php esc_attr_e( 'Target search results', 'opti-behavior' ); ?>"></div>
+							<button type="button" class="button opti-ab-target-picker__load-more" id="opti-ab-target-load-more" style="display:none;">
+								<?php esc_html_e( 'Load more results', 'opti-behavior' ); ?>
+							</button>
+						</div>
+
+						<div
+							class="opti-ab-target-picker__panel opti-ab-target-picker__panel--url"
+							id="opti-ab-target-url-panel"
+							role="tabpanel"
+							aria-labelledby="opti-ab-target-mode-url"
+							<?php echo 'url' === $opti_ab_target_mode ? '' : 'style="display:none;"'; ?>>
+							<label for="opti-ab-target-url-proxy"><?php esc_html_e( 'Same-site URL', 'opti-behavior' ); ?></label>
+							<input
+								type="url"
+								id="opti-ab-target-url-proxy"
+								class="opti-ab-input opti-ab-input--full"
+								value="<?php echo esc_attr( $opti_ab_saved_target_url ); ?>"
+								placeholder="<?php echo esc_attr( home_url( '/category/example/' ) ); ?>"
+								data-sync-target="opti-ab-target-url">
+							<p class="opti-ab-help-text"><?php esc_html_e( 'Use this for the homepage, blog page, taxonomy archives, or custom same-site routes. The canonical value is stored in the Target URL field.', 'opti-behavior' ); ?></p>
+
+							<?php if ( ! empty( $opti_ab_quick_targets ) ) : ?>
+							<div class="opti-ab-target-picker__quick">
+								<span class="opti-ab-target-picker__quick-label"><?php esc_html_e( 'Quick targets', 'opti-behavior' ); ?></span>
+								<div class="opti-ab-target-picker__quick-buttons">
+									<?php foreach ( $opti_ab_quick_targets as $opti_ab_quick_target ) : ?>
+									<button
+										type="button"
+										class="button opti-ab-target-quick"
+										data-target-source="<?php echo esc_attr( $opti_ab_quick_target['id'] ); ?>"
+										data-target-label="<?php echo esc_attr( $opti_ab_quick_target['label'] ); ?>"
+										data-target-url="<?php echo esc_url( $opti_ab_quick_target['url'] ); ?>">
+										<strong><?php echo esc_html( $opti_ab_quick_target['label'] ); ?></strong>
+										<span><?php echo esc_html( $opti_ab_quick_target['description'] ); ?></span>
+									</button>
+									<?php endforeach; ?>
+								</div>
+							</div>
+							<?php endif; ?>
+
+							<div
+								id="opti-ab-target-url-summary"
+								class="opti-ab-target-picker__url-summary"
+								<?php echo 'url' === $opti_ab_target_mode && '' !== $opti_ab_saved_target_url ? '' : 'style="display:none;"'; ?>>
+								<span class="opti-ab-target-picker__selected-label"><?php esc_html_e( 'Selected URL', 'opti-behavior' ); ?></span>
+								<a
+									id="opti-ab-target-url-summary-link"
+									href="<?php echo '' !== $opti_ab_saved_target_url ? esc_url( $opti_ab_saved_target_url ) : '#'; ?>"
+									target="_blank"
+									rel="noopener">
+									<?php echo '' !== $opti_ab_saved_target_url ? esc_html( preg_replace( '#^https?://#', '', untrailingslashit( $opti_ab_saved_target_url ) ) ) : ''; ?>
+								</a>
+							</div>
+						</div>
+					</div>
 				</div>
+
 
 				<!-- WooCommerce Product Picker (shown only for woocommerce test type, populated by Pro JS) -->
 				<div class="opti-ab-form-group" id="opti-ab-woo-product-picker-group" style="display:none;">
@@ -1133,6 +1852,7 @@ class Opti_Behavior_AB_Test_Page {
 		}
 
 		$opti_behavior_ab_tooltips = function_exists( 'opti_behavior_get_ab_testing_tooltips' ) ? opti_behavior_get_ab_testing_tooltips() : array();
+		$exclude_spam              = $this->resolve_spam_exclusion_from_request( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
 		?>
 		<!-- Purple gradient header for results -->
 		<div class="opti-ab-subpage-header">
@@ -1142,12 +1862,22 @@ class Opti_Behavior_AB_Test_Page {
 						<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
 						<?php esc_html_e( 'Back to Tests', 'opti-behavior' ); ?>
 					</a>
-					<h1 class="opti-ab-subpage-header__title">
-						<?php echo esc_html( $test->name ); ?>
-						<span class="opti-ab-badge opti-ab-badge--<?php echo esc_attr( $test->status ); ?>"><?php echo esc_html( ucfirst( $test->status ) ); ?></span>
-					</h1>
+					<div class="ob-brand-title">
+						<?php Opti_Behavior_Admin_Brand::render_mark(); ?>
+						<div>
+							<?php Opti_Behavior_Admin_Brand::render_name(); ?>
+							<h1 class="opti-ab-subpage-header__title">
+								<?php echo esc_html( $test->name ); ?>
+								<span class="opti-ab-badge opti-ab-badge--<?php echo esc_attr( $test->status ); ?>"><?php echo esc_html( ucfirst( $test->status ) ); ?></span>
+							</h1>
+						</div>
+					</div>
 				</div>
 				<div class="opti-ab-subpage-header__right">
+					<button type="button" class="filter-btn opti-ab-exclude-spam <?php echo $exclude_spam ? 'active' : ''; ?>" id="opti-ab-exclude-spam-toggle" aria-pressed="<?php echo esc_attr( $exclude_spam ? 'true' : 'false' ); ?>" aria-label="<?php esc_attr_e( 'Exclude spam traffic', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Exclude spam traffic from A/B testing results', 'opti-behavior' ); ?>">
+						<span class="filter-icon"><i data-lucide="<?php echo esc_attr( $exclude_spam ? 'shield-check' : 'shield-off' ); ?>" aria-hidden="true"></i></span>
+						<span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>
+					</button>
 					<?php if ( 'running' === $test->status ) : ?>
 					<button type="button" class="opti-ab-header-action-btn opti-ab-action-btn" data-action="pause" data-test-id="<?php echo esc_attr( $test_id ); ?>">
 						<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>

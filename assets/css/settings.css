@@ -2316,7 +2316,7 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 }
 
 /* File Storage Notice */
-.storage-file-notice {
+.ob-storage-file-notice {
 	display: flex;
 	align-items: flex-start;
 	gap: 10px;
@@ -2329,7 +2329,7 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	font-size: 13px;
 }
 
-.storage-file-notice i {
+.ob-storage-file-notice i {
 	width: 18px;
 	height: 18px;
 	flex-shrink: 0;
@@ -2372,6 +2372,17 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	line-height: 1.6;
 }
 
+.smart-cleanup-or-note {
+	margin: -8px 0 16px 0;
+	padding: 8px 12px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: #92400e;
+	background: #fffbeb;
+	border-left: 3px solid #f59e0b;
+	border-radius: 0 4px 4px 0;
+}
+
 .smart-cleanup-bot-count {
 	display: flex;
 	align-items: center;
@@ -2389,6 +2400,12 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	font-weight: 700;
 	color: #dc3545;
 	font-size: 16px;
+}
+
+.smart-cleanup-repair-status {
+	margin-left: 10px;
+	font-size: 13px;
+	color: #6b7280;
 }
 
 /* Conditions */
@@ -2496,6 +2513,56 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	white-space: normal;
 }
 
+/* Auto-repair toggle: long description must wrap inside the panel */
+.auto-repair-toggle {
+	align-items: flex-start;
+}
+
+.auto-repair-toggle input[type="checkbox"] {
+	margin-top: 2px;
+}
+
+.auto-repair-toggle .condition-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* Per-category storage size badge (filled asynchronously) */
+.danger-category-size {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 8px;
+	border-radius: 10px;
+	background: #fdecea;
+	color: #b02a37;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	vertical-align: baseline;
+}
+
+.danger-category-size:empty {
+	display: none;
+}
+
+.danger-category-size.is-loading {
+	background: #f3f4f6;
+	color: #9ca3af;
+	font-weight: 400;
+}
+
+/* Grand total storage line next to the Select/Deselect All toggle */
+.danger-total-size {
+	margin-left: 12px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #b02a37;
+}
+
+.danger-total-size:empty {
+	display: none;
+}
+
 .condition-select {
 	padding: 6px 12px;
 	border: 1px solid #d1d5db;
@@ -2522,6 +2589,83 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	margin-left: 4px;
 	font-weight: 600;
 	color: #dc3545;
+}
+
+.smart-cleanup-impact-details {
+	margin-top: 16px;
+}
+
+.smart-cleanup-impact-details.is-visible {
+	display: block !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	height: auto !important;
+	min-height: 1px;
+}
+
+.smart-cleanup-impact-card,
+.smart-cleanup-result-card {
+	padding: 16px;
+	border: 1px solid #fecaca;
+	border-left: 4px solid #dc2626;
+	border-radius: 8px;
+	background: #fff7f7;
+}
+
+.smart-cleanup-impact-card h5 {
+	margin: 0 0 12px;
+	color: #991b1b;
+	font-size: 14px;
+	font-weight: 700;
+}
+
+.smart-cleanup-impact-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 8px 16px;
+	margin-bottom: 12px;
+	color: #374151;
+	font-size: 13px;
+}
+
+.smart-cleanup-impact-card details,
+.smart-cleanup-result-card details,
+.cleanup-history-table-details {
+	margin-top: 10px;
+}
+
+.smart-cleanup-impact-card summary,
+.smart-cleanup-result-card summary,
+.cleanup-history-table-details summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: #7f1d1d;
+}
+
+.smart-cleanup-impact-table {
+	margin-top: 8px;
+}
+
+.smart-cleanup-traffic-list {
+	margin: 8px 0 0 18px;
+}
+
+.ob-smart-cleanup-cautions {
+	margin: 12px 0 0;
+	padding: 8px 12px;
+	border-left: 4px solid #d97706;
+	background: #fffbeb;
+	color: #78350f;
+}
+
+.ob-smart-cleanup-cautions ul {
+	margin: 0 0 0 18px;
+}
+
+.smart-cleanup-empty {
+	margin: 8px 0 0;
+	color: #6b7280;
+	font-style: italic;
 }
 
 /* Auto-cleanup settings */
@@ -2589,6 +2733,18 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	font-size: 11px;
 	font-weight: 600;
 	text-transform: uppercase;
+	background: #f3f4f6;
+	color: #374151;
+}
+
+.cleanup-history-repeat {
+	padding: 2px 8px;
+	border-radius: 4px;
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+	background: #ede9fe;
+	color: #5b21b6;
 }
 
 .cleanup-history-type-scheduled {
@@ -2604,6 +2760,184 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 .cleanup-history-stats {
 	color: #374151;
 	font-weight: 500;
+}
+
+.cleanup-history-item {
+	flex-wrap: wrap;
+}
+
+.cleanup-history-trigger,
+.cleanup-history-status {
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.cleanup-history-trigger-manual {
+	background: #fef3c7;
+	color: #92400e;
+}
+
+.cleanup-history-trigger-scheduled {
+	background: #dbeafe;
+	color: #1e40af;
+}
+
+.cleanup-history-status-badge-completed {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.cleanup-history-status-badge-queued {
+	background: #e0e7ff;
+	color: #3730a3;
+}
+
+.cleanup-history-status-badge-partial {
+	background: #ffedd5;
+	color: #9a3412;
+}
+
+.cleanup-history-status-badge-aborted {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.cleanup-history-status-badge-skipped {
+	background: #f3f4f6;
+	color: #4b5563;
+}
+
+/* Icon tile: reads the family of the row before any text (OPT-3280). */
+.cleanup-history-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 24px;
+	height: 24px;
+	border-radius: 7px;
+	background: #f3f4f6;
+	color: #4b5563;
+}
+
+.cleanup-history-icon svg,
+.cleanup-history-icon i {
+	width: 14px;
+	height: 14px;
+}
+
+.cleanup-history-icon-started,
+.cleanup-history-icon-running,
+.cleanup-history-icon-resumed,
+.cleanup-history-icon-queued {
+	background: #e0e7ff;
+	color: #3730a3;
+}
+
+.cleanup-history-icon-retry,
+.cleanup-history-icon-partial,
+.cleanup-history-icon-notice {
+	background: #ffedd5;
+	color: #9a3412;
+}
+
+.cleanup-history-icon-failed,
+.cleanup-history-icon-error,
+.cleanup-history-icon-aborted {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.cleanup-history-icon-done,
+.cleanup-history-icon-completed {
+	background: #dcfce7;
+	color: #166534;
+}
+
+/* Background jobs: table copy and data folder move. */
+.cleanup-history-type-db-migration {
+	background: #ede9fe;
+	color: #5b21b6;
+}
+
+.cleanup-history-type-storage-move {
+	background: #cffafe;
+	color: #155e75;
+}
+
+.cleanup-history-type-danger-zone-reset {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.cleanup-history-type-retention {
+	background: #e0e7ff;
+	color: #3730a3;
+}
+
+.cleanup-history-type-auto {
+	background: #ffedd5;
+	color: #9a3412;
+}
+
+.cleanup-history-status-badge-started,
+.cleanup-history-status-badge-running,
+.cleanup-history-status-badge-resumed {
+	background: #e0e7ff;
+	color: #3730a3;
+}
+
+.cleanup-history-status-badge-paused,
+.cleanup-history-status-badge-cancelled {
+	background: #f3f4f6;
+	color: #4b5563;
+}
+
+.cleanup-history-status-badge-retry,
+.cleanup-history-status-badge-notice {
+	background: #ffedd5;
+	color: #9a3412;
+}
+
+.cleanup-history-status-badge-failed,
+.cleanup-history-status-badge-error {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.cleanup-history-status-badge-done {
+	background: #dcfce7;
+	color: #166534;
+}
+
+/* A background row says a full sentence: it gets its own line, never squeezed
+   between the badges. */
+.cleanup-history-item[data-history-type="db-migration"] .cleanup-history-stats,
+.cleanup-history-item[data-history-type="storage-move"] .cleanup-history-stats {
+	flex: 1 1 100%;
+	min-width: 0;
+	color: #111827;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.cleanup-history-details {
+	flex-basis: 100%;
+}
+
+.cleanup-history-notes {
+	margin: 4px 0 0;
+	padding: 0;
+	list-style: none;
+	color: #4b5563;
+	font-size: 12px;
+}
+
+.cleanup-history-empty {
+	margin: 0;
 }
 
 /* Danger Zone Sub-Tabs */
@@ -2855,6 +3189,31 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Shortcode box ([opti_behavior_cookie_settings]) */
+.ob-shortcode-box {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	padding: 6px 6px 6px 14px;
+	background: #f6f7fb;
+	border: 1px dashed #c3c4d4;
+	border-radius: 8px;
+}
+
+.ob-shortcode-box__code {
+	padding: 0;
+	font-size: 13px;
+	color: #3c2fa0;
+	background: transparent;
+	user-select: all;
+}
+
+.ob-prefs-shortcode-settings select {
+	width: 100%;
+	max-width: 100%;
+}
+
 .ob-consent-field {
 	min-width: 0;
 }
@@ -3003,6 +3362,430 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	height: 16px;
 }
 
+/* Share installation status card (Privacy & GDPR) */
+.ob-share-status-licence {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	margin: 0 0 28px;
+	padding: 14px 16px;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	color: #475569;
+}
+
+.ob-share-status-licence-icon {
+	display: flex;
+	flex-shrink: 0;
+	margin-top: 1px;
+	color: #64748b;
+}
+
+.ob-share-status-licence-icon svg,
+.ob-share-status-licence-icon i {
+	width: 18px;
+	height: 18px;
+}
+
+.ob-share-status-licence-info {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.ob-share-status-licence-info a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.ob-share-status-licence-info a:hover {
+	color: #6c5ce7;
+}
+
+.ob-share-status-licence-info a:focus-visible {
+	color: #6c5ce7;
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+	border-radius: 2px;
+	box-shadow: none;
+}
+
+/* OPT-712: one discreet line, identical for Shared / Not shared; "Change" unfolds the choice. */
+.ob-share-status-details {
+	font-size: 13px;
+	line-height: 1.5;
+	color: #64748b;
+}
+
+.ob-share-status-summary {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px;
+	cursor: pointer;
+	list-style: none;
+	border-radius: 2px;
+}
+
+.ob-share-status-summary::-webkit-details-marker {
+	display: none;
+}
+
+.ob-share-status-summary:focus-visible {
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+}
+
+.ob-share-status-change {
+	color: #6c5ce7;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.ob-share-status-summary:hover .ob-share-status-change {
+	color: #5a4bd1;
+}
+
+.ob-share-status-panel {
+	max-width: 640px;
+	margin-top: 10px;
+	padding-left: 12px;
+	border-left: 2px solid #e2e8f0;
+}
+
+.ob-share-status-help,
+.ob-share-status-text-changed {
+	margin: 0 0 10px;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #64748b;
+	overflow-wrap: anywhere;
+}
+
+.ob-share-status-choices {
+	margin: 0 0 10px;
+	padding: 0;
+	border: 0;
+}
+
+.ob-share-status-choice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 6px;
+	color: #334155;
+	cursor: pointer;
+}
+
+.ob-share-status-choice input[type="radio"] {
+	margin: 0;
+}
+
+.ob-share-status-saved {
+	margin: 6px 0 0;
+	font-size: 13px;
+	color: #64748b;
+}
+
+/* Country database card (Traffic & Behavior, OPT-912): head (icon, title, status pill), text, actions band. */
+.ob-geo-db-card {
+	padding: 20px 24px;
+	background: #fff;
+	border: 1px solid #e5e7eb;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.ob-geo-db-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 12px;
+	margin: 0 0 14px;
+}
+
+.ob-geo-db-icon {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	background: #f1effe;
+	color: #6c5ce7;
+}
+
+.ob-geo-db-icon svg,
+.ob-geo-db-icon i {
+	width: 18px;
+	height: 18px;
+}
+
+.ob-geo-db-card h3.ob-geo-db-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	font-size: 16px;
+	line-height: 1.3;
+	font-weight: 600;
+	color: #111827;
+}
+
+.ob-geo-db-card p.ob-geo-db-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 5px 12px;
+	border: 1px solid #a7f3d0;
+	border-radius: 999px;
+	background: #ecfdf5;
+	color: #065f46;
+	font-size: 13px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.ob-geo-db-state::before {
+	content: "";
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.ob-geo-db-state b {
+	margin-left: -4px;
+	font-weight: 600;
+}
+
+.ob-geo-db-card.is-warn p.ob-geo-db-state {
+	border-color: #fde68a;
+	background: #fffbeb;
+	color: #92400e;
+}
+
+.ob-geo-db-card.is-bad p.ob-geo-db-state {
+	border-color: #fecaca;
+	background: #fef2f2;
+	color: #991b1b;
+}
+
+.ob-geo-db-card p.ob-geo-db-result {
+	margin: 0 0 12px;
+	padding: 10px 14px;
+	border-left: 3px solid #059669;
+	border-radius: 6px;
+	background: #ecfdf5;
+	color: #065f46;
+	font-size: 13px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.ob-geo-db-card p.ob-geo-db-result.is-bad {
+	border-left-color: #dc2626;
+	background: #fef2f2;
+	color: #991b1b;
+}
+
+/* The technical reason: a plain line, so a failed download is not two red boxes. */
+.ob-geo-db-card p.ob-geo-db-error {
+	margin: 0 0 12px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: #991b1b;
+	overflow-wrap: anywhere;
+}
+
+.ob-geo-db-card p.ob-geo-db-text {
+	max-width: 780px;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #4b5563;
+}
+
+.ob-geo-db-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 14px 24px;
+	margin: 16px 0 0;
+	padding: 16px 0 0;
+	border-top: 1px solid #eef0f3;
+}
+
+#ob-geo-db-setting .ob-geo-db-actions .button {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	min-height: 40px;
+	margin: 0;
+	padding: 0 18px;
+	border: 1px solid #6c5ce7;
+	border-radius: 6px;
+	background: #fff;
+	color: #5a4bd1;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.2;
+	box-shadow: none;
+	transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+#ob-geo-db-setting .ob-geo-db-actions .button:hover {
+	background: #f5f3ff;
+	border-color: #5a4bd1;
+	color: #4c3fb8;
+}
+
+#ob-geo-db-setting .ob-geo-db-actions .button-primary {
+	background: #6c5ce7;
+	color: #fff;
+}
+
+#ob-geo-db-setting .ob-geo-db-actions .button-primary:hover {
+	background: #5a4bd1;
+	border-color: #5a4bd1;
+	color: #fff;
+}
+
+#ob-geo-db-setting .ob-geo-db-actions .button:focus-visible {
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+/* The monthly update: a real checkbox (role="switch") drawn as a switch; settings.js runs its action. */
+.ob-geo-db-monthly {
+	position: relative;
+	display: flex;
+	flex: 1 1 320px;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+	min-height: 40px;
+	margin: 0;
+	color: #374151;
+	font-size: 13px;
+	line-height: 1.45;
+	cursor: pointer;
+}
+
+/* Plain checkbox rows (Shop events): never squeezed by a long label on a phone. */
+.ob-geo-db-monthly > input[type="checkbox"] {
+	flex: none;
+}
+
+#ob-geo-db-setting input.ob-geo-db-switch-input {
+	position: absolute;
+	top: 50%;
+	left: 0;
+	width: 40px;
+	height: 22px;
+	margin: -11px 0 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.ob-geo-db-switch {
+	position: relative;
+	flex: none;
+	width: 40px;
+	height: 22px;
+	border-radius: 11px;
+	background: #7b8494;
+	transition: background 0.2s ease;
+}
+
+.ob-geo-db-switch::before {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+	transition: transform 0.2s ease;
+}
+
+.ob-geo-db-switch-input:checked + .ob-geo-db-switch {
+	background: #6c5ce7;
+}
+
+.ob-geo-db-switch-input:checked + .ob-geo-db-switch::before {
+	transform: translateX(18px);
+}
+
+.ob-geo-db-switch-input:focus-visible + .ob-geo-db-switch {
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+}
+
+.ob-geo-db-monthly.is-busy {
+	opacity: 0.6;
+	cursor: progress;
+}
+
+.ob-geo-db-monthly-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ob-geo-db-card p.ob-geo-db-attribution {
+	margin: 14px 0 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #6b7280;
+}
+
+.ob-geo-db-attribution a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.ob-geo-db-attribution a:hover,
+.ob-geo-db-attribution a:focus-visible {
+	color: #6c5ce7;
+}
+
+.ob-geo-db-attribution a:focus-visible {
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+	border-radius: 2px;
+	box-shadow: none;
+}
+
+@media (max-width: 600px) {
+	.ob-geo-db-card {
+		padding: 16px;
+	}
+
+	#ob-geo-db-setting .ob-geo-db-actions .button {
+		width: 100%;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ob-geo-db-switch,
+	.ob-geo-db-switch::before,
+	#ob-geo-db-setting .ob-geo-db-actions .button {
+		transition: none;
+	}
+}
+
 .ob-color-pickers {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -3037,3 +3820,2555 @@ body.opti-behavior_page_opti-behavior-settings #wpfooter {
 	vertical-align: middle;
 }
 
+
+
+/* =========================================================
+   Premium Spam Traffic Settings Card (Traffic Behavior tab)
+   ========================================================= */
+.ob-spam-traffic-card {
+	--ob-spam-card-border: #fecdd3;
+	--ob-spam-card-accent: #e11d48;
+	--ob-spam-card-accent-dark: #be123c;
+	--ob-spam-card-ink: #111827;
+	--ob-spam-card-muted: #4b5563;
+	--ob-spam-card-soft: #fff1f2;
+	--ob-spam-card-success: #047857;
+	--ob-spam-card-warning: #b45309;
+	position: relative;
+	margin: 30px 0 24px;
+	padding: 24px;
+	overflow: visible;
+	background:
+		radial-gradient(circle at 12% 0%, rgba(254, 205, 211, 0.55), transparent 32%),
+		linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 247, 247, 0.94) 100%);
+	border: 1px solid var(--ob-spam-card-border);
+	border-radius: 18px;
+	box-shadow: 0 18px 45px rgba(136, 19, 55, 0.11), 0 1px 2px rgba(17, 24, 39, 0.06);
+	color: var(--ob-spam-card-ink);
+}
+
+.ob-spam-traffic-card::before {
+	content: '';
+	position: absolute;
+	z-index: 0;
+	inset: 0 0 auto;
+	height: 5px;
+	background: linear-gradient(90deg, #fb7185 0%, #e11d48 45%, #f97316 100%);
+}
+
+.ob-spam-traffic-card::after {
+	content: '';
+	position: absolute;
+	z-index: 0;
+	right: -60px;
+	top: -80px;
+	width: 210px;
+	height: 210px;
+	background: radial-gradient(circle, rgba(225, 29, 72, 0.12) 0%, rgba(225, 29, 72, 0) 66%);
+	pointer-events: none;
+}
+
+.ob-spam-traffic-card > * {
+	position: relative;
+	z-index: 1;
+}
+
+.ob-spam-traffic-card__header {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 18px;
+	margin-bottom: 20px;
+}
+
+.ob-spam-traffic-card__identity {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+	min-width: 0;
+}
+
+.ob-spam-traffic-card__icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 46px;
+	height: 46px;
+	flex: 0 0 46px;
+	background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+	border: 1px solid rgba(225, 29, 72, 0.22);
+	border-radius: 14px;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 10px 18px rgba(225, 29, 72, 0.12);
+	color: var(--ob-spam-card-accent-dark);
+}
+
+.ob-spam-traffic-card__icon .dashicons {
+	width: 24px;
+	height: 24px;
+	font-size: 24px;
+	line-height: 24px;
+}
+
+.ob-spam-traffic-card h4 {
+	margin: 0;
+	color: var(--ob-spam-card-ink);
+	font-size: 20px;
+	font-weight: 800;
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+
+.ob-spam-traffic-card__identity p,
+.ob-spam-traffic-card__note p,
+.ob-spam-threshold-card p,
+.ob-spam-traffic-card__toggle-copy span {
+	margin: 0;
+	color: var(--ob-spam-card-muted);
+	font-size: 13px;
+	line-height: 1.55;
+}
+
+.ob-spam-traffic-card__identity p {
+	max-width: 640px;
+	margin-top: 5px;
+}
+
+.ob-spam-traffic-card__status {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 28px;
+	padding: 5px 11px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: 0.05em;
+	line-height: 1;
+	text-transform: uppercase;
+	white-space: nowrap;
+}
+
+.ob-spam-traffic-card__status::before {
+	content: '';
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: currentColor;
+	box-shadow: 0 0 0 4px rgba(4, 120, 87, 0.12);
+}
+
+.ob-spam-traffic-card.is-enabled .ob-spam-traffic-card__status {
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	color: var(--ob-spam-card-success);
+}
+
+.ob-spam-traffic-card.is-disabled .ob-spam-traffic-card__status {
+	background: #fff7ed;
+	border: 1px solid #fed7aa;
+	color: var(--ob-spam-card-warning);
+}
+
+.ob-spam-traffic-card.is-disabled .ob-spam-traffic-card__status::before {
+	box-shadow: 0 0 0 4px rgba(180, 83, 9, 0.12);
+}
+
+.ob-spam-traffic-card__toggle-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 18px;
+	background: rgba(255, 255, 255, 0.78);
+	border: 1px solid rgba(225, 29, 72, 0.18);
+	border-radius: 15px;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.ob-spam-traffic-card__toggle-label {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin: 0;
+	cursor: pointer;
+}
+
+.ob-spam-traffic-card__toggle-label input[type='checkbox'] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	border: 0;
+}
+
+.ob-spam-traffic-card__toggle-ui {
+	position: relative;
+	display: inline-flex;
+	width: 56px;
+	height: 30px;
+	flex: 0 0 56px;
+	background: #cbd5e1;
+	border: 1px solid #94a3b8;
+	border-radius: 999px;
+	box-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.16);
+	transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ob-spam-traffic-card__toggle-ui::after {
+	content: '';
+	position: absolute;
+	left: 3px;
+	top: 3px;
+	width: 22px;
+	height: 22px;
+	background: #ffffff;
+	border-radius: 50%;
+	box-shadow: 0 3px 9px rgba(15, 23, 42, 0.24);
+	transition: transform 0.2s ease;
+}
+
+.ob-spam-traffic-card__toggle-label input[type='checkbox']:checked + .ob-spam-traffic-card__toggle-ui {
+	background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+	border-color: #047857;
+	box-shadow: inset 0 1px 3px rgba(4, 120, 87, 0.22), 0 0 0 4px rgba(16, 185, 129, 0.12);
+}
+
+.ob-spam-traffic-card__toggle-label input[type='checkbox']:checked + .ob-spam-traffic-card__toggle-ui::after {
+	transform: translateX(26px);
+}
+
+.ob-spam-traffic-card__toggle-label input[type='checkbox']:focus-visible + .ob-spam-traffic-card__toggle-ui {
+	outline: 3px solid rgba(34, 113, 177, 0.35);
+	outline-offset: 3px;
+}
+
+.ob-spam-traffic-card__toggle-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.ob-spam-traffic-card__toggle-copy strong {
+	color: var(--ob-spam-card-ink);
+	font-size: 15px;
+	font-weight: 800;
+	line-height: 1.3;
+}
+
+.ob-spam-traffic-card__tooltip {
+	position: relative;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+}
+
+.ob-spam-traffic-card__thresholds {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 14px;
+	margin-top: 16px;
+}
+
+.ob-spam-threshold-card {
+	position: relative;
+	padding: 16px;
+	background: rgba(255, 255, 255, 0.86);
+	border: 1px solid rgba(148, 163, 184, 0.28);
+	border-radius: 14px;
+	box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+	transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.ob-spam-threshold-card:hover,
+.ob-spam-threshold-card:focus-within {
+	border-color: rgba(225, 29, 72, 0.45);
+	box-shadow: 0 14px 30px rgba(136, 19, 55, 0.1);
+	transform: translateY(-1px);
+}
+
+.ob-spam-threshold-card__label-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 6px;
+}
+
+.ob-spam-threshold-card label {
+	margin: 0;
+	color: #1f2937;
+	font-size: 13px;
+	font-weight: 800;
+	line-height: 1.35;
+}
+
+.ob-spam-threshold-card__control {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 13px;
+}
+
+.ob-spam-threshold-card__control input[type='number'] {
+	width: 86px;
+	min-height: 36px;
+	padding: 4px 8px;
+	border-color: #cbd5e1;
+	border-radius: 9px;
+	font-weight: 800;
+}
+
+.ob-spam-threshold-card__control input[type='number']:focus {
+	border-color: var(--ob-spam-card-accent);
+	box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.14);
+}
+
+.ob-spam-threshold-card__control span {
+	color: #64748b;
+	font-size: 12px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.ob-spam-traffic-card__note {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	margin-top: 16px;
+	padding: 14px 16px;
+	background: rgba(255, 241, 242, 0.78);
+	border: 1px solid rgba(251, 113, 133, 0.24);
+	border-radius: 14px;
+}
+
+.ob-spam-traffic-card__note .dashicons {
+	width: 20px;
+	height: 20px;
+	margin-top: 1px;
+	color: var(--ob-spam-card-accent-dark);
+	font-size: 20px;
+	line-height: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ob-spam-traffic-card__toggle-ui,
+	.ob-spam-traffic-card__toggle-ui::after,
+	.ob-spam-threshold-card {
+		transition: none;
+	}
+}
+
+@media (max-width: 960px) {
+	.ob-spam-traffic-card__thresholds {
+		grid-template-columns: 1fr;
+	}
+}
+
+@media (max-width: 600px) {
+	.ob-spam-traffic-card {
+		padding: 20px 16px;
+		border-radius: 14px;
+	}
+
+	.ob-spam-traffic-card__header,
+	.ob-spam-traffic-card__toggle-row {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.ob-spam-traffic-card__status {
+		align-self: flex-start;
+	}
+}
+
+/* Responsive admin usability hardening. */
+.opti-behavior-settings,
+.opti-behavior-settings *,
+.opti-settings-wrap,
+.opti-settings-wrap * {
+	box-sizing: border-box;
+}
+
+.opti-behavior-settings,
+.opti-settings-wrap,
+.settings-header,
+.settings-content,
+.settings-card,
+.settings-panel,
+.settings-grid,
+.settings-section,
+.storage-table-container {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.settings-header,
+.settings-header-content,
+.settings-actions,
+.settings-tabs,
+.settings-controls {
+	max-width: 100%;
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+.settings-cards-grid,
+.settings-stats-grid,
+.settings-summary-grid,
+.privacy-grid,
+.advanced-grid {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)) !important;
+}
+
+.storage-table-container,
+.settings-table-wrap,
+.opti-settings-table-wrap {
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.storage-table,
+.settings-table,
+.opti-settings-table {
+	min-width: 640px;
+}
+
+@media (max-width: 782px) {
+	.settings-header,
+	.settings-header-content,
+	.settings-actions,
+	.settings-controls,
+	.settings-tabs {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.settings-actions > *,
+	.settings-controls > *,
+	.settings-tabs > *,
+	.opti-behavior-settings select,
+	.opti-behavior-settings input,
+	.opti-behavior-settings textarea,
+	.opti-behavior-settings button,
+	.opti-behavior-settings .button,
+	.opti-settings-wrap select,
+	.opti-settings-wrap input,
+	.opti-settings-wrap textarea,
+	.opti-settings-wrap button,
+	.opti-settings-wrap .button {
+		max-width: 100%;
+	}
+}
+
+@media (max-width: 600px) {
+	.settings-grid,
+	.settings-cards-grid,
+	.settings-stats-grid,
+	.settings-summary-grid,
+	.privacy-grid,
+	.advanced-grid {
+		grid-template-columns: 1fr !important;
+	}
+}
+
+/* Responsive supplement for the actual settings admin root/classes. */
+.opti-behavior-settings-page,
+.opti-behavior-settings-page * {
+	box-sizing: border-box;
+}
+
+.opti-behavior-settings-page,
+.opti-behavior-settings-container,
+.settings-tab-content,
+.settings-header,
+.settings-content,
+.settings-grid,
+.protection-stats-grid,
+.storage-stats-grid,
+.quota-stats {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.protection-stats-grid,
+.storage-stats-grid,
+.quota-stats {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)) !important;
+}
+
+@media (max-width: 782px) {
+	.opti-behavior-settings-container {
+		flex-direction: column;
+	}
+
+	.settings-tab-nav {
+		position: relative;
+		top: auto;
+		width: 100%;
+		max-height: none;
+		display: flex;
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding: 0;
+		border-right: 0;
+		border-bottom: 1px solid #e1e5e9;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.settings-tab-link {
+		flex: 0 0 auto;
+		border-left: 0;
+		border-bottom: 4px solid transparent;
+		white-space: nowrap;
+	}
+
+	.settings-tab-content {
+		width: 100%;
+	}
+}
+
+@media (max-width: 600px) {
+	.protection-stats-grid,
+	.storage-stats-grid,
+	.quota-stats {
+		grid-template-columns: 1fr !important;
+	}
+}
+
+/* Responsive correction from browser verification: wrap settings tabs instead of creating page-level x-scroll. */
+@media (max-width: 782px) {
+	.settings-tab-nav {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+		overflow: visible;
+		max-width: 100%;
+	}
+
+	.settings-tab-link {
+		flex: 1 1 auto;
+		justify-content: flex-start;
+		min-width: 0;
+		white-space: normal;
+	}
+
+	.settings-tab-link .tab-label {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+/* Mobile correction: WordPress regular-text fields are wider than narrow admin content. */
+@media (max-width: 600px) {
+	.opti-behavior-settings-page .settings-header {
+		margin-left: 0 !important;
+		margin-right: 0 !important;
+	}
+
+	.opti-behavior-settings-page .setting-label,
+	.opti-behavior-settings-page .setting-control,
+	.opti-behavior-settings-page .label-text,
+	.opti-behavior-settings-page .label-description {
+		width: 100% !important;
+		max-width: 100% !important;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .radio-group,
+	.opti-behavior-settings-page .radio-option,
+	.opti-behavior-settings-page .radio-label,
+	.opti-behavior-settings-page .radio-description {
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-settings-page .radio-label,
+	.opti-behavior-settings-page .radio-description {
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .radio-option input[type="radio"] {
+		flex: 0 0 auto;
+	}
+
+	.opti-behavior-settings-page .input-with-suffix {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-settings-page .input-suffix {
+		margin-left: 0;
+	}
+
+	.opti-behavior-settings-page input.regular-text,
+	.opti-behavior-settings-page input[type="text"],
+	.opti-behavior-settings-page input[type="url"],
+	.opti-behavior-settings-page input[type="number"],
+	.opti-behavior-settings-page select,
+	.opti-behavior-settings-page textarea {
+		width: 100% !important;
+		max-width: 100% !important;
+		min-width: 0 !important;
+	}
+
+	.opti-behavior-settings-page button,
+	.opti-behavior-settings-page .button,
+	.opti-behavior-settings-page .btn-save,
+	.opti-behavior-settings-page .btn-secondary,
+	.opti-behavior-settings-page .btn-danger {
+		max-width: 100%;
+		white-space: normal;
+	}
+}
+
+/* Mobile correction for Traffic Behavior settings wrappers/cards. */
+@media (max-width: 782px) {
+	body.opti-behavior_page_opti-behavior-settings #wpadminbar #wp-admin-bar-my-account .display-name {
+		display: none;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .settings-category,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .opti-behavior-category-form,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .category-title,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .category-description,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table tbody,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table tr,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table th,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table td {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .category-title {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table tbody,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table tr,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table th,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table td {
+		display: block;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table th {
+		padding: 10px 0 4px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table td {
+		padding: 4px 0 14px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table label {
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table textarea.large-text,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .form-table textarea.code {
+		width: 100% !important;
+		max-width: 100% !important;
+		min-width: 0 !important;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__header,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__identity,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__identity > div,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__toggle-row,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__toggle-label,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__toggle-copy,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__thresholds,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card__label-row,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card__control,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__note,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__note p {
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__identity p,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__toggle-copy span,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card p,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__note p {
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__toggle-label {
+		align-items: flex-start;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-traffic-card__tooltip {
+		align-self: flex-start;
+		max-width: 100%;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card__label-row,
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card__control {
+		flex-wrap: wrap;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-traffic-settings-form .ob-spam-threshold-card__control input[type='number'] {
+		width: 86px !important;
+		max-width: 100% !important;
+		min-width: 0 !important;
+		flex: 0 1 86px;
+	}
+}
+
+/* Follow-up privacy-mode/mobile corrections for the inline GDPR grids. */
+.ob-privacy-comparison-wrap {
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.ob-privacy-comparison-table {
+	min-width: 640px;
+}
+
+.ob-privacy-mode-wrap,
+.ob-privacy-mode-grid {
+	max-width: 100%;
+	min-width: 0;
+}
+
+.ob-privacy-mode-grid > * {
+	min-width: 0;
+}
+
+.ob-privacy-mode-grid .ob-privacy-mode-option {
+	min-width: 0;
+}
+
+@media (max-width: 980px) {
+	.ob-privacy-mode-grid {
+		grid-template-columns: 1fr !important;
+		gap: 12px !important;
+		padding: 0 !important;
+	}
+
+	.ob-privacy-mode-grid > :first-child {
+		padding: 0 !important;
+	}
+
+	.ob-privacy-mode-grid .ob-privacy-mode-option {
+		border-right: 2px solid #e1e5e9 !important;
+		border-radius: 12px !important;
+	}
+
+	.ob-privacy-mode-grid .ob-privacy-mode-option .radio-description {
+		margin-top: 6px !important;
+		padding-left: 0 !important;
+	}
+}
+
+@media (max-width: 600px) {
+	.ob-privacy-comparison-wrap {
+		margin-left: -4px;
+		margin-right: -4px;
+		padding: 0 4px;
+	}
+
+	.ob-privacy-mode-wrap {
+		margin-top: 4px;
+	}
+}
+
+/* Mobile layout for Traffic Behavior > User Intent Rules. */
+@media (max-width: 782px) {
+	.opti-behavior-settings-page .intent-rules-card {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		padding: 18px;
+		overflow: visible;
+	}
+
+	.opti-behavior-settings-page .intent-rules-description {
+		margin-left: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		border: 0;
+		border-radius: 0;
+		overflow: visible;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table thead {
+		display: none;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody {
+		display: grid;
+		width: 100%;
+		gap: 12px;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		width: 100%;
+		min-width: 0;
+		background: #fff;
+		border: 1px solid #e2e4e7;
+		border-radius: 8px;
+		overflow: hidden;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody tr:hover {
+		background: #fff;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		min-width: 0;
+		padding: 12px 14px;
+		gap: 12px;
+		border-bottom: 1px solid #f0f0f1;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:first-child {
+		align-items: flex-start;
+		justify-content: flex-start;
+		background: #f8f9fa;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:last-child {
+		border-bottom: 0;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(2)::before,
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(3)::before,
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(4)::before {
+		flex: 1 1 auto;
+		min-width: 0;
+		color: #1d2327;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(2)::before {
+		content: "Low";
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(3)::before {
+		content: "Medium";
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td:nth-child(4)::before {
+		content: "High";
+	}
+
+	.opti-behavior-settings-page .metric-cell {
+		width: 100%;
+		min-width: 0;
+		align-items: flex-start;
+	}
+
+	.opti-behavior-settings-page .metric-info,
+	.opti-behavior-settings-page .metric-name,
+	.opti-behavior-settings-page .metric-unit {
+		max-width: 100%;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .intent-input-wrapper {
+		flex: 0 0 auto;
+		min-width: 0;
+		justify-content: flex-end;
+		gap: 6px;
+	}
+
+	.opti-behavior-settings-page .intent-input-wrapper input[type="number"] {
+		flex: 0 0 80px;
+		width: 80px !important;
+		max-width: 80px !important;
+		min-width: 64px !important;
+		padding-right: 8px;
+		padding-left: 8px;
+	}
+
+	.opti-behavior-settings-page .intent-input-wrapper .input-suffix {
+		flex: 0 0 auto;
+		margin-left: 0;
+		white-space: nowrap;
+	}
+
+	.opti-behavior-settings-page .intent-rules-footer {
+		max-width: 100%;
+	}
+
+	.opti-behavior-settings-page .intent-rules-footer p {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .intent-rules-card + .btn-save {
+		width: 100%;
+		max-width: 100%;
+		margin-top: 16px;
+		justify-content: center;
+	}
+}
+
+@media (max-width: 360px) {
+	.opti-behavior-settings-page .intent-rules-card {
+		padding: 14px 12px;
+	}
+
+	.opti-behavior-settings-page .intent-rules-table tbody td {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.opti-behavior-settings-page .intent-input-wrapper {
+		width: 100%;
+		justify-content: space-between;
+	}
+}
+
+/* Mobile layout for Danger Zone > Auto Schedule. */
+@media (max-width: 782px) {
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger,
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-tab-panel,
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger,
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-smart-cleanup,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"],
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .smart-cleanup-subsection,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-settings,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-limits,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-list {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tabs {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+		gap: 8px;
+		max-width: 100%;
+		padding-bottom: 16px;
+		overflow: visible;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab {
+		justify-content: center;
+		width: 100%;
+		min-width: 0;
+		padding: 10px 12px;
+		border: 1px solid #e5e7eb;
+		border-radius: 8px;
+		bottom: 0;
+		text-align: center;
+		white-space: normal;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab.active {
+		border-bottom: 1px solid #e5e7eb;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .settings-section-danger {
+		padding: 20px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .smart-cleanup-subsection {
+		padding: 18px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .danger-subtitle,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .smart-cleanup-description {
+		max-width: 100%;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .danger-subtitle {
+		align-items: flex-start;
+		flex-wrap: wrap;
+		line-height: 1.35;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-settings {
+		align-items: stretch;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-frequency,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-row {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		flex-wrap: wrap;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-row {
+		align-items: flex-start;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-row input[type="checkbox"] {
+		flex: 0 0 18px;
+		margin-top: 2px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-label {
+		flex: 1 1 160px;
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-frequency .condition-label {
+		flex: 0 0 auto;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-select,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] #sc-auto-frequency {
+		width: auto !important;
+		max-width: 100%;
+		min-width: 0;
+		flex: 0 1 180px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-limits .condition-input,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] #sc-max-rows-per-run {
+		width: 92px !important;
+		max-width: 92px !important;
+		min-width: 72px !important;
+		flex: 0 0 92px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-last-run,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-last-result {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-last-run {
+		align-items: flex-start;
+		flex-wrap: nowrap;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-last-run i {
+		flex: 0 0 14px;
+		margin-top: 3px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] #opti-behavior-save-schedule-btn {
+		align-self: stretch;
+		justify-content: center;
+		width: 100%;
+		max-width: 100%;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-item {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 6px;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		align-items: start;
+		padding: 12px 0;
+		overflow-wrap: anywhere;
+	}
+
+	/* 375 px: the icon keeps its 24 px tile on the date line, it never stretches. */
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-item {
+		grid-template-columns: 24px minmax(0, 1fr);
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-icon {
+		grid-column: 1;
+		justify-self: start;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-item > *:not(.cleanup-history-icon) {
+		grid-column: 2;
+		justify-self: start;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-date,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-type,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-repeat,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-stats,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-details,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-detail-summary,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-table-details,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-warnings {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-date {
+		min-width: 0;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-type,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-repeat {
+		justify-self: start;
+		width: auto;
+		white-space: normal;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-details {
+		display: block;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-table-details ul,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-warnings {
+		margin-left: 18px;
+		padding-left: 0;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .cleanup-history-table-details code {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+}
+
+@media (max-width: 480px) {
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .settings-section-danger {
+		padding: 16px 12px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .smart-cleanup-subsection {
+		padding: 16px 12px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-frequency {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .condition-select,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] #sc-auto-frequency {
+		width: 100% !important;
+		flex-basis: auto;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="auto-schedule"] .auto-cleanup-limits .condition-row:first-child {
+		align-items: stretch;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+}
+
+/* Mobile layout for Danger Zone > Smart Cleanup condition cards. */
+@media (max-width: 782px) {
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"],
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .settings-section-smart-cleanup,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .section-header,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .danger-subtitle,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-subsection,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-description,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-bot-count,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-conditions,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .conditions-group,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .conditions-group-title,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-row,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-details,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-card,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-result-card {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .settings-section-smart-cleanup {
+		padding: 20px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-subsection {
+		padding: 18px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .conditions-group {
+		padding: 16px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .danger-subtitle,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-description,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-bot-count,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .conditions-group-title,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-label,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-unit,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .preview-count {
+		min-width: 0;
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		word-break: normal;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .danger-subtitle,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-subsection h4,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-bot-count {
+		align-items: flex-start;
+		flex-wrap: wrap;
+		line-height: 1.4;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-row {
+		align-items: flex-start;
+		flex-wrap: wrap;
+		gap: 8px 10px;
+		overflow: hidden;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-row input[type="checkbox"] {
+		flex: 0 0 18px;
+		margin-top: 2px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-label {
+		flex: 1 1 calc(100% - 34px);
+		line-height: 1.45;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-input,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-input-small {
+		flex: 0 0 76px;
+		width: 76px !important;
+		max-width: min(76px, 100%) !important;
+		min-width: 64px !important;
+		padding-right: 8px;
+		padding-left: 8px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-label + .condition-input {
+		margin-left: 28px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-unit {
+		flex: 0 1 auto;
+		align-self: center;
+		line-height: 1.45;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions {
+		align-items: stretch;
+		gap: 10px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions .button,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions button {
+		justify-content: center;
+		max-width: 100%;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] #opti-behavior-preview-count {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-grid {
+		grid-template-columns: 1fr;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-grid span,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-traffic-list,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-traffic-list li,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .ob-smart-cleanup-cautions,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .ob-smart-cleanup-cautions li,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-empty {
+		max-width: 100%;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-table {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-table th,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-impact-table td,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] code {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+}
+
+@media (max-width: 480px) {
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .settings-section-smart-cleanup {
+		padding: 16px 12px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-subsection,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .conditions-group {
+		padding: 14px 12px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-row {
+		padding: 10px;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-label {
+		flex-basis: calc(100% - 32px);
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-label + .condition-input {
+		margin-left: 0;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-input,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .condition-input-small {
+		flex-basis: 70px;
+		width: 70px !important;
+		max-width: 70px !important;
+		min-width: 60px !important;
+	}
+
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions .button,
+	.opti-behavior-settings-page .danger-tab-panel[data-danger-tab="smart-cleanup"] .smart-cleanup-actions button {
+		width: 100%;
+	}
+}
+
+/* =========================================================
+   Storage Stats — async loading states
+   (skeleton shimmer, per-row count spinner, error/retry)
+   ========================================================= */
+
+@keyframes ob-skeleton-shimmer {
+	0% { background-position: -200px 0; }
+	100% { background-position: 200px 0; }
+}
+
+.ob-skeleton {
+	color: transparent !important;
+	user-select: none;
+	pointer-events: none;
+	border-radius: 4px;
+	background: linear-gradient(90deg, #e8eaed 25%, #f4f5f7 50%, #e8eaed 75%);
+	background-size: 400px 100%;
+	animation: ob-skeleton-shimmer 1.4s ease-in-out infinite;
+	min-width: 60px;
+	display: inline-block;
+}
+
+.ob-skeleton * {
+	visibility: hidden;
+}
+
+.storage-stat-value.ob-skeleton {
+	display: block;
+	max-width: 110px;
+	height: 1.35em;
+}
+
+.file-stat-value.ob-skeleton {
+	height: 1.2em;
+	max-width: 90px;
+}
+
+.file-path-value.ob-skeleton {
+	display: block;
+	height: 1.4em;
+	max-width: 320px;
+}
+
+.ob-skeleton-row .ob-skeleton-line {
+	height: 14px;
+	width: 100%;
+	max-width: 70px;
+}
+
+.ob-skeleton-row .ob-skeleton-wide {
+	max-width: 180px;
+}
+
+/* Per-row exact-count spinner (shown next to the "≈ estimate") */
+@keyframes ob-count-spin {
+	to { transform: rotate(360deg); }
+}
+
+.ob-count-spinner {
+	display: inline-block;
+	width: 12px;
+	height: 12px;
+	margin-left: 6px;
+	vertical-align: middle;
+	border: 2px solid #d0d5dd;
+	border-top-color: #2271b1;
+	border-radius: 50%;
+	animation: ob-count-spin 0.8s linear infinite;
+}
+
+.ob-count-approx {
+	color: #646970;
+}
+
+/* Empty state row (no plugin tables found) */
+.ob-storage-empty {
+	text-align: center;
+	color: #646970;
+	padding: 24px 12px;
+}
+
+/* Inline error state with Retry button */
+/* OPT-1944: batched file scan progress + "Measured …" line. */
+.ob-storage-files-progress,
+.ob-storage-files-note {
+	margin-top: 10px;
+	font-size: 12px;
+	color: #50575e;
+}
+.ob-storage-files-progress .storage-bar-wrapper {
+	margin-bottom: 6px;
+}
+.ob-storage-files-progress .storage-bar {
+	transition: width 0.3s ease;
+}
+
+.ob-storage-error {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	justify-content: center;
+	padding: 18px 14px;
+	margin-top: 10px;
+	background: #fcf0f1;
+	border: 1px solid #f0b7ba;
+	border-radius: 6px;
+	color: #8a1f24;
+	font-size: 13px;
+}
+
+.ob-storage-error i,
+.ob-storage-error svg {
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
+	color: #d63638;
+}
+
+.ob-storage-error .ob-storage-retry {
+	margin-left: 6px;
+}
+
+.ob-storage-error-row td {
+	padding: 0 12px 12px;
+}
+
+
+/* =====================================================================
+   Unified Cleanup Tasks panel (Danger Zone → Smart Cleanup)
+   ===================================================================== */
+.cleanup-tasks-table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-top: 8px;
+	font-size: 13px;
+}
+
+.cleanup-tasks-table th,
+.cleanup-tasks-table td {
+	text-align: left;
+	vertical-align: top;
+	padding: 8px 10px;
+	border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.cleanup-tasks-table th {
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.cleanup-tasks-table .ct-col-task {
+	width: 40%;
+}
+
+.cleanup-tasks-table .cleanup-task-desc {
+	margin: 4px 0 0;
+}
+
+/* Honest schedule-state explanation under the Next run value. */
+.cleanup-tasks-table .ct-next-note {
+	display: block;
+	margin-top: 4px;
+	font-size: 11px;
+	line-height: 1.5;
+	opacity: 0.75;
+}
+
+.cleanup-task-disabled .ct-col-task strong,
+.cleanup-task-disabled .ob-ct-frequency,
+.cleanup-task-disabled .ob-ct-next,
+.cleanup-task-disabled .ob-ct-last {
+	opacity: 0.6;
+}
+
+.cleanup-task-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 10px;
+	font-size: 11px;
+	line-height: 1.6;
+	background: rgba(148, 163, 184, 0.2);
+	white-space: nowrap;
+}
+
+.cleanup-task-badge-off {
+	background: rgba(239, 68, 68, 0.15);
+}
+
+.cleanup-task-configure,
+.cleanup-task-link {
+	white-space: nowrap;
+}
+
+/* Cleanup Tasks action column: the "Run now" <button> and the
+   "Preview & run" <a> share one box so the column reads as a single set. */
+/* Per-task "what exactly is removed" disclosure (collapsed by default). */
+.cleanup-task-details {
+	margin: 2px 0 0;
+}
+
+.cleanup-task-details > summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 14px;
+	cursor: pointer;
+	list-style: none;
+	font-size: 13px;
+}
+
+.cleanup-task-details > summary::-webkit-details-marker {
+	display: none;
+}
+
+.cleanup-task-details-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: #2271b1;
+}
+
+.cleanup-task-details-toggle::after {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+	transition: transform 0.15s ease;
+}
+
+.cleanup-task-details[open] .cleanup-task-details-toggle::after {
+	transform: rotate(45deg);
+}
+
+.cleanup-task-details > summary:hover .cleanup-task-details-toggle {
+	text-decoration: underline;
+}
+
+.cleanup-task-details ul {
+	margin: 8px 0 2px;
+	padding: 8px 12px 8px 26px;
+	list-style: disc;
+	font-size: 12px;
+	line-height: 1.45;
+	color: #4b5563;
+	background: #f8f9fa;
+	border: 1px solid #e5e7eb;
+	border-radius: 6px;
+}
+
+.cleanup-task-details li {
+	margin: 0 0 3px;
+}
+
+.cleanup-task-details li:last-child {
+	margin-bottom: 0;
+}
+
+.cleanup-tasks-run-all {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin: 0 0 14px;
+}
+
+.cleanup-tasks-run-all .ob-cleanup-task-msg {
+	margin-top: 0;
+	max-width: none;
+}
+
+/* Run all modal: task checklist + neutral info note. */
+.ob-run-all-task-list {
+	list-style: none;
+	margin: 12px 0 16px;
+	padding: 12px 14px;
+	background: #f8f9fa;
+	border: 1px solid #e5e7eb;
+	border-radius: 8px;
+}
+
+.ob-run-all-task-list li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 5px 0;
+	font-size: 13px;
+	color: #111827;
+}
+
+.ob-run-all-task-list li svg {
+	width: 16px;
+	height: 16px;
+	flex: 0 0 16px;
+	color: #16a34a;
+}
+
+.ob-run-all-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	font-size: 12px;
+	color: #4b5563;
+}
+
+.ob-run-all-note svg {
+	width: 14px;
+	height: 14px;
+	flex: 0 0 14px;
+	margin-top: 2px;
+}
+
+.cleanup-tasks-run-all .btn-secondary,
+.ob-ct-action .btn-secondary {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-width: 150px;
+	height: 40px;
+	padding: 0 16px;
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1;
+	color: #111827;
+	text-decoration: none;
+	vertical-align: middle;
+}
+
+.ob-ct-action .btn-secondary:hover,
+.ob-ct-action .btn-secondary:focus {
+	color: #111827;
+	text-decoration: none;
+}
+
+.ob-ct-action .btn-secondary .btn-icon,
+.ob-ct-action .btn-secondary .btn-icon svg {
+	width: 16px;
+	height: 16px;
+	flex: 0 0 16px;
+}
+
+.ob-cleanup-task-msg {
+	display: block;
+	margin-top: 6px;
+	font-size: 12px;
+	opacity: 0.85;
+	max-width: 220px;
+}
+
+.cleanup-tasks-cron-warning {
+	color: #b45309;
+}
+
+@media (max-width: 782px) {
+	.cleanup-tasks-table thead {
+		display: none;
+	}
+
+	.cleanup-tasks-table,
+	.cleanup-tasks-table tbody,
+	.cleanup-tasks-table tr,
+	.cleanup-tasks-table td {
+		display: block;
+		width: auto;
+	}
+
+	.cleanup-tasks-table tr {
+		border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+		padding: 6px 0;
+	}
+
+	.cleanup-tasks-table td {
+		border-bottom: none;
+		padding: 4px 0;
+	}
+}
+
+/* My account block (License & Quota without Pro, OPT-935): icon tile, question + help sentence, one outline button.
+   No class with notice / warning / error / message (admin-notices.css hides such blocks). */
+.ob-license-account {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 16px;
+	margin-top: 20px;
+	padding: 16px 20px;
+	background: #fff;
+	border: 1px solid #e2e4e7;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+	color: #1d2327;
+}
+
+.ob-license-account__icon.dashicons {
+	flex: none;
+	width: 40px;
+	height: 40px;
+	border-radius: 10px;
+	background: #f0eeff;
+	color: #5b4bd6;
+	font-size: 22px;
+	line-height: 40px;
+	text-align: center;
+}
+
+.ob-license-account__body {
+	display: block;
+	flex: 1 1 280px;
+	min-width: 0;
+}
+
+.ob-license-account__title {
+	display: block;
+	margin-bottom: 2px;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: #1d2327;
+}
+
+.ob-license-account__hint {
+	display: block;
+	font-size: 13px;
+	line-height: 1.55;
+	color: #50575e;
+}
+
+#ob-license-my-account .ob-license-account__btn {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 40px;
+	margin: 0;
+	padding: 0 16px;
+	border: 1px solid #6c5ce7;
+	border-radius: 8px;
+	background: #fff;
+	color: #5b4bd6;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.2;
+	box-shadow: none;
+	text-decoration: none;
+}
+
+/* "Opens in a new tab" sign. */
+#ob-license-my-account .ob-license-account__btn::after {
+	content: "\f504";
+	font: normal 16px/1 dashicons;
+}
+
+#ob-license-my-account .ob-license-account__btn:hover {
+	border-color: #5b4bd6;
+	background: #f0eeff;
+	color: #4a3cc0;
+}
+
+#ob-license-my-account .ob-license-account__btn:focus-visible {
+	outline: 2px solid #6c5ce7;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+@media (max-width: 600px) {
+	.ob-license-account {
+		align-items: flex-start;
+		padding: 14px;
+	}
+
+	.ob-license-account__body {
+		flex-basis: calc(100% - 56px);
+	}
+
+	#ob-license-my-account .ob-license-account__btn {
+		flex: 1 1 100%;
+	}
+}
+
+/**
+ * Danger Zone tab on the card of the Pro "Reset Installation" box (.ob-pro-reset,
+ * OPT-992): white cards, the sensitive action shows through a soft red icon chip
+ * and a secondary red button, not through pink frames (OPT-1136). Looks only:
+ * same markup, same texts, same behaviour. The confirmation windows keep their
+ * solid red button.
+ */
+
+/* Sub-tabs: one segmented bar. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tabs {
+	gap: 4px;
+	margin-bottom: 20px;
+	padding: 4px;
+	border: 1px solid #e2e4e7;
+	border-radius: 12px;
+	background: #f6f7f7;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab {
+	flex: 1 1 auto;
+	justify-content: center;
+	bottom: 0;
+	min-height: 36px;
+	padding: 6px 14px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #50575e;
+	line-height: 1.3;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab:hover {
+	background: #fff;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab.active {
+	border: 0;
+	background: #fff;
+	color: #b42318;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1);
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab:focus-visible {
+	outline: 2px solid #b42318;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+/* One card per action. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger {
+	margin-bottom: 20px;
+	padding: 24px;
+	border: 1px solid #e2e4e7;
+	border-radius: 12px;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger:last-child {
+	margin-bottom: 0;
+}
+
+/* A section that only holds action cards is not a card itself. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger:has(> .smart-cleanup-subsection) {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .section-title-danger {
+	align-items: center;
+	margin: 0 0 6px;
+	font-size: 18px;
+	line-height: 1.35;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .section-title-danger .section-icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 10px;
+	background: #fdeceb;
+	color: #b42318;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .section-title-danger .section-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .section-header .section-description {
+	padding-left: 52px;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #50575e;
+}
+
+/* "What it deletes": a quiet band, the word "Warning" carries the red. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-box {
+	margin-bottom: 20px;
+	padding: 16px 20px;
+	border: 1px solid #eef0f2;
+	border-radius: 10px;
+	background: #fafafa;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-text {
+	font-size: 13px;
+	line-height: 1.6;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-text strong {
+	color: #b42318;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-text strong svg {
+	width: 16px;
+	height: 16px;
+	vertical-align: -3px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-list {
+	font-size: 13px;
+	line-height: 1.6;
+	color: #50575e;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-list li strong {
+	color: #1d2327;
+}
+
+/* Full Reset: one line per category, its size at the end of the line. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-categories-toggle {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid #e2e4e7;
+	font-size: 13px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-total-size {
+	margin-left: auto;
+	color: #1d2327;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-row {
+	align-items: flex-start;
+	gap: 12px;
+	min-height: 32px;
+	margin: 0;
+	padding: 10px 0;
+	border-bottom: 1px solid #eef0f2;
+	box-sizing: border-box;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-row:last-child {
+	padding-bottom: 0;
+	border-bottom: 0;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-row .danger-category-check {
+	flex-shrink: 0;
+	margin-top: 1px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-row .condition-label {
+	flex: 1;
+	min-width: 0;
+	font-size: 13px;
+	line-height: 1.55;
+	color: #50575e;
+	overflow-wrap: anywhere;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-row .condition-label strong {
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-count {
+	color: #646970;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-size {
+	float: right;
+	margin-left: 12px;
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: #fdeceb;
+	color: #b42318;
+	line-height: 1.45;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-size.is-loading {
+	background: #f0f0f1;
+	color: #646970;
+}
+
+/* Date range. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-range-label {
+	font-size: 13px;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-date-input {
+	min-height: 40px;
+	padding: 6px 12px;
+	border: 1px solid #8c8f94;
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-date-input:focus {
+	border-color: #b42318;
+	box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.15);
+}
+
+/* Danger button, secondary: red outline on white. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .btn-danger:not(.opti-behavior-modal-actions .btn-danger) {
+	min-height: 40px;
+	padding: 8px 16px;
+	border: 1px solid #d92d20;
+	background: #fff;
+	color: #b42318;
+	font-weight: 600;
+	line-height: 1.2;
+	box-shadow: none;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .btn-danger:not(.opti-behavior-modal-actions .btn-danger):hover {
+	border-color: #b42318;
+	background: #fdeceb;
+	color: #912018;
+	box-shadow: none;
+	transform: none;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .btn-danger:not(.opti-behavior-modal-actions .btn-danger):focus-visible {
+	outline: 2px solid #b42318;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .btn-danger:not(.opti-behavior-modal-actions .btn-danger):disabled {
+	border-color: #dcdcde;
+	background: #f6f7f7;
+	color: #646970;
+	cursor: default;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-action-group {
+	margin-bottom: 0;
+}
+
+/* Smart Cleanup / Auto Schedule: every block is the same white card. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-subsection {
+	margin-top: 20px;
+	border: 1px solid #e2e4e7;
+	border-radius: 12px;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger > .smart-cleanup-subsection:first-child {
+	margin-top: 0;
+}
+
+/* A block inside a block is a quiet band, not a second card. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-subsection .smart-cleanup-subsection {
+	border-color: #eef0f2;
+	border-radius: 10px;
+	background: #fafafa;
+	box-shadow: none;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-subsection h4,
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-subtitle {
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-subsection h4 svg {
+	flex-shrink: 0;
+	color: #50575e;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-description {
+	font-size: 13px;
+	color: #50575e;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .smart-cleanup-bot-count {
+	border-color: #eef0f2;
+	background: #fafafa;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .bot-count-value {
+	color: #b42318;
+	font-variant-numeric: tabular-nums;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .conditions-group {
+	border-color: #e2e4e7;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .conditions-group-title {
+	border-bottom-color: #eef0f2;
+	color: #50575e;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .conditions-group-options {
+	border-color: #eef0f2;
+	background: #fafafa;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .preview-count {
+	color: #b42318;
+}
+
+/* Uninstall. */
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-settings-form {
+	margin-top: 20px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-option {
+	margin-bottom: 20px;
+	padding: 16px 20px;
+	border: 1px solid #e2e4e7;
+	border-radius: 10px;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-checkbox-text {
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-checkbox-text strong {
+	color: #b42318;
+}
+
+.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-option-description {
+	font-size: 13px;
+	color: #50575e;
+}
+
+@media (max-width: 782px) {
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tabs {
+		gap: 4px;
+		padding: 4px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab,
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab.active {
+		min-height: 40px;
+		padding: 8px 10px;
+		border: 0;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .settings-section-danger:not(:has(> .smart-cleanup-subsection)) {
+		padding: 16px;
+	}
+
+	/* Phone: the lead and the size take the full width under the title. */
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .section-header .section-description {
+		padding-left: 0;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-warning-box {
+		padding: 14px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-total-size {
+		flex-basis: 100%;
+		margin-left: 0;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-size {
+		display: table;
+		float: none;
+		margin: 4px 0 0;
+		white-space: normal;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-category-size:empty {
+		display: none;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .btn-danger:not(.opti-behavior-modal-actions .btn-danger) {
+		width: 100%;
+		white-space: normal;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-option {
+		padding: 14px;
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .uninstall-option-description {
+		margin-left: 0;
+	}
+}
+
+@media (max-width: 600px) {
+	/* Phone: sub-tabs two by two, the last one closes the bar on the full width. */
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tabs {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.opti-behavior-settings-page .opti-behavior-settings-form-danger .danger-zone-tab:last-child:nth-child(odd) {
+		grid-column: 1 / -1;
+	}
+}
+
+/* =========================================================
+   Storage settings — folder + database (OPT-3196 / OPT-3199)
+   ========================================================= */
+
+/* current value */
+/* A block title that wraps must not have its two lines touching. */
+#opti-behavior-storage-location .section-title,
+#opti-behavior-db-location .section-title { line-height: 1.3; align-items: flex-start; }
+#opti-behavior-storage-location .section-icon,
+#opti-behavior-db-location .section-icon { line-height: 1; margin-top: 2px; }
+
+.ob-store-current { margin: 0 0 20px; }
+.ob-store-current__label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #4b5563; margin-bottom: 8px; }
+.ob-store-current__label i { width: 16px; height: 16px; color: #6b7280; }
+.ob-store-path { display: block; background: #1f2937; color: #e5e7eb; padding: 12px 16px; border-radius: 8px; font-size: 13px; font-family: 'SF Mono', Monaco, 'Courier New', monospace; overflow-x: auto; white-space: nowrap; }
+.ob-store-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13px; color: #6b7280; }
+.ob-store-sub code { font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 12px; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 6px; }
+
+/* the two options */
+.ob-store-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 20px; }
+.ob-store-choice { position: relative; display: grid; grid-template-columns: 20px 1fr; gap: 12px; align-items: start; background: #fff; border: 1px solid #e1e5e9; border-radius: 12px; padding: 16px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.ob-store-choice:hover { border-color: #c7c2f5; background: #fbfaff; }
+.ob-store-choice input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: #6c5ce7; }
+.ob-store-choice__title { display: block; font-size: 14px; font-weight: 600; color: #111827; }
+.ob-store-choice__help { display: block; font-size: 13px; color: #4b5563; margin-top: 4px; }
+.ob-store-choice.is-selected { border-color: #6c5ce7; background: #f7f6ff; box-shadow: inset 0 0 0 1px #6c5ce7; }
+.ob-store-choice.is-disabled { opacity: .6; cursor: not-allowed; }
+.ob-store-choice:focus-within { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-store-choices--compact .ob-store-choice { padding: 12px 16px; border-radius: 10px; }
+
+/* fields of the chosen mode */
+.ob-store-reveal { border-left: 2px solid #f0efff; padding: 0 0 0 16px; margin: 0 0 20px; }
+.ob-store-field { margin-bottom: 16px; }
+.ob-store-field:last-child { margin-bottom: 0; }
+/* Direct child only: a radio card inside the block is a <label> too, and this
+   rule used to turn its grid into a block (OPT-3712 point 2). */
+.ob-store-field > label { display: block; font-size: 14px; font-weight: 600; color: #111827; margin-bottom: 6px; }
+/* OPT-3702: the text-field style must never reach a radio / checkbox. A
+   .ob-store-field block can hold radio cards (Copy speed, Files already
+   recorded), and these rules used to stretch the radios to the full width. */
+.ob-store-field input:not([type="radio"]):not([type="checkbox"]) { width: 100%; max-width: 520px; padding: 10px 12px; min-height: 40px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; color: #111827; background: #fff; }
+.ob-store-field input.is-mono:not([type="radio"]):not([type="checkbox"]) { font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 13px; }
+.ob-store-field input:not([type="radio"]):not([type="checkbox"]):focus { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-store-help { font-size: 13px; color: #6b7280; margin: 6px 0 0; max-width: 72ch; }
+.ob-store-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.ob-store-grid .ob-store-field { margin-bottom: 0; }
+.ob-store-grid .ob-store-field input:not([type="radio"]):not([type="checkbox"]) { max-width: none; }
+.ob-store-grid .ob-store-field--wide { grid-column: 1 / -1; }
+.ob-store-grid .ob-store-field--wide input.is-prefix:not([type="radio"]):not([type="checkbox"]) { max-width: 220px; }
+
+/* action bar */
+.ob-store-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
+.ob-store-actions__hint { flex: 1 1 240px; min-width: 0; margin: 0; font-size: 13px; color: #6b7280; }
+.ob-store-actions .btn-save { padding: 10px 18px; border-radius: 8px; min-height: 40px; }
+.ob-store-actions .btn-secondary,
+.ob-store-move__actions .btn-secondary { padding: 10px 16px; min-height: 40px; }
+.ob-store-move__actions .btn-save { padding: 10px 18px; border-radius: 8px; min-height: 40px; }
+
+/* results, lock */
+.ob-store-result { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0 0; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 10px; background: #f9fafb; color: #4b5563; font-size: 13px; }
+.ob-store-result i { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
+.ob-store-result p { margin: 0; color: inherit; }
+.ob-store-result b { display: block; font-size: 14px; font-weight: 600; margin-bottom: 2px; color: inherit; }
+.ob-store-result code { font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 12px; background: rgba(17, 24, 39, .06); border-radius: 4px; padding: 2px 6px; }
+.ob-store-result.is-ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.ob-store-result.is-error { background: #fef3f2; border-color: #fecdca; color: #b42318; }
+.ob-store-result.is-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.ob-store-locked { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 16px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; font-size: 13px; color: #4b5563; }
+.ob-store-locked i { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; color: #6b7280; }
+.ob-store-locked p { margin: 0; }
+.ob-store-locked b { display: block; font-size: 14px; font-weight: 600; color: #111827; margin-bottom: 2px; }
+.ob-store-locked code { font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 12px; padding: 2px 6px; }
+
+/* move / copy in progress */
+.ob-store-move { background: #fafbfc; border: 1px solid #e1e5e9; border-radius: 12px; padding: 20px; margin: 0 0 20px; }
+.ob-store-move__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.ob-store-move__title { margin: 0; font-size: 15px; font-weight: 600; color: #111827; }
+.ob-store-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; font-size: 12px; font-weight: 600; }
+.ob-store-pill__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ob-store-pill.is-paused { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
+.ob-store-pill.is-done { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.ob-store-pill.is-error { background: #fef3f2; border-color: #fecdca; color: #b42318; }
+.ob-store-progress { height: 8px; border-radius: 999px; background: #e5e7eb; overflow: hidden; }
+.ob-store-progress__bar { height: 8px; border-radius: 999px; background: #6c5ce7; }
+/* Tiles fill the whole width whatever their number: 3 for the folder move, 4
+   for the table copy (it adds "Time left") — never a hole on the last row (OPT-3280). */
+.ob-store-move__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 16px 0 0; }
+.ob-store-move__meta.has-1 { grid-template-columns: minmax(0, 1fr); }
+.ob-store-move__meta.has-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ob-store-meta { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; }
+/* A table name has no space: it wraps instead of being cut (OPT-3280). */
+.ob-store-meta__value { display: block; font-size: 18px; font-weight: 600; color: #111827; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ob-store-meta__label { display: block; font-size: 12px; color: #6b7280; margin-top: 2px; }
+/* OPT-3712 point 5: the form now holds the action bar and the speed fold, one
+   under the other — a flex row here stretched its children (the tall Pause
+   column HX photographed, ~60 x 260 px). */
+.ob-store-move__actions { display: block; margin-top: 16px; }
+.ob-store-cli { margin: 12px 0 0; font-size: 13px; color: #6b7280; }
+.ob-store-cli code { font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 12px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 6px; color: #4b5563; }
+.ob-store-error-text { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+
+/* Error sentence of a background round, inline in its progress line (OPT-3280):
+   red but readable, never a wall of monospace. */
+.ob-bg-error-text { color: #b42318; overflow-wrap: anywhere; }
+
+/* "The background tasks are not running" (OPT-3280): same card language as the
+   move panel, warning colours, icon column. */
+.ob-store-stalled { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 16px; background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 10px; box-shadow: none; font-size: 13px; color: #92400e; }
+.ob-store-stalled i { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; color: #b45309; }
+.ob-store-stalled__body { min-width: 0; }
+.ob-store-stalled p { margin: 0; color: inherit; }
+.ob-store-stalled p + p { margin-top: 8px; }
+.ob-store-stalled b { display: block; font-size: 14px; font-weight: 600; color: #7c2d12; margin-bottom: 2px; }
+.ob-store-stalled code { display: inline-block; font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 12px; background: #fff; border: 1px solid #fde68a; border-radius: 6px; padding: 3px 8px; color: #7c2d12; overflow-wrap: anywhere; }
+
+/* ===== OPT-3712 (HX: "c'est moche") =====================================
+   Point 2: a choice card is a small round radio + its text + its "?", never a
+   blue bar nor an empty field. The reset is written here with every property
+   the text-field rules could reach, whatever block the card sits in. */
+.ob-store-choice input[type="radio"],
+.ob-store-choice input[type="checkbox"] {
+	appearance: auto;
+	-webkit-appearance: auto;
+	flex: none;
+	width: 16px;
+	min-width: 16px;
+	max-width: 16px;
+	height: 16px;
+	min-height: 16px;
+	padding: 0;
+	margin: 2px 0 0;
+	border: none;
+	border-radius: 50%;
+	background: none;
+	box-shadow: none;
+}
+/* The "?" of a card sits in a third column, aligned with the title. */
+.ob-store-choice { grid-template-columns: 16px 1fr auto; column-gap: 10px; }
+.ob-store-choices--compact .ob-store-choice { align-items: center; }
+.ob-store-choice > .ob-tooltip { align-self: start; margin-top: 1px; }
+/* A "?" inside a label must not pick the option when it is clicked
+   (settings.js also stops the click; this keeps the pointer honest). */
+.ob-store-choice > .ob-tooltip,
+.ob-store-field > label > .ob-tooltip { cursor: help; }
+.ob-store-field > label { display: flex; align-items: center; gap: 6px; }
+.ob-store-field > label > .ob-tooltip { flex: none; }
+/* No tooltip bubble may leave the screen (Bras droit, 14/11): on a narrow
+   screen it can never be wider than the page. */
+#opti-behavior-storage-location .ob-tooltip-content,
+#opti-behavior-db-location .ob-tooltip-content,
+#ob-storage-stats .ob-tooltip-content {
+	width: min(320px, calc(100vw - 48px)) !important;
+	max-width: min(320px, calc(100vw - 48px)) !important;
+	min-width: 0;
+}
+
+/* Point 5: ONE action bar on a single line under the progress. */
+.ob-store-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
+.ob-store-bar__spacer { flex: 1 1 auto; }
+.ob-store-bar .btn-save,
+.ob-store-bar .btn-secondary { flex: none; padding: 10px 18px; min-height: 40px; border-radius: 8px; }
+.btn-quiet { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 10px 14px; background: none; border: 1px solid transparent; border-radius: 8px; color: #4b5563; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-quiet:hover { background: #f3f4f6; color: #111827; }
+.btn-quiet.is-danger { color: #b42318; }
+.btn-quiet.is-danger:hover { background: #fef3f2; border-color: #fecdca; }
+.btn-quiet:focus-visible,
+.ob-store-bar .btn-save:focus-visible { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+
+/* OPT-3795 point 3: what the database server said, under the sentence. */
+.ob-store-result__detail { display: block; margin-top: 6px; color: #6b7280; font-size: 12px; }
+.ob-store-result__detail code { background: rgba(17, 24, 39, 0.05); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+
+/* OPT-3878: the two buttons offered when the destination still holds the old
+   tables of an earlier move. */
+.ob-store-leftover > div { flex: 1 1 auto; }
+.ob-store-leftover .ob-store-help { margin: 4px 0 0; color: inherit; }
+.ob-store-leftover .ob-store-bar { margin-top: 12px; }
+
+/* OPT-3721: the tables of "Give deleted space back to the disk". */
+.ob-store-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 13px; }
+.ob-store-table th,
+.ob-store-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+.ob-store-table th { color: #4b5563; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+.ob-store-table td code { background: rgba(17, 24, 39, 0.05); border-radius: 4px; padding: 1px 5px; }
+.ob-store-ack { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 13px; color: #4b5563; }
+.ob-store-ack input { margin-top: 2px; }
+
+/* OPT-3724: reclaim card — figures, table list, progress, rebuild log. */
+.ob-reclaim-meta { margin: 0 0 16px; }
+.ob-reclaim-scroll { margin-top: 14px; overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
+.ob-reclaim-scroll:focus-visible { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-reclaim-table { margin-top: 0; min-width: 620px; }
+.ob-reclaim-table thead th { position: sticky; top: 0; background: #fafbfc; z-index: 1; white-space: nowrap; }
+.ob-reclaim-table th.is-num,
+.ob-reclaim-table td.is-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ob-reclaim-table td.is-gain { color: #047857; font-weight: 600; }
+.ob-reclaim-table tbody tr:last-child td { border-bottom: 0; }
+.ob-reclaim-table tbody tr.is-running { background: #f7f6ff; }
+.ob-reclaim-table td code { color: #1f2937; }
+.ob-reclaim-table th > .ob-tooltip { margin-left: 4px; cursor: help; }
+.ob-store-pill.is-ready { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
+.ob-store-pill.is-queued { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
+.ob-store-pill.is-running { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
+.ob-store-pill.is-running .ob-store-pill__dot { animation: ob-reclaim-pulse 1.6s ease-in-out infinite; }
+@keyframes ob-reclaim-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+	.ob-store-pill.is-running .ob-store-pill__dot { animation: none; }
+}
+
+/* Folds: other tables + rebuild log, same head as the speed fold. */
+.ob-reclaim-rest,
+.ob-reclaim-journal { margin-top: 14px; }
+.ob-reclaim-rest__head,
+.ob-reclaim-journal__head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 0; font-size: 13px; font-weight: 600; color: #4b5563; cursor: pointer; }
+.ob-reclaim-rest__head:focus-visible,
+.ob-reclaim-journal__head:focus-visible { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-reclaim-rest__head i,
+.ob-reclaim-journal__head i { width: 16px; height: 16px; flex: none; color: #6b7280; transition: transform .15s ease; }
+.ob-reclaim-rest[open] .ob-reclaim-rest__head,
+.ob-reclaim-journal[open] .ob-reclaim-journal__head { color: #111827; }
+.ob-reclaim-rest[open] .ob-reclaim-rest__head i { transform: rotate(90deg); }
+.ob-reclaim-journal__count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: #f0efff; color: #4338ca; font-size: 12px; font-weight: 600; }
+.ob-reclaim-journal__when { white-space: nowrap; color: #4b5563; }
+.ob-reclaim-journal__note { color: #4b5563; max-width: 46ch; white-space: normal; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+	.ob-reclaim-rest__head i,
+	.ob-reclaim-journal__head i { transition: none; }
+}
+
+/* Progress of the pass + the reason a disabled button is disabled. */
+.ob-reclaim-run { margin-top: 16px; }
+.ob-reclaim-run .ob-store-help { margin: 10px 0 0; }
+.ob-reclaim-ack { margin-top: 16px; }
+.ob-reclaim-ack .ob-store-ack { margin-top: 10px; color: #7c2d12; }
+.ob-reclaim-why { flex: 1 1 240px; min-width: 0; font-size: 13px; color: #6b7280; }
+.ob-store-bar .btn-save i { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+
+@media (max-width: 782px) {
+	.ob-reclaim-table { min-width: 520px; }
+	.ob-reclaim-journal__note { max-width: 32ch; }
+	.ob-reclaim-why { flex: 0 0 auto; }
+}
+
+/* Point 5: the speed choice leaves the action bar for a closed fold. */
+.ob-store-speed { margin-top: 12px; }
+.ob-store-speed__head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 0; font-size: 13px; font-weight: 600; color: #4b5563; cursor: pointer; }
+.ob-store-speed__head:focus-visible { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-store-speed[open] .ob-store-speed__head { color: #111827; }
+.ob-store-speed .opti-behavior-bg-mode { margin-top: 4px; }
+
+/* Point 4: a long list folded behind a clickable header. */
+.ob-fold__head { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 0; cursor: pointer; list-style: none; }
+.ob-fold__head::-webkit-details-marker { display: none; }
+.ob-fold__head::before { content: ''; flex: none; width: 0; height: 0; border-left: 6px solid #6b7280; border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s ease; }
+.ob-fold[open] > .ob-fold__head::before { transform: rotate(90deg); }
+.ob-fold__head:focus-visible { outline: 2px solid #6c5ce7; outline-offset: 2px; }
+.ob-fold__title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: #111827; }
+.ob-fold__title .section-icon i { width: 18px; height: 18px; color: #6c5ce7; }
+.ob-fold__count { font-size: 13px; font-weight: 600; color: #6b7280; }
+.ob-fold__hint { margin-left: auto; font-size: 13px; color: #6b7280; }
+
+@media (max-width: 782px) {
+	.ob-store-choices,
+	.ob-store-grid { grid-template-columns: 1fr; }
+	/* The bar becomes a column: full-width buttons, Cancel last. */
+	.ob-store-bar { flex-direction: column; align-items: stretch; }
+	.ob-store-bar .btn-save,
+	.ob-store-bar .btn-secondary,
+	.ob-store-bar .btn-quiet { width: 100%; }
+	.ob-store-bar__spacer { display: none; }
+	.ob-fold__hint { display: none; }
+	.ob-store-move__meta,
+	.ob-store-move__meta.has-2 { grid-template-columns: 1fr; }
+	.ob-store-reveal { padding-left: 12px; }
+	/* The row becomes a column here: a flex-basis of 240px would be read as a
+	   height and leave ~190px of white under the buttons. */
+	.ob-store-actions__hint { flex: 0 0 auto; }
+	.ob-store-actions { flex-direction: column; align-items: stretch; }
+	.ob-store-actions .btn-save,
+	.ob-store-actions .btn-secondary,
+	.ob-store-move__actions .btn-save,
+	.ob-store-move__actions .btn-secondary { width: 100%; justify-content: center; }
+	.ob-store-path { white-space: normal; word-break: break-all; }
+}

@@ -538,8 +538,16 @@ class Opti_Behavior_Heatmap_Parser {
 
 		$this->debug_log( '[Opti-Behavior-Heatmap] Using viewport dimensions: ' . $viewport_width . 'x' . $viewport_height );
 
-		// Check if we have normalized data (modern approach) or legacy absolute coordinates
-		$has_normalized = isset( $scroll_data[0]['y_normalized'] );
+		// Check if we have normalized data (modern approach) or legacy absolute coordinates.
+		// Scan ANY element, not just [0]: mixed legacy/normalized batches (e.g. the
+		// first point being a synthetic/legacy entry) would otherwise misclassify.
+		$has_normalized = false;
+		foreach ( $scroll_data as $scroll_point ) {
+			if ( isset( $scroll_point['y_normalized'] ) ) {
+				$has_normalized = true;
+				break;
+			}
+		}
 
 		if ( $has_normalized ) {
 			$this->debug_log( '[Opti-Behavior-Heatmap] Using NORMALIZED coordinate system (0-1)' );
@@ -617,18 +625,23 @@ class Opti_Behavior_Heatmap_Parser {
 			}
 
 			// Log scroll events for debugging
-			$this->debug_log( '[Opti-Behavior-Heatmap] Scroll event ' . ($i+1) . ': Y=' . $scroll_y . ', dwell_time=' . round($dwell_time/1000, 2) . 's, visible: Y=' . $scroll_y . ' to Y=' . ($scroll_y + $viewport_height) );
+			// A breakaway Y is already the viewport BOTTOM edge (scrollTop + windowHeight),
+			// so the actually-visible region is [scroll_y - viewport_height, scroll_y].
+			$visible_top = $scroll_y - $viewport_height;
 
-			// Calculate the center of the visible viewport
-			$viewport_center = $scroll_y + ( $viewport_height / 2 );
+			$this->debug_log( '[Opti-Behavior-Heatmap] Scroll event ' . ($i+1) . ': Y=' . $scroll_y . ', dwell_time=' . round($dwell_time/1000, 2) . 's, visible: Y=' . $visible_top . ' to Y=' . $scroll_y );
+
+			// Calculate the center of the visible viewport (Y is the bottom edge).
+			$viewport_center = $scroll_y - ( $viewport_height / 2 );
 
 			// Distribute this dwell time using Gaussian distribution
 			// Bands in the center of viewport get more weight, edges get less
 			for ( $band = 0; $band <= $bands; $band++ ) {
 				$y_position = ( $band / $bands ) * $page_height;
 
-				// Check if this band is visible in the current scroll position
-				if ( $y_position >= $scroll_y && $y_position <= ( $scroll_y + $viewport_height ) ) {
+				// Check if this band is visible in the current scroll position.
+				// Do NOT add a second viewport height: scroll_y is already the bottom edge.
+				if ( $y_position >= $visible_top && $y_position <= $scroll_y ) {
 					// Calculate Gaussian weight based on distance from viewport center
 					$distance_from_center = abs( $y_position - $viewport_center );
 
@@ -714,14 +727,23 @@ class Opti_Behavior_Heatmap_Parser {
 		// Extract reference page dimensions from the first scroll event with page dimensions
 		$reference_width = 1920;  // Default reference width
 		$reference_height = 5000; // Default reference height
+		$page_heights = array();
 
 		foreach ( $scroll_data as $scroll ) {
 			if ( isset( $scroll['page_width'] ) && $scroll['page_width'] > 0 ) {
 				$reference_width = max( $reference_width, (int) $scroll['page_width'] );
 			}
 			if ( isset( $scroll['page_height'] ) && $scroll['page_height'] > 0 ) {
-				$reference_height = max( $reference_height, (int) $scroll['page_height'] );
+				$page_heights[] = (int) $scroll['page_height'];
 			}
+		}
+
+		// OPT-2296: robust page height (median, outliers out), never the max: one
+		// aberrant page height used to set the scale of the whole page.
+		if ( ! empty( $page_heights ) && method_exists( 'Opti_Behavior_Heatmap_Storage', 'robust_page_height' ) ) {
+			$reference_height = max( $reference_height, Opti_Behavior_Heatmap_Storage::robust_page_height( $page_heights ) );
+		} elseif ( ! empty( $page_heights ) ) {
+			$reference_height = max( $reference_height, max( $page_heights ) );
 		}
 
 		$this->debug_log( '[Opti-Behavior-Heatmap] Reference dimensions for rendering: ' . $reference_width . 'x' . $reference_height );

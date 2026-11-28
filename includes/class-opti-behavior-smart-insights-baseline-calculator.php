@@ -74,6 +74,32 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 			$baseline = $this->enrich_daily_stats_baseline_with_raw_metrics( $baseline, $start_date, $end_date, $args );
 		}
 
+		// Own key on purpose: `site_avg_cta_click_rate` is the CTA-row share the
+		// impact calculator prices as an engagement gap.
+		if ( is_array( $baseline ) ) {
+			$baseline['site_avg_page_cta_click_rate'] = $this->calculate_page_cta_click_rate( $start_date, $end_date, $args );
+		}
+
+		$baseline = $this->normalize_baseline( $baseline, $start_date, $end_date );
+
+		/**
+		 * Filter the computed site baselines.
+		 *
+		 * Neutral extension point (Bug 1): the Free plugin owns no site-wide
+		 * conversion definition, so `site_avg_conversion_rate` stays null here and
+		 * layers that DO own one (Pro) populate it. Single choke point covering every
+		 * source path (daily_stats, raw tables, backfilled) so a consumer cannot see
+		 * an un-filtered baseline. Values are re-normalized afterwards, so a filter
+		 * may return raw floats.
+		 *
+		 * @since 1.0.9
+		 * @param array  $baseline   Normalized baseline.
+		 * @param string $start_date Start datetime.
+		 * @param string $end_date   End datetime.
+		 * @param array  $args       Calculation args (carries exclude_spam scope).
+		 */
+		$baseline = apply_filters( 'opti_behavior_smart_insights_baselines', $baseline, $start_date, $end_date, $args );
+
 		return $this->normalize_baseline( $baseline, $start_date, $end_date );
 	}
 
@@ -253,6 +279,8 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 		$baseline = $this->average_entity_rows( $rows, 'funnel', array( 'completion_rate', 'dropoff_rate', 'entries', 'completions' ) );
 		$baseline['avg_funnel_completion_rate'] = isset( $baseline['avg_completion_rate'] ) ? $baseline['avg_completion_rate'] : null;
 		$baseline['avg_funnel_dropoff_rate']    = isset( $baseline['avg_dropoff_rate'] ) ? $baseline['avg_dropoff_rate'] : null;
+		// Average drop between two consecutive steps (the drop-off signal compares its worst step to it).
+		$baseline['avg_funnel_step_dropoff_rate'] = class_exists( 'Opti_Behavior_Smart_Insights_Funnel_Aggregator' ) ? Opti_Behavior_Smart_Insights_Funnel_Aggregator::average_step_dropoff( $rows ) : null;
 		return $baseline;
 	}
 
@@ -325,7 +353,7 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 	private function calculate_from_daily_stats( $start_date, $end_date ) {
 		global $wpdb;
 
-		$daily_stats_table = $wpdb->prefix . 'optibehavior_daily_stats';
+		$daily_stats_table = Opti_Behavior_DB::table( 'daily_stats' );
 		if ( ! $this->table_exists( $daily_stats_table ) ) {
 			return null;
 		}
@@ -333,7 +361,7 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 		$start_day = substr( $start_date, 0, 10 );
 		$end_day   = substr( $end_date, 0, 10 );
 
-		$row = $wpdb->get_row(
+		$row = Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT
 					SUM(sessions) AS sessions,
@@ -389,8 +417,8 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 	private function calculate_from_raw_tables( $start_date, $end_date, $args ) {
 		global $wpdb;
 
-		$sessions_table  = $wpdb->prefix . 'optibehavior_sessions';
-		$pageviews_table = $wpdb->prefix . 'optibehavior_pageviews';
+		$sessions_table  = Opti_Behavior_DB::table( 'sessions' );
+		$pageviews_table = Opti_Behavior_DB::table( 'pageviews' );
 
 		$baseline = array(
 			'baseline_source'          => 'raw_tables',
@@ -417,7 +445,7 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 		$bounce_sessions_expr = $this->column_exists( $sessions_table, 'is_bounce' ) ? 'SUM(CASE WHEN s.is_bounce = 1 THEN 1 ELSE 0 END)' : '0';
 		$avg_duration_expr    = $this->column_exists( $sessions_table, 'duration' ) ? 'AVG(NULLIF(s.duration, 0))' : 'NULL';
 
-		$session_row = $wpdb->get_row(
+		$session_row = Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT
 					COUNT(*) AS sessions,
@@ -463,7 +491,7 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 		$scroll_select    = $has_scroll_depth ? 'scroll_depth' : '0 AS scroll_depth';
 		$time_select      = $has_time_on_page ? 'time_on_page' : '0 AS time_on_page';
 
-		$pageview_row = $wpdb->get_row(
+		$pageview_row = Opti_Behavior_DB::db()->get_row(
 			$wpdb->prepare(
 				"SELECT
 					COUNT(*) AS pageviews,
@@ -508,6 +536,65 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 		}
 
 		return $baseline;
+	}
+
+	/**
+	 * Site CTA clicks per 100 page visits.
+	 *
+	 * Same unit as a page row's `cta_click_rate` (the metric aggregator divides the
+	 * page's CTA clicks by its visits), so page signals can compare a page with the
+	 * site (`site_avg_page_cta_click_rate`). Without it the main rule of
+	 * "Visitor Confusion Pattern" could never fire.
+	 *
+	 * @param string $start_date Start datetime.
+	 * @param string $end_date   End datetime.
+	 * @param array  $args       Calculation args (spam scope).
+	 * @return float|null Null when there is no click data.
+	 */
+	private function calculate_page_cta_click_rate( $start_date, $end_date, $args ) {
+		global $wpdb;
+
+		if ( ! class_exists( 'Opti_Behavior_Smart_Insights_Heatmap_Aggregator' ) ) {
+			return null;
+		}
+
+		$rows = ( new Opti_Behavior_Smart_Insights_Heatmap_Aggregator() )->get_heatmap_metrics(
+			$start_date,
+			$end_date,
+			array(
+				'limit'        => 500,
+				'exclude_spam' => ! empty( $args['exclude_spam'] ),
+			)
+		);
+		if ( empty( $rows ) ) {
+			return null;
+		}
+
+		$cta_clicks = 0;
+		foreach ( $rows as $row ) {
+			$cta_clicks += isset( $row['cta_click_count'] ) ? (int) $row['cta_click_count'] : 0;
+		}
+
+		$sessions_table  = Opti_Behavior_DB::table( 'sessions' );
+		$pageviews_table = Opti_Behavior_DB::table( 'pageviews' );
+		if ( ! $this->table_exists( $pageviews_table ) || ! $this->table_exists( $sessions_table ) ) {
+			return null;
+		}
+
+		$spam_clause = ! empty( $args['exclude_spam'] ) ? $this->get_spam_exclusion_clause( 's' ) : '';
+		// Table names from $wpdb->prefix; analytics query (sniffs are disabled for the whole file, see the header).
+		$page_visits = (int) Opti_Behavior_DB::db()->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT pv.session_id, pv.page_id)
+				FROM {$pageviews_table} pv
+				INNER JOIN {$sessions_table} s ON pv.session_id = s.id
+				WHERE pv.view_time BETWEEN %s AND %s{$spam_clause}",
+				$start_date,
+				$end_date
+			)
+		);
+
+		return $page_visits > 0 ? round( ( $cta_clicks / $page_visits ) * 100, 2 ) : null;
 	}
 
 	/**
@@ -620,7 +707,7 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 			return $this->table_exists[ $table ];
 		}
 
-		$this->table_exists[ $table ] = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$this->table_exists[ $table ] = (bool) Opti_Behavior_DB::db_for( $table )->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 
 		return $this->table_exists[ $table ];
 	}
@@ -640,10 +727,10 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 			return $this->column_exists[ $key ];
 		}
 
-		$this->column_exists[ $key ] = (bool) $wpdb->get_var(
+		$this->column_exists[ $key ] = (bool) Opti_Behavior_DB::db()->get_var(
 			$wpdb->prepare(
 				"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s",
-				DB_NAME,
+				Opti_Behavior_DB::name(),
 				$table,
 				$column
 			)
@@ -661,12 +748,17 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 	private function get_spam_exclusion_clause( $table_alias = 's' ) {
 		global $wpdb;
 
-		$sessions_table = $wpdb->prefix . 'optibehavior_sessions';
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			// One counting universe with Traffic (OPT-588): stored verdict only.
+			return Opti_Behavior_Stats_Spam_Filter::session_sql( $table_alias, 'AND', true );
+		}
+
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
 		$prefix         = $table_alias ? $table_alias . '.' : '';
 		$conditions     = array();
 
 		if ( $this->column_exists( $sessions_table, 'traffic_type' ) ) {
-			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type != 'spam')";
+			$conditions[] = '(' . $prefix . "traffic_type IS NULL OR " . $prefix . "traffic_type = '' OR " . $prefix . "traffic_type NOT IN ('spam', 'bot', 'automated'))";
 		}
 
 		if ( $this->column_exists( $sessions_table, 'duration' ) ) {
@@ -674,12 +766,17 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 				'opti_behavior_traffic_settings',
 				array(
 					'spam_detection_enabled'  => true,
-					'spam_duration_threshold' => 10,
+					'spam_duration_threshold' => 3,
 				)
 			) : array();
-			if ( ! empty( $traffic_settings['spam_detection_enabled'] ) ) {
-				$spam_duration = isset( $traffic_settings['spam_duration_threshold'] ) ? absint( $traffic_settings['spam_duration_threshold'] ) : 10;
-				$conditions[]  = $prefix . 'duration >= ' . max( 0, $spam_duration );
+			if ( ! array_key_exists( 'spam_detection_enabled', $traffic_settings ) || ! empty( $traffic_settings['spam_detection_enabled'] ) ) {
+				$spam_duration = isset( $traffic_settings['spam_duration_threshold'] ) ? absint( $traffic_settings['spam_duration_threshold'] ) : 3;
+				$duration_condition = $prefix . 'duration >= ' . max( 0, $spam_duration );
+				if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) && $this->column_exists( $sessions_table, 'referrer' ) ) {
+					// A visit referred by another site passes the duration floor (OPT-562).
+					$duration_condition = Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( $duration_condition, $table_alias );
+				}
+				$conditions[] = $duration_condition;
 			}
 		}
 
@@ -692,7 +789,22 @@ class Opti_Behavior_Smart_Insights_Baseline_Calculator {
 	 * @return bool
 	 */
 	private function is_spam_excluded() {
-		return isset( $GLOBALS['opti_behavior_exclude_spam'] ) && $GLOBALS['opti_behavior_exclude_spam'];
+		if ( isset( $GLOBALS['opti_behavior_exclude_spam'] ) ) {
+			return (bool) $GLOBALS['opti_behavior_exclude_spam'];
+		}
+
+		$traffic_settings = function_exists( 'get_option' ) ? get_option(
+			'opti_behavior_traffic_settings',
+			array(
+				'spam_detection_enabled' => true,
+			)
+		) : array();
+
+		if ( ! is_array( $traffic_settings ) ) {
+			return true;
+		}
+
+		return ! array_key_exists( 'spam_detection_enabled', $traffic_settings ) || ! empty( $traffic_settings['spam_detection_enabled'] );
 	}
 
 	/**

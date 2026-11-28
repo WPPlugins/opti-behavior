@@ -69,14 +69,20 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     admin_url( 'admin-post.php' )
                 );
             }
-            $tooltips = opti_behavior_get_dashboard_tooltips();
+            $tooltips             = opti_behavior_get_dashboard_tooltips();
+			$exclude_spam_active  = $this->is_spam_excluded();
+			$exclude_spam_icon    = $exclude_spam_active ? 'shield-check' : 'shield-off';
+			$exclude_spam_classes = 'filter-btn' . ( $exclude_spam_active ? ' active' : '' );
+			$exclude_spam_label   = $exclude_spam_active ? __( 'Excluding Spam', 'opti-behavior' ) : __( 'Including Spam', 'opti-behavior' );
+			$exclude_spam_title   = $exclude_spam_active ? __( 'Spam traffic is excluded from all statistics', 'opti-behavior' ) : __( 'Spam traffic is included in all statistics', 'opti-behavior' );
             ?>
             <div class="dashboard-header">
                 <div class="dashboard-title-section">
-                    <div class="dashboard-icon"><i data-lucide="bar-chart-3"></i></div>
+                    <?php Opti_Behavior_Admin_Brand::render_mark(); ?>
                     <div class="dashboard-title-text">
+                        <?php Opti_Behavior_Admin_Brand::render_name(); ?>
                         <h1 class="dashboard-title">
-                            <?php esc_html_e( 'Analytics Dashboard', 'opti-behavior' ); ?>
+                            <?php esc_html_e( 'Traffic Overview', 'opti-behavior' ); ?>
                             <?php opti_behavior_tooltip_e( $tooltips['dashboard_overview']['title'], $tooltips['dashboard_overview']['content'], $tooltips['dashboard_overview']['simple'], '', array( 'position' => 'bottom' ) ); ?>
                         </h1>
                         <div class="dashboard-subtitle">
@@ -104,6 +110,10 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <i data-lucide="refresh-cw"></i>
                         <?php esc_html_e( 'Refresh', 'opti-behavior' ); ?>
                     </button>
+                    <button class="refresh-btn" id="toggle-advanced-filters" type="button" aria-expanded="false" aria-controls="advanced-filters-panel">
+                        <i data-lucide="sliders-horizontal"></i>
+                        <span class="advanced-filters-toggle-label"><?php esc_html_e( 'Filters', 'opti-behavior' ); ?></span>
+                    </button>
 					<div class="dashboard-export-menu" data-export-scope="dashboard">
 						<button type="button" class="dashboard-export-button" aria-label="<?php esc_attr_e( 'Download dashboard report', 'opti-behavior' ); ?>" aria-haspopup="true" aria-expanded="false" aria-controls="dashboard-export-dropdown">
 							<i data-lucide="download"></i>
@@ -129,13 +139,41 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
 							<?php endif; ?>
 						</div>
 					</div>
-                    <button class="filter-btn" id="exclude-spam-toggle" aria-pressed="false" aria-label="<?php esc_attr_e( 'Exclude spam traffic', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Exclude spam traffic from all statistics', 'opti-behavior' ); ?>">
-                        <span class="filter-icon"><i data-lucide="shield-off"></i></span>
-                        <span class="filter-label"><?php esc_html_e( 'Exclude Spam', 'opti-behavior' ); ?></span>
+					<?php
+					if ( class_exists( 'Opti_Behavior_Reports_Screen' ) ) {
+						Opti_Behavior_Reports_Screen::render_header_link( 'traffic', $period, $start_val, $end_val, $exclude_spam_active );
+					}
+					?>
+                    <button class="<?php echo esc_attr( $exclude_spam_classes ); ?>" id="exclude-spam-toggle" aria-pressed="<?php echo esc_attr( $exclude_spam_active ? 'true' : 'false' ); ?>" aria-label="<?php echo esc_attr( $exclude_spam_label ); ?>" title="<?php echo esc_attr( $exclude_spam_title ); ?>">
+                        <span class="filter-icon"><i data-lucide="<?php echo esc_attr( $exclude_spam_icon ); ?>"></i></span>
+                        <span class="filter-label"><?php echo esc_html( $exclude_spam_label ); ?></span>
                     </button>
                 </div>
             </div>
             <?php
+        }
+
+        /**
+         * Render the FREE dashboard "Filters" panel (hidden by default, toggled
+         * by #toggle-advanced-filters in render_dashboard_header()).
+         *
+         * Mirrors the PRO Session Recordings advanced-filters panel's 4-column
+         * layout, adapted to the field set the FREE schema/queries support
+         * (see spec.md section 2.2 / section 7 "User Decisions"): no Recording
+         * ID / Watched Status / Contains Page / Does Not Contain Page.
+         *
+         * Field values posted by this panel must match the allow-listed keys
+         * consumed by sanitize_advanced_filters_from_request() /
+         * build_advanced_filters_sql() in trait-opti-behavior-ajax-handlers.php
+         * and class-opti-behavior-heatmap-dashboard.php.
+         *
+         * @since 1.0.4
+         */
+        private function render_advanced_filters_panel() {
+            // Delegates to the shared renderer (Opti_Behavior_Advanced_Filters_Trait)
+            // so the dashboard + Funnels detail page emit one identical panel. The
+            // dashboard keeps its full field set (Exit Page included).
+            $this->render_shared_advanced_filters_panel( array( 'include_exit_page' => true ) );
         }
 
         /**
@@ -332,7 +370,14 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             $tooltips = opti_behavior_get_dashboard_tooltips();
             ?>
             <div class="dashboard-content">
-                <div class="dashboard-grid">
+                <?php
+                if ( class_exists( 'Opti_Behavior_Setup_Guide' ) ) {
+                    Opti_Behavior_Setup_Guide::render_first_day_box( 'traffic' );
+                }
+                ?>
+                <div class="dashboard-sections">
+                <?php $this->render_dashboard_section_open( 1, 'key-metrics', __( 'Traffic Overview', 'opti-behavior' ), true ); ?>
+                    <?php $this->render_dashboard_stats( $dashboard_data['stats'], $dashboard_data['changes'] ); ?>
                     <!--
                     ╔══════════════════════════════════════════════════════════════════════════════╗
                     ║                        DASHBOARD WIDGET DISPLAY ORDER                        ║
@@ -377,7 +422,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                     <span class="visitor-flag-country"><span class="visitor-flag"><?php echo $visitor['flag']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Flag emoji is safe, generated from validated ISO country code ?></span> <span class="visitor-location"><?php echo esc_html($visitor['country']); ?></span></span>
                                     <span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html($visitor['page_title'] ?? ''); ?></span><a class="visitor-url" href="<?php echo esc_url($visitor['current_url'] ?? ''); ?>" target="_blank" rel="noopener"><?php echo esc_html($visitor['current_url'] ?? ''); ?></a></span>
                                     <span class="visitor-ip-col"><?php
-									$ip_raw = isset( $visitor['ip'] ) ? trim( (string) $visitor['ip'] ) : '';
+									$ip_raw = opti_behavior_display_ip( isset( $visitor['ip'] ) ? (string) $visitor['ip'] : '' );
 									if ( '' === $ip_raw ) {
 										echo '<span class="visitor-ip-pill">-</span>';
 									} elseif ( 'Anonymous' === $ip_raw ) {
@@ -433,6 +478,8 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         </div>
                     </div>
 
+                <?php $this->render_dashboard_section_close(); ?>
+                <?php $this->render_dashboard_section_open( 2, 'engagement', __( 'Engagement & Content', 'opti-behavior' ), false ); ?>
                     <!-- LEVEL 4: Engagement metrics - 2 widgets side by side -->
                     <!-- Top Engaged Users -->
                     <?php $optibehavior_tu_nonce = wp_create_nonce('optibehavior_top_users'); $optibehavior_tu_ajax = admin_url('admin-ajax.php'); ?>
@@ -489,8 +536,20 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Once visitors view pages, you will see them here.', 'opti-behavior' ); ?></div>
                                     </div>
                                 <?php else : ?>
-                                    <?php foreach ( $dashboard_data['charts']['top_pages'] as $page ) : ?>
+                                    <?php
+                                    // Rows with the same title show their short path under it (OPT-1635).
+                                    $ob_top_title_counts = array_count_values(
+                                        array_map(
+                                            function ( $row ) {
+                                                return trim( (string) ( is_array( $row ) ? ( $row['title'] ?? '' ) : '' ) );
+                                            },
+                                            (array) $dashboard_data['charts']['top_pages']
+                                        )
+                                    );
+                                    ?>
+                                    <?php foreach ( $dashboard_data['charts']['top_pages'] as $page_index => $page ) : ?>
                                         <?php
+                                        $rank               = $page_index + 1;
                                         $title              = isset( $page['title'] ) ? (string) $page['title'] : '';
                                         $url                = isset( $page['url'] ) ? (string) $page['url'] : '';
                                         $views              = isset( $page['views'] ) ? (int) $page['views'] : 0;
@@ -500,8 +559,12 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                         $views_trend        = isset( $page['views_trend'] ) ? (string) $page['views_trend'] : 'neutral';
                                         $clicks_change      = isset( $page['clicks_change'] ) ? (int) $page['clicks_change'] : 0;
                                         $clicks_trend       = isset( $page['clicks_trend'] ) ? (string) $page['clicks_trend'] : 'neutral';
+                                        $avg_time_formatted = isset( $page['avg_time_formatted'] ) ? (string) $page['avg_time_formatted'] : '0s';
+                                        $avg_time_change    = isset( $page['avg_time_change'] ) ? (int) $page['avg_time_change'] : 0;
+                                        $avg_time_trend     = isset( $page['avg_time_trend'] ) ? (string) $page['avg_time_trend'] : 'neutral';
                                         $pc_heatmap_url     = isset( $page['pc_heatmap'] ) ? $page['pc_heatmap'] : '';
                                         $mobile_heatmap_url = isset( $page['mobile_heatmap'] ) ? $page['mobile_heatmap'] : '';
+                                        $edit_url           = isset( $page['edit_url'] ) ? (string) $page['edit_url'] : '';
 
                                         $views_trend_class = 'neutral';
                                         $views_arrow       = '–';
@@ -523,38 +586,81 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                             $clicks_arrow       = '↓';
                                         }
 
-                                        $views_change_display  = abs( $views_change );
-                                        $clicks_change_display = abs( $clicks_change );
+                                        $avg_time_trend_class = 'neutral';
+                                        $avg_time_arrow       = '–';
+                                        if ( 'up' === $avg_time_trend ) {
+                                            $avg_time_trend_class = 'positive';
+                                            $avg_time_arrow       = '↑';
+                                        } elseif ( 'down' === $avg_time_trend ) {
+                                            $avg_time_trend_class = 'negative';
+                                            $avg_time_arrow       = '↓';
+                                        }
+
+                                        $views_change_display    = abs( $views_change );
+                                        $clicks_change_display   = abs( $clicks_change );
+                                        $avg_time_change_display = abs( $avg_time_change );
+
+                                        // "Hot" needs a real base (OPT-590): computed with the row, see
+                                        // Opti_Behavior_Heatmap_Dashboard::is_top_page_hot().
+                                        $is_hot = ! empty( $page['is_hot'] );
+
+                                        // Trend "new" = no data in the previous period: a dash, no percentage.
+                                        $no_base_tip = __( 'No data for the previous period', 'opti-behavior' );
+                                        $render_change = function ( $trend, $trend_class, $arrow, $change_display ) use ( $no_base_tip ) {
+                                            if ( 'new' === $trend ) {
+                                                echo '<span class="metric-change neutral" title="' . esc_attr( $no_base_tip ) . '"><span class="metric-percent">&mdash;</span></span>';
+                                                return;
+                                            }
+                                            echo '<span class="metric-change ' . esc_attr( $trend_class ) . '"><span class="metric-arrow">' . esc_html( $arrow ) . '</span> <span class="metric-percent">' . esc_html( $change_display ) . '%</span></span>';
+                                        };
                                         ?>
                                         <div class="page-item">
-                                            <div class="page-left">
-                                                <div class="page-title-row">
-                                                    <div class="page-title" title="<?php echo esc_attr( $title ); ?>">
-                                                        <?php echo esc_html( $title ); ?>
-                                                    </div>
-                                                    <a class="page-url" href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr( $url ); ?>">
-                                                        <?php echo esc_html( $url ); ?>
-                                                    </a>
+                                            <div class="page-title-row">
+                                                <span class="page-rank"><?php echo esc_html( $rank ); ?></span>
+                                                <div class="page-title" title="<?php echo esc_attr( $title ); ?>">
+                                                    <?php echo esc_html( $title ); ?>
                                                 </div>
+                                                <?php if ( '' !== $edit_url ) : ?>
+                                                    <a class="page-edit-link" href="<?php echo esc_url( $edit_url ); ?>" title="<?php echo esc_attr__( 'Edit this page', 'opti-behavior' ); ?>">
+                                                        <i data-lucide="pencil"></i>
+                                                    </a>
+                                                <?php endif; ?>
+                                                <?php if ( $is_hot ) : ?>
+                                                    <span class="page-hot-badge"><?php echo esc_html__( '🔥 Hot', 'opti-behavior' ); ?></span>
+                                                <?php endif; ?>
                                             </div>
-                                            <div class="page-right">
-                                                <div class="page-metrics">
-                                                    <div class="metric metric-views" title="<?php echo esc_attr__( 'Heatmap sessions', 'opti-behavior' ); ?>">
-                                                        <i class="metric-icon" data-lucide="flame"></i>
-                                                        <span class="metric-value"><?php echo esc_html( number_format_i18n( $sessions ) ); ?></span>
-                                                        <span class="metric-change <?php echo esc_attr( $views_trend_class ); ?>">
-                                                            <span class="metric-arrow"><?php echo esc_html( $views_arrow ); ?></span>
-                                                            <span class="metric-percent"><?php echo esc_html( $views_change_display ); ?>%</span>
-                                                        </span>
-                                                    </div>
-                                                    <div class="metric metric-clicks" title="<?php echo esc_attr__( 'Clicks', 'opti-behavior' ); ?>">
-                                                        <i class="metric-icon" data-lucide="mouse-pointer-click"></i>
-                                                        <span class="metric-value"><?php echo esc_html( number_format_i18n( $clicks ) ); ?></span>
-                                                        <span class="metric-change <?php echo esc_attr( $clicks_trend_class ); ?>">
-                                                            <span class="metric-arrow"><?php echo esc_html( $clicks_arrow ); ?></span>
-                                                            <span class="metric-percent"><?php echo esc_html( $clicks_change_display ); ?>%</span>
-                                                        </span>
-                                                    </div>
+                                            <?php
+                                            $url_text = $url;
+                                            if ( ( $ob_top_title_counts[ trim( $title ) ] ?? 0 ) > 1 ) {
+                                                $short_path  = (string) wp_parse_url( $url, PHP_URL_PATH );
+                                                $short_query = (string) wp_parse_url( $url, PHP_URL_QUERY );
+                                                $short_path  = ( '' === $short_path ? '/' : $short_path ) . ( '' !== $short_query ? '?' . $short_query : '' );
+                                                $url_text    = $short_path;
+                                            }
+                                            ?>
+                                            <a class="page-url" href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr( $url ); ?>">
+                                                <?php echo esc_html( $url_text ); ?>
+                                            </a>
+                                            <div class="page-metrics">
+                                                <?php // Visits = distinct visits of the page; page views = the KPI "Page Views" counted for this page (OPT-1604). The trend belongs to page views. ?>
+                                                <div class="metric metric-views" title="<?php echo esc_attr__( 'Visits', 'opti-behavior' ); ?>" aria-label="<?php echo esc_attr( __( 'Visits', 'opti-behavior' ) . ': ' . number_format_i18n( $sessions ) ); ?>">
+                                                    <i class="metric-icon" data-lucide="users"></i>
+                                                    <span class="metric-value"><?php echo esc_html( number_format_i18n( $sessions ) ); ?></span>
+                                                </div>
+                                                <div class="metric metric-pageviews" title="<?php echo esc_attr__( 'Page views', 'opti-behavior' ); ?>" aria-label="<?php echo esc_attr( __( 'Page views', 'opti-behavior' ) . ': ' . number_format_i18n( $views ) ); ?>">
+                                                    <i class="metric-icon" data-lucide="eye"></i>
+                                                    <span class="metric-value"><?php echo esc_html( number_format_i18n( $views ) ); ?></span>
+                                                    <?php $render_change( $views_trend, $views_trend_class, $views_arrow, $views_change_display ); ?>
+                                                </div>
+                                                <div class="metric metric-clicks" title="<?php echo esc_attr__( 'Clicks', 'opti-behavior' ); ?>">
+                                                    <i class="metric-icon" data-lucide="mouse-pointer-click"></i>
+                                                    <span class="metric-value"><?php echo esc_html( number_format_i18n( $clicks ) ); ?></span>
+                                                    <?php $render_change( $clicks_trend, $clicks_trend_class, $clicks_arrow, $clicks_change_display ); ?>
+                                                </div>
+                                                <div class="metric metric-avg-time" title="<?php echo esc_attr__( 'Average time spent', 'opti-behavior' ); ?>">
+                                                    <i class="metric-icon" data-lucide="clock"></i>
+                                                    <span class="metric-value"><?php echo esc_html( $avg_time_formatted ); ?></span>
+                                                    <?php $render_change( $avg_time_trend, $avg_time_trend_class, $avg_time_arrow, $avg_time_change_display ); ?>
                                                 </div>
                                             </div>
                                         </div>
@@ -579,6 +685,8 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         </div>
                     </div>
 
+                <?php $this->render_dashboard_section_close(); ?>
+                <?php $this->render_dashboard_section_open( 3, 'audience', __( 'Audience Insights / AI', 'opti-behavior' ), false ); ?>
                     <!-- LEVEL 5.5: New vs Returning Visitors + Visited Directories + New Registered Users -->
                     <!-- New vs Returning Visitors Widget -->
                     <?php
@@ -631,6 +739,14 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         </div>
                     </div>
 
+                    <!-- LEVEL 6b: AI row (OPT-2825) — which AIs read the site, what they read, why they visit -->
+                    <?php $this->render_ai_companies_widget(); ?>
+                    <?php $this->render_ai_pages_widget(); ?>
+                    <?php $this->render_ai_intents_widget(); ?>
+                    <?php $this->render_ai_row_note(); ?>
+
+                <?php $this->render_dashboard_section_close(); ?>
+                <?php $this->render_dashboard_section_open( 4, 'tech-acquisition', __( 'Visitor Environment', 'opti-behavior' ), false ); ?>
                     <!-- LEVEL 7: Top Referrers + Top Countries + Browsers -->
                     <!-- Top Referrers -->
                     <div id="referrers-widget" class="dashboard-widget referrers-widget">
@@ -734,8 +850,63 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     </div>
                     <!-- This widget will be added in the next task -->
 
+                <?php $this->render_dashboard_section_close(); ?>
                 </div>
             </div>
+            <?php
+        }
+
+        /**
+         * Render the opening markup for a collapsible dashboard section.
+         *
+         * Each section wraps its own .dashboard-grid so the existing per-widget
+         * grid spanning rules keep working. Collapsed sections are hidden via the
+         * `is-collapsed` class; their widget data is still preloaded in the
+         * background by dashboard.js (fetch-ahead, never cached server-side).
+         *
+         * @since 1.6.9
+         * @param int    $index    Section index (1-4).
+         * @param string $key      Stable section key used by the JS preload queue.
+         * @param string $label    Human-readable, translated section label.
+         * @param bool   $expanded Whether the section is expanded on initial render.
+         */
+        private function render_dashboard_section_open( $index, $key, $label, $expanded = false ) {
+            $index = (int) $index;
+            ?>
+            <section class="ob-dash-section<?php echo $expanded ? '' : ' is-collapsed'; ?>" data-section-key="<?php echo esc_attr( $key ); ?>" data-section-index="<?php echo esc_attr( (string) $index ); ?>">
+                <button type="button" class="ob-dash-section-header" aria-expanded="<?php echo $expanded ? 'true' : 'false'; ?>" aria-controls="ob-dash-section-body-<?php echo esc_attr( (string) $index ); ?>">
+                    <span class="ob-dash-section-heading">
+                        <span class="ob-dash-section-marker" aria-hidden="true"></span>
+                        <span class="ob-dash-section-title"><?php echo esc_html( $label ); ?></span>
+                    </span>
+                    <span class="ob-dash-section-summary" data-section-summary="<?php echo esc_attr( $key ); ?>" aria-hidden="true">
+                        <?php for ( $chip_i = 0; $chip_i < 3; $chip_i++ ) : ?>
+                            <span class="ob-dash-chip is-loading">
+                                <span class="ob-dash-chip-icon"></span>
+                                <span class="ob-dash-chip-body">
+                                    <span class="ob-dash-chip-label"></span>
+                                    <span class="ob-dash-chip-value"></span>
+                                </span>
+                            </span>
+                        <?php endfor; ?>
+                    </span>
+                    <span class="ob-dash-section-toggle" aria-hidden="true"><i data-lucide="chevron-down"></i></span>
+                </button>
+                <div class="ob-dash-section-body" id="ob-dash-section-body-<?php echo esc_attr( (string) $index ); ?>">
+                    <div class="dashboard-grid">
+            <?php
+        }
+
+        /**
+         * Render the closing markup for a collapsible dashboard section.
+         *
+         * @since 1.6.9
+         */
+        private function render_dashboard_section_close() {
+            ?>
+                    </div>
+                </div>
+            </section>
             <?php
         }
 
@@ -746,25 +917,28 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             $intent_data = $this->get_user_intent_data();
             $has_data = $intent_data['total_sessions'] > 0;
 
-            if (!$has_data) {
-                // Show empty state when no data is available
-                ?>
-                <div class="optibehavior-empty-state is-visible">
-                    <i data-lucide="target" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
-                    <div class="optibehavior-empty-title"><?php esc_html_e( 'No data available', 'opti-behavior' ); ?></div>
-                    <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
-                </div>
-                <?php
-                return;
-            }
+            // Always emit the canvas + container so the JS widget can upgrade it once
+            // the async widget AJAX delivers fresh data. The PHP render and the AJAX
+            // render use different paths (cached vs force-live), so the initial
+            // synchronous render can report zero while the AJAX reports data. If we
+            // omitted the canvas here, initUserIntentWidget() would hit its
+            // `if (!intentEl) return;` guard and never draw the chart, leaving the
+            // widget stuck on "No data available" despite a valid payload.
+            // The empty state below is a sibling the JS toggles (show/hide), not a
+            // replacement for the canvas.
             ?>
             <div class="user-intent-chart-container">
-                <canvas id="user-intent-chart" width="300" height="300"></canvas>
+                <canvas id="user-intent-chart" width="300" height="300"<?php echo $has_data ? '' : ' style="display:none;"'; ?>></canvas>
                 <table class="user-intent-legend">
                     <tbody id="user-intent-legend-body">
                         <!-- Populated by JavaScript -->
                     </tbody>
                 </table>
+                <div class="optibehavior-empty-state<?php echo $has_data ? '' : ' is-visible'; ?>"<?php echo $has_data ? ' style="display:none;"' : ''; ?>>
+                    <i data-lucide="target" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                    <div class="optibehavior-empty-title"><?php esc_html_e( 'No data available', 'opti-behavior' ); ?></div>
+                    <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
+                </div>
             </div>
             <!-- Note: User intent chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
             <?php
@@ -773,27 +947,63 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
         /**
          * Get user intent data for the chart
          */
-        private function get_user_intent_data($start_date = null, $end_date = null) {
+        private function get_user_intent_data($start_date = null, $end_date = null, array $filters = array()) {
             global $wpdb;
 
-            // Use provided dates or default to last 30 days
+            // Use provided dates or default to last 30 days.
+            // SCALE FIX (C2-4): the default end date used to be gmdate('Y-m-d H:i:s') —
+            // a per-SECOND value baked into the cache key, so the transient never hit
+            // and the (expensive at scale) per-session metric battery re-ran on every
+            // dashboard load. Floor the default range to a stable 15-minute bucket so
+            // consecutive loads share one cache entry; explicit caller dates unchanged.
+            // (Bucket must not be shorter than the large-install TTL below, otherwise
+            // the key rolls over before the transient expires and caching is moot.)
             if (!$start_date || !$end_date) {
-                $end_date = gmdate('Y-m-d H:i:s');
-                $start_date = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
+                $bucket     = (int) floor( time() / 900 ) * 900;
+                $end_date   = gmdate( 'Y-m-d H:i:s', $bucket );
+                $start_date = gmdate( 'Y-m-d H:i:s', $bucket - 30 * DAY_IN_SECONDS );
             }
 
-            $use_cache = $this->should_use_dashboard_cache( $start_date, $end_date, 'user_intent' );
+            $has_filters = ! empty( $filters );
+
+            // Honour the dashboard force-live contract: a force-refresh request must
+            // bypass the cache even when the record-count threshold would allow it,
+            // so this widget never serves a stale/empty value behind the live KPIs.
+            // Advanced filters always force the live path (cache keys don't encode them).
+            $use_cache = ! $has_filters
+                && $this->should_use_dashboard_cache( $start_date, $end_date, 'user_intent' )
+                && ! ( function_exists( 'opti_behavior_is_force_refresh_requested' ) && opti_behavior_is_force_refresh_requested() );
+            if ( $has_filters ) {
+                // Filtered baseline: the same live filtered sessions count used by the KPIs,
+                // so this widget's total reconciles with the filtered dashboard.
+                $baseline = $this->get_sessions_count( $start_date, $end_date, $filters );
+                $context  = array(
+                    'start' => $start_date,
+                    'end'   => $end_date,
+                );
+            } else {
+                $context   = method_exists( $this, 'get_dashboard_stats_context_for_range' )
+                    ? $this->get_dashboard_stats_context_for_range( $start_date, $end_date, 'session' )
+                    : array(
+                        'start' => $start_date,
+                        'end'   => $end_date,
+                    );
+                $baseline  = method_exists( $this, 'get_dashboard_dimension_session_baseline' )
+                    ? $this->get_dashboard_dimension_session_baseline( $context )
+                    : $this->get_sessions_count( $start_date, $end_date );
+            }
 
             // Check cache only when enough records exist to justify caching.
             $exclude_spam = $this->is_spam_excluded();
-            $cache_key = 'opti_behavior_user_intent_' . md5( $start_date . $end_date . ( $exclude_spam ? '1' : '0' ) );
+            $cache_key = opti_behavior_dashboard_cache_key( 'opti_behavior_user_intent_' . md5( 'frozen-baseline-v2|' . $start_date . $end_date . '|' . $baseline . '|' . ( $exclude_spam ? '1' : '0' ) ) );
             if ( $use_cache ) {
                 $cached = get_transient( $cache_key );
                 if ( false !== $cached ) {
                     return $cached;
                 }
-            } else {
+            } elseif ( ! $has_filters ) {
                 delete_transient( $cache_key );
+                delete_transient( 'opti_behavior_user_intent_' . md5( $start_date . $end_date . '0' ) );
             }
 
             // Get spam exclusion clause
@@ -827,51 +1037,16 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             $prev_end = gmdate('Y-m-d H:i:s', strtotime($start_date) - 1);
             $prev_start = gmdate('Y-m-d H:i:s', strtotime($start_date) - $duration);
 
-            // Get current period session data with scroll depth
-            // Using LIMIT 10000 to sample data for performance (prevents timeout on large datasets)
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic SQL with spam clause
-            $sql = $wpdb->prepare(
-                "SELECT
-                    s.id,
-                    s.duration,
-                    COUNT(e.id) as interaction_count,
-                    COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
-                    MAX(pv.scroll_depth) as max_scroll_depth
-                FROM {$wpdb->prefix}optibehavior_sessions s
-                LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
-                LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-                WHERE s.start_time >= %s AND s.start_time <= %s{$spam_clause}
-                GROUP BY s.id
-                LIMIT 10000",
-                $start_date,
-                $end_date
-            );
-
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare; analytics queries.
-            $sessions = $wpdb->get_results($sql);
-
-            // Get previous period session data
-            // Using LIMIT 10000 to sample data for performance (prevents timeout on large datasets)
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Dynamic SQL with spam clause
-            $prev_sql = $wpdb->prepare(
-                "SELECT
-                    s.id,
-                    s.duration,
-                    COUNT(e.id) as interaction_count,
-                    COUNT(CASE WHEN e.event IN (16, 17) THEN 1 END) as click_count,
-                    MAX(pv.scroll_depth) as max_scroll_depth
-                FROM {$wpdb->prefix}optibehavior_sessions s
-                LEFT JOIN {$wpdb->prefix}optibehavior_events e ON s.id = e.session_id
-                LEFT JOIN {$wpdb->prefix}optibehavior_pageviews pv ON s.id = pv.session_id
-                WHERE s.start_time >= %s AND s.start_time <= %s{$spam_clause}
-                GROUP BY s.id
-                LIMIT 10000",
-                $prev_start,
-                $prev_end
-            );
-
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Dynamic SQL with proper prepare; analytics queries.
-            $prev_sessions = $wpdb->get_results($prev_sql);
+            // PERF + CORRECTNESS: the previous implementation joined sessions to BOTH
+            // events and pageviews in one query and GROUPed BY session. That is a 3-way
+            // fan-out: a session with N events and M pageviews produced N*M rows, so
+            // (a) the temp table exploded (this widget measured ~12 s on live), and
+            // (b) COUNT(CASE WHEN e.event IN (16,17)) — the click_count used for intent
+            // classification — was multiplied by the pageview count, silently corrupting
+            // the result. We now aggregate each child table separately against the
+            // sampled session set (no fan-out): correct counts, far less work.
+            $sessions      = $this->get_user_intent_session_metrics( $start_date, $end_date, $spam_clause, $filters );
+            $prev_sessions = $this->get_user_intent_session_metrics( $prev_start, $prev_end, $spam_clause, $filters );
 
             // Current period classification using user-defined rules
             $low_intent = 0;
@@ -952,6 +1127,29 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                 }
             }
 
+            if ( $baseline !== $total_sessions ) {
+                if ( $baseline > $total_sessions ) {
+                    $low_intent += $baseline - $total_sessions;
+                } else {
+                    $overage = $total_sessions - $baseline;
+                    $low_reduction = min( $low_intent, $overage );
+                    $low_intent -= $low_reduction;
+                    $overage -= $low_reduction;
+
+                    if ( $overage > 0 ) {
+                        $medium_reduction = min( $medium_intent, $overage );
+                        $medium_intent -= $medium_reduction;
+                        $overage -= $medium_reduction;
+                    }
+
+                    if ( $overage > 0 ) {
+                        $high_intent = max( 0, $high_intent - $overage );
+                    }
+                }
+
+                $total_sessions = absint( $baseline );
+            }
+
             // Calculate percentages
             if ($total_sessions > 0) {
                 $low_percentage = round(($low_intent / $total_sessions) * 100, 1);
@@ -975,10 +1173,176 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
             );
 
             if ( $use_cache ) {
-                set_transient( $cache_key, $result, $this->get_dashboard_cache_ttl( 'user_intent' ) );
+                $ttl = $this->get_dashboard_cache_ttl( 'user_intent' );
+                // SCALE FIX (C2-4): at large scale this widget costs seconds even after
+                // sampling; a 60s TTL made every-other admin load pay it again. Hold the
+                // result for at least 16 minutes on large installs (outlives the
+                // 15-minute default-date bucket so the key, not the TTL, expires first).
+                $core_ttl = class_exists( 'Opti_Behavior_Heatmap_Core' ) ? Opti_Behavior_Heatmap_Core::get_instance() : null;
+                $db_ttl   = $core_ttl ? $core_ttl->get_database() : null;
+                if ( $db_ttl && method_exists( $db_ttl, 'is_large_table' )
+                    && ( $db_ttl->is_large_table( Opti_Behavior_DB::table( 'events' ) )
+                        || $db_ttl->is_large_table( Opti_Behavior_DB::table( 'pageviews' ) ) ) ) {
+                    $ttl = max( $ttl, 960 );
+                }
+                set_transient( $cache_key, $result, $ttl );
             }
 
             return $result;
+        }
+
+        /**
+         * Collect per-session intent metrics (duration, click count, max scroll depth)
+         * for a date range WITHOUT a fan-out join.
+         *
+         * Sampling keeps the LIMIT 10000 behaviour of the original query: we first take
+         * up to 10k sessions in range, then aggregate clicks (events 16/17) and scroll
+         * depth for exactly that session set in two separate, index-friendly queries.
+         * Returns an array of objects with ->duration, ->click_count, ->max_scroll_depth
+         * so the existing classification loop is unchanged.
+         *
+         * @since 1.x
+         * @param string $start_date  Range start (Y-m-d H:i:s).
+         * @param string $end_date    Range end (Y-m-d H:i:s).
+         * @param string $spam_clause Spam-exclusion SQL fragment for the `s` alias.
+         * @param array  $filters     Optional advanced filters (allow-listed, see build_advanced_filters_sql()).
+         * @return array<int,object>
+         */
+        private function get_user_intent_session_metrics( $start_date, $end_date, $spam_clause, array $filters = array() ) {
+            global $wpdb;
+
+            // Advanced filters: append the shared WHERE fragment; join visitors as `v`
+            // because visitor-attribute filters (browser/country/device/os/...) target it.
+            $filter_sql  = $this->build_advanced_filters_sql( $filters );
+            $filter_join = '' !== $filter_sql['where']
+                ? " LEFT JOIN " . Opti_Behavior_DB::table( 'visitors' ) . " v ON s.visitor_id = v.id"
+                : '';
+
+            // SCALE GUARD: on large installs a 10k-id IN() list against a multi-million-row
+            // events table blows past the range-optimizer memory cap, so MySQL abandons the
+            // session_id index and full-scans (measured 160s+ on 5M rows). Two defences:
+            // (a) shrink the sample on large installs — this widget reports percentages, so
+            //     a 2k statistical sample is equivalent; (b) chunk the IN() lists (see below)
+            //     so every child query stays comfortably on the index.
+            $sample_limit = 10000;
+            $core         = class_exists( 'Opti_Behavior_Heatmap_Core' ) ? Opti_Behavior_Heatmap_Core::get_instance() : null;
+            $database     = $core ? $core->get_database() : null;
+            if ( $database
+                && method_exists( $database, 'is_large_table' )
+                && ( $database->is_large_table( Opti_Behavior_DB::table( 'events' ) )
+                    || $database->is_large_table( Opti_Behavior_DB::table( 'pageviews' ) ) )
+            ) {
+                /**
+                 * Filters the user-intent session sample size on large installs.
+                 *
+                 * @param int $sample_limit Maximum sessions sampled for intent classification.
+                 */
+                // 250 (one IN() chunk): at 5M events each 500-id chunk costs ~1.5-2s of
+                // random IO on a cold buffer pool; the old 2000 sample meant 4 chunks
+                // x 2 tables x 2 periods = 16 queries (~25s measured, C2-4). One small
+                // chunk per table/period keeps the whole widget under ~4s cold while a
+                // 250-session sample still gives ~+/-6% accuracy on a percentage pie.
+                $sample_limit = (int) apply_filters( 'opti_behavior_user_intent_large_sample', 250 );
+            }
+
+            // OPT-3393: the two child queries below read the pageviews / events
+            // rows of the sampled sessions. On the 3 GB copy (4.4 M pageviews,
+            // ~1 500 views per session) the scroll query alone measured 126 s and
+            // killed the PHP process at 120 s: the session_id index gives the
+            // rows but `scroll_depth` is not in it, so every row is a random read.
+            // Each query now carries the shared SQL budget, and a run stopped by
+            // it answers "no sample" (the widget shows its empty state) instead of
+            // classifying sessions on half the data. A cool-down keeps the next
+            // reloads (and the other open tabs) off the same hopeless query.
+            $budget_hint  = $this->dashboard_sql_budget_hint( 'user_intent' );
+            $cooldown_key = 'opti_behavior_user_intent_' . md5( (string) $start_date . '|' . (string) $end_date . '|' . $spam_clause . '|' . wp_json_encode( $filters ) );
+            if ( $this->dashboard_widget_in_cooldown( $cooldown_key ) ) {
+                return array();
+            }
+
+            // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Custom analytics tables; identifiers from $wpdb->prefix and internal allow-lists (never user input), values bound via $wpdb->prepare(); direct real-time query, per-request caching not applicable; schema managed on plugin activation.
+            // Step 1: sample sessions in range (duration only).
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- $spam_clause is an internal hard-coded SQL fragment; date values are bound via prepare().
+            $session_rows = Opti_Behavior_DB::db()->get_results(
+                $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    "SELECT s.id, s.duration
+                    FROM " . Opti_Behavior_DB::table( 'sessions' ) . " s{$filter_join}
+                    WHERE s.start_time >= %s AND s.start_time <= %s{$spam_clause}" . $filter_sql['where'] . "
+                    LIMIT %d",
+                    array_merge( array( $start_date, $end_date ), $filter_sql['params'], array( $sample_limit ) )
+                )
+            );
+            // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+            if ( empty( $session_rows ) ) {
+                return array();
+            }
+
+            // Session ids are opaque strings (e.g. "session_1782...") — NOT integers — so
+            // they must be SQL-escaped and quoted for the IN() list, never cast to int.
+            // Chunked to 500 ids per query: keeps the IN() list inside the range-optimizer
+            // memory cap so the session_id index is always used (no full-scan fallback).
+            $quoted = array();
+            foreach ( $session_rows as $row ) {
+                $quoted[] = "'" . esc_sql( (string) $row->id ) . "'";
+            }
+            $id_chunks = array_chunk( $quoted, 500 );
+
+            // Step 2: click counts per session (events 16/17), no pageview fan-out.
+            $click_map = array();
+            foreach ( $id_chunks as $chunk ) {
+                $id_list = implode( ',', $chunk );
+                // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Custom analytics tables; identifiers from $wpdb->prefix and internal allow-lists (never user input), values bound via $wpdb->prepare(); direct real-time query, per-request caching not applicable; schema managed on plugin activation.
+                // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- $id_list is a comma-joined list of esc_sql()'d, quoted session ids; analytics aggregate.
+                $click_rows = Opti_Behavior_DB::db()->get_results(
+                    "SELECT {$budget_hint}e.session_id AS sid, COUNT(*) AS click_count
+                    FROM " . Opti_Behavior_DB::table( 'events' ) . " e
+                    WHERE e.session_id IN ({$id_list}) AND e.event IN (16, 17)
+                    GROUP BY e.session_id"
+                );
+                if ( $this->dashboard_sql_budget_exceeded() ) {
+                    $this->start_dashboard_widget_cooldown( $cooldown_key, 'user_intent' );
+
+                    return array();
+                }
+                // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter
+                foreach ( (array) $click_rows as $row ) {
+                    $click_map[ (string) $row->sid ] = (int) $row->click_count;
+                }
+            }
+
+            // Step 3: max scroll depth per session, no event fan-out.
+            $scroll_map = array();
+            foreach ( $id_chunks as $chunk ) {
+                $id_list = implode( ',', $chunk );
+                // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Custom analytics tables; identifiers from $wpdb->prefix and internal allow-lists (never user input), values bound via $wpdb->prepare(); direct real-time query, per-request caching not applicable; schema managed on plugin activation.
+                // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- $id_list is a comma-joined list of esc_sql()'d, quoted session ids; analytics aggregate.
+                $scroll_rows = Opti_Behavior_DB::db()->get_results(
+                    "SELECT {$budget_hint}pv.session_id AS sid, MAX(pv.scroll_depth) AS max_scroll_depth
+                    FROM " . Opti_Behavior_DB::table( 'pageviews' ) . " pv
+                    WHERE pv.session_id IN ({$id_list})
+                    GROUP BY pv.session_id"
+                );
+                if ( $this->dashboard_sql_budget_exceeded() ) {
+                    $this->start_dashboard_widget_cooldown( $cooldown_key, 'user_intent' );
+
+                    return array();
+                }
+                // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter
+                foreach ( (array) $scroll_rows as $row ) {
+                    $scroll_map[ (string) $row->sid ] = (int) $row->max_scroll_depth;
+                }
+            }
+
+            // Merge into the shape the classification loop expects.
+            foreach ( $session_rows as $row ) {
+                $sid                   = (string) $row->id;
+                $row->click_count      = isset( $click_map[ $sid ] ) ? $click_map[ $sid ] : 0;
+                $row->max_scroll_depth = isset( $scroll_map[ $sid ] ) ? $scroll_map[ $sid ] : 0;
+            }
+
+            return $session_rows;
         }
 
         /**
@@ -1165,7 +1529,29 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          * @param array $data Traffic classification data.
          */
         private function render_traffic_classification_widget( $data ) {
-            $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+            $spam_count = 0;
+            if ( ! empty( $data['spam']['detected_count'] ) ) {
+                $spam_count = absint( $data['spam']['detected_count'] );
+            } elseif ( ! empty( $data['spam_detected_count'] ) ) {
+                $spam_count = absint( $data['spam_detected_count'] );
+            } elseif ( ! empty( $data['spam']['count'] ) ) {
+                $spam_count = absint( $data['spam']['count'] );
+            }
+
+            $has_data = ! empty( $data ) && ( ( isset( $data['total'] ) && $data['total'] > 0 ) || $spam_count > 0 );
+            // OB-18: the page renders before the AJAX answer (empty array = not loaded yet):
+            // "no data" only for data actually given and empty. dashboard.js shows it after the answer.
+            $show_empty = ! empty( $data ) && ! $has_data;
+
+            if ( isset( $data['spam']['detected_percentage'] ) ) {
+                $spam_percentage = (float) $data['spam']['detected_percentage'];
+            } elseif ( isset( $data['spam_detected_percentage'] ) ) {
+                $spam_percentage = (float) $data['spam_detected_percentage'];
+            } else {
+                $spam_percentage = ( $has_data && isset( $data['spam']['percentage'] ) ) ? (float) $data['spam']['percentage'] : 0;
+            }
+            $spam_percentage_decimals = floor( $spam_percentage ) === $spam_percentage ? 0 : 1;
+            $spam_percentage_label = number_format_i18n( $spam_percentage, $spam_percentage_decimals );
 
             ?>
             <div id="traffic-classification-widget" class="dashboard-widget traffic-classification-widget">
@@ -1179,7 +1565,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     </h3>
                 </div>
                 <div class="widget-content">
-                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                    <div class="optibehavior-empty-state <?php echo $show_empty ? 'is-visible' : ''; ?>">
                         <i data-lucide="traffic-cone" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No data available', 'opti-behavior' ); ?></div>
                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
@@ -1191,10 +1577,234 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                 <!-- Populated by JavaScript -->
                             </tbody>
                         </table>
+                        <div id="traffic-spam-summary-card" class="traffic-spam-summary-card <?php echo $spam_count > 0 ? 'has-spam' : 'is-zero'; ?>" aria-live="polite">
+                            <div class="traffic-spam-card-copy">
+                                <span class="traffic-spam-card-icon" aria-hidden="true"><i data-lucide="shield-alert"></i></span>
+                                <span class="traffic-spam-card-text">
+                                    <span class="traffic-spam-card-label"><?php esc_html_e( 'Spam Traffic', 'opti-behavior' ); ?></span>
+                                    <span class="traffic-spam-card-subtitle"><?php esc_html_e( 'Flagged sessions', 'opti-behavior' ); ?></span>
+                                </span>
+                            </div>
+                            <div class="traffic-spam-card-metric">
+                                <span id="traffic-spam-count" class="traffic-spam-card-count"><?php echo esc_html( number_format_i18n( $spam_count ) ); ?></span>
+                                <span class="traffic-spam-card-percent">
+                                    <span id="traffic-spam-percentage"><?php echo esc_html( $spam_percentage_label ); ?>%</span>
+                                    <?php esc_html_e( 'of traffic', 'opti-behavior' ); ?>
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
             <!-- Note: Traffic classification chart script is now properly enqueued via wp_add_inline_script() in get_dashboard_scripts() method -->
+            <?php
+        }
+
+        /**
+         * The four AI intent names, same words as the data helper (OPT-2825).
+         *
+         * @since 1.11.0
+         * @return array<string,string>
+         */
+        private function get_ai_row_intent_labels() {
+            return array(
+                'user_responses'  => __( 'User responses', 'opti-behavior' ),
+                'indexing_search' => __( 'Indexing & search', 'opti-behavior' ),
+                'model_training'  => __( 'Model training', 'opti-behavior' ),
+                'data_collection' => __( 'Data collection', 'opti-behavior' ),
+            );
+        }
+
+        /**
+         * The one note of the AI row (OPT-2881).
+         *
+         * OPT-2859 kept the "older period" line inside each of the three
+         * widgets: it was printed three times, in orange, and it covered the end
+         * of the legend. It now sits once UNDER the whole row, with the real
+         * first day counted on this site (`retention_note` of the answer), so it
+         * can never hide a legend. Text filled by dashboard.js.
+         *
+         * @since 1.11.0
+         */
+        private function render_ai_row_note() {
+            ?>
+            <p class="ob-ai-row-note" id="ai-row-note" style="display: none;"></p>
+            <?php
+        }
+
+        /**
+         * The two standing sentences of the AI row, for the "?" help only
+         * (OPT-2859).
+         *
+         * @since 1.11.0
+         * @return string
+         */
+        private function get_ai_row_help_note() {
+            return __( 'Cached pages are not counted.', 'opti-behavior' ) . ' '
+                . __( 'AI passes are counted per day and kept 12 months.', 'opti-behavior' ) . ' '
+                . __( 'A robot has no country, no device and no traffic channel: the AI passes follow the chosen period only, while "Visitors sent" follows every filter of the screen.', 'opti-behavior' );
+        }
+
+        /**
+         * Render the "Which AIs read your site" widget (OPT-2825).
+         *
+         * Nothing is computed here: dashboard.js fills the chart and the figure
+         * rows from the `ai_bots` widget answer.
+         *
+         * @since 1.11.0
+         */
+        private function render_ai_companies_widget() {
+            ?>
+            <div id="ai-companies-widget" class="dashboard-widget ai-companies-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="brain-circuit"></i></span>
+                        <?php esc_html_e( 'Which AIs read your site', 'opti-behavior' ); ?>
+                        <?php
+                        opti_behavior_tooltip_e(
+                            __( 'Which AIs read your site', 'opti-behavior' ),
+                            __( 'Every AI bot pass on your pages in this period, grouped by the company behind the bot. Classic search engines (Googlebot, bingbot, Applebot) are not counted here.', 'opti-behavior' ) . ' ' . $this->get_ai_row_help_note(),
+                            __( 'Who, among the AI companies, is reading your site.', 'opti-behavior' ),
+                            '',
+                            array( 'position' => 'bottom' )
+                        );
+                        ?>
+                    </h3>
+                    <div class="widget-meta" id="ai-companies-meta" style="display: none;">
+                        <span class="total-count"><span id="ai-companies-total">0</span> <?php esc_html_e( 'AI visits', 'opti-behavior' ); ?></span>
+                    </div>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state">
+                        <i data-lucide="brain-circuit" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No AI bot visits detected', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'AI bot visits will appear here when detected.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="user-intent-chart-container" id="ai-companies-chart-container" style="display: none;">
+                        <canvas id="ai-companies-chart" width="300" height="300"></canvas>
+                        <!-- OPT-2859: the list scrolls like .bot-traffic-widget
+                             .bot-traffic-list, so 13 companies no longer make the
+                             widget twice as tall as the row above. -->
+                        <div class="ob-ai-legend-scroll">
+                            <table class="traffic-classification-legend">
+                                <tbody id="ai-companies-legend-body">
+                                    <!-- Populated by dashboard.js -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render the "What AI reads and who it sends" table widget (OPT-2825).
+         *
+         * @since 1.11.0
+         */
+        private function render_ai_pages_widget() {
+            $labels = $this->get_ai_row_intent_labels();
+            ?>
+            <div id="ai-pages-widget" class="dashboard-widget ai-pages-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="file-search"></i></span>
+                        <?php esc_html_e( 'What AI reads and who it sends', 'opti-behavior' ); ?>
+                        <?php
+                        opti_behavior_tooltip_e(
+                            __( 'What AI reads and who it sends', 'opti-behavior' ),
+                            __( 'For each page: how many times AI bots read it, split by why they came, and how many visitors an AI assistant then sent to that page. Search pages, sitemaps, robots.txt and feeds are left out.', 'opti-behavior' ) . ' ' . $this->get_ai_row_help_note(),
+                            __( 'The pages AIs read, and the visits they bring back.', 'opti-behavior' ),
+                            '',
+                            array( 'position' => 'bottom' )
+                        );
+                        ?>
+                    </h3>
+                    <!-- OPT-2881: how many pages the 50 rows are taken from
+                         ("The 50 most-read of 312 pages"), filled by dashboard.js
+                         from the answer (`pages_line`). -->
+                    <p class="ob-ai-pages-count" id="ai-pages-count" style="display: none;"></p>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state">
+                        <i data-lucide="file-search" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No AI bot visits detected', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'AI bot visits will appear here when detected.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="ob-ai-pages" id="ai-pages-container" style="display: none;">
+                        <div class="ob-ai-pages-scroll">
+                            <table class="ob-ai-pages-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col"><?php esc_html_e( 'Page', 'opti-behavior' ); ?></th>
+                                        <th scope="col"><?php esc_html_e( 'AI passes', 'opti-behavior' ); ?></th>
+                                        <th scope="col"><?php esc_html_e( 'Visitors sent', 'opti-behavior' ); ?></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ai-pages-body">
+                                    <!-- Populated by dashboard.js -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <ul class="ob-ai-legend">
+                            <?php foreach ( $labels as $intent_key => $label ) : ?>
+                            <li class="ob-ai-legend-item">
+                                <span class="ob-ai-dot ob-ai-dot--<?php echo esc_attr( str_replace( '_', '-', $intent_key ) ); ?>" aria-hidden="true"></span>
+                                <?php echo esc_html( $label ); ?>
+                            </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Render the "Why AIs visit" ring widget (OPT-2825).
+         *
+         * @since 1.11.0
+         */
+        private function render_ai_intents_widget() {
+            ?>
+            <div id="ai-intents-widget" class="dashboard-widget ai-intents-widget">
+                <?php opti_behavior_render_widget_loading(); ?>
+                <div class="widget-header">
+                    <h3 class="widget-title">
+                        <span class="widget-icon"><i data-lucide="target"></i></span>
+                        <?php esc_html_e( 'Why AIs visit', 'opti-behavior' ); ?>
+                        <?php
+                        opti_behavior_tooltip_e(
+                            __( 'Why AIs visit', 'opti-behavior' ),
+                            __( 'User responses = an AI read this page to answer someone right now. Indexing & search = it builds an AI search index. Model training = it collects text to train a model. Data collection = it gathers content for other uses.', 'opti-behavior' ) . ' ' . $this->get_ai_row_help_note(),
+                            __( 'Why the AI bots came to your pages.', 'opti-behavior' ),
+                            '',
+                            array( 'position' => 'bottom' )
+                        );
+                        ?>
+                    </h3>
+                </div>
+                <div class="widget-content">
+                    <div class="optibehavior-empty-state">
+                        <i data-lucide="target" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
+                        <div class="optibehavior-empty-title"><?php esc_html_e( 'No AI bot visits detected', 'opti-behavior' ); ?></div>
+                        <div class="optibehavior-empty-sub"><?php esc_html_e( 'AI bot visits will appear here when detected.', 'opti-behavior' ); ?></div>
+                    </div>
+                    <div class="user-intent-chart-container" id="ai-intents-chart-container" style="display: none;">
+                        <canvas id="ai-intents-chart" width="300" height="300"></canvas>
+                        <div class="ob-ai-legend-scroll">
+                            <table class="traffic-classification-legend">
+                                <tbody id="ai-intents-legend-body">
+                                    <!-- Populated by dashboard.js -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <?php
         }
 
@@ -1205,10 +1815,20 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          */
         private function render_bot_traffic_widget( $data ) {
             $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+            // OB-18: the page renders before the AJAX answer (empty array = not loaded yet):
+            // "no data" only for data actually given and empty. dashboard.js shows it after the answer.
+            $show_empty = ! empty( $data ) && ! $has_data;
 
             $total = $has_data ? intval( $data['total'] ) : 0;
             $bots = $has_data && isset( $data['bots'] ) ? $data['bots'] : array();
-            $change_pct = $has_data && isset( $data['change_percentage'] ) ? intval( $data['change_percentage'] ) : 0;
+            // OPT-2824: a null change = nothing to compare with (the crawler log
+            // keeps 30 days), printed as "—", never as "↑ 100%".
+            $has_change     = $has_data && isset( $data['change_percentage'] ) && null !== $data['change_percentage'];
+            $change_pct     = $has_change ? intval( $data['change_percentage'] ) : 0;
+            $not_comparable = $has_data && ! empty( $data['changes_not_comparable'] );
+            $no_change_tip  = $not_comparable
+                ? __( 'Not comparable: previous period incomplete', 'opti-behavior' )
+                : __( 'No data for the previous period', 'opti-behavior' );
             ?>
             <div id="bot-traffic-widget" class="dashboard-widget bot-traffic-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
@@ -1220,14 +1840,20 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                         <?php opti_behavior_tooltip_e( $tooltips['bot_traffic']['title'], $tooltips['bot_traffic']['content'], $tooltips['bot_traffic']['simple'], $tooltips['bot_traffic']['example'], array( 'position' => 'bottom' ) ); ?>
                     </h3>
                     <div class="widget-meta" id="bot-traffic-meta" style="<?php echo $has_data ? '' : 'display: none;'; ?>">
-                        <span class="total-count"><span id="bot-traffic-total"><?php echo esc_html( number_format( $total ) ); ?></span> <?php esc_html_e( 'visits', 'opti-behavior' ); ?></span>
+                        <span class="total-count"><span id="bot-traffic-total"><?php echo esc_html( number_format_i18n( $total ) ); ?></span> <?php esc_html_e( 'visits', 'opti-behavior' ); ?></span>
+                        <?php if ( $has_data && ! $has_change ) : ?>
+                        <span class="change-indicator" id="bot-traffic-change">
+                            <span id="bot-traffic-change-value" class="neutral" title="<?php echo esc_attr( $no_change_tip ); ?>">—</span>
+                        </span>
+                        <?php else : ?>
                         <span class="change-indicator <?php echo $change_pct > 0 ? 'positive' : 'negative'; ?>" id="bot-traffic-change" style="<?php echo $change_pct !== 0 ? '' : 'display: none;'; ?>">
                             <span id="bot-traffic-change-value"><?php echo $change_pct > 0 ? '↑' : '↓'; ?> <?php echo esc_html( abs( $change_pct ) ); ?>%</span>
                         </span>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="widget-content">
-                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                    <div class="optibehavior-empty-state <?php echo $show_empty ? 'is-visible' : ''; ?>">
                         <i data-lucide="bot" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No bot visits detected', 'opti-behavior' ); ?></div>
                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Bot visits will appear here when detected.', 'opti-behavior' ); ?></div>
@@ -1238,8 +1864,23 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                 <?php
                                 $count      = intval( $bot_data['count'] );
                                 $percentage = floatval( $bot_data['percentage'] );
+                                $bot_has_change = isset( $bot_data['change'] ) && null !== $bot_data['change'];
+                                $bot_change = $bot_has_change ? intval( $bot_data['change'] ) : 0;
                                 $bot_label  = $this->get_bot_label( $bot_type );
                                 $bot_icon   = $this->get_bot_icon( $bot_type );
+                                if ( ! $bot_has_change ) {
+                                    $trend_class = 'trend-neutral';
+                                    $trend_points = '';
+                                } elseif ( $bot_change > 0 ) {
+                                    $trend_class = 'trend-up';
+                                    $trend_points = '18 15 12 9 6 15';
+                                } elseif ( $bot_change < 0 ) {
+                                    $trend_class = 'trend-down';
+                                    $trend_points = '6 9 12 15 18 9';
+                                } else {
+                                    $trend_class = 'trend-neutral';
+                                    $trend_points = '';
+                                }
                                 ?>
                                 <div class="bot-item ob-metric-row">
                                     <div class="bot-info ob-metric-main">
@@ -1247,14 +1888,24 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                                         <span class="bot-label ob-metric-label"><?php echo esc_html( $bot_label ); ?></span>
                                     </div>
                                     <div class="bot-stats ob-metric-values">
-                                        <span class="visitor-count"><?php echo esc_html( number_format( $count ) ); ?></span>
+                                        <span class="visitor-count"><?php echo esc_html( number_format_i18n( $count ) ); ?></span>
                                         <span class="visitor-percentage"><?php echo esc_html( $percentage ); ?>%</span>
-                                        <span class="visitor-trend trend-up">
+                                        <?php if ( ! $bot_has_change ) : ?>
+                                        <span class="visitor-trend trend-neutral" title="<?php echo esc_attr( $no_change_tip ); ?>">—</span>
+                                        <?php else : ?>
+                                        <span class="visitor-trend <?php echo esc_attr( $trend_class ); ?>">
+                                            <?php if ( '' !== $trend_points ) : ?>
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                                <path d="M5 12l5-5 5 5"></path>
+                                                <polyline points="<?php echo esc_attr( $trend_points ); ?>"></polyline>
                                             </svg>
-                                            100%
+                                            <?php else : ?>
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                                            </svg>
+                                            <?php endif; ?>
+                                            <?php echo esc_html( abs( $bot_change ) ); ?>%
                                         </span>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             <?php endforeach; ?>
@@ -1434,6 +2085,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          */
         private function render_new_vs_returning_widget( $data ) {
             $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+            // OB-18: the page renders before the AJAX answer (empty array = not loaded yet):
+            // "no data" only for data actually given and empty. dashboard.js shows it after the answer.
+            $show_empty = ! empty( $data ) && ! $has_data;
 
             ?>
             <div id="new-vs-returning-widget" class="dashboard-widget new-vs-returning-widget">
@@ -1447,7 +2101,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     </h3>
                 </div>
                 <div class="widget-content">
-                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                    <div class="optibehavior-empty-state <?php echo $show_empty ? 'is-visible' : ''; ?>">
                         <i data-lucide="users-round" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No visitor data available', 'opti-behavior' ); ?></div>
                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
@@ -1472,6 +2126,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          */
         private function render_visited_directories_widget( $data ) {
             $has_data = ! empty( $data ) && isset( $data['directories'] ) && ! empty( $data['directories'] );
+            // OB-18: the page renders before the AJAX answer (empty array = not loaded yet):
+            // "no data" only for data actually given and empty. dashboard.js shows it after the answer.
+            $show_empty = ! empty( $data ) && ! $has_data;
             ?>
             <div id="visited-directories-widget" class="dashboard-widget visited-directories-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
@@ -1484,7 +2141,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     </h3>
                 </div>
                 <div class="widget-content">
-                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                    <div class="optibehavior-empty-state <?php echo $show_empty ? 'is-visible' : ''; ?>">
                         <i data-lucide="folder-tree" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No directory data available', 'opti-behavior' ); ?></div>
                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Try broadening the date range or check back later.', 'opti-behavior' ); ?></div>
@@ -1508,6 +2165,9 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
          */
         private function render_new_registered_users_widget( $data ) {
             $has_data = ! empty( $data ) && isset( $data['total'] ) && $data['total'] > 0;
+            // OB-18: the page renders before the AJAX answer (empty array = not loaded yet):
+            // "no data" only for data actually given and empty. dashboard.js shows it after the answer.
+            $show_empty = ! empty( $data ) && ! $has_data;
             ?>
             <div id="new-registered-users-widget" class="dashboard-widget new-registered-users-widget">
                 <?php opti_behavior_render_widget_loading(); ?>
@@ -1520,7 +2180,7 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
                     </h3>
                 </div>
                 <div class="widget-content">
-                    <div class="optibehavior-empty-state <?php echo $has_data ? '' : 'is-visible'; ?>">
+                    <div class="optibehavior-empty-state <?php echo $show_empty ? 'is-visible' : ''; ?>">
                         <i data-lucide="user-plus" style="width: 48px; height: 48px; color: #9ca3af; stroke-width: 1.5;"></i>
                         <div class="optibehavior-empty-title"><?php esc_html_e( 'No visitors data', 'opti-behavior' ); ?></div>
                         <div class="optibehavior-empty-sub"><?php esc_html_e( 'Visitor and registration data will appear here.', 'opti-behavior' ); ?></div>
@@ -1539,155 +2199,56 @@ if ( ! trait_exists( 'opti_behavior_Dashboard_Views_Trait' ) ) {
         }
 
 		/**
-		 * Render the Pro Trial Banner.
+		 * Render the Pro trial notice (Traffic, Settings, How it works).
 		 *
-		 * Displays one of three banner variants depending on trial state:
-		 * - invite:  Encourages user to start 6-month free trial
-		 * - active:  Shows countdown and download link
-		 * - expired: Shows trial ended message with upgrade link
-		 *
-		 * Banner is hidden when Pro is active with valid manifest,
-		 * or when the user has recently dismissed it.
+		 * OPT-763 (WordPress.org guideline 7, GDPR art. 13): a dismissible
+		 * notice with one link to the trial page on optiuser.com. No one-click
+		 * trial, no request to optiuser.com from WordPress: the browser opens
+		 * the page when the admin clicks. Closing it is stored on this site
+		 * only and it never comes back. Hidden when Pro is active.
 		 *
 		 * @since 1.1.3
 		 */
 		private function render_pro_trial_banner() {
 			$state = $this->get_trial_banner_state();
 
-			if ( 'hidden' === $state['display'] ) {
+			if ( 'invite' !== $state['display'] || ! class_exists( 'Opti_Behavior_Trial_Invite' ) ) {
 				return;
 			}
 
-			// Build CSS classes
-			$classes = 'opti-behavior-trial-banner';
-			if ( 'active' === $state['display'] ) {
-				$classes .= ' opti-behavior-trial-active';
-			} elseif ( 'expired' === $state['display'] ) {
-				$classes .= ' opti-behavior-trial-expired';
+			$trial_url = Opti_Behavior_Trial_Invite::link_url( 'dashboard-banner' );
+			if ( '' === $trial_url ) {
+				return;
 			}
-
 			?>
-			<div class="<?php echo esc_attr( $classes ); ?>">
-				<?php if ( 'invite' === $state['display'] ) : ?>
-					<?php // --- INVITE STATE --- ?>
-					<div class="opti-behavior-trial-banner-content">
-						<div class="opti-behavior-trial-banner-icon">
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
-						</div>
-						<div class="opti-behavior-trial-banner-text">
-							<p class="opti-behavior-trial-banner-title">
-								<?php
-								printf(
-									/* translators: %s: highlighted "6 months" text */
-									esc_html__( 'Try Pro FREE for %s — No Credit Card Needed!', 'opti-behavior' ),
-									'<span class="opti-behavior-trial-highlight">' . esc_html__( '6 Months', 'opti-behavior' ) . '</span>'
-								);
-								?>
-							</p>
-							<p class="opti-behavior-trial-banner-description">
-								<?php esc_html_e( 'Unlock session recordings, error tracking, user journeys, form analytics & advanced heatmaps. One click to activate.', 'opti-behavior' ); ?>
-							</p>
-							<div class="opti-behavior-trial-features">
-								<span class="opti-behavior-trial-feature-pill">
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
-									<?php esc_html_e( 'Recordings', 'opti-behavior' ); ?>
-								</span>
-								<span class="opti-behavior-trial-feature-pill">
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-									<?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?>
-								</span>
-								<span class="opti-behavior-trial-feature-pill">
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
-									<?php esc_html_e( 'User Journeys', 'opti-behavior' ); ?>
-								</span>
-								<span class="opti-behavior-trial-feature-pill">
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-									<?php esc_html_e( 'Form Analytics', 'opti-behavior' ); ?>
-								</span>
-							</div>
-						</div>
-					</div>
-					<div class="opti-behavior-trial-banner-actions">
-						<button type="button" class="opti-behavior-trial-btn-start">
-							<span class="opti-behavior-trial-spinner"></span>
-							<span class="opti-behavior-trial-btn-icon">
-								<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>
-							</span>
-							<?php esc_html_e( 'Start Free Trial', 'opti-behavior' ); ?>
-						</button>
-						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-						</button>
-					</div>
-
-				<?php elseif ( 'active' === $state['display'] ) : ?>
-					<?php // --- ACTIVE STATE --- ?>
-					<div class="opti-behavior-trial-banner-content">
-						<div class="opti-behavior-trial-success-check">
-							<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-						</div>
-						<div class="opti-behavior-trial-banner-text">
-							<p class="opti-behavior-trial-banner-title">
-								<?php esc_html_e( 'Pro Trial Active', 'opti-behavior' ); ?>
-							</p>
-							<p class="opti-behavior-trial-banner-description">
-								<?php
-								if ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) {
-									esc_html_e( 'All Pro features are unlocked. Enjoy session recordings, error tracking, and more!', 'opti-behavior' );
-								} else {
-									esc_html_e( 'Your trial is active! Download and install the Pro plugin to unlock all premium features.', 'opti-behavior' );
-								}
-								?>
-							</p>
-						</div>
-					</div>
-					<div class="opti-behavior-trial-banner-actions">
-						<span class="opti-behavior-trial-banner-countdown">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+			<div class="notice notice-info inline opti-behavior-notice opti-behavior-trial-notice">
+				<p class="opti-behavior-trial-notice-row">
+					<span class="opti-behavior-trial-notice-icon" aria-hidden="true">
+						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
+					</span>
+					<span class="opti-behavior-trial-notice-text">
+						<span class="opti-behavior-trial-notice-title">
 							<?php
 							printf(
-								/* translators: %d: number of days remaining */
-								esc_html__( '%d days left', 'opti-behavior' ),
-								(int) $state['days_left']
+								/* translators: %s: highlighted "6 months" text */
+								esc_html__( 'Try Pro free for %s — no credit card needed', 'opti-behavior' ),
+								'<strong>' . esc_html__( '6 months', 'opti-behavior' ) . '</strong>'
 							);
 							?>
 						</span>
-						<?php if ( ! ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) ) : ?>
-							<a href="<?php echo esc_url( $state['download_url'] ); ?>" class="opti-behavior-trial-btn-download" target="_blank" rel="noopener noreferrer">
-								<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-								<?php esc_html_e( 'Download Pro Plugin', 'opti-behavior' ); ?>
-							</a>
-						<?php endif; ?>
-						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-						</button>
-					</div>
-
-				<?php elseif ( 'expired' === $state['display'] ) : ?>
-					<?php // --- EXPIRED STATE --- ?>
-					<div class="opti-behavior-trial-banner-content">
-						<div class="opti-behavior-trial-banner-icon">
-							<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-						</div>
-						<div class="opti-behavior-trial-banner-text">
-							<p class="opti-behavior-trial-banner-title">
-								<?php esc_html_e( 'Your Pro Trial Has Ended', 'opti-behavior' ); ?>
-							</p>
-							<p class="opti-behavior-trial-banner-description">
-								<?php esc_html_e( 'Your 6-month free trial has expired. Upgrade to continue using session recordings, error tracking, and all premium features.', 'opti-behavior' ); ?>
-							</p>
-						</div>
-					</div>
-					<div class="opti-behavior-trial-banner-actions">
-						<a href="<?php echo esc_url( $state['download_url'] ); ?>" class="opti-behavior-trial-btn-upgrade" target="_blank" rel="noopener noreferrer">
-							<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-							<?php esc_html_e( 'Upgrade to Pro', 'opti-behavior' ); ?>
-						</a>
-						<button type="button" class="opti-behavior-trial-btn-dismiss" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-						</button>
-					</div>
-				<?php endif; ?>
+						<?php // OPT-792: what the trial unlocks, as small pills (existing menu labels). ?>
+						<span class="opti-behavior-trial-notice-features">
+							<span class="opti-behavior-trial-notice-pill"><?php esc_html_e( 'Recordings', 'opti-behavior' ); ?></span>
+							<span class="opti-behavior-trial-notice-pill"><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></span>
+							<span class="opti-behavior-trial-notice-pill"><?php esc_html_e( 'User Journeys', 'opti-behavior' ); ?></span>
+							<span class="opti-behavior-trial-notice-pill"><?php esc_html_e( 'Form Analytics', 'opti-behavior' ); ?></span>
+						</span>
+					</span>
+					<a href="<?php echo esc_url( $trial_url ); ?>" class="opti-behavior-trial-notice-link" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See the Pro trial', 'opti-behavior' ); ?><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'opti-behavior' ); ?></span></a>
+					<button type="button" class="opti-behavior-trial-btn-dismiss" aria-label="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>" title="<?php esc_attr_e( 'Dismiss', 'opti-behavior' ); ?>">
+						<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+					</button>
+				</p>
 			</div>
 			<?php
 		}

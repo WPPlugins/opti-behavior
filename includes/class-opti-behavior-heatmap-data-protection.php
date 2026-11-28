@@ -57,7 +57,17 @@ class Opti_Behavior_Heatmap_Data_Protection {
 
 		add_action( 'admin_init', array( $this, 'run_integrity_check' ), 5 );
 		add_action( 'admin_notices', array( $this, 'show_recovery_notice' ) );
+		// Background worker for the heavy (full-table-scan) integrity checks on
+		// large installs (C2-3): keeps the hourly deep scan off admin requests.
+		add_action( self::DEEP_CHECK_CRON_HOOK, array( $this, 'run_deep_integrity_check' ) );
 	}
+
+	/**
+	 * Cron hook for the deferred deep integrity check.
+	 *
+	 * @since 1.8.1.7
+	 */
+	const DEEP_CHECK_CRON_HOOK = 'opti_behavior_deep_integrity_check';
 
 	/**
 	 * Run comprehensive data integrity check.
@@ -69,6 +79,13 @@ class Opti_Behavior_Heatmap_Data_Protection {
 	public function run_integrity_check() {
 		// Only run in admin area
 		if ( ! is_admin() ) {
+			return;
+		}
+
+		// PRODUCTION SAFETY (C2-3): admin_init also fires for every admin-ajax
+		// request (incl. anonymous tracking beacons) and wp-cron bootstraps —
+		// never run maintenance scans there. CLI kept for test harnesses.
+		if ( ( wp_doing_ajax() || wp_doing_cron() ) && 'cli' !== PHP_SAPI ) {
 			return;
 		}
 
@@ -113,9 +130,24 @@ class Opti_Behavior_Heatmap_Data_Protection {
 			'optibehavior_ab_decision_log',
 		);
 
+		// OPT-3722: a table this install deferred on purpose (only Pro writes
+		// it, or its feature never ran) is not a missing table. Without this,
+		// the integrity check would "repair" it back into existence.
+		$deferred = array();
+		if ( Opti_Behavior_Heatmap_Database::feature_tables_deferred() ) {
+			$deferred = Opti_Behavior_Heatmap_Database::get_deferred_feature_table_suffixes();
+		}
+		if ( '' !== (string) get_option( Opti_Behavior_Heatmap_Database::SHARED_TABLES_DEFERRED_OPTION, '' ) ) {
+			$deferred = array_merge( $deferred, Opti_Behavior_Heatmap_Database::get_deferred_table_suffixes() );
+		}
+
 		$missing_tables = array();
 		foreach ( $required_tables as $table ) {
-			$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $table ) );
+			if ( in_array( $table, $deferred, true ) ) {
+				continue;
+			}
+			// OPT-4094: look on the plugin database, with its own prefix.
+			$exists = Opti_Behavior_DB::table_exists( Opti_Behavior_DB::table( $table ) );
 			if ( ! $exists ) {
 				$missing_tables[] = $table;
 			}
@@ -138,15 +170,66 @@ class Opti_Behavior_Heatmap_Data_Protection {
 			$auto_fixed[] = 'restored_plugin_options';
 		}
 
+		// Update last check timestamp BEFORE the heavy scans so a concurrent
+		// admin load never starts a second pass.
+		update_option( self::LAST_CHECK_OPTION, time() );
+
+		// PRODUCTION SAFETY (C2-3): checks 3+4 below are full scans of the
+		// events table (measured ~5s combined at 5M rows, unbounded above
+		// that). On large installs run them in a background cron tick instead
+		// of synchronously inside an admin request.
+		$database = $this->core->get_database();
+		if ( 'cli' !== PHP_SAPI
+			&& $database
+			&& method_exists( $database, 'is_large_table' )
+			&& $database->is_large_table( Opti_Behavior_DB::table( 'events' ) )
+		) {
+			if ( ! wp_next_scheduled( self::DEEP_CHECK_CRON_HOOK ) ) {
+				wp_schedule_single_event( time() + MINUTE_IN_SECONDS, self::DEEP_CHECK_CRON_HOOK );
+			}
+			update_option(
+				self::PROTECTION_OPTION,
+				array(
+					'last_check'       => time(),
+					'issues_found'     => $issues_found,
+					'auto_fixed'       => $auto_fixed,
+					'event_count'      => -1, // Deferred to background deep check.
+					'accessible_count' => 0,
+				)
+			);
+			if ( ! empty( $auto_fixed ) ) {
+				$debug_manager = $this->core->get_debug_manager();
+				$debug_manager->log( 'Auto-recovery completed. Fixed: ' . implode( ', ', $auto_fixed ), 'info', 'data-protection' );
+			}
+			return;
+		}
+
+		$this->run_deep_integrity_check( $issues_found, $auto_fixed );
+	}
+
+	/**
+	 * Deep integrity checks (full-table scans): data accessibility + orphaned
+	 * events. Runs inline on small installs, via cron on large ones.
+	 *
+	 * @since 1.8.1.7
+	 * @param array $issues_found Issues already collected by the cheap checks.
+	 * @param array $auto_fixed   Fixes already applied by the cheap checks.
+	 */
+	public function run_deep_integrity_check( $issues_found = array(), $auto_fixed = array() ) {
+		global $wpdb;
+
+		$issues_found = is_array( $issues_found ) ? $issues_found : array();
+		$auto_fixed   = is_array( $auto_fixed ) ? $auto_fixed : array();
+
 		// 3. Check data accessibility (can we query the data?)
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, no user input
-		$event_count = $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_events" );
+		$event_count = Opti_Behavior_DB::db()->get_var( "SELECT COUNT(*) FROM " . Opti_Behavior_DB::table( 'events' ) );
 		if ( $event_count > 0 ) {
 			// We have events, check if they're accessible via the heatmap query
-			$accessible_count = $wpdb->get_var( "
+			$accessible_count = Opti_Behavior_DB::db()->get_var( "
 				SELECT COUNT(DISTINCT p.id)
-				FROM {$wpdb->prefix}optibehavior_pages p
-				INNER JOIN {$wpdb->prefix}optibehavior_events e ON p.id = e.page_id2
+				FROM " . Opti_Behavior_DB::table( 'pages' ) . " p
+				INNER JOIN " . Opti_Behavior_DB::table( 'events' ) . " e ON p.id = e.page_id2
 				WHERE e.event IN (16, 17, 32, 33, 48, 49)
 			" );
 
@@ -160,10 +243,10 @@ class Opti_Behavior_Heatmap_Data_Protection {
 		}
 
 		// 4. Check for orphaned events
-		$orphaned = $wpdb->get_var( "
+		$orphaned = Opti_Behavior_DB::db()->get_var( "
 			SELECT COUNT(*) 
-			FROM {$wpdb->prefix}optibehavior_events e
-			LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+			FROM " . Opti_Behavior_DB::table( 'events' ) . " e
+			LEFT JOIN " . Opti_Behavior_DB::table( 'pages' ) . " p ON e.page_id2 = p.id
 			WHERE p.id IS NULL AND e.page_id2 != 0
 		" );
 
@@ -176,9 +259,6 @@ class Opti_Behavior_Heatmap_Data_Protection {
 
 		// 5. Clear stale caches
 		$this->clear_plugin_caches();
-
-		// Update last check timestamp
-		update_option( self::LAST_CHECK_OPTION, time() );
 
 		// Store protection status
 		$protection_status = array(
@@ -209,7 +289,7 @@ class Opti_Behavior_Heatmap_Data_Protection {
 		$options = $this->core->get_options();
 		
 		// Check if we have existing data to determine if this is a recovery scenario
-		$has_data = $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}optibehavior_events" ) > 0;
+		$has_data = Opti_Behavior_DB::db()->get_var( "SELECT COUNT(*) FROM " . Opti_Behavior_DB::table( 'events' ) ) > 0;
 		
 		if ( $has_data ) {
 			// Data exists but options are missing/corrupted - this is a recovery scenario
@@ -238,9 +318,9 @@ class Opti_Behavior_Heatmap_Data_Protection {
 		global $wpdb;
 		
 		// Ensure page_id2 matches page_id for all events
-		$wpdb->query( "
-			UPDATE {$wpdb->prefix}optibehavior_events e
-			INNER JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id = p.id
+		Opti_Behavior_DB::db()->query( "
+			UPDATE " . Opti_Behavior_DB::table( 'events' ) . " e
+			INNER JOIN " . Opti_Behavior_DB::table( 'pages' ) . " p ON e.page_id = p.id
 			SET e.page_id2 = e.page_id
 			WHERE e.page_id2 = 0 OR e.page_id2 != e.page_id
 		" );
@@ -259,25 +339,27 @@ class Opti_Behavior_Heatmap_Data_Protection {
 		global $wpdb;
 		
 		// Find events with page_id2 that don't exist in pages table
-		$orphaned_events = $wpdb->get_results( "
+		$orphaned_events = Opti_Behavior_DB::db()->get_results( "
 			SELECT DISTINCT e.page_id2, e.page_id
-			FROM {$wpdb->prefix}optibehavior_events e
-			LEFT JOIN {$wpdb->prefix}optibehavior_pages p ON e.page_id2 = p.id
+			FROM " . Opti_Behavior_DB::table( 'events' ) . " e
+			LEFT JOIN " . Opti_Behavior_DB::table( 'pages' ) . " p ON e.page_id2 = p.id
 			WHERE p.id IS NULL AND e.page_id2 != 0
 			LIMIT 100
 		" );
 		
 		foreach ( $orphaned_events as $event ) {
 			// Try to find the page by page_id instead
-			$page = $wpdb->get_row( $wpdb->prepare(
-				"SELECT * FROM {$wpdb->prefix}optibehavior_pages WHERE id = %d",
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table names come from Opti_Behavior_DB::table(), never from input; every value is bound by prepare().
+			$page = Opti_Behavior_DB::db()->get_row( $wpdb->prepare(
+				"SELECT * FROM " . Opti_Behavior_DB::table( 'pages' ) . " WHERE id = %d",
 				$event->page_id
 			) );
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 			
 			if ( $page ) {
 				// Update events to use the correct page_id
-				$wpdb->update(
-					"{$wpdb->prefix}optibehavior_events",
+				Opti_Behavior_DB::db()->update(
+					Opti_Behavior_DB::table( 'events' ),
 					array( 'page_id2' => $event->page_id ),
 					array( 'page_id2' => $event->page_id2 ),
 					array( '%d' ),
@@ -299,9 +381,11 @@ class Opti_Behavior_Heatmap_Data_Protection {
 	private function clear_plugin_caches() {
 		global $wpdb;
 		
-		// Clear WordPress transients
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti-behavior%'" );
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti-behavior%'" );
+		// Clear WordPress transients (1.9.0.6: index-friendly, delete-by-name
+		// helper instead of an unescaped `LIKE '_transient_…'` full scan).
+		if ( function_exists( 'opti_behavior_delete_transients_by_prefix' ) ) {
+			opti_behavior_delete_transients_by_prefix( array( 'opti-behavior' ) );
+		}
 		
 		// Clear only plugin-specific object cache keys — never flush the entire cache
 		// (wp_cache_flush() would nuke Redis/Memcached data for all plugins site-wide).
@@ -340,8 +424,8 @@ class Opti_Behavior_Heatmap_Data_Protection {
 			<p>
 				<strong>✅ opti-behavior Heatmap Data Protection:</strong> 
 				Your heatmap data has been automatically recovered! 
-				<?php echo esc_html( number_format( $event_count ) ); ?> events and 
-				<?php echo esc_html( number_format( $accessible_count ) ); ?> heatmaps are now accessible.
+				<?php echo esc_html( number_format_i18n( $event_count ) ); ?> events and 
+				<?php echo esc_html( number_format_i18n( $accessible_count ) ); ?> heatmaps are now accessible.
 			</p>
 			<p>
 				<em>The plugin detected and fixed data integrity issues automatically. No data was lost.</em>

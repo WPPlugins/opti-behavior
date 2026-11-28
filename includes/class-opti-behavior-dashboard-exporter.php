@@ -97,9 +97,9 @@ class Opti_Behavior_Dashboard_Exporter {
 	 * @param array $args Optional arguments.
 	 */
 	public function __construct( $args = array() ) {
-		global $wpdb;
-
-		$this->wpdb = $wpdb;
+		// OPT-4094: every allowed table is a plugin table: query the router
+		// connection (separate database when the site moved its data).
+		$this->wpdb = Opti_Behavior_DB::db();
 		if ( isset( $args['row_limit'] ) ) {
 			$this->row_limit = max( 1, absint( $args['row_limit'] ) );
 		}
@@ -115,9 +115,10 @@ class Opti_Behavior_Dashboard_Exporter {
 			'summary'                => array( 'metric', 'label', 'current_value', 'previous_value', 'change_percent', 'unit' ),
 			'daily_history'          => array( 'date', 'sessions', 'visitors', 'pageviews', 'bounce_sessions', 'bounce_rate', 'avg_session_time_seconds', 'avg_scroll_depth_percent', 'human_sessions', 'spam_sessions', 'automated_sessions', 'new_visitors', 'returning_visitors' ),
 			'top_pages'              => array( 'rank', 'page_id', 'title', 'url', 'sessions', 'pageviews', 'visitors', 'clicks', 'scroll_events', 'avg_scroll_depth_percent', 'avg_time_on_page_seconds', 'bounce_rate_percent', 'last_seen_at' ),
-			'top_users'              => array( 'rank', 'visitor_id', 'user_id', 'display_name', 'daily_frequency', 'avg_session_seconds', 'total_time_seconds', 'sessions', 'pages_per_session', 'country', 'country_name', 'last_seen_at' ),
+			'top_users'              => array( 'rank', 'visitor_id', 'visitor_label', 'daily_frequency', 'avg_session_seconds', 'total_time_seconds', 'sessions', 'pages_per_session', 'country', 'country_name', 'last_seen_at' ),
 			'referrers'              => array( 'rank', 'referrer_type', 'referrer_url', 'utm_source', 'utm_medium', 'utm_campaign', 'sessions', 'percentage' ),
-			'countries'              => array( 'rank', 'country_code', 'country_name', 'sessions', 'visitors', 'percentage' ),
+			'campaigns'              => array( 'rank', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'sessions', 'visitors', 'percentage' ),
+			'countries'            => array( 'rank', 'country_code', 'country_name', 'sessions', 'visitors', 'percentage' ),
 			'browsers'               => array( 'rank', 'browser', 'sessions', 'percentage' ),
 			'device_types'           => array( 'device_type', 'sessions', 'percentage' ),
 			'operating_systems'      => array( 'rank', 'os', 'sessions', 'percentage' ),
@@ -175,7 +176,7 @@ class Opti_Behavior_Dashboard_Exporter {
 		$format = in_array( $format, array( 'csv', 'json' ), true ) ? $format : 'csv';
 
 		$period = isset( $raw['period'] ) ? sanitize_key( wp_unslash( $raw['period'] ) ) : 'last30days';
-		$period = in_array( $period, array( 'today', 'yesterday', 'last7days', 'last30days', 'thismonth', 'custom' ), true ) ? $period : 'last30days';
+		$period = in_array( $period, array( 'today', 'yesterday', 'last7days', 'last14days', 'last30days', 'thismonth', 'custom' ), true ) ? $period : 'last30days';
 
 		$start = isset( $raw['start_date'] ) ? sanitize_text_field( wp_unslash( $raw['start_date'] ) ) : '';
 		$end   = isset( $raw['end_date'] ) ? sanitize_text_field( wp_unslash( $raw['end_date'] ) ) : '';
@@ -251,7 +252,9 @@ class Opti_Behavior_Dashboard_Exporter {
 				'pro_gate_valid'     => $raw_gate_valid,
 				'available_sections' => array_keys( $datasets ),
 			),
-			'datasets'    => $datasets,
+			// OPT-1687: URLs stored before a secret parameter joined the rule
+			// leave the export without it.
+			'datasets'    => function_exists( 'opti_behavior_strip_sensitive_urls_deep' ) ? opti_behavior_strip_sensitive_urls_deep( $datasets ) : $datasets,
 		);
 	}
 
@@ -296,6 +299,7 @@ class Opti_Behavior_Dashboard_Exporter {
 			'top_pages'              => $this->top_pages_rows( $filters ),
 			'top_users'              => $this->top_users_rows( $filters ),
 			'referrers'              => $this->referrer_rows( $filters ),
+			'campaigns'              => $this->campaign_rows( $filters ),
 			'countries'              => $this->visitor_dimension_rows( $filters, 'countries', 'v.country', 'country_code', 'v.country_name', 'country_name' ),
 			'browsers'               => $this->visitor_dimension_rows( $filters, 'browsers', 'v.browser', 'browser' ),
 			'device_types'           => $this->device_type_rows( $filters ),
@@ -641,6 +645,11 @@ class Opti_Behavior_Dashboard_Exporter {
 				$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-7 days', strtotime( $now ) ) );
 				$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
 				break;
+			case 'last14days':
+				// Inclusive 14-day window, matching Opti_Behavior_Stats_Date_Range.
+				$start = gmdate( 'Y-m-d 00:00:00', strtotime( '-13 days', strtotime( $now ) ) );
+				$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
+				break;
 			case 'thismonth':
 				$start = gmdate( 'Y-m-01 00:00:00', strtotime( $now ) );
 				$end   = gmdate( 'Y-m-d 23:59:59', strtotime( $now ) );
@@ -653,7 +662,7 @@ class Opti_Behavior_Dashboard_Exporter {
 		}
 
 		$first = $this->first_data_date();
-		if ( $first && strtotime( $start ) < strtotime( $first ) && in_array( $period, array( 'today', 'last7days', 'last30days', 'thismonth' ), true ) ) {
+		if ( $first && strtotime( $start ) < strtotime( $first ) && in_array( $period, array( 'today', 'last7days', 'last14days', 'last30days', 'thismonth' ), true ) ) {
 			$start = gmdate( 'Y-m-d 00:00:00', strtotime( $first ) );
 		}
 
@@ -817,16 +826,50 @@ class Opti_Behavior_Dashboard_Exporter {
 				ARRAY_A
 			);
 			$rows = $this->limit_rows( 'daily_history', $rows );
+
+			// Bounce-rate correction when spam is excluded — see get_daily_stats_from_aggregated().
+			// `bounce_sessions` counts all traffic; with spam excluded the denominator is
+			// human-only, so an all-traffic numerator can exceed 100%. Recompute per day
+			// from sessions with the same spam filter on both numerator and denominator.
+			$human_bounce_rate = array();
+			if ( ! empty( $filters['exclude_spam'] ) && $this->table_exists( 'optibehavior_sessions' ) ) {
+				$s          = $this->table( 'optibehavior_sessions' );
+				$spam       = $this->spam_clause( '', true );
+				$bounce_out = $this->wpdb->get_results(
+					$this->wpdb->prepare(
+						"SELECT DATE(start_time) date, COALESCE(SUM(is_bounce),0) bounces, COUNT(*) total FROM {$s} WHERE start_time BETWEEN %s AND %s {$spam} GROUP BY DATE(start_time)",
+						$filters['start_date'],
+						$filters['end_date']
+					),
+					ARRAY_A
+				);
+				if ( is_array( $bounce_out ) ) {
+					foreach ( $bounce_out as $brow ) {
+						$btotal = (int) $brow['total'];
+						$human_bounce_rate[ $brow['date'] ] = $btotal > 0 ? min( 100.0, round( ( (int) $brow['bounces'] / $btotal ) * 100, 2 ) ) : 0;
+					}
+				}
+			}
+
 			$out  = array();
 			foreach ( $rows as $row ) {
 				$sessions = $filters['exclude_spam'] ? (int) $row['human_sessions'] : (int) $row['sessions'];
+				// When spam is excluded the sessions-table recompute is authoritative.
+				// Days archived out of the sessions table (aggregate retained) read 0 rather
+				// than the stale all-traffic aggregate, matching the dashboard fix and
+				// avoiding impossible >100% rows on 0-session days.
+				if ( $filters['exclude_spam'] ) {
+					$bounce_rate = isset( $human_bounce_rate[ $row['date'] ] ) ? $human_bounce_rate[ $row['date'] ] : 0;
+				} else {
+					$bounce_rate = $sessions > 0 ? min( 100.0, round( ( (int) $row['bounce_sessions'] / $sessions ) * 100, 2 ) ) : 0;
+				}
 				$out[]    = array(
 					'date'                         => $row['date'],
 					'sessions'                     => $sessions,
 					'visitors'                     => (int) $row['visitors'],
 					'pageviews'                    => (int) $row['pageviews'],
 					'bounce_sessions'              => (int) $row['bounce_sessions'],
-					'bounce_rate'                  => $sessions > 0 ? round( ( (int) $row['bounce_sessions'] / $sessions ) * 100, 2 ) : 0,
+					'bounce_rate'                  => $bounce_rate,
 					'avg_session_time_seconds'     => $sessions > 0 ? round( (int) $row['total_duration'] / $sessions, 2 ) : 0,
 					'avg_scroll_depth_percent'     => (int) $row['scroll_depth_count'] > 0 ? round( (int) $row['total_scroll_depth'] / (int) $row['scroll_depth_count'], 2 ) : 0,
 					'human_sessions'               => (int) $row['human_sessions'],
@@ -979,7 +1022,7 @@ class Opti_Behavior_Dashboard_Exporter {
 		$spam = $this->spam_clause( 's', $filters['exclude_spam'] );
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT s.visitor_id, MAX(s.user_id) user_id, COUNT(*) sessions, SUM(s.duration) total_time_seconds, AVG(NULLIF(s.duration,0)) avg_session_seconds, AVG(s.page_views) pages_per_session, MAX(s.start_time) last_seen_at, {$country_sql} country, {$country_name_sql} country_name FROM {$s} s {$join} WHERE s.start_time BETWEEN %s AND %s {$spam} GROUP BY s.visitor_id ORDER BY total_time_seconds DESC LIMIT %d",
+				"SELECT s.visitor_id, COUNT(*) sessions, SUM(s.duration) total_time_seconds, AVG(NULLIF(s.duration,0)) avg_session_seconds, AVG(s.page_views) pages_per_session, MAX(s.start_time) last_seen_at, {$country_sql} country, {$country_name_sql} country_name FROM {$s} s {$join} WHERE s.start_time BETWEEN %s AND %s {$spam} GROUP BY s.visitor_id ORDER BY total_time_seconds DESC LIMIT %d",
 				$filters['start_date'],
 				$filters['end_date'],
 				$this->row_limit + 1
@@ -992,13 +1035,11 @@ class Opti_Behavior_Dashboard_Exporter {
 		$out  = array();
 		$rank = 1;
 		foreach ( $rows as $row ) {
-			$user_id = (int) $row['user_id'];
-			$user    = $user_id > 0 ? get_userdata( $user_id ) : false;
-			$out[]   = array(
+			// OPT-1689: anonymous label, never the account id / name.
+			$out[] = array(
 				'rank'                => $rank++,
 				'visitor_id'          => $row['visitor_id'],
-				'user_id'             => $user_id,
-				'display_name'        => $user ? $user->display_name : '',
+				'visitor_label'       => opti_behavior_visitor_label( $row['visitor_id'] ),
 				'daily_frequency'     => round( (int) $row['sessions'] / $days, 2 ),
 				'avg_session_seconds' => round( (float) $row['avg_session_seconds'], 2 ),
 				'total_time_seconds'  => (int) $row['total_time_seconds'],
@@ -1048,6 +1089,55 @@ class Opti_Behavior_Dashboard_Exporter {
 				'utm_medium'   => $row['utm_medium'],
 				'utm_campaign' => $row['utm_campaign'],
 				'sessions'     => (int) $row['sessions'],
+				'percentage'   => $this->percent( $row['sessions'], $total ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Campaign rows (OPT-1582): visits per utm_source / utm_medium /
+	 * utm_campaign / utm_content, only sessions with at least one UTM value.
+	 * Same period, spam rule and row limit as referrer_rows(); percentage =
+	 * share of every session of the period. No IP, visitor, session id or
+	 * referrer URL.
+	 *
+	 * @param array $filters Filters.
+	 * @return array
+	 */
+	private function campaign_rows( $filters ) {
+		if ( ! $this->table_exists( 'optibehavior_sessions' ) ) {
+			return array();
+		}
+		$s    = $this->table( 'optibehavior_sessions' );
+		$cols = array();
+		foreach ( array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content' ) as $col ) {
+			$cols[ $col ] = $this->column_exists( 'optibehavior_sessions', $col ) ? "COALESCE({$col}, '')" : "''";
+		}
+		$spam  = $this->spam_clause( '', $filters['exclude_spam'] );
+		$total = (int) $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM {$s} WHERE start_time BETWEEN %s AND %s {$spam}", $filters['start_date'], $filters['end_date'] ) );
+		$any   = '(' . implode( " <> '' OR ", $cols ) . " <> '')";
+		$rows  = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT {$cols['utm_source']} utm_source, {$cols['utm_medium']} utm_medium, {$cols['utm_campaign']} utm_campaign, {$cols['utm_content']} utm_content, COUNT(*) sessions, COUNT(DISTINCT NULLIF(visitor_id, '')) visitors FROM {$s} WHERE start_time BETWEEN %s AND %s AND {$any} {$spam} GROUP BY 1, 2, 3, 4 ORDER BY sessions DESC, visitors DESC LIMIT %d",
+				$filters['start_date'],
+				$filters['end_date'],
+				$this->row_limit + 1
+			),
+			ARRAY_A
+		);
+		$rows  = $this->limit_rows( 'campaigns', $rows );
+		$out   = array();
+		$rank  = 1;
+		foreach ( $rows as $row ) {
+			$out[] = array(
+				'rank'         => $rank++,
+				'utm_source'   => $row['utm_source'],
+				'utm_medium'   => $row['utm_medium'],
+				'utm_campaign' => $row['utm_campaign'],
+				'utm_content'  => $row['utm_content'],
+				'sessions'     => (int) $row['sessions'],
+				'visitors'     => (int) $row['visitors'],
 				'percentage'   => $this->percent( $row['sessions'], $total ),
 			);
 		}
@@ -1628,7 +1718,7 @@ class Opti_Behavior_Dashboard_Exporter {
 		if ( ! in_array( $suffix, $this->allowed_table_suffixes, true ) || ! preg_match( '/^[A-Za-z0-9_]+$/', $suffix ) ) {
 			return '';
 		}
-		return $this->wpdb->prefix . $suffix;
+		return Opti_Behavior_DB::table( $suffix );
 	}
 
 	/**
@@ -1685,12 +1775,17 @@ class Opti_Behavior_Dashboard_Exporter {
 			return '';
 		}
 		$prefix   = $alias ? $alias . '.' : '';
-		$settings = get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true, 'spam_duration_threshold' => 10 ) );
+		$settings = get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true, 'spam_duration_threshold' => 3 ) );
 		if ( ! empty( $settings['spam_detection_enabled'] ) && $this->column_exists( 'optibehavior_sessions', 'duration' ) ) {
-			$threshold = isset( $settings['spam_duration_threshold'] ) ? absint( $settings['spam_duration_threshold'] ) : 10;
-			return ' AND (' . $prefix . 'traffic_type IS NULL OR (' . $prefix . "traffic_type != 'spam' AND " . $prefix . 'duration >= ' . $threshold . '))';
+			$threshold = isset( $settings['spam_duration_threshold'] ) ? absint( $settings['spam_duration_threshold'] ) : 3;
+			// A visit referred by another site passes the duration floor (OPT-562).
+			$duration  = 'COALESCE(' . $prefix . 'duration, 0) >= ' . $threshold;
+			if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+				$duration = Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( $duration, $alias );
+			}
+			return ' AND ((' . $prefix . 'traffic_type IS NULL OR ' . $prefix . "traffic_type = '' OR " . $prefix . "traffic_type NOT IN ('spam', 'bot', 'automated')) AND " . $duration . ')';
 		}
-		return ' AND (' . $prefix . 'traffic_type IS NULL OR ' . $prefix . "traffic_type != 'spam')";
+		return ' AND (' . $prefix . 'traffic_type IS NULL OR ' . $prefix . "traffic_type = '' OR " . $prefix . "traffic_type NOT IN ('spam', 'bot', 'automated'))";
 	}
 
 	/**
@@ -1702,6 +1797,14 @@ class Opti_Behavior_Dashboard_Exporter {
 	 */
 	private function limit_rows( $dataset, $rows ) {
 		$rows = is_array( $rows ) ? $rows : array();
+		// OPT-1691: an exported IP is never a whole address.
+		$full = null;
+		foreach ( $rows as $i => $row ) {
+			if ( is_array( $row ) && array_key_exists( 'ip', $row ) ) {
+				$full            = null === $full ? opti_behavior_privacy_mode_is_full() : $full;
+				$rows[ $i ]['ip'] = opti_behavior_display_ip( (string) $row['ip'], $full );
+			}
+		}
 		if ( count( $rows ) > $this->row_limit ) {
 			$this->truncated[ $dataset ] = array(
 				'dataset'   => $dataset,
@@ -1792,7 +1895,30 @@ class Opti_Behavior_Dashboard_Exporter {
 
 		// Empty feature key validates the signed Pro access token without
 		// depending on a token feature name that older API responses may lack.
-		return (bool) $manager->has_pro_access( '' );
+		if ( ! $manager->has_pro_access( '' ) ) {
+			return false;
+		}
+
+		// A revoked licence (suspended / chargebacked / blacklisted / disabled)
+		// must lose the raw-traffic scope immediately, even while a cached
+		// signed token is still inside its short lifetime.
+		if ( function_exists( 'opti_behavior_pro_access_context_denies' )
+			&& opti_behavior_pro_access_context_denies( '' ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters the raw-traffic export entitlement.
+		 *
+		 * Deny-only: returning false withholds the scope (and hides the export
+		 * link); returning true can never grant a scope the licence checks
+		 * above already refused.
+		 *
+		 * @since 1.9.0.7
+		 *
+		 * @param bool $allowed Whether the raw-traffic scope is entitled.
+		 */
+		return (bool) apply_filters( 'opti_behavior_dashboard_export_can_raw_traffic', true );
 	}
 
 	/**
@@ -1888,6 +2014,10 @@ class Opti_Behavior_Dashboard_Exporter {
 					wp_delete_file( $tmp );
 					exit;
 				}
+				wp_delete_file( $tmp );
+			}
+			// open() failed: wp_tempnam() already created the (empty) temp file.
+			if ( $tmp && file_exists( $tmp ) ) {
 				wp_delete_file( $tmp );
 			}
 		}

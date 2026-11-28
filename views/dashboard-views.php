@@ -21,8 +21,9 @@ if ( ! function_exists( 'opti_behavior_render_widget_loading' ) ) {
 	 */
 	function opti_behavior_render_widget_loading() {
 		?>
-		<div class="widget-loading-overlay">
+		<div class="widget-loading-overlay" role="status">
 			<div class="widget-spinner"></div>
+			<span class="screen-reader-text"><?php esc_html_e( 'Loading...', 'opti-behavior' ); ?></span>
 		</div>
 		<?php
 	}
@@ -73,7 +74,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_header' ) ) {
 			<div class="dashboard-title-section">
 				<div class="dashboard-icon"><i data-lucide="bar-chart-3"></i></div>
 				<div class="dashboard-title-text">
-					<h1 class="dashboard-title"><?php echo esc_html__( 'Analytics Dashboard', 'opti-behavior' ); ?></h1>
+					<h1 class="dashboard-title"><?php echo esc_html__( 'Traffic Overview', 'opti-behavior' ); ?></h1>
 					<div class="dashboard-subtitle">
 						<span class="subtitle-text"><?php echo esc_html__( 'Real-time insights and user behavior analytics', 'opti-behavior' ); ?></span>
 					</div>
@@ -330,7 +331,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 								<span class="visitor-pageblock"><span class="visitor-title"><?php echo esc_html( $visitor['page_title'] ?? '' ); ?></span><a class="visitor-url" href="<?php echo esc_url( $visitor['current_url'] ?? '' ); ?>" target="_blank" rel="noopener"><?php echo esc_html( $visitor['current_url'] ?? '' ); ?></a></span>
 								<span class="visitor-ip-col"><?php
 									$ip_raw = isset( $visitor['ip'] ) ? (string) $visitor['ip'] : '';
-									$ip_raw = trim( $ip_raw );
+									$ip_raw = function_exists( 'opti_behavior_display_ip' ) ? opti_behavior_display_ip( $ip_raw ) : 'Anonymous';
 									if ( '' === $ip_raw ) {
 										echo '<span class="visitor-ip-pill visitor-ip-anon"><i data-lucide="shield-check" style="width:13px;height:13px;display:inline-block;vertical-align:-2px;margin-right:3px;"></i>' . esc_html__( 'Anonymous', 'opti-behavior' ) . '</span>';
 									} elseif ( 'Anonymous' === $ip_raw ) {
@@ -362,7 +363,7 @@ if ( ! function_exists( 'opti_behavior_views_render_dashboard_content' ) ) {
 						<h3 class="widget-title"><span class="widget-icon">🗺️</span> <?php echo esc_html__( 'Real-time Visitor Map', 'opti-behavior' ); ?></h3>
 					</div>
 					<div class="widget-content">
-						<div id="realtime-map" class="realtime-map" aria-label="Interactive world map of live visitors"></div>
+						<div id="realtime-map" class="realtime-map" aria-label="<?php esc_attr_e( 'Interactive world map of live visitors', 'opti-behavior' ); ?>"></div>
 					</div>
 				</div>
 

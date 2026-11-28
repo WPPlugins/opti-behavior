@@ -39,16 +39,17 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 	 *
 	 * @param string $start_date Start date/datetime.
 	 * @param string $end_date   End date/datetime.
-	 * @param array  $args       Optional args: limit, page_ids, min_clicks.
+	 * @param array  $args       Optional args: limit, page_ids, min_clicks, exclude_spam.
 	 * @return array[]
 	 */
 	public function get_heatmap_metrics( $start_date, $end_date, $args = array() ) {
 		global $wpdb;
 
 		$defaults = array(
-			'limit'      => 100,
-			'page_ids'   => array(),
-			'min_clicks' => 0,
+			'limit'        => 100,
+			'page_ids'     => array(),
+			'min_clicks'   => 0,
+			'exclude_spam' => $this->is_spam_excluded(),
 		);
 		$args     = wp_parse_args( $args, $defaults );
 
@@ -57,8 +58,9 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 		$limit      = max( 1, min( 500, absint( $args['limit'] ) ) );
 		$min_clicks = max( 0, absint( $args['min_clicks'] ) );
 
-		$events_table = $wpdb->prefix . 'optibehavior_events';
-		$pages_table  = $wpdb->prefix . 'optibehavior_pages';
+		$events_table = Opti_Behavior_DB::table( 'events' );
+		$pages_table  = Opti_Behavior_DB::table( 'pages' );
+		$sessions_table = Opti_Behavior_DB::table( 'sessions' );
 		if ( ! $this->table_exists( $events_table ) ) {
 			return array();
 		}
@@ -71,6 +73,7 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 		$click_events   = $this->get_click_event_codes();
 		$placeholders   = implode( ',', array_fill( 0, count( $click_events ), '%d' ) );
 		$where_page_ids = '';
+		$spam_clause    = ! empty( $args['exclude_spam'] ) ? $this->get_event_spam_exclusion_clause( 'e', $sessions_table ) : '';
 		$params         = array_merge( $click_events, array( $start_date, $end_date ) );
 
 		$page_ids = array_values( array_filter( array_map( 'absint', (array) $args['page_ids'] ) ) );
@@ -94,13 +97,13 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 			FROM {$events_table} e
 			{$page_join}
 			WHERE e.event IN ({$placeholders})
-				AND e.insert_at BETWEEN %s AND %s{$where_page_ids}
+				AND e.insert_at BETWEEN %s AND %s{$where_page_ids}{$spam_clause}
 			GROUP BY e.{$page_id_column}
 			HAVING click_count >= %d
 			ORDER BY click_count DESC
 			LIMIT %d";
 
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A );
+		$rows = Opti_Behavior_DB::db()->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A );
 		if ( ! $rows ) {
 			return array();
 		}
@@ -127,7 +130,7 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 			);
 		}
 
-		return apply_filters( 'opti_behavior_smart_insights_heatmap_metrics', $metrics, array( 'start' => $start_date, 'end' => $end_date ) );
+		return apply_filters( 'opti_behavior_smart_insights_heatmap_metrics', $metrics, array( 'start' => $start_date, 'end' => $end_date, 'exclude_spam' => (bool) $args['exclude_spam'] ) );
 	}
 
 	/** Alias for naming consistency. */
@@ -136,8 +139,9 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 	}
 
 	/** Get safe click/CTA metrics keyed by numeric page ID. */
-	public function get_page_event_counts( $start_date, $end_date, $page_ids = array() ) {
-		$rows   = $this->get_heatmap_metrics( $start_date, $end_date, array( 'page_ids' => $page_ids, 'limit' => max( 1, count( (array) $page_ids ) ) ) );
+	public function get_page_event_counts( $start_date, $end_date, $page_ids = array(), $args = array() ) {
+		$args   = wp_parse_args( $args, array( 'exclude_spam' => $this->is_spam_excluded() ) );
+		$rows   = $this->get_heatmap_metrics( $start_date, $end_date, array( 'page_ids' => $page_ids, 'limit' => max( 1, count( (array) $page_ids ) ), 'exclude_spam' => $args['exclude_spam'] ) );
 		$counts = array();
 		foreach ( $rows as $row ) {
 			$counts[ (int) $row['page_id'] ] = $row;
@@ -160,7 +164,7 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 
 		foreach ( array( 'element_tag', 'element_id', 'element_class' ) as $column ) {
 			global $wpdb;
-			$table = $wpdb->prefix . 'optibehavior_events';
+			$table = Opti_Behavior_DB::table( 'events' );
 			if ( ! $this->column_exists( $table, $column ) ) {
 				continue;
 			}
@@ -183,13 +187,78 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 		return 'CASE WHEN ' . implode( ' OR ', $conditions ) . ' THEN 1 ELSE 0 END';
 	}
 
+	/**
+	 * Resolve the default spam exclusion state.
+	 *
+	 * @return bool
+	 */
+	private function is_spam_excluded() {
+		if ( array_key_exists( 'opti_behavior_exclude_spam', $GLOBALS ) ) {
+			return (bool) $GLOBALS['opti_behavior_exclude_spam'];
+		}
+
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			return Opti_Behavior_Stats_Spam_Filter::is_enabled();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Build a spam exclusion fragment for event rows.
+	 *
+	 * @param string $event_alias    Events table alias.
+	 * @param string $sessions_table Sessions table name.
+	 * @return string SQL fragment.
+	 */
+	private function get_event_spam_exclusion_clause( $event_alias, $sessions_table ) {
+		$event_alias = preg_replace( '/[^A-Za-z0-9_]/', '', (string) $event_alias );
+		$event_alias = $event_alias ? $event_alias : 'e';
+
+		if ( ! $this->table_exists( $sessions_table ) ) {
+			return ' AND 1=0';
+		}
+
+		if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) ) {
+			// One counting universe with Traffic (OPT-588): stored verdict only.
+			$where = Opti_Behavior_Stats_Spam_Filter::session_sql( 's', 'AND', true );
+			return '' === $where ? '' : " AND {$event_alias}.session_id IN (SELECT s.id FROM {$sessions_table} s WHERE 1=1{$where})";
+		}
+
+		$conditions = array();
+		if ( $this->column_exists( $sessions_table, 'traffic_type' ) ) {
+			$conditions[] = "(s.traffic_type IS NULL OR s.traffic_type = '' OR s.traffic_type NOT IN ('spam', 'bot', 'automated'))";
+		}
+
+		if ( $this->column_exists( $sessions_table, 'duration' ) ) {
+			$settings = function_exists( 'get_option' ) ? get_option( 'opti_behavior_traffic_settings', array( 'spam_detection_enabled' => true, 'spam_duration_threshold' => 3 ) ) : array();
+			if ( ! is_array( $settings ) ) {
+				$settings = array();
+			}
+			if ( ! array_key_exists( 'spam_detection_enabled', $settings ) || ! empty( $settings['spam_detection_enabled'] ) ) {
+				$duration_condition = 's.duration >= ' . max( 0, isset( $settings['spam_duration_threshold'] ) ? absint( $settings['spam_duration_threshold'] ) : 3 );
+				if ( class_exists( 'Opti_Behavior_Stats_Spam_Filter' ) && $this->column_exists( $sessions_table, 'referrer' ) ) {
+					// A visit referred by another site passes the duration floor (OPT-562).
+					$duration_condition = Opti_Behavior_Stats_Spam_Filter::referrer_or_thresholds_sql( $duration_condition, 's' );
+				}
+				$conditions[] = $duration_condition;
+			}
+		}
+
+		if ( empty( $conditions ) ) {
+			return '';
+		}
+
+		return " AND {$event_alias}.session_id IN (SELECT s.id FROM {$sessions_table} s WHERE " . implode( ' AND ', $conditions ) . ')';
+	}
+
 	/** Check whether a table exists. */
 	private function table_exists( $table ) {
 		global $wpdb;
 		if ( isset( $this->table_exists[ $table ] ) ) {
 			return $this->table_exists[ $table ];
 		}
-		$this->table_exists[ $table ] = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		$this->table_exists[ $table ] = (bool) Opti_Behavior_DB::db_for( $table )->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 		return $this->table_exists[ $table ];
 	}
 
@@ -200,7 +269,7 @@ class Opti_Behavior_Smart_Insights_Heatmap_Aggregator {
 		if ( isset( $this->column_exists[ $key ] ) ) {
 			return $this->column_exists[ $key ];
 		}
-		$this->column_exists[ $key ] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s", DB_NAME, $table, $column ) );
+		$this->column_exists[ $key ] = (bool) Opti_Behavior_DB::db()->get_var( $wpdb->prepare( "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s", Opti_Behavior_DB::name(), $table, $column ) );
 		return $this->column_exists[ $key ];
 	}
 

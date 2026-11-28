@@ -34,11 +34,37 @@ class Opti_Behavior_Broadcast {
 	const CACHE_TTL = 21600;
 
 	/**
+	 * Cache TTL of a failed fetch (API unreachable or error), in seconds (12 hours).
+	 *
+	 * @var int
+	 */
+	const FAILURE_CACHE_TTL = 43200;
+
+	/**
+	 * HTTP timeout of the broadcast fetch, in seconds (runs during an admin page).
+	 *
+	 * @var int
+	 */
+	const HTTP_TIMEOUT = 3;
+
+	/**
 	 * User meta key prefix for dismissed broadcasts.
 	 *
 	 * @var string
 	 */
 	const DISMISS_META_KEY = 'opti_behavior_dismissed_broadcasts';
+
+	/**
+	 * Non-autoloaded option: recorded sessions a month of the free Pro plan, as
+	 * the API last said it (field `pro_free_monthly_sessions` of the broadcast
+	 * answer, OPT-3054).
+	 *
+	 * DISPLAY ONLY, never enforced: the limit that applies comes from the quota
+	 * answer alone. Written only when the broadcast answer is read (no extra
+	 * HTTP call, nothing before the admin opted in); absent = the offer is
+	 * printed without a figure.
+	 */
+	const SESSIONS_OPTION = 'opti_behavior_pro_free_monthly_sessions';
 
 	/**
 	 * Singleton instance.
@@ -112,6 +138,16 @@ class Opti_Behavior_Broadcast {
 	 * @return string API base URL with trailing slash.
 	 */
 	private function get_api_url() {
+		return self::api_base();
+	}
+
+	/**
+	 * The same base URL, readable by the other callers of the API (OPT-3054:
+	 * the one-click Pro form must hit the same host, local or production).
+	 *
+	 * @return string API base URL with trailing slash.
+	 */
+	public static function api_base() {
 		if ( defined( 'OPTI_BEHAVIOR_ENVIRONMENT' ) && 'local' === OPTI_BEHAVIOR_ENVIRONMENT
 			&& defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 			return 'http://localhost/API/'; // phpcs:ignore PluginCheck.CodeAnalysis.Localhost.Found -- dev-only URL, only active when OPTI_BEHAVIOR_ENVIRONMENT=local and WP_DEBUG are set; never active in production.
@@ -152,28 +188,56 @@ class Opti_Behavior_Broadcast {
 	}
 
 	/**
+	 * Whether announcements may be fetched from the API.
+	 *
+	 * Allowed when Pro is active (licence / trial) or when the admin accepted
+	 * the daily status sharing on the Welcome screen — the same option the
+	 * track-install heartbeat checks (Opti_Behavior_Welcome::OPTION_CONSENT).
+	 * Free alone, declined or not answered yet = no call (OPT-655).
+	 *
+	 * @return bool
+	 */
+	public static function may_fetch() {
+		if ( function_exists( 'opti_behavior_pro_active' ) && opti_behavior_pro_active() ) {
+			return true;
+		}
+		if ( class_exists( 'Opti_Behavior_Welcome' ) ) {
+			return Opti_Behavior_Welcome::has_consent();
+		}
+		return (bool) get_option( 'opti_behavior_consent_accepted', false );
+	}
+
+	/**
 	 * Fetch broadcasts from the API (with caching).
 	 *
 	 * @return array Array of broadcast objects.
 	 */
 	private function get_broadcasts() {
+		// No call to the API before the admin opted in (OPT-655, WP.org guideline 7).
+		if ( ! self::may_fetch() ) {
+			return array();
+		}
+
 		$cached = get_transient( self::CACHE_KEY );
 		if ( false !== $cached ) {
 			return $cached;
 		}
 
+		// Only the licence type is sent: no domain, no site data (OPT-655).
 		$license_type = $this->get_license_type();
 		$api_base     = $this->get_api_url();
-		$api_url      = $api_base . 'get-broadcasts?license_type=' . urlencode( $license_type ) . '&domain=' . urlencode( wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$api_url      = $api_base . 'get-broadcasts?license_type=' . urlencode( $license_type );
 
 		$response = wp_remote_get( $api_url, array(
-			'timeout'   => 10,
-			'sslverify' => true,
+			'timeout'    => self::HTTP_TIMEOUT,
+			'sslverify'  => true,
+			// WordPress's default user-agent carries home_url(): send none of the site address.
+			'user-agent' => 'Opti-Behavior/' . ( defined( 'OPTI_BEHAVIOR_HEATMAP_VERSION' ) ? OPTI_BEHAVIOR_HEATMAP_VERSION : '0' ),
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			// Cache empty result for 30 minutes to avoid hammering API
-			set_transient( self::CACHE_KEY, array(), 1800 );
+			// Cache empty result for 12 hours: an unreachable API must not slow every admin page.
+			set_transient( self::CACHE_KEY, array(), self::FAILURE_CACHE_TTL );
 			return array();
 		}
 
@@ -181,11 +245,14 @@ class Opti_Behavior_Broadcast {
 		$body = wp_remote_retrieve_body( $response );
 
 		if ( 200 !== $code ) {
-			set_transient( self::CACHE_KEY, array(), 1800 );
+			set_transient( self::CACHE_KEY, array(), self::FAILURE_CACHE_TTL );
 			return array();
 		}
 
 		$data = json_decode( $body, true );
+
+		// The same answer carries the sessions figure of the free Pro plan.
+		self::remember_free_sessions( $data );
 
 		if ( ! isset( $data['success'] ) || ! $data['success'] || empty( $data['data']['broadcasts'] ) ) {
 			set_transient( self::CACHE_KEY, array(), self::CACHE_TTL );
@@ -195,6 +262,52 @@ class Opti_Behavior_Broadcast {
 		$broadcasts = $data['data']['broadcasts'];
 		set_transient( self::CACHE_KEY, $broadcasts, self::CACHE_TTL );
 		return $broadcasts;
+	}
+
+	/**
+	 * Keep the sessions figure of the free Pro plan out of a broadcast answer.
+	 *
+	 * @param mixed $data Decoded answer of `get-broadcasts`.
+	 * @return void
+	 */
+	private static function remember_free_sessions( $data ) {
+		$value = ( is_array( $data ) && isset( $data['data']['pro_free_monthly_sessions'] ) )
+			? $data['data']['pro_free_monthly_sessions']
+			: null;
+
+		if ( is_numeric( $value ) && (int) $value > 0 ) {
+			update_option( self::SESSIONS_OPTION, (int) $value, false );
+			return;
+		}
+
+		// The API stopped sending it: never show a figure it no longer states.
+		delete_option( self::SESSIONS_OPTION );
+	}
+
+	/**
+	 * Recorded sessions a month of the free Pro plan, as the API last said it.
+	 *
+	 * Reads the stored answer only: no HTTP call, nothing to fetch at render.
+	 *
+	 * @return int|null Number of sessions, or null when there is no figure to show.
+	 */
+	public static function free_monthly_sessions() {
+		/**
+		 * Filters the sessions figure of the free Pro plan (test seam).
+		 *
+		 * @param int|null $sessions Figure read from the stored answer, or null.
+		 */
+		$filtered = apply_filters( 'opti_behavior_pro_free_monthly_sessions', null );
+		if ( is_numeric( $filtered ) && (int) $filtered > 0 ) {
+			return (int) $filtered;
+		}
+		if ( false === $filtered ) {
+			return null;
+		}
+
+		$stored = get_option( self::SESSIONS_OPTION, 0 );
+
+		return ( is_numeric( $stored ) && (int) $stored > 0 ) ? (int) $stored : null;
 	}
 
 	/**
@@ -521,19 +634,7 @@ class Opti_Behavior_Broadcast {
 		$dismissed[ $broadcast_id ] = time();
 		update_user_meta( $user_id, self::DISMISS_META_KEY, $dismissed );
 
-		// Notify API about dismissal (non-blocking, fire-and-forget)
-		$domain = wp_parse_url( home_url(), PHP_URL_HOST );
-		wp_remote_post( $this->get_api_url() . 'dismiss-broadcast', array(
-			'body'      => wp_json_encode( array(
-				'broadcast_id' => $broadcast_id,
-				'domain'       => $domain,
-			) ),
-			'headers'   => array( 'Content-Type' => 'application/json' ),
-			'timeout'   => 5,
-			'sslverify' => true,
-			'blocking'  => false,
-		) );
-
+		// Dismissal stays local: nothing is sent to the API (OPT-655).
 		wp_send_json_success( array( 'dismissed' => $broadcast_id ) );
 	}
 }

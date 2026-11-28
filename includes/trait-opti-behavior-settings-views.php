@@ -28,6 +28,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 	trait Opti_Behavior_Settings_Views_Trait {
+
+		/**
+		 * What the storage blocks must print inside themselves this request
+		 * (OPT-3224): 'folder' and 'db' each hold a list of
+		 * array( type, message, title ). Filled by the save / test handlers,
+		 * read by render_storage_feedback().
+		 *
+		 * @var array
+		 */
+		private $storage_feedback = array();
 		/**
 		 * Render settings page implementation.
 		 *
@@ -102,11 +112,46 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 update_option('opti_behavior_delete_on_uninstall', $delete_on_uninstall);
                 add_settings_error('opti_behavior_settings', 'settings_updated', esc_html__( 'Uninstall settings saved successfully.', 'opti-behavior' ), 'success');
             }
+            // Handle Funnel Cache Purge Settings Save (Danger Zone → Smart Data Cleanup)
+            if (isset($_POST['opti_behavior_funnel_purge_submit'])) {
+                if (!isset($_POST['opti_behavior_funnel_purge_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_funnel_purge_nonce'] ) ), 'opti_behavior_funnel_purge_settings')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
+                if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
+                $purge_mode = isset($_POST['opti_behavior_funnel_purge_mode']) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_funnel_purge_mode'] ) ) : 'all';
+                if ( ! in_array( $purge_mode, array( 'all', 'none' ), true ) ) {
+                    $purge_mode = 'all'; // Fail-open on write: unknown values become the purging default.
+                }
+                update_option('opti_behavior_funnel_purge_mode', $purge_mode);
+                add_settings_error('opti_behavior_settings', 'funnel_purge_updated', esc_html__( 'Cache purge settings saved.', 'opti-behavior' ), 'success');
+            }
             // Handle File Storage Settings Save
             if (isset($_POST['opti_behavior_file_storage_submit'])) {
                 if (!isset($_POST['opti_behavior_file_storage_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_file_storage_nonce'] ) ), 'opti_behavior_file_storage_settings')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
                 if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
                 $this->handle_file_storage_settings_save_impl();
+            }
+            // Handle Storage Location Save (where the data files live, OPT-3196)
+            if (isset($_POST['opti_behavior_storage_location_submit'])) {
+                if (!isset($_POST['opti_behavior_storage_location_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_location_nonce'] ) ), 'opti_behavior_storage_location_settings')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
+                if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
+                $this->handle_storage_location_save_impl();
+            }
+            // Handle a move of the data folder (start / pause / resume / cancel)
+            if (isset($_POST['opti_behavior_storage_migration_action'])) {
+                if (!isset($_POST['opti_behavior_storage_migration_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_migration_nonce'] ) ), 'opti_behavior_storage_migration')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
+                if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
+                $this->handle_storage_migration_action_impl();
+            }
+            // Handle Database Location Save / connection test (OPT-3199)
+            if (isset($_POST['opti_behavior_db_location_submit']) || isset($_POST['opti_behavior_db_location_test'])) {
+                if (!isset($_POST['opti_behavior_db_location_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_location_nonce'] ) ), 'opti_behavior_db_location_settings')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
+                if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
+                $this->handle_db_location_save_impl();
+            }
+            // Handle a move of the plugin tables (start / pause / resume / cancel / drop the old copy, OPT-3199)
+            if (isset($_POST['opti_behavior_db_migration_action'])) {
+                if (!isset($_POST['opti_behavior_db_migration_nonce']) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_migration_nonce'] ) ), 'opti_behavior_db_migration')) { wp_die( esc_html__( 'Security check failed', 'opti-behavior' ) ); }
+                if (!current_user_can('manage_options')) { wp_die( esc_html__( 'Insufficient permissions', 'opti-behavior' ) ); }
+                $this->handle_db_migration_action_impl();
             }
             // Handle Language Settings Save
             if (isset($_POST['opti_behavior_language_submit'])) {
@@ -135,14 +180,56 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 <?php $this->render_settings_header_impl(); ?>
                 <?php if ( function_exists( 'opti_behavior_pro_sodium_banner' ) ) { opti_behavior_pro_sodium_banner(); } ?>
                 <?php
-                // Display settings errors (for add_settings_error() calls)
-                // Note: WordPress automatically displays admin_notices on admin pages
-                settings_errors('opti_behavior_settings');
+                // Display settings errors (for add_settings_error() calls).
+                // Rendered here instead of settings_errors() so the markup carries
+                // the `opti-behavior-notice` class: this plugin suppresses admin
+                // notices on its own pages (assets/css/admin-notices.css hides
+                // `.notice` outright and only whitelists `.opti-behavior-notice`),
+                // so plain settings_errors() output was invisible to the user —
+                // every save confirmation and every "invalid IP rule" warning was
+                // silently hidden.
+                $this->render_settings_notices_impl();
                 ?>
                 <?php $this->render_settings_content_impl($settings); ?>
             </div>
             <?php
             // Note: Settings page styles and scripts are enqueued in enqueue_dashboard_assets_impl()
+        }
+
+        /**
+         * Render this plugin's own settings notices.
+         *
+         * Same content as settings_errors( 'opti_behavior_settings' ), but the
+         * markup adds `opti-behavior-notice` so the plugin's notice-suppression
+         * layer (assets/css/admin-notices.css + assets/js/notice-cleanup.js,
+         * enqueued from trait-opti-behavior-assets.php) keeps it visible. Each
+         * notice is consumed once — a plain reload shows nothing again.
+         *
+         * @since 1.9.0.7
+         * @return void
+         */
+        private function render_settings_notices_impl() {
+            $notices = get_settings_errors( 'opti_behavior_settings' );
+            if ( empty( $notices ) ) {
+                return;
+            }
+
+            foreach ( $notices as $notice ) {
+                $type = isset( $notice['type'] ) ? $notice['type'] : 'error';
+                if ( 'updated' === $type ) {
+                    $type = 'success';
+                }
+                if ( ! in_array( $type, array( 'error', 'success', 'warning', 'info' ), true ) ) {
+                    $type = 'info';
+                }
+
+                printf(
+                    '<div id="%1$s" class="notice notice-%2$s settings-error opti-behavior-notice is-dismissible"><p><strong>%3$s</strong></p></div>',
+                    esc_attr( 'setting-error-' . ( isset( $notice['code'] ) ? $notice['code'] : '' ) ),
+                    esc_attr( $type ),
+                    wp_kses_post( isset( $notice['message'] ) ? $notice['message'] : '' )
+                );
+            }
         }
 
         /**
@@ -153,8 +240,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             <div class="settings-header">
                 <div class="settings-header-content">
                     <div class="settings-title-section">
-                        <div class="settings-icon"><i data-lucide="settings"></i></div>
+                        <?php Opti_Behavior_Admin_Brand::render_mark(); ?>
                         <div class="settings-title-text">
+                            <?php Opti_Behavior_Admin_Brand::render_name(); ?>
                             <h1 class="settings-title"><?php esc_html_e( 'Settings', 'opti-behavior' ); ?></h1>
                             <div class="settings-subtitle"><?php esc_html_e( 'Configure opti-behavior: Heatmap, tracking, Data and display options', 'opti-behavior' ); ?></div>
                         </div>
@@ -268,6 +356,18 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <span class="tab-icon"><i data-lucide="calendar-clock"></i></span>
                             <span class="tab-label"><?php esc_html_e( 'Scheduled Reports', 'opti-behavior' ); ?></span>
                         </a>
+                        <?php
+                        // OPT-3637: the tab only exists when the Pro connector actually wired its
+                        // render action (Pro keeps it behind OPTI_BEHAVIOR_PRO_ADS_META). Pro active
+                        // alone is not enough, otherwise the tab opens on an empty panel.
+                        if ( opti_behavior_pro_active() && has_action( 'opti_behavior_render_ads_meta_settings_tab' ) ) :
+                        ?>
+                        <a href="?page=opti-behavior-settings&settings_tab=ads-meta"
+                           class="settings-tab-link <?php echo $active_tab === 'ads-meta' ? 'active' : ''; ?>">
+                            <span class="tab-icon"><i data-lucide="megaphone"></i></span>
+                            <span class="tab-label"><?php esc_html_e( 'Ads (Meta)', 'opti-behavior' ); ?></span>
+                        </a>
+                        <?php endif; ?>
                         <?php if ( opti_behavior_pro_active() ) : ?>
                         <a href="?page=opti-behavior-settings&settings_tab=license"
                            class="settings-tab-link <?php echo $active_tab === 'license' ? 'active' : ''; ?>">
@@ -316,6 +416,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                      * @since 1.0.0
                                      */
                                     do_action( 'opti_behavior_render_recordings_settings_tab' );
+                                } else {
+                                    // Free: a deep link to this tab used to render the
+                                    // Privacy & GDPR body with no explanation. Show the
+                                    // Session Recordings upgrade surface instead.
+                                    $this->render_recordings_upgrade_tab();
+                                }
+                                break;
+                            case 'ads-meta':
+                                if ( opti_behavior_pro_active() && has_action( 'opti_behavior_render_ads_meta_settings_tab' ) ) {
+                                    /**
+                                     * Allow the Pro plugin to render the Ads (Meta) settings tab (OPT-3511).
+                                     *
+                                     * @since 1.11.0
+                                     */
+                                    do_action( 'opti_behavior_render_ads_meta_settings_tab' );
                                 } else {
                                     $this->render_privacy_gdpr_tab();
                                 }
@@ -414,7 +529,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="setting-item">
                             <label class="setting-label">
                                 <span class="label-text"><?php esc_html_e( 'Non-Singular Pages', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['non_singular']['title'], $tooltips['non_singular']['content'], $tooltips['non_singular']['simple'], '', array( 'position' => 'right' ) ); ?></span>
-                                <span class="label-description"><?php esc_html_e( 'Track category pages, archives, and other non-singular pages', 'opti-behavior' ); ?></span>
+                                <span class="label-description"><?php esc_html_e( 'Record heatmaps on category, tag, author, date, search and paginated archive pages too. Visits are counted on every page either way.', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
                                 <div class="radio-group">
@@ -424,16 +539,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                         <span class="radio-label">
                                             <?php esc_html_e( 'Track All Pages', 'opti-behavior' ); ?>
                                         </span>
-                                        <span class="radio-description"><?php esc_html_e( 'Include category and archive pages', 'opti-behavior' ); ?></span>
+                                        <span class="radio-description"><?php esc_html_e( 'One heatmap per archive URL too (can create thousands)', 'opti-behavior' ); ?></span>
                                     </label>
                                     <label class="radio-option">
                                         <input type="radio" name="non_singular" value="no_report" <?php checked($settings['non_singular'], 'no_report'); ?>>
                                         <span class="radio-label"><?php esc_html_e( 'Posts & Pages Only', 'opti-behavior' ); ?></span>
-                                        <span class="radio-description"><?php esc_html_e( 'Track only individual posts and pages', 'opti-behavior' ); ?></span>
+                                        <span class="radio-description"><?php esc_html_e( 'Posts, pages, products, home and shop (recommended)', 'opti-behavior' ); ?></span>
                                     </label>
                                 </div>
                             </div>
                         </div>
+                        <?php
+                        if ( class_exists( 'Opti_Behavior_Heatmap_Page_Type_Prune' ) ) {
+                            Opti_Behavior_Heatmap_Page_Type_Prune::render_card();
+                        }
+                        ?>
 
                         <div class="setting-item">
                             <label class="setting-label">
@@ -658,6 +778,8 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * (e.g. feature manifest validation failed)
          */
         private function render_license_fallback_tab() {
+            // Pro files loaded but not initialized, or no Pro at all (removed, never installed).
+            $ob_pro_loaded = defined( 'OPTI_BEHAVIOR_PRO_VERSION' ) || class_exists( 'Opti_Behavior_Gate', false );
             ?>
             <div class="opti-behavior-settings-form">
                 <div class="settings-section">
@@ -668,6 +790,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         </h3>
                         <p class="section-description"><?php esc_html_e( 'Your current license and registration status', 'opti-behavior' ); ?></p>
                     </div>
+                    <?php // A plain link: nothing is sent, no address shown, no parameter in the URL (OPT-934). ?>
+                    <?php // Styled in assets/css/settings.css "My account block" (OPT-935). Spans only: the test reads the block up to its first closing div. ?>
+                    <div id="ob-license-my-account" class="ob-license-account">
+                        <span class="ob-license-account__icon dashicons dashicons-admin-users" aria-hidden="true"></span>
+                        <span class="ob-license-account__body">
+                            <strong class="ob-license-account__title"><?php esc_html_e( 'Already have a Pro trial or license?', 'opti-behavior' ); ?></strong>
+                            <span class="ob-license-account__hint"><?php esc_html_e( 'Find your license, its end date and the Pro download. First visit: click "Lost your password?" and enter the email used for your trial.', 'opti-behavior' ); ?></span>
+                        </span>
+                        <a id="ob-license-my-account-link" href="<?php echo esc_url( 'https://optiuser.com/my-account/' ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary ob-license-account__btn"><?php esc_html_e( 'Open My account', 'opti-behavior' ); ?></a>
+                    </div>
+                    <?php if ( $ob_pro_loaded ) : ?>
                     <div class="recordings-upgrade-content" style="margin-top: 20px;">
                         <div class="upgrade-card">
                             <div class="upgrade-icon">
@@ -687,6 +820,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
                         </div>
                     </div>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php
@@ -729,62 +863,64 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     </div>
 
                     <div class="danger-warning-box">
-                        <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Select the data categories you want to delete. All options are selected by default.', 'opti-behavior' ); ?></p>
+                        <p class="danger-warning-text"><strong><i data-lucide="alert-triangle"></i> <?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong> <?php esc_html_e( 'Select the data categories you want to delete. Nothing is selected by default.', 'opti-behavior' ); ?></p>
                         <div class="danger-categories-toggle">
-                            <a href="#" id="opti-behavior-toggle-all-categories"><?php esc_html_e( 'Deselect All', 'opti-behavior' ); ?></a>
+                            <a href="#" id="opti-behavior-toggle-all-categories"><?php esc_html_e( 'Select All', 'opti-behavior' ); ?></a>
+                            <span id="opti-behavior-danger-total-size" class="danger-total-size" aria-live="polite"></span>
+                            <span id="opti-behavior-danger-selected-size" class="danger-total-size" aria-live="polite"></span>
                         </div>
                         <div class="danger-categories-list">
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="sessions" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Sessions & Pageviews', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Sessions, pageviews, daily stats', 'opti-behavior' ); ?> <span class="danger-category-count">(6 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="sessions">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Sessions & Pageviews', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Sessions, pageviews, daily stats', 'opti-behavior' ); ?> <span class="danger-category-count">(6 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="sessions"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="visitors" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Unique visitors, bot visits', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="visitors">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Visitors', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Unique visitors, bot visits', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="visitors"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="events" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Events & Interactions', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Click events, scrolls, movements', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="events">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Events & Interactions', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Click events, scrolls, movements', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="events"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="heatmaps" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Heatmap Data', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Heatmap page snapshots', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="heatmaps">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Heatmap Data', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Heatmap page snapshots', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="heatmaps"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="recordings" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Replay data and files', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="recordings">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Replay data and files', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'files', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="recordings"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="traffic" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Traffic Sources', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Referrers, UTM, outbound clicks', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="traffic">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Traffic Sources', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Referrers, UTM, outbound clicks', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="traffic"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="errors" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'JS errors, broken links, friction, performance', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="errors">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Error Tracking', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'JS errors, broken links, friction, performance', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="errors"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="smart_insights" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Smart Insights', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Stored recommendations, statuses, and scheduler state', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'state reset', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="smart_insights">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Smart Insights', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Stored recommendations, statuses, and scheduler state', 'opti-behavior' ); ?> <span class="danger-category-count">(1 <?php esc_html_e( 'table', 'opti-behavior' ); ?> + <?php esc_html_e( 'state reset', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="smart_insights"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="funnels" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Funnels', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Funnel definitions and tracking', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="funnels">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Funnels', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Funnel definitions and tracking', 'opti-behavior' ); ?> <span class="danger-category-count">(2 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="funnels"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="forms" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report schedules and logs', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="forms">
+                                <span class="condition-label"><strong><?php esc_html_e( 'Forms & Reports', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Form interactions, journey groups, report schedules and logs', 'opti-behavior' ); ?> <span class="danger-category-count">(5 <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="forms"></span></span>
                             </label>
                             <label class="condition-row danger-category-row">
-                                <input type="checkbox" class="condition-check danger-category-check" data-category="ab_testing" checked>
-                                <span class="condition-label"><strong><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Tests, variants, goals, impressions, conversions, stats', 'opti-behavior' ); ?> <span class="danger-category-count">(7+ <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span></span>
+                                <input type="checkbox" class="condition-check danger-category-check" data-category="ab_testing">
+                                <span class="condition-label"><strong><?php esc_html_e( 'A/B Testing', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'Tests, variants, goals, impressions, conversions, stats', 'opti-behavior' ); ?> <span class="danger-category-count">(7+ <?php esc_html_e( 'tables', 'opti-behavior' ); ?>)</span> <span class="danger-category-size" data-category="ab_testing"></span></span>
                             </label>
                         </div>
                     </div>
 
                     <div class="danger-action-group">
-                        <button type="button" id="opti-behavior-delete-all-btn" class="btn-danger">
+                        <button type="button" id="opti-behavior-delete-all-btn" class="btn-danger" disabled>
                             <span class="btn-icon"><i data-lucide="trash-2"></i></span>
-                            <?php esc_html_e( 'Delete All Analytics Data', 'opti-behavior' ); ?>
+                            <?php esc_html_e( 'Delete Selected Data', 'opti-behavior' ); ?>
                         </button>
                     </div>
 
@@ -970,16 +1106,206 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         }
 
         /**
+         * Unified "Cleanup Tasks" panel (registry-driven) inside the Scheduled
+         * Auto-Cleanup sub-tab: every periodic cleanup task with live frequency /
+         * next-run / last-run, a Configure anchor to its owning card, and —
+         * where justified — a Run-now button that queues an immediate one-off
+         * cron event of the task's own hook (never inline deletion). History is
+         * NOT rendered here — the Cleanup History card on the same sub-tab is
+         * the single history view.
+         *
+         * Cheap render: option reads + one cron-array scan per row. Pro rows
+         * arrive via the `opti_behavior_cleanup_tasks` filter and are simply
+         * absent on Free-only installs.
+         *
+         * @since 1.9.x
+         * @return void
+         */
+        private function render_cleanup_tasks_panel() {
+            if ( ! class_exists( 'Opti_Behavior_Cleanup_Task_Registry' ) ) {
+                return;
+            }
+
+            $task_rows = Opti_Behavior_Cleanup_Task_Registry::get_overview();
+            if ( empty( $task_rows ) ) {
+                return;
+            }
+
+            $cron_stalled = Opti_Behavior_Cleanup_Task_Registry::is_cron_stalled();
+
+            // "Run all now" covers exactly the rows that show an enabled "Run now".
+            $run_all_titles = array();
+            foreach ( $task_rows as $task_row ) {
+                if ( 'cron-spawn' === $task_row['run_now'] && $task_row['enabled'] ) {
+                    $run_all_titles[] = $task_row['title'];
+                }
+            }
+            ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-cleanup-tasks-panel">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="list-checks"></i>
+                        <?php esc_html_e( 'Cleanup Tasks', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Every automatic cleanup task on this site, what it deletes, and when it runs next. "Run now" queues the task\'s own scheduled background job immediately — it never deletes anything in this page request.', 'opti-behavior' ); ?>
+                    </p>
+                    <?php if ( ! empty( $run_all_titles ) ) : ?>
+                        <div class="cleanup-tasks-run-all">
+                            <button type="button" class="btn-secondary" id="ob-cleanup-tasks-run-all">
+                                <span class="btn-icon"><i data-lucide="fast-forward"></i></span>
+                                <?php esc_html_e( 'Run all now', 'opti-behavior' ); ?>
+                            </button>
+                            <span class="ob-cleanup-task-msg" id="ob-cleanup-tasks-run-all-msg" aria-live="polite"></span>
+                        </div>
+
+                        <!-- Run All Cleanup Tasks Modal (same template as the Danger Zone modals) -->
+                        <div id="opti-behavior-run-all-modal" class="opti-behavior-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="opti-behavior-run-all-modal-title">
+                            <div class="opti-behavior-modal-overlay"></div>
+                            <div class="opti-behavior-modal-content">
+                                <div class="opti-behavior-modal-header">
+                                    <h3 class="opti-behavior-modal-title" id="opti-behavior-run-all-modal-title">
+                                        <i data-lucide="fast-forward"></i>
+                                        <?php esc_html_e( 'Run all cleanup tasks now', 'opti-behavior' ); ?>
+                                    </h3>
+                                    <button type="button" class="opti-behavior-modal-close" aria-label="<?php esc_attr_e( 'Close', 'opti-behavior' ); ?>">&times;</button>
+                                </div>
+                                <div class="opti-behavior-modal-body">
+                                    <p><?php esc_html_e( 'These tasks will be queued and run one after another in the background, using your current retention settings. Nothing is deleted beyond what their next scheduled run would delete.', 'opti-behavior' ); ?></p>
+                                    <ul class="ob-run-all-task-list">
+                                        <?php foreach ( $run_all_titles as $run_all_title ) : ?>
+                                            <li><i data-lucide="check"></i><?php echo esc_html( $run_all_title ); ?></li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                    <p class="ob-run-all-note">
+                                        <i data-lucide="info"></i>
+                                        <?php esc_html_e( 'Conditional Cleanup rules are not included — use "Preview & run" to review them first.', 'opti-behavior' ); ?>
+                                    </p>
+                                    <div class="opti-behavior-modal-actions">
+                                        <button type="button" class="btn-secondary opti-behavior-modal-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+                                        <button type="button" id="opti-behavior-confirm-run-all-btn" class="btn-primary">
+                                            <span class="btn-icon"><i data-lucide="play"></i></span>
+                                            <?php esc_html_e( 'Queue all tasks', 'opti-behavior' ); ?>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ( $cron_stalled ) : ?>
+                        <p class="smart-cleanup-or-note cleanup-tasks-cron-warning">
+                            <strong><?php esc_html_e( 'WP-Cron appears stalled:', 'opti-behavior' ); ?></strong>
+                            <?php esc_html_e( 'scheduled background tasks are overdue on this site, so queued runs may not start until cron fires again.', 'opti-behavior' ); ?>
+                        </p>
+                    <?php endif; ?>
+                    <table class="cleanup-tasks-table" id="opti-behavior-cleanup-tasks-table"
+                        data-i18n-queued="<?php esc_attr_e( 'Queued — runs shortly', 'opti-behavior' ); ?>"
+                        data-i18n-not-scheduled="<?php esc_attr_e( 'Not scheduled', 'opti-behavior' ); ?>"
+                        data-i18n-queueing="<?php esc_attr_e( 'Queueing…', 'opti-behavior' ); ?>"
+                        data-i18n-error="<?php esc_attr_e( 'Request failed. Please try again.', 'opti-behavior' ); ?>">
+                        <thead>
+                            <tr>
+                                <th class="ct-col-task"><?php esc_html_e( 'Task', 'opti-behavior' ); ?></th>
+                                <th><?php esc_html_e( 'Frequency', 'opti-behavior' ); ?></th>
+                                <th><?php esc_html_e( 'Next run', 'opti-behavior' ); ?></th>
+                                <th><?php esc_html_e( 'Last run', 'opti-behavior' ); ?></th>
+                                <th><?php esc_html_e( 'Action', 'opti-behavior' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ( $task_rows as $row ) : ?>
+                                <tr data-cleanup-task-row="<?php echo esc_attr( $row['id'] ); ?>" class="<?php echo $row['enabled'] ? '' : 'cleanup-task-disabled'; ?>">
+                                    <td class="ct-col-task">
+                                        <strong><?php echo esc_html( $row['title'] ); ?></strong>
+                                        <?php if ( ! $row['enabled'] ) : ?>
+                                            <span class="cleanup-task-badge cleanup-task-badge-off"><?php esc_html_e( 'Disabled by settings', 'opti-behavior' ); ?></span>
+                                        <?php endif; ?>
+                                        <p class="smart-cleanup-description cleanup-task-desc">
+                                            <?php echo esc_html( $row['description'] ); ?>
+                                            <?php if ( ! empty( $row['settings_anchor'] ) && empty( $row['details'] ) ) : ?>
+                                                <a href="<?php echo esc_attr( $row['settings_anchor'] ); ?>" class="cleanup-task-configure"><?php esc_html_e( 'Configure', 'opti-behavior' ); ?></a>
+                                            <?php endif; ?>
+                                        </p>
+                                        <?php if ( ! empty( $row['details'] ) ) : ?>
+                                            <?php // Collapsed by default so the row keeps the table's height; links inside <summary> navigate without toggling. ?>
+                                            <details class="cleanup-task-details">
+                                                <summary>
+                                                    <span class="cleanup-task-details-toggle"><?php esc_html_e( 'What exactly is removed', 'opti-behavior' ); ?></span>
+                                                    <?php if ( ! empty( $row['settings_anchor'] ) ) : ?>
+                                                        <a href="<?php echo esc_attr( $row['settings_anchor'] ); ?>" class="cleanup-task-configure"><?php esc_html_e( 'Configure', 'opti-behavior' ); ?></a>
+                                                    <?php endif; ?>
+                                                </summary>
+                                                <ul>
+                                                    <?php foreach ( $row['details'] as $detail ) : ?>
+                                                        <li><?php echo esc_html( $detail ); ?></li>
+                                                    <?php endforeach; ?>
+                                                </ul>
+                                            </details>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="ob-ct-frequency"><?php echo '' !== $row['frequency'] ? esc_html( $row['frequency'] ) : esc_html__( '—', 'opti-behavior' ); ?></td>
+                                    <td class="ob-ct-next">
+                                        <span class="ct-next-value">
+                                        <?php
+                                        if ( $row['queued'] ) {
+                                            esc_html_e( 'Queued — runs shortly', 'opti-behavior' );
+                                        } elseif ( '' !== $row['next_run_display'] ) {
+                                            echo esc_html( $row['next_run_display'] );
+                                        } elseif ( 'one-off' === $row['kind'] ) {
+                                            echo esc_html( '' !== $row['status'] ? $row['status'] : __( '—', 'opti-behavior' ) );
+                                        } else {
+                                            esc_html_e( 'Not scheduled', 'opti-behavior' );
+                                        }
+                                        ?>
+                                        </span>
+                                        <?php // Honest per-state explanation from the registry (never a promised self-heal the code cannot perform). ?>
+                                        <span class="ct-next-note"<?php echo '' === $row['next_run_note'] ? ' style="display:none;"' : ''; ?>><?php echo esc_html( $row['next_run_note'] ); ?></span>
+                                    </td>
+                                    <td class="ob-ct-last"><?php echo '' !== $row['last_run_display'] ? esc_html( $row['last_run_display'] ) : esc_html__( '—', 'opti-behavior' ); ?></td>
+                                    <td class="ob-ct-action">
+                                        <?php if ( 'cron-spawn' === $row['run_now'] ) : ?>
+                                            <button type="button"
+                                                class="btn-secondary ob-cleanup-task-run"
+                                                data-task="<?php echo esc_attr( $row['id'] ); ?>"
+                                                <?php disabled( ! $row['enabled'] ); ?>>
+                                                <span class="btn-icon"><i data-lucide="play"></i></span>
+                                                <?php esc_html_e( 'Run now', 'opti-behavior' ); ?>
+                                            </button>
+                                        <?php elseif ( 'link' === $row['run_now'] && ! empty( $row['settings_anchor'] ) ) : ?>
+                                            <?php // Styled as a button for column consistency; still a plain anchor (no AJAX, no cron spawn). ?>
+                                            <a href="<?php echo esc_attr( $row['settings_anchor'] ); ?>" class="btn-secondary cleanup-task-link">
+                                                <span class="btn-icon"><i data-lucide="eye"></i></span>
+                                                <?php echo esc_html( '' !== $row['link_label'] ? $row['link_label'] : __( 'Open settings', 'opti-behavior' ) ); ?>
+                                            </a>
+                                        <?php else : ?>
+                                            <span class="cleanup-task-badge"><?php echo esc_html( '' !== $row['status'] ? $row['status'] : __( 'Automatic', 'opti-behavior' ) ); ?></span>
+                                        <?php endif; ?>
+                                        <span class="ob-cleanup-task-msg" aria-live="polite"></span>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php
+        }
+
+        /**
          * Render the Smart Data Cleanup section inside Danger Zone tab.
          *
          * @since 1.0.9
          */
         private function render_smart_cleanup_section() {
-            $bot_count = $this->count_bot_sessions();
-            $auto_settings = get_option( 'opti_behavior_auto_cleanup_settings', array() );
+            // Skeleton-only contract: the bot/spam counter used to run a
+            // synchronous COUNT(*) on the sessions table here. It now paints as a
+            // placeholder and is hydrated from the existing
+            // `optibehavior_get_danger_zone_sizes` endpoint (see the inline script
+            // at the end of this method).
+            $auto_settings    = $this->normalize_auto_cleanup_settings_for_display( get_option( 'opti_behavior_auto_cleanup_settings', array() ) );
             $saved_conditions = isset( $auto_settings['conditions'] ) ? $auto_settings['conditions'] : array();
-            $cleanup_logs = $this->get_cleanup_logs( 5 );
-            $tooltips = opti_behavior_get_settings_tooltips();
+            $cleanup_logs     = $this->get_cleanup_logs( 20 );
+            $tooltips         = opti_behavior_get_settings_tooltips();
+            // Daily heatmap sync auto-repair toggle (separate option, default ON).
+            $auto_repair_enabled = method_exists( $this, 'is_heatmap_auto_repair_enabled' ) ? $this->is_heatmap_auto_repair_enabled() : true;
             ?>
 
             <div class="danger-tab-panel" data-danger-tab="smart-cleanup">
@@ -996,49 +1322,296 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     </p>
                 </div>
 
-                <!-- Bot & Spam Cleanup -->
-                <div class="smart-cleanup-subsection">
+                <!-- Card 1/3: Data Retention (tiered model, round 2) -->
+                <?php
+                // Cheap render: ONE option read via the retention policy service.
+                $retention_available = class_exists( 'Opti_Behavior_Retention_Policy' );
+                $tier_settings       = $retention_available
+                    ? Opti_Behavior_Retention_Policy::get_settings()
+                    : array(
+                        'raw_retention_days'          => 365,
+                        'insights_prune_months'       => 12,
+                        'spam_daily_enabled'          => true,
+                        'files_retention_days'        => 90,
+                        'aggregates_retention_months' => 12,
+                        'db_max_mb'                   => 0,
+                        'table_max_mb'                => 0,
+                    );
+                $retention_days_value  = absint( $tier_settings['raw_retention_days'] );
+                $insights_prune_months = absint( $tier_settings['insights_prune_months'] );
+                $spam_daily_enabled    = ! empty( $tier_settings['spam_daily_enabled'] );
+                $files_days_value      = absint( $tier_settings['files_retention_days'] );
+                $agg_months_value      = absint( $tier_settings['aggregates_retention_months'] );
+                $db_max_mb_value       = isset( $tier_settings['db_max_mb'] ) ? absint( $tier_settings['db_max_mb'] ) : 0;
+                $table_max_mb_value    = isset( $tier_settings['table_max_mb'] ) ? absint( $tier_settings['table_max_mb'] ) : 0;
+                ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-data-retention-widget">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="database"></i>
+                        <?php esc_html_e( 'Data Retention', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Tiered retention: spam and bot sessions are purged daily, heavy files (recordings and raw heatmap event files) expire first, detailed per-visitor data expires later, and dashboard summaries are kept 12 months — charts and totals keep working for dates older than the detailed-data window.', 'opti-behavior' ); ?>
+                    </p>
+                    <label class="condition-row">
+                        <input type="checkbox" id="sc-spam-daily-enabled" <?php checked( $spam_daily_enabled ); ?>>
+                        <span class="condition-label"><?php esc_html_e( 'Spam & bot sessions: purge automatically every day', 'opti-behavior' ); ?></span>
+                    </label>
+                    <label class="condition-row">
+                        <span class="condition-label"><?php esc_html_e( 'Heavy files (recordings & raw heatmap files) after', 'opti-behavior' ); ?></span>
+                        <input type="number" id="sc-files-retention-days" class="condition-input condition-input-small" min="0" max="3650" value="<?php echo esc_attr( (string) $files_days_value ); ?>">
+                        <span class="condition-unit"><?php esc_html_e( 'days (0 = same as detailed data)', 'opti-behavior' ); ?></span>
+                    </label>
+                    <label class="condition-row">
+                        <span class="condition-label"><?php
+                        // Shop sites: store events follow this window too (OPT-1259).
+                        if ( class_exists( 'Opti_Behavior_Shop_Events' ) && Opti_Behavior_Shop_Events::woocommerce_active() ) {
+                            esc_html_e( 'Detailed data (sessions, events, store events, per-visitor rows) after', 'opti-behavior' );
+                        } else {
+                            esc_html_e( 'Detailed data (sessions, events, per-visitor rows) after', 'opti-behavior' );
+                        }
+                        ?></span>
+                        <input type="number" id="sc-data-retention-days" class="condition-input condition-input-small" min="0" max="3650" value="<?php echo esc_attr( (string) $retention_days_value ); ?>">
+                        <span class="condition-unit"><?php esc_html_e( 'days (0 = never)', 'opti-behavior' ); ?></span>
+                    </label>
+                    <p class="condition-row" style="margin:4px 0 0;">
+                        <span class="condition-label"><?php esc_html_e( 'Dashboard summaries:', 'opti-behavior' ); ?></span>
+                        <strong id="sc-aggregates-retention-label"><?php
+                        if ( $agg_months_value > 0 ) {
+                            /* translators: %d: number of months dashboard summaries are kept */
+                            printf( esc_html__( '%d months', 'opti-behavior' ), (int) $agg_months_value );
+                        } else {
+                            esc_html_e( 'Kept forever', 'opti-behavior' );
+                        }
+                        ?></strong>
+                    </p>
+                    <p class="smart-cleanup-description" style="margin-top:4px;">
+                        <?php esc_html_e( 'The heavy-files window can never be longer than the detailed-data window — it is clamped automatically on save. Bot traffic percentages survive the daily spam purge via the daily summaries.', 'opti-behavior' ); ?>
+                    </p>
+                    <details class="smart-cleanup-advanced" style="margin-top:8px;">
+                        <summary style="cursor:pointer;"><?php esc_html_e( 'Advanced', 'opti-behavior' ); ?></summary>
+                        <label class="condition-row" style="margin-top:8px;">
+                            <span class="condition-label"><?php esc_html_e( 'Cap dashboard summaries at', 'opti-behavior' ); ?></span>
+                            <input type="number" id="sc-aggregates-retention-months" class="condition-input condition-input-small" min="0" max="120" value="<?php echo esc_attr( (string) $agg_months_value ); ?>">
+                            <span class="condition-unit"><?php esc_html_e( 'months (0 = keep forever)', 'opti-behavior' ); ?></span>
+                        </label>
+                        <label class="condition-row" style="margin-top:8px;">
+                            <span class="condition-label"><?php esc_html_e( 'Remove resolved/dismissed insights after', 'opti-behavior' ); ?></span>
+                            <input type="number" id="sc-insights-prune-months" class="condition-input condition-input-small" min="0" max="120" value="<?php echo esc_attr( (string) $insights_prune_months ); ?>">
+                            <span class="condition-unit"><?php esc_html_e( 'months (0 = never)', 'opti-behavior' ); ?></span>
+                        </label>
+                        <label class="condition-row" style="margin-top:8px;">
+                            <span class="condition-label"><?php esc_html_e( 'Cap all plugin tables at', 'opti-behavior' ); ?></span>
+                            <input type="number" id="sc-db-max-mb" class="condition-input condition-input-small" min="0" max="1000000" step="1" value="<?php echo esc_attr( (string) $db_max_mb_value ); ?>">
+                            <span class="condition-unit"><?php esc_html_e( 'MB (0 = no cap)', 'opti-behavior' ); ?></span>
+                        </label>
+                        <label class="condition-row" style="margin-top:8px;">
+                            <span class="condition-label"><?php esc_html_e( 'Cap each raw data table at', 'opti-behavior' ); ?></span>
+                            <input type="number" id="sc-table-max-mb" class="condition-input condition-input-small" min="0" max="1000000" step="1" value="<?php echo esc_attr( (string) $table_max_mb_value ); ?>">
+                            <span class="condition-unit"><?php esc_html_e( 'MB (0 = no cap)', 'opti-behavior' ); ?></span>
+                        </label>
+                        <p class="smart-cleanup-description" style="margin-top:4px;">
+                            <?php esc_html_e( 'When a cap is exceeded the oldest raw data is removed first (never dashboard summaries); the last 7 days are always kept and at most a quarter of a table goes per daily run. Disk space is released by the automatic OPTIMIZE pass that follows.', 'opti-behavior' ); ?>
+                        </p>
+                        <p class="smart-cleanup-description" style="margin-top:4px;">
+                            <?php esc_html_e( 'Expired heatmap files are archived first (never deleted immediately) — the “Archived Heatmap Data Retention” setting below controls when archives are permanently removed.', 'opti-behavior' ); ?>
+                        </p>
+
+                        <!-- `_orphaned/` Archive Retention Purge (daily auto-protection, unbounded-growth fix).
+                             Relocated here from the "Repair & Archive" card (round 3) — it is a retention
+                             setting, not a repair tool. Same option + AJAX save path, UI move only. -->
+                        <?php
+                        // Cheap render: TWO option reads (setting + last-run progress).
+                        // No filesystem scan ever happens on an admin page load — the
+                        // purge runs in bounded, self-rescheduling daily cron ticks.
+                        $orphan_purge_available = class_exists( 'Opti_Behavior_Heatmap_Orphan_Purge' );
+                        $orphan_purge_days      = $orphan_purge_available
+                            ? ( new Opti_Behavior_Heatmap_Orphan_Purge() )->get_retention_days_setting()
+                            : 90;
+                        $orphan_purge_progress  = $orphan_purge_available
+                            ? ( new Opti_Behavior_Heatmap_Orphan_Purge() )->get_progress()
+                            : array();
+                        ?>
+                        <div id="opti-behavior-heatmap-orphan-purge-widget" style="margin-top:12px;">
+                            <h4 class="danger-subtitle" style="font-size:13px;">
+                                <i data-lucide="timer-off"></i>
+                                <?php esc_html_e( 'Archived Heatmap Data Retention', 'opti-behavior' ); ?>
+                            </h4>
+                            <p class="smart-cleanup-description">
+                                <?php esc_html_e( 'Automatically and permanently deletes folders from the _orphaned archive once they have been archived for longer than the retention window below. Runs daily in small background batches. Newer archives are never touched, so they stay available for a future restore. Set to 0 to disable automatic deletion entirely.', 'opti-behavior' ); ?>
+                            </p>
+                            <label class="condition-row">
+                                <span class="condition-label"><?php esc_html_e( 'Delete archived data after', 'opti-behavior' ); ?></span>
+                                <input type="number" id="sc-orphan-purge-retention" class="condition-input condition-input-small" min="0" max="3650" value="<?php echo esc_attr( (string) absint( $orphan_purge_days ) ); ?>">
+                                <span class="condition-unit"><?php esc_html_e( 'days (0 = never)', 'opti-behavior' ); ?></span>
+                            </label>
+                            <div class="smart-cleanup-actions">
+                                <button type="button" id="opti-behavior-heatmap-orphan-purge-save-btn" class="btn-secondary">
+                                    <span class="btn-icon"><i data-lucide="save"></i></span>
+                                    <?php esc_html_e( 'Save archive retention setting', 'opti-behavior' ); ?>
+                                </button>
+                                <span id="opti-behavior-heatmap-orphan-purge-status" class="smart-cleanup-repair-status"></span>
+                            </div>
+                            <?php if ( ! empty( $orphan_purge_progress['finished_at'] ) ) : ?>
+                                <p class="smart-cleanup-description" style="margin-top:8px;">
+                                    <?php
+                                    printf(
+                                        /* translators: 1: date/time of the last completed purge run, 2: deleted folder count, 3: kept folder count */
+                                        esc_html__( 'Last purge run finished %1$s — %2$d folder(s) deleted, %3$d kept.', 'opti-behavior' ),
+                                        esc_html( (string) $orphan_purge_progress['finished_at'] ),
+                                        (int) ( isset( $orphan_purge_progress['deleted'] ) ? $orphan_purge_progress['deleted'] : 0 ),
+                                        (int) ( isset( $orphan_purge_progress['kept'] ) ? $orphan_purge_progress['kept'] : 0 )
+                                    );
+                                    if ( ! empty( $orphan_purge_progress['failed'] ) ) {
+                                        echo ' ';
+                                        printf(
+                                            /* translators: %d: folders that could not be deleted or dated */
+                                            esc_html__( '%d folder(s) were skipped because their age could not be determined or deletion failed.', 'opti-behavior' ),
+                                            (int) $orphan_purge_progress['failed']
+                                        );
+                                    }
+                                    ?>
+                                </p>
+                            <?php elseif ( ! empty( $orphan_purge_progress['state'] ) && 'running' === $orphan_purge_progress['state'] ) : ?>
+                                <p class="smart-cleanup-description" style="margin-top:8px;">
+                                    <?php esc_html_e( 'A purge pass is currently running in the background.', 'opti-behavior' ); ?>
+                                </p>
+                            <?php endif; ?>
+                        </div>
+                    </details>
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-data-retention-save-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="save"></i></span>
+                            <?php esc_html_e( 'Save retention setting', 'opti-behavior' ); ?>
+                        </button>
+                        <span id="opti-behavior-data-retention-status" class="smart-cleanup-repair-status"></span>
+                    </div>
+                </div>
+
+                <!-- Card 2/3: Manual Cleanup (bot/spam now + expert conditional rules) -->
+                <div class="smart-cleanup-subsection" id="opti-behavior-manual-cleanup-card">
                     <h4 class="danger-subtitle">
                         <i data-lucide="bot"></i>
-                        <?php esc_html_e( 'Bot & Spam Cleanup', 'opti-behavior' ); ?>
+                        <?php esc_html_e( 'Manual Cleanup', 'opti-behavior' ); ?>
                         <?php opti_behavior_tooltip_e( $tooltips['bot_spam_cleanup']['title'], $tooltips['bot_spam_cleanup']['content'], $tooltips['bot_spam_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
                     </h4>
                     <p class="smart-cleanup-description">
-                        <?php esc_html_e( 'Remove all sessions detected as bots or spam. This deletes their events, recordings, and all related data.', 'opti-behavior' ); ?>
+                        <?php esc_html_e( 'Remove all sessions classified as spam, bot, or automated by the shared Traffic Behavior policy. This deletes their events, recordings, and all related data.', 'opti-behavior' ); ?>
                     </p>
                     <div class="smart-cleanup-bot-count">
                         <span class="bot-count-label"><?php esc_html_e( 'Currently detected:', 'opti-behavior' ); ?></span>
-                        <span class="bot-count-value" id="opti-behavior-bot-count"><?php echo esc_html( $bot_count ); ?></span>
-                        <span class="bot-count-suffix"><?php esc_html_e( 'bot/spam sessions', 'opti-behavior' ); ?></span>
+                        <span class="bot-count-value is-loading" id="opti-behavior-bot-count">…</span>
+                        <span class="bot-count-suffix"><?php esc_html_e( 'bot/spam/automated records', 'opti-behavior' ); ?></span>
                     </div>
-                    <button type="button" id="opti-behavior-bot-cleanup-btn" class="btn-danger" <?php echo $bot_count === 0 ? 'disabled' : ''; ?>>
-                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
-                        <?php esc_html_e( 'Clean Bot Sessions', 'opti-behavior' ); ?>
-                    </button>
-                </div>
-
-                <!-- Conditional Cleanup -->
-                <div class="smart-cleanup-subsection">
-                    <h4 class="danger-subtitle">
-                        <i data-lucide="filter"></i>
-                        <?php esc_html_e( 'Conditional Cleanup', 'opti-behavior' ); ?>
-                        <?php opti_behavior_tooltip_e( $tooltips['conditional_cleanup']['title'], $tooltips['conditional_cleanup']['content'], $tooltips['conditional_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
-                    </h4>
-                    <p class="smart-cleanup-description">
-                        <?php esc_html_e( 'Delete sessions matching these conditions. Multiple active conditions use OR logic (any match will be deleted).', 'opti-behavior' ); ?>
+                    <?php
+                    // Honest "this also runs by itself" line: the daily spam/bot tier
+                    // applies the same rule automatically; only the 30-day bot-visit
+                    // log survives it, which is why the counter can stay > 0 between
+                    // manual clicks.
+                    $spam_tier_on       = ! class_exists( 'Opti_Behavior_Retention_Policy' ) || Opti_Behavior_Retention_Policy::is_spam_daily_enabled();
+                    $spam_tier_last_run = '';
+                    if ( class_exists( 'Opti_Behavior_Cleanup_Task_Registry' ) ) {
+                        // Same source as the Cleanup Tasks "Last run" cell (run records +
+                        // history), so a "Run now" pass counts too.
+                        foreach ( Opti_Behavior_Cleanup_Task_Registry::get_overview() as $spam_tier_row ) {
+                            if ( isset( $spam_tier_row['id'] ) && 'spam-tier' === $spam_tier_row['id'] ) {
+                                $spam_tier_last_run = isset( $spam_tier_row['last_run_display'] ) ? (string) $spam_tier_row['last_run_display'] : '';
+                                break;
+                            }
+                        }
+                    }
+                    ?>
+                    <p class="description opti-behavior-spam-tier-breakdown" id="opti-behavior-bot-breakdown" style="margin:6px 0 4px;"></p>
+                    <p class="description opti-behavior-spam-tier-note" style="margin:0 0 12px;">
+                        <?php if ( $spam_tier_on ) : ?>
+                            <?php
+                            echo esc_html(
+                                '' !== $spam_tier_last_run
+                                    /* translators: %s: site-local date/time of the last automatic spam/bot pass. */
+                                    ? sprintf( __( 'The sessions are removed automatically every day (Cleanup Tasks → "Bot/spam traffic cleanup", same rule; last pass: %s). The bot-visit log expires after 30 days on its own — only this button empties it right now.', 'opti-behavior' ), $spam_tier_last_run )
+                                    : __( 'The sessions are removed automatically every day (Cleanup Tasks → "Bot/spam traffic cleanup", same rule; no pass completed yet). The bot-visit log expires after 30 days on its own — only this button empties it right now.', 'opti-behavior' )
+                            );
+                            ?>
+                        <?php else : ?>
+                            <?php esc_html_e( 'Automatic daily spam/bot cleanup is turned off in Data Retention — only this button removes these records.', 'opti-behavior' ); ?>
+                        <?php endif; ?>
                     </p>
+                    <button type="button" id="opti-behavior-bot-cleanup-btn" class="btn-danger" disabled>
+                        <span class="btn-icon"><i data-lucide="trash-2"></i></span>
+                        <?php esc_html_e( 'Clean Bot/Spam Traffic', 'opti-behavior' ); ?>
+                    </button>
+                    <script>
+                    /* Hydrate the bot/spam counter from the danger-zone sizes
+                       endpoint so the settings page never runs a COUNT(*) on the
+                       sessions table while rendering (QA-B-SET-073). */
+                    ( function () {
+                        if ( typeof jQuery === 'undefined' ) { return; }
+                        jQuery( function ( $ ) {
+                            var $count = $( '#opti-behavior-bot-count' );
+                            if ( ! $count.length ) { return; }
+                            var settings = ( typeof opti_behaviorSettings !== 'undefined' ) ? opti_behaviorSettings : {};
+                            var nonce    = settings.dangerSizesNonce || '<?php echo esc_js( wp_create_nonce( 'opti_behavior_danger_sizes' ) ); ?>';
+                            $.ajax( {
+                                url: settings.ajaxUrl || ajaxurl,
+                                type: 'POST',
+                                data: { action: 'optibehavior_get_danger_zone_sizes', nonce: nonce, refresh: '0' },
+                                success: function ( response ) {
+                                    var info = response && response.success && response.data ? response.data.bot_breakdown : null;
+                                    if ( ! info ) { $count.removeClass( 'is-loading' ).text( '0' ); return; }
+                                    $count.removeClass( 'is-loading' ).text( info.total_fmt );
+                                    $( '#opti-behavior-bot-breakdown' ).text( info.breakdown_text || '' );
+                                    if ( parseInt( info.total, 10 ) > 0 ) {
+                                        $( '#opti-behavior-bot-cleanup-btn' ).prop( 'disabled', false );
+                                    }
+                                },
+                                error: function () {
+                                    $count.removeClass( 'is-loading' ).text( '0' );
+                                }
+                            } );
+                        } );
+                    }() );
+                    </script>
+
+                    <!-- Conditional Cleanup (expert feature — collapsed by default) -->
+                    <details class="smart-cleanup-advanced" id="opti-behavior-conditional-cleanup-details" style="margin-top:16px;">
+                        <summary style="cursor:pointer;">
+                            <strong><i data-lucide="filter" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i><?php esc_html_e( 'Conditional Cleanup rules (expert)', 'opti-behavior' ); ?></strong>
+                            <?php opti_behavior_tooltip_e( $tooltips['conditional_cleanup']['title'], $tooltips['conditional_cleanup']['content'], $tooltips['conditional_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
+                        </summary>
+                    <p class="smart-cleanup-description" style="margin-top:8px;">
+                        <?php esc_html_e( 'Delete sessions matching ANY of the following conditions (OR logic). A session is deleted as soon as it matches one active condition — it does not need to match all of them.', 'opti-behavior' ); ?>
+                    </p>
+                    <p class="smart-cleanup-or-note">
+                        <strong><?php esc_html_e( 'Match ANY (OR)', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'each checked condition below is an independent deletion rule.', 'opti-behavior' ); ?>
+                    </p>
+
+                    <?php // Non-blocking redundancy notice (round 3): filled by JS when an active
+                          // conditional rule overlaps a Data Retention tier window. ?>
+                    <p class="smart-cleanup-or-note" id="sc-conditional-redundancy-notice" style="display:none;" aria-live="polite"></p>
 
                     <div class="smart-cleanup-conditions">
                         <!-- Time-based -->
                         <div class="conditions-group">
                             <h5 class="conditions-group-title"><?php esc_html_e( 'Time-Based', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $tooltips['conditions_time_based']['title'], $tooltips['conditions_time_based']['content'], $tooltips['conditions_time_based']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?></h5>
 
-                            <label class="condition-row">
-                                <input type="checkbox" class="condition-check" data-condition="older_than_days" <?php checked( ! empty( $saved_conditions['older_than_days'] ) ); ?>>
+                            <?php
+                            // Deprecated rule (round 3): "Sessions older than X days" duplicates the
+                            // detailed-DB Data Retention tier. Soft migration — the row is HIDDEN for
+                            // users who do not currently have it enabled; users with the rule active
+                            // in saved settings keep it (with an inline deprecation notice) and the
+                            // backend continues honoring the condition unchanged.
+                            if ( ! empty( $saved_conditions['older_than_days'] ) ) :
+                            ?>
+                            <label class="condition-row" id="sc-older-than-row">
+                                <input type="checkbox" class="condition-check" data-condition="older_than_days" checked>
                                 <span class="condition-label"><?php esc_html_e( 'Sessions older than', 'opti-behavior' ); ?></span>
-                                <input type="number" class="condition-input condition-input-small" id="sc-older-than-days" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['older_than_days'] ) ? $saved_conditions['older_than_days'] : 90 ); ?>" <?php echo empty( $saved_conditions['older_than_days'] ) ? 'disabled' : ''; ?>>
+                                <input type="number" class="condition-input condition-input-small" id="sc-older-than-days" min="1" value="<?php echo esc_attr( $saved_conditions['older_than_days'] ); ?>">
                                 <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
                             </label>
+                            <p class="smart-cleanup-description" id="sc-older-than-deprecated-notice" style="margin:2px 0 8px;">
+                                <em><?php esc_html_e( 'Deprecated: this rule duplicates the “Detailed data” window in the Data Retention card above, which already runs automatically every day. Consider using the Data Retention tier instead — once this rule is unchecked and saved, it disappears from this list.', 'opti-behavior' ); ?></em>
+                            </p>
+                            <?php endif; ?>
 
                             <label class="condition-row">
                                 <input type="checkbox" class="condition-check" data-condition="inactive_visitor_days" <?php checked( ! empty( $saved_conditions['inactive_visitor_days'] ) ); ?>>
@@ -1053,11 +1626,16 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <h5 class="conditions-group-title"><?php esc_html_e( 'Quality-Based', 'opti-behavior' ); ?> <?php opti_behavior_tooltip_e( $tooltips['conditions_quality_based']['title'], $tooltips['conditions_quality_based']['content'], $tooltips['conditions_quality_based']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?></h5>
 
                             <label class="condition-row">
+                                <input type="checkbox" class="condition-check" data-condition="include_spam_traffic" <?php checked( ! empty( $saved_conditions['include_spam_traffic'] ) || ! empty( $saved_conditions['include_bots'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Spam, bot, and automated sessions', 'opti-behavior' ); ?></span>
+                            </label>
+
+                            <label class="condition-row">
                                 <input type="checkbox" class="condition-check" data-condition="min_duration" <?php checked( ! empty( $saved_conditions['min_duration'] ) ); ?>>
                                 <span class="condition-label"><?php esc_html_e( 'Session duration less than', 'opti-behavior' ); ?></span>
-                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['min_duration'] ) ? $saved_conditions['min_duration'] : 2 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration" min="1" value="<?php echo esc_attr( ! empty( $saved_conditions['min_duration'] ) ? $saved_conditions['min_duration'] : 5 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
                                 <span class="condition-unit"><?php esc_html_e( 'sec, older than', 'opti-behavior' ); ?></span>
-                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['min_duration_age_days'] ) ? $saved_conditions['min_duration_age_days'] : 3 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
+                                <input type="number" class="condition-input condition-input-small" id="sc-min-duration-age" min="0" value="<?php echo esc_attr( isset( $saved_conditions['min_duration_age_days'] ) ? $saved_conditions['min_duration_age_days'] : 1 ); ?>" <?php echo empty( $saved_conditions['min_duration'] ) ? 'disabled' : ''; ?>>
                                 <span class="condition-unit"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
                             </label>
 
@@ -1117,6 +1695,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <input type="checkbox" id="sc-delete-orphans" <?php checked( ! isset( $auto_settings['delete_orphaned_visitors'] ) || ! empty( $auto_settings['delete_orphaned_visitors'] ) ); ?>>
                                 <span class="condition-label"><?php esc_html_e( 'Auto-delete orphaned visitors (no remaining sessions)', 'opti-behavior' ); ?></span>
                             </label>
+                            <label class="condition-row">
+                                <input type="checkbox" id="sc-optimize-after-cleanup" checked>
+                                <span class="condition-label"><?php esc_html_e( 'Optimize affected database tables after manual cleanup when fragmentation is high', 'opti-behavior' ); ?></span>
+                            </label>
                         </div>
                     </div>
 
@@ -1135,13 +1717,263 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <?php esc_html_e( 'Delete Matching Sessions', 'opti-behavior' ); ?>
                         </button>
                     </div>
+
+                    <div id="opti-behavior-smart-preview-details" class="smart-cleanup-impact-details" style="display:none;" aria-live="polite" aria-hidden="true"></div>
+                    </details>
                 </div>
+
+                <!-- Card 3/3: Repair & Archive (collapsed by default) -->
+                <details class="smart-cleanup-subsection" id="opti-behavior-repair-archive-card">
+                    <summary style="cursor:pointer;">
+                        <h4 class="danger-subtitle" style="display:inline-flex;align-items:center;gap:6px;margin:0;">
+                            <i data-lucide="wrench"></i>
+                            <?php esc_html_e( 'Repair & Archive', 'opti-behavior' ); ?>
+                        </h4>
+                    </summary>
+
+                <!-- Heatmap Sync Repair -->
+                <div class="smart-cleanup-subsection">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="refresh-cw"></i>
+                        <?php esc_html_e( 'Heatmap Sync Repair', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Recomputes the sessions / with-interactions counts shown on the Heatmaps list and detail pages for every page (does not delete or restore any data). Use this if a page shows a desync warning.', 'opti-behavior' ); ?>
+                    </p>
+                    <button type="button" id="opti-behavior-repair-heatmap-sync-btn" class="btn-secondary">
+                        <span class="btn-icon"><i data-lucide="refresh-cw"></i></span>
+                        <?php esc_html_e( 'Repair Heatmap Sync', 'opti-behavior' ); ?>
+                    </button>
+                    <span id="opti-behavior-repair-heatmap-sync-status" class="smart-cleanup-repair-status"></span>
+
+                    <?php // Relocated here from the Auto Schedule tab (round 3): manual + auto repair
+                          // now live side by side. Same option + cron wiring — saved immediately on
+                          // change through the existing schedule-save AJAX path. Independent of the
+                          // cleanup enabled flag; recompute-only, never deletes data. ?>
+                    <label class="condition-row auto-repair-toggle" style="margin-top:12px;">
+                        <input type="checkbox" id="sc-auto-repair-heatmap-sync" <?php checked( $auto_repair_enabled ); ?>>
+                        <span class="condition-label"><strong><?php esc_html_e( 'Auto-repair heatmap sync stats daily', 'opti-behavior' ); ?></strong> &mdash; <?php esc_html_e( 'refreshes the heatmap session sync cache and stale aggregate counters every 24 hours (same as the Repair button). Never deletes heatmap files or database rows. Saved immediately when toggled.', 'opti-behavior' ); ?></span>
+                    </label>
+                </div>
+
+                <!-- Heatmap Registry Rebuild From Files (Option A) -->
+                <?php
+                // Cheap render: ONE option read for the initial progress snapshot.
+                // No filesystem scan ever happens on an admin page load — all
+                // heavy work runs in bounded, self-rescheduling cron ticks.
+                $rebuild_progress = class_exists( 'Opti_Behavior_Heatmap_Registry_Rebuild' )
+                    ? ( new Opti_Behavior_Heatmap_Registry_Rebuild() )->get_progress()
+                    : array( 'state' => 'unavailable' );
+                ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-heatmap-rebuild-widget"
+                    data-progress="<?php echo esc_attr( (string) wp_json_encode( $rebuild_progress ) ); ?>">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="folder-sync"></i>
+                        <?php esc_html_e( 'Rebuild Heatmap Registry From Files', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Scans the heatmap data files on disk and re-creates missing Heatmaps list entries (e.g. pages whose database rows were lost to an old retention bug). Runs safely in the background in small batches — it never deletes or moves any files, and known spam/bot sessions stay excluded. You can leave this page while it runs.', 'opti-behavior' ); ?>
+                    </p>
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-heatmap-rebuild-start-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="play"></i></span>
+                            <?php esc_html_e( 'Rebuild heatmap registry from files', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-rebuild-pause-btn" class="btn-secondary" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="pause"></i></span>
+                            <?php esc_html_e( 'Pause', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-rebuild-resume-btn" class="btn-secondary" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="play"></i></span>
+                            <?php esc_html_e( 'Resume', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-rebuild-abort-btn" class="btn-danger" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="x"></i></span>
+                            <?php esc_html_e( 'Abort', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                    <div id="opti-behavior-heatmap-rebuild-progress-row" style="display:none;align-items:center;gap:12px;margin-top:12px;">
+                        <div class="opti-behavior-progress-bar" style="max-width:420px;">
+                            <div class="opti-behavior-progress-fill" id="opti-behavior-heatmap-rebuild-progress-fill" style="width:0%;"></div>
+                        </div>
+                        <span id="opti-behavior-heatmap-rebuild-progress-text" class="smart-cleanup-repair-status" aria-live="polite"></span>
+                    </div>
+                    <p id="opti-behavior-heatmap-rebuild-summary" class="smart-cleanup-description" style="display:none;margin-top:8px;" aria-live="polite"></p>
+                </div>
+
+                <!-- `_orphaned/` Archive Dry-Run Report (Option C phase 1 — report only, NO restore) -->
+                <?php
+                // Cheap render: ONE option read for the initial progress snapshot.
+                // No filesystem scan ever happens on an admin page load — all
+                // heavy work runs in bounded, self-rescheduling cron ticks.
+                $orphan_report_progress = class_exists( 'Opti_Behavior_Heatmap_Orphan_Report' )
+                    ? ( new Opti_Behavior_Heatmap_Orphan_Report() )->get_progress()
+                    : array( 'state' => 'unavailable' );
+                ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-heatmap-orphan-report-widget"
+                    data-progress="<?php echo esc_attr( (string) wp_json_encode( $orphan_report_progress ) ); ?>">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="archive"></i>
+                        <?php esc_html_e( 'Archived Heatmap Data Report', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Scans the _orphaned archive (heatmap data moved aside by past cleanups) and reports what could be restored: pages whose archive folder no longer conflicts with live data, with their URL, session count, and how many sessions the database no longer knows about. This is a report only — nothing is restored, moved, or deleted.', 'opti-behavior' ); ?>
+                    </p>
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-heatmap-orphan-report-start-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="search"></i></span>
+                            <?php esc_html_e( 'Scan archived heatmap data', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-orphan-report-pause-btn" class="btn-secondary" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="pause"></i></span>
+                            <?php esc_html_e( 'Pause', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-orphan-report-resume-btn" class="btn-secondary" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="play"></i></span>
+                            <?php esc_html_e( 'Resume', 'opti-behavior' ); ?>
+                        </button>
+                        <button type="button" id="opti-behavior-heatmap-orphan-report-abort-btn" class="btn-danger" style="display:none;">
+                            <span class="btn-icon"><i data-lucide="x"></i></span>
+                            <?php esc_html_e( 'Abort', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                    <div id="opti-behavior-heatmap-orphan-report-progress-row" style="display:none;align-items:center;gap:12px;margin-top:12px;">
+                        <div class="opti-behavior-progress-bar" style="max-width:420px;">
+                            <div class="opti-behavior-progress-fill" id="opti-behavior-heatmap-orphan-report-progress-fill" style="width:0%;"></div>
+                        </div>
+                        <span id="opti-behavior-heatmap-orphan-report-progress-text" class="smart-cleanup-repair-status" aria-live="polite"></span>
+                    </div>
+                    <p id="opti-behavior-heatmap-orphan-report-summary" class="smart-cleanup-description" style="display:none;margin-top:8px;" aria-live="polite"></p>
+                    <div id="opti-behavior-heatmap-orphan-report-sample" style="display:none;margin-top:8px;"></div>
+                </div>
+
+                <!-- `_orphaned/` Archive RESTORE (Phase C recovery tooling, 2026-08-16 incident) -->
+                <?php
+                // Cheap render: ONE option read for the initial progress snapshot.
+                // All heavy work happens in bounded, client-looped AJAX batches.
+                $orphan_restore_progress = class_exists( 'Opti_Behavior_Heatmap_Orphan_Restore' )
+                    ? ( new Opti_Behavior_Heatmap_Orphan_Restore() )->get_progress()
+                    : array( 'state' => 'unavailable' );
+                // Never ship the (potentially large) hash list to the browser.
+                unset( $orphan_restore_progress['restored_hashes'] );
+                ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-heatmap-orphan-restore-widget"
+                    data-progress="<?php echo esc_attr( (string) wp_json_encode( $orphan_restore_progress ) ); ?>">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="archive-restore"></i>
+                        <?php esc_html_e( 'Restore Archived Heatmap Data', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Moves the heatmap data folders that past cleanups archived under _orphaned back into the live data directory, then refreshes the affected pages and starts the registry rebuild so recovered pages reappear in the Heatmaps list. Existing live files are never overwritten, and the archive retention purge is paused while the recovery runs. Resumable: if interrupted, restarting continues where it stopped.', 'opti-behavior' ); ?>
+                    </p>
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-heatmap-orphan-restore-start-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="archive-restore"></i></span>
+                            <?php esc_html_e( 'Restore archived heatmap data', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                    <div id="opti-behavior-heatmap-orphan-restore-progress-row" style="display:none;align-items:center;gap:12px;margin-top:12px;">
+                        <div class="opti-behavior-progress-bar" style="max-width:420px;">
+                            <div class="opti-behavior-progress-fill" id="opti-behavior-heatmap-orphan-restore-progress-fill" style="width:0%;"></div>
+                        </div>
+                        <span id="opti-behavior-heatmap-orphan-restore-progress-text" class="smart-cleanup-repair-status" aria-live="polite"></span>
+                    </div>
+                    <p id="opti-behavior-heatmap-orphan-restore-summary" class="smart-cleanup-description" style="display:none;margin-top:8px;" aria-live="polite"></p>
+                </div>
+
+                <!-- Spam-flag re-evaluation (Phase C recovery tooling, 2026-08-16 incident) -->
+                <div class="smart-cleanup-subsection" id="opti-behavior-reevaluate-spam-widget">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="rotate-ccw"></i>
+                        <?php esc_html_e( 'Re-evaluate Spam Flags', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Re-checks sessions currently flagged as spam for having too few clicks against their real engagement evidence (page click counters, heatmap click events, and recording data). Sessions that actually had clicks are downgraded back to human and reappear in reports and the Heatmaps list; genuinely click-less sessions keep their spam flag. Safe to run any time — it never deletes anything.', 'opti-behavior' ); ?>
+                    </p>
+                    <div class="smart-cleanup-actions">
+                        <button type="button" id="opti-behavior-reevaluate-spam-start-btn" class="btn-secondary">
+                            <span class="btn-icon"><i data-lucide="rotate-ccw"></i></span>
+                            <?php esc_html_e( 'Re-evaluate spam flags', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                    <div id="opti-behavior-reevaluate-spam-progress-row" style="display:none;align-items:center;gap:12px;margin-top:12px;">
+                        <div class="opti-behavior-progress-bar" style="max-width:420px;">
+                            <div class="opti-behavior-progress-fill" id="opti-behavior-reevaluate-spam-progress-fill" style="width:0%;"></div>
+                        </div>
+                        <span id="opti-behavior-reevaluate-spam-progress-text" class="smart-cleanup-repair-status" aria-live="polite"></span>
+                    </div>
+                    <p id="opti-behavior-reevaluate-spam-summary" class="smart-cleanup-description" style="display:none;margin-top:8px;" aria-live="polite"></p>
+                </div>
+
+                <?php // The "Archived Heatmap Data Retention" setting was relocated (round 3) to the
+                      // Data Retention card's Advanced section above — it is a retention setting,
+                      // not a repair tool. Same option + AJAX save path, same element IDs. ?>
+
+                </details><!-- /#opti-behavior-repair-archive-card -->
+
+                <!-- Card: Funnel Cache Purge (opti_behavior_funnel_purge_mode, fail-open) -->
+                <?php
+                $funnel_purge_mode = get_option( 'opti_behavior_funnel_purge_mode', 'all' );
+                if ( 'none' !== $funnel_purge_mode ) {
+                    $funnel_purge_mode = 'all'; // Fail-open display: anything but exactly 'none' shows as 'all'.
+                }
+                ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-funnel-purge-card">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="refresh-cw"></i>
+                        <?php esc_html_e( 'Purge cache after funnel modification', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'With "Never purge automatically", pages still served from an existing cache keep the old funnel tracking configuration until the cache expires or is refreshed — how long that takes depends on the caching plugin\'s configuration and cache lifespan. New or changed funnels will not collect data on those cached pages until then.', 'opti-behavior' ); ?>
+                    </p>
+                    <form method="post" action="">
+                        <?php wp_nonce_field( 'opti_behavior_funnel_purge_settings', 'opti_behavior_funnel_purge_nonce' ); ?>
+                        <label class="condition-row" for="opti-behavior-funnel-purge-mode">
+                            <span class="condition-label"><?php esc_html_e( 'Purge cache after funnel modification', 'opti-behavior' ); ?></span>
+                            <select name="opti_behavior_funnel_purge_mode" id="opti-behavior-funnel-purge-mode" class="condition-input">
+                                <option value="all" <?php selected( $funnel_purge_mode, 'all' ); ?>><?php esc_html_e( 'Purge all page caches (default)', 'opti-behavior' ); ?></option>
+                                <option value="none" <?php selected( $funnel_purge_mode, 'none' ); ?>><?php esc_html_e( 'Never purge automatically', 'opti-behavior' ); ?></option>
+                            </select>
+                        </label>
+                        <div class="smart-cleanup-actions">
+                            <button type="submit" name="opti_behavior_funnel_purge_submit" class="btn-secondary">
+                                <span class="btn-icon"><i data-lucide="save"></i></span>
+                                <?php esc_html_e( 'Save cache purge setting', 'opti-behavior' ); ?>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Card: Manual data recovery / integrity check (POST opti_behavior_manual_recovery) -->
+                <?php if ( current_user_can( 'manage_options' ) ) : ?>
+                <div class="smart-cleanup-subsection" id="opti-behavior-manual-recovery-card">
+                    <h4 class="danger-subtitle">
+                        <i data-lucide="life-buoy"></i>
+                        <?php esc_html_e( 'Data integrity check & recovery', 'opti-behavior' ); ?>
+                    </h4>
+                    <p class="smart-cleanup-description">
+                        <?php esc_html_e( 'Check the analytics tables and the heatmap storage directory for missing or inconsistent plugin records and repair what can be repaired automatically. Nothing is deleted: the result is reported as a notice with the number of events and accessible heatmaps found.', 'opti-behavior' ); ?>
+                    </p>
+                    <form method="post" action="">
+                        <?php wp_nonce_field( 'opti_behavior_manual_recovery', 'opti_behavior_recovery_nonce' ); ?>
+                        <div class="smart-cleanup-actions">
+                            <button type="submit" name="opti_behavior_manual_recovery" value="1" class="btn-secondary" id="opti-behavior-manual-recovery-btn">
+                                <span class="btn-icon"><i data-lucide="life-buoy"></i></span>
+                                <?php esc_html_e( 'Run data check', 'opti-behavior' ); ?>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <?php endif; ?>
 
             </div>
             </div><!-- /.danger-tab-panel smart-cleanup -->
 
             <div class="danger-tab-panel" data-danger-tab="auto-schedule">
             <div class="settings-section settings-section-danger settings-section-smart-cleanup">
+                <!-- Unified Cleanup Tasks overview (registry-driven) -->
+                <?php $this->render_cleanup_tasks_panel(); ?>
+
                 <!-- Scheduled Auto-Cleanup -->
                 <div class="smart-cleanup-subsection">
                     <h4 class="danger-subtitle">
@@ -1150,7 +1982,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <?php opti_behavior_tooltip_e( $tooltips['scheduled_auto_cleanup']['title'], $tooltips['scheduled_auto_cleanup']['content'], $tooltips['scheduled_auto_cleanup']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
                     </h4>
                     <p class="smart-cleanup-description">
-                        <?php esc_html_e( 'Automatically run the above conditions on a schedule to keep your database clean.', 'opti-behavior' ); ?>
+                        <?php esc_html_e( 'Baseline tiered retention (the Data Retention card on the Smart Cleanup tab) already runs automatically every day — you do not need to schedule anything for it. This tab only schedules the advanced Conditional Cleanup rules: sessions matching ANY active condition (OR logic) are deleted on each run.', 'opti-behavior' ); ?>
                     </p>
 
                     <div class="auto-cleanup-settings">
@@ -1162,23 +1994,78 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="auto-cleanup-frequency" id="sc-frequency-group" style="<?php echo empty( $auto_settings['enabled'] ) ? 'opacity:0.5;pointer-events:none;' : ''; ?>">
                             <label class="condition-label"><?php esc_html_e( 'Frequency:', 'opti-behavior' ); ?></label>
                             <select id="sc-auto-frequency" class="condition-select">
-                                <option value="daily" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : '', 'daily' ); ?>><?php esc_html_e( 'Daily', 'opti-behavior' ); ?></option>
-                                <option value="weekly" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : 'weekly', 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'opti-behavior' ); ?></option>
+                                <option value="daily" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : 'daily', 'daily' ); ?>><?php esc_html_e( 'Daily', 'opti-behavior' ); ?></option>
+                                <option value="weekly" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : '', 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'opti-behavior' ); ?></option>
                                 <option value="monthly" <?php selected( isset( $auto_settings['frequency'] ) ? $auto_settings['frequency'] : '', 'monthly' ); ?>><?php esc_html_e( 'Monthly', 'opti-behavior' ); ?></option>
                             </select>
                         </div>
 
-                        <?php if ( ! empty( $auto_settings['last_run'] ) ) : ?>
-                            <p class="auto-cleanup-last-run">
+                        <div class="auto-cleanup-limits" id="sc-schedule-limits-group" style="<?php echo empty( $auto_settings['enabled'] ) ? 'opacity:0.5;pointer-events:none;' : ''; ?>">
+                            <label class="condition-row">
+                                <span class="condition-label"><?php esc_html_e( 'Maximum sessions per run', 'opti-behavior' ); ?></span>
+                                <input type="number" id="sc-max-rows-per-run" class="condition-input condition-input-small" min="1" max="50000" value="<?php echo esc_attr( ! empty( $auto_settings['max_rows_per_run'] ) ? absint( $auto_settings['max_rows_per_run'] ) : 50000 ); ?>">
+                            </label>
+                            <label class="condition-row">
+                                <input type="checkbox" id="sc-schedule-optimize-after-cleanup" <?php checked( ! empty( $auto_settings['optimize_after_cleanup'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Optimize affected tables after scheduled cleanup when fragmentation is high', 'opti-behavior' ); ?></span>
+                            </label>
+                            <label class="condition-row">
+                                <input type="checkbox" id="sc-recalculate-spam-before-cleanup" <?php checked( ! empty( $auto_settings['recalculate_spam_before_cleanup'] ) ); ?>>
+                                <span class="condition-label"><?php esc_html_e( 'Recalculate spam classifications before scheduled cleanup (bounded by the per-run cap)', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+
+                        <?php // The "Auto-repair heatmap sync stats daily" toggle was relocated (round 3)
+                              // to the Smart Cleanup tab's "Repair & Archive" card, next to the manual
+                              // Repair button. Same option + cron wiring, same element ID. ?>
+
+                        <?php
+                        // Last run: always stated explicitly. The stored value is a
+                        // site-local timestamp (current_time('timestamp')), and older
+                        // installs kept a MySQL datetime string here — both are coerced
+                        // to the same site-local epoch, then formatted in UTC so the
+                        // site offset is not applied twice. Feeding wp_date() the raw
+                        // string used to return false and print the icon with no date.
+                        $last_run_ts      = class_exists( 'Opti_Behavior_Smart_Cleanup_Service' )
+                            ? Opti_Behavior_Smart_Cleanup_Service::normalize_last_run( isset( $auto_settings['last_run'] ) ? $auto_settings['last_run'] : null )
+                            : ( isset( $auto_settings['last_run'] ) && is_numeric( $auto_settings['last_run'] ) ? (int) $auto_settings['last_run'] : null );
+                        $last_run_display = ( null !== $last_run_ts && class_exists( 'Opti_Behavior_Cleanup_Task_Registry' ) )
+                            ? Opti_Behavior_Cleanup_Task_Registry::format_site_timestamp( $last_run_ts )
+                            : '';
+                        ?>
+                        <p class="auto-cleanup-last-run">
+                            <?php if ( '' !== $last_run_display ) : ?>
                                 <i data-lucide="check-circle"></i>
                                 <?php
                                 printf(
                                     /* translators: %s: date/time of last run */
                                     esc_html__( 'Last run: %s', 'opti-behavior' ),
-                                    esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $auto_settings['last_run'] ) )
+                                    esc_html( $last_run_display )
                                 );
                                 ?>
-                            </p>
+                            <?php else : ?>
+                                <i data-lucide="clock"></i>
+                                <?php esc_html_e( 'Last run: never run yet', 'opti-behavior' ); ?>
+                            <?php endif; ?>
+                        </p>
+
+                        <?php if ( ! empty( $auto_settings['last_result'] ) && is_array( $auto_settings['last_result'] ) ) : ?>
+                            <div class="auto-cleanup-last-result">
+                                <strong><?php esc_html_e( 'Last result:', 'opti-behavior' ); ?></strong>
+                                <?php
+                                $last_result = $auto_settings['last_result'];
+                                printf(
+                                    /* translators: 1: status, 2: deleted count, 3: remaining count */
+                                    esc_html__( '%1$s — %2$d sessions deleted, %3$d remaining.', 'opti-behavior' ),
+                                    esc_html( ucfirst( isset( $last_result['status'] ) ? $last_result['status'] : 'completed' ) ),
+                                    intval( isset( $last_result['sessions_deleted'] ) ? $last_result['sessions_deleted'] : 0 ),
+                                    intval( isset( $last_result['remaining_sessions'] ) ? $last_result['remaining_sessions'] : 0 )
+                                );
+                                if ( ! empty( $last_result['more_rows_remain'] ) ) {
+                                    echo ' ' . esc_html__( 'More matching rows remain for the next scheduled run.', 'opti-behavior' );
+                                }
+                                ?>
+                            </div>
                         <?php endif; ?>
 
                         <button type="button" id="opti-behavior-save-schedule-btn" class="btn-secondary">
@@ -1188,37 +2075,261 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     </div>
                 </div>
 
-                <!-- Cleanup History -->
-                <?php if ( ! empty( $cleanup_logs ) ) : ?>
-                <div class="smart-cleanup-subsection">
+                <!-- Cleanup History (always rendered: the Cleanup Tasks panel refreshes it after "Run now") -->
+                <div class="smart-cleanup-subsection" id="opti-behavior-cleanup-history-section">
                     <h4 class="danger-subtitle">
                         <i data-lucide="history"></i>
                         <?php esc_html_e( 'Cleanup History', 'opti-behavior' ); ?>
                         <?php opti_behavior_tooltip_e( $tooltips['cleanup_history']['title'], $tooltips['cleanup_history']['content'], $tooltips['cleanup_history']['simple'], '', array( 'position' => 'right', 'theme' => 'danger' ) ); ?>
                     </h4>
-                    <ul class="cleanup-history-list">
-                        <?php foreach ( $cleanup_logs as $log ) : ?>
-                            <li class="cleanup-history-item">
-                                <span class="cleanup-history-date"><?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $log['timestamp'] ) ) ); ?></span>
-                                <span class="cleanup-history-type cleanup-history-type-<?php echo esc_attr( $log['type'] ); ?>"><?php echo esc_html( ucfirst( $log['type'] ) ); ?></span>
-                                <span class="cleanup-history-stats">
-                                    <?php
-                                    printf(
-                                        /* translators: %d: number of sessions deleted */
-                                        esc_html__( '%d sessions deleted', 'opti-behavior' ),
-                                        intval( $log['sessions_deleted'] )
-                                    );
-                                    ?>
-                                </span>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
+                    <div id="opti-behavior-cleanup-history" aria-live="polite">
+                        <?php $this->render_cleanup_history_list( $cleanup_logs ); ?>
+                    </div>
                 </div>
-                <?php endif; ?>
 
             </div>
             </div><!-- /.danger-tab-panel auto-schedule -->
+            <?php
+            $this->render_smart_cleanup_section_footer();
+        }
 
+        /**
+         * Shared Cleanup History list partial. Rendered on the Auto Schedule
+         * panel's Cleanup History card — the single history view (the unified
+         * Cleanup Tasks panel on the same sub-tab intentionally renders no
+         * history of its own). Markup unchanged from the original inline
+         * renderer.
+         *
+         * @since 1.9.x
+         * @param array $cleanup_logs Entries from get_cleanup_logs().
+         * @return void
+         */
+        private function render_cleanup_history_list( $cleanup_logs ) {
+            if ( empty( $cleanup_logs ) ) {
+                ?>
+                    <p class="smart-cleanup-description cleanup-history-empty"><?php esc_html_e( 'No cleanup runs recorded yet. Each cleanup task run appears here with its results as soon as it finishes.', 'opti-behavior' ); ?></p>
+                <?php
+                return;
+            }
+
+            $has_registry   = class_exists( 'Opti_Behavior_Cleanup_Task_Registry' );
+            $legacy_types   = array( 'manual', 'scheduled', 'auto', 'retention' );
+            $date_format    = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+            $status_labels  = array(
+                'queued'    => __( 'Queued', 'opti-behavior' ),
+                'completed' => __( 'Completed', 'opti-behavior' ),
+                'partial'   => __( 'Partial', 'opti-behavior' ),
+                'aborted'   => __( 'Aborted', 'opti-behavior' ),
+                'skipped'   => __( 'Skipped', 'opti-behavior' ),
+                // Background jobs (table copy, data folder move): same badge as
+                // the clean-up tasks so one row reads the same everywhere.
+                'started'   => __( 'Started', 'opti-behavior' ),
+                'running'   => __( 'In progress', 'opti-behavior' ),
+                'resumed'   => __( 'Picked up again', 'opti-behavior' ),
+                'paused'    => __( 'Paused', 'opti-behavior' ),
+                'retry'     => __( 'Will try again', 'opti-behavior' ),
+                'failed'    => __( 'Failed', 'opti-behavior' ),
+                'error'     => __( 'Failed', 'opti-behavior' ),
+                'cancelled' => __( 'Cancelled', 'opti-behavior' ),
+                'done'      => __( 'Finished', 'opti-behavior' ),
+                'notice'    => __( 'Notice', 'opti-behavior' ),
+            );
+            // One icon per history family: the eye reads the row type before the text.
+            $type_icons     = array(
+                'db-migration'      => 'database',
+                'storage-move'      => 'folder-tree',
+                'danger-zone-reset' => 'alert-triangle',
+                'manual'            => 'hand',
+                'scheduled'         => 'calendar-clock',
+                'retention'         => 'timer',
+                'auto'              => 'bug',
+            );
+            // Rows written by a background job: the sentence is the note, not a deletion count.
+            $background_types = array( 'db-migration', 'storage-move' );
+            $trigger_labels = array(
+                'manual'    => __( 'Run now', 'opti-behavior' ),
+                'scheduled' => __( 'Scheduled', 'opti-behavior' ),
+            );
+            ?>
+                    <ul class="cleanup-history-list">
+                        <?php foreach ( $cleanup_logs as $log ) : ?>
+                            <?php
+                            $log_type    = isset( $log['type'] ) ? (string) $log['type'] : '';
+                            $log_status  = isset( $log['status'] ) ? (string) $log['status'] : 'completed';
+                            $log_trigger = isset( $log['trigger'] ) ? (string) $log['trigger'] : '';
+                            $is_task_log = ! in_array( $log_type, $legacy_types, true );
+                            $is_bg_log   = in_array( $log_type, $background_types, true );
+                            $log_icon    = isset( $type_icons[ $log_type ] ) ? $type_icons[ $log_type ] : 'history';
+                            $log_notes   = ! empty( $log['notes'] ) && is_array( $log['notes'] ) ? array_values( $log['notes'] ) : array();
+                            // The first note is the sentence of the run: it becomes the
+                            // row's main line, so it is not repeated in the detail list.
+                            $bg_headline = $is_bg_log && ! empty( $log_notes ) ? (string) array_shift( $log_notes ) : '';
+                            if ( $is_bg_log ) {
+                                // Display only (OPT-3280): a round can quote a path or a
+                                // database account in its note; the screen shows neither.
+                                $bg_headline = $this->ob_background_error_for_display( $bg_headline );
+                                $log_notes   = array_map( array( $this, 'ob_background_error_for_display' ), $log_notes );
+                            }
+                            // Stored timestamps are site-local datetimes: format them without re-applying the site offset.
+                            $log_date    = $has_registry
+                                ? Opti_Behavior_Cleanup_Task_Registry::format_site_timestamp( Opti_Behavior_Cleanup_Task_Registry::to_site_timestamp( $log['timestamp'] ), $date_format )
+                                : wp_date( $date_format, strtotime( $log['timestamp'] ) );
+                            ?>
+                            <li class="cleanup-history-item cleanup-history-status-<?php echo esc_attr( $log_status ); ?>" data-history-type="<?php echo esc_attr( $log_type ); ?>" data-history-status="<?php echo esc_attr( $log_status ); ?>">
+                                <span class="cleanup-history-icon cleanup-history-icon-<?php echo esc_attr( $log_status ); ?>" aria-hidden="true"><i data-lucide="<?php echo esc_attr( $log_icon ); ?>"></i></span>
+                                <span class="cleanup-history-date"><?php echo esc_html( $log_date ); ?></span>
+                                <?php if ( ! empty( $log['repeat_count'] ) && intval( $log['repeat_count'] ) > 1 ) : ?>
+                                    <span class="cleanup-history-repeat">
+                                        <?php
+                                        $repeat_since = ! empty( $log['first_timestamp'] ) ? $log['first_timestamp'] : $log['timestamp'];
+                                        printf(
+                                            /* translators: 1: number of identical consecutive runs, 2: date of the first run in the streak */
+                                            esc_html__( '×%1$d — repeated since %2$s', 'opti-behavior' ),
+                                            intval( $log['repeat_count'] ),
+                                            esc_html( wp_date( get_option( 'date_format' ), strtotime( $repeat_since ) ) )
+                                        );
+                                        ?>
+                                    </span>
+                                <?php endif; ?>
+                                <span class="cleanup-history-type cleanup-history-type-<?php echo esc_attr( $log_type ); ?>"><?php echo esc_html( $has_registry ? Opti_Behavior_Cleanup_Task_Registry::get_history_type_label( $log_type ) : ucfirst( $log_type ) ); ?></span>
+                                <?php if ( isset( $trigger_labels[ $log_trigger ] ) ) : ?>
+                                    <span class="cleanup-history-trigger cleanup-history-trigger-<?php echo esc_attr( $log_trigger ); ?>"><?php echo esc_html( $trigger_labels[ $log_trigger ] ); ?></span>
+                                <?php endif; ?>
+                                <?php if ( $is_task_log && isset( $status_labels[ $log_status ] ) ) : ?>
+                                    <span class="cleanup-history-status cleanup-history-status-badge-<?php echo esc_attr( $log_status ); ?>"><?php echo esc_html( $status_labels[ $log_status ] ); ?></span>
+                                <?php endif; ?>
+                                <span class="cleanup-history-stats">
+                                    <?php
+                                    if ( 'queued' === $log_status ) {
+                                        esc_html_e( 'Waiting for the background job to run…', 'opti-behavior' );
+                                    } elseif ( $is_bg_log ) {
+                                        // Table copy / folder move: the run's own sentence
+                                        // (it already carries the progress and the counts).
+                                        echo esc_html( '' !== $bg_headline ? $bg_headline : __( 'Background job', 'opti-behavior' ) );
+                                    } elseif ( 'danger-zone-reset' === $log_type ) {
+                                        // Tables are emptied with TRUNCATE: there is no row count to show.
+                                        esc_html_e( 'Selected data deleted', 'opti-behavior' );
+                                    } elseif ( ! $is_task_log ) {
+                                        printf(
+                                            /* translators: %d: number of sessions deleted */
+                                            esc_html__( '%d sessions deleted', 'opti-behavior' ),
+                                            intval( $log['sessions_deleted'] )
+                                        );
+                                    } else {
+                                        $stat_parts = array();
+                                        $rows_total = ! empty( $log['rows_by_table'] ) && is_array( $log['rows_by_table'] ) ? array_sum( array_map( 'intval', $log['rows_by_table'] ) ) : 0;
+                                        if ( ! empty( $log['sessions_deleted'] ) ) {
+                                            $stat_parts[] = sprintf(
+                                                /* translators: %d: number of sessions deleted */
+                                                __( '%d sessions deleted', 'opti-behavior' ),
+                                                intval( $log['sessions_deleted'] )
+                                            );
+                                        }
+                                        if ( $rows_total > 0 ) {
+                                            $stat_parts[] = sprintf(
+                                                /* translators: %s: number of database rows deleted */
+                                                __( '%s rows deleted', 'opti-behavior' ),
+                                                number_format_i18n( $rows_total )
+                                            );
+                                        }
+                                        if ( ! empty( $log['files_deleted'] ) ) {
+                                            $stat_parts[] = sprintf(
+                                                /* translators: %d: number of files deleted */
+                                                __( '%d files deleted', 'opti-behavior' ),
+                                                intval( $log['files_deleted'] )
+                                            );
+                                        }
+                                        echo esc_html( ! empty( $stat_parts ) ? implode( ' • ', $stat_parts ) : __( 'Nothing deleted', 'opti-behavior' ) );
+                                    }
+                                    ?>
+                                </span>
+                                <?php
+                                $history_details = array();
+                                if ( ! empty( $log['files_deleted'] ) ) {
+                                    $history_details[] = sprintf(
+                                        /* translators: %d: number of recording files */
+                                        esc_html__( '%d files', 'opti-behavior' ),
+                                        intval( $log['files_deleted'] )
+                                    );
+                                }
+                                if ( ! empty( $log['orphaned_visitors_deleted'] ) ) {
+                                    $history_details[] = sprintf(
+                                        /* translators: %d: number of visitors */
+                                        esc_html__( '%d orphan visitors', 'opti-behavior' ),
+                                        intval( $log['orphaned_visitors_deleted'] )
+                                    );
+                                }
+                                if ( ! empty( $log['estimated_bytes_reclaimed'] ) ) {
+                                    $history_details[] = sprintf(
+                                        /* translators: %s: formatted byte count */
+                                        esc_html__( '~%s affected', 'opti-behavior' ),
+                                        esc_html( size_format( intval( $log['estimated_bytes_reclaimed'] ) ) )
+                                    );
+                                }
+                                if ( ! empty( $log['optimized_tables'] ) && is_array( $log['optimized_tables'] ) ) {
+                                    $history_details[] = sprintf(
+                                        /* translators: %d: number of optimized tables */
+                                        esc_html__( '%d optimized tables', 'opti-behavior' ),
+                                        count( $log['optimized_tables'] )
+                                    );
+                                }
+                                // "Rows by table" only when at least one table lost rows.
+                                $has_table_rows = ! empty( $log['rows_by_table'] ) && is_array( $log['rows_by_table'] ) && array_sum( array_map( 'intval', $log['rows_by_table'] ) ) > 0;
+                                ?>
+                                <?php if ( ! empty( $history_details ) || $has_table_rows || ! empty( $log['warnings'] ) || ! empty( $log_notes ) ) : ?>
+                                    <div class="cleanup-history-details">
+                                        <?php if ( ! empty( $history_details ) ) : ?>
+                                            <span class="cleanup-history-detail-summary"><?php echo esc_html( implode( ' • ', $history_details ) ); ?></span>
+                                        <?php endif; ?>
+                                        <?php if ( ! empty( $log_notes ) ) : ?>
+                                            <ul class="cleanup-history-notes">
+                                                <?php foreach ( $log_notes as $note ) : ?>
+                                                    <li><?php echo esc_html( $note ); ?></li>
+                                                <?php endforeach; ?>
+                                            </ul>
+                                        <?php endif; ?>
+                                        <?php if ( $has_table_rows ) : ?>
+                                            <details class="cleanup-history-table-details">
+                                                <summary><?php esc_html_e( 'Rows by table', 'opti-behavior' ); ?></summary>
+                                                <ul>
+                                                    <?php foreach ( $log['rows_by_table'] as $table_name => $row_count ) : ?>
+                                                        <?php if ( intval( $row_count ) <= 0 ) : ?>
+                                                            <?php continue; ?>
+                                                        <?php endif; ?>
+                                                        <li>
+                                                            <code><?php echo esc_html( $table_name ); ?></code>:
+                                                            <?php echo esc_html( number_format_i18n( intval( $row_count ) ) ); ?>
+                                                        </li>
+                                                    <?php endforeach; ?>
+                                                </ul>
+                                            </details>
+                                        <?php endif; ?>
+                                        <?php if ( ! empty( $log['warnings'] ) && is_array( $log['warnings'] ) ) : ?>
+                                            <ul class="cleanup-history-warnings">
+                                                <?php foreach ( $log['warnings'] as $warning ) : ?>
+                                                    <li><?php echo esc_html( $is_bg_log ? $this->ob_background_error_for_display( $warning ) : $warning ); ?></li>
+                                                <?php endforeach; ?>
+                                            </ul>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+            <?php
+        }
+
+        /**
+         * Trailing markup of the Smart Cleanup section: the bot-cleanup and
+         * smart-cleanup modals, the uninstall sub-tab panel, and the section
+         * wrapper close. Extracted verbatim from render_smart_cleanup_section()
+         * when the shared Cleanup History partial was introduced.
+         *
+         * @since 1.9.x
+         * @return void
+         */
+        private function render_smart_cleanup_section_footer() {
+            ?>
                 <!-- Bot Cleanup Modal -->
                 <div id="opti-behavior-bot-cleanup-modal" class="opti-behavior-modal" style="display: none;">
                     <div class="opti-behavior-modal-overlay"></div>
@@ -1226,7 +2337,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="opti-behavior-modal-header">
                             <h3 class="opti-behavior-modal-title">
                                 <i data-lucide="bot"></i>
-                                <?php esc_html_e( 'Clean Bot Sessions', 'opti-behavior' ); ?>
+                                <?php esc_html_e( 'Clean Bot/Spam Traffic', 'opti-behavior' ); ?>
                             </h3>
                             <button type="button" class="opti-behavior-modal-close">&times;</button>
                         </div>
@@ -1234,18 +2345,18 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div id="opti-behavior-bot-confirm" class="opti-behavior-delete-step">
                                 <p class="opti-behavior-modal-warning">
                                     <strong><?php esc_html_e( 'Warning:', 'opti-behavior' ); ?></strong>
-                                    <?php esc_html_e( 'This will permanently delete all bot/spam sessions and their related data (events, recordings, pageviews, etc.). This action cannot be undone.', 'opti-behavior' ); ?>
+                                    <?php esc_html_e( 'This will permanently delete all spam, bot, and automated sessions and their related data (events, recordings, pageviews, etc.). This action cannot be undone.', 'opti-behavior' ); ?>
                                 </p>
                                 <div class="opti-behavior-modal-actions">
                                     <button type="button" class="btn-secondary opti-behavior-modal-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
                                     <button type="button" id="opti-behavior-confirm-bot-cleanup-btn" class="btn-danger">
                                         <span class="btn-icon"><i data-lucide="trash-2"></i></span>
-                                        <?php esc_html_e( 'Yes, Clean Bot Sessions', 'opti-behavior' ); ?>
+                                        <?php esc_html_e( 'Yes, Clean Bot/Spam Traffic', 'opti-behavior' ); ?>
                                     </button>
                                 </div>
                             </div>
                             <div id="opti-behavior-bot-progress" class="opti-behavior-delete-step" style="display: none;">
-                                <p class="opti-behavior-progress-title"><?php esc_html_e( 'Cleaning bot sessions...', 'opti-behavior' ); ?></p>
+                                <p class="opti-behavior-progress-title"><?php esc_html_e( 'Cleaning bot/spam traffic...', 'opti-behavior' ); ?></p>
                                 <div class="opti-behavior-progress-container">
                                     <div class="opti-behavior-progress-bar">
                                         <div id="opti-behavior-bot-progress-bar" class="opti-behavior-progress-fill"></div>
@@ -1284,6 +2395,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                     <?php esc_html_e( 'This will permanently delete all sessions matching your conditions and their related data. This action cannot be undone.', 'opti-behavior' ); ?>
                                 </p>
                                 <p id="opti-behavior-smart-preview-summary"></p>
+                                <div id="opti-behavior-smart-preview-summary-details" class="smart-cleanup-confirm-impact-details"></div>
                                 <div class="opti-behavior-modal-actions">
                                     <button type="button" class="btn-secondary opti-behavior-modal-cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
                                     <button type="button" id="opti-behavior-confirm-smart-cleanup-btn" class="btn-danger">
@@ -1306,6 +2418,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <div class="opti-behavior-success-icon"><i data-lucide="check-circle"></i></div>
                                 <p class="opti-behavior-success-title"><?php esc_html_e( 'Cleanup Complete!', 'opti-behavior' ); ?></p>
                                 <p id="opti-behavior-smart-result" class="opti-behavior-success-message"></p>
+                                <div id="opti-behavior-smart-result-details" class="smart-cleanup-result-details"></div>
                                 <div class="opti-behavior-modal-actions">
                                     <button type="button" class="btn-primary opti-behavior-modal-done"><?php esc_html_e( 'Done', 'opti-behavior' ); ?></button>
                                 </div>
@@ -1320,6 +2433,40 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             </div>
             <?php
+        }
+
+        /**
+         * Normalize scheduled cleanup settings before rendering the Danger Zone UI.
+         *
+         * This keeps legacy default-like options from showing the old destructive
+         * "duration more than 2 sec" condition as selected. Runtime cleanup already
+         * normalizes this shape, but the UI must display and re-save the safe
+         * "duration less than 2 sec, older than 30 days" rule.
+         *
+         * @since 1.2.7
+         * @param mixed $auto_settings Saved auto-cleanup settings.
+         * @return array Normalized auto-cleanup settings for display.
+         */
+        private function normalize_auto_cleanup_settings_for_display( $auto_settings ) {
+            $auto_settings = is_array( $auto_settings ) ? $auto_settings : array();
+
+            if ( method_exists( $this, 'get_smart_cleanup_service' ) ) {
+                return $this->get_smart_cleanup_service()->normalize_auto_cleanup_settings( $auto_settings );
+            }
+
+            if ( ! class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+                $service_path = __DIR__ . '/class-opti-behavior-smart-cleanup-service.php';
+                if ( file_exists( $service_path ) ) {
+                    require_once $service_path;
+                }
+            }
+
+            if ( class_exists( 'Opti_Behavior_Smart_Cleanup_Service' ) ) {
+                $service = new Opti_Behavior_Smart_Cleanup_Service();
+                return $service->normalize_auto_cleanup_settings( $auto_settings );
+            }
+
+            return $auto_settings;
         }
 
         /**
@@ -1397,11 +2544,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $settings_saved = isset($_POST['opti_behavior_language_submit']);
             // phpcs:enable WordPress.Security.NonceVerification.Missing
 
-            // Get current language setting
-            $current_language = get_option('opti_behavior_admin_language', 'en_US');
+            // Get current language setting ('' = follow the WordPress site locale).
+            $current_language = get_option('opti_behavior_admin_language', '');
 
             // Define available languages
             $available_languages = array(
+                ''      => __('Same as WordPress', 'opti-behavior'),
                 'en_US' => __('English', 'opti-behavior'),
                 'fr_FR' => __('French', 'opti-behavior'),
                 'de_DE' => __('German', 'opti-behavior'),
@@ -1412,6 +2560,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Country flag SVGs for each locale (inline, Windows-compatible)
             $flag_svgs = array(
+                ''      => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
                 'en_US' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30" width="24" height="12"><clipPath id="usf"><rect width="60" height="30"/></clipPath><g clip-path="url(#usf)"><rect width="60" height="30" fill="#bf0a30"/><rect y="2.31" width="60" height="2.31" fill="#fff"/><rect y="6.92" width="60" height="2.31" fill="#fff"/><rect y="11.54" width="60" height="2.31" fill="#fff"/><rect y="16.15" width="60" height="2.31" fill="#fff"/><rect y="20.77" width="60" height="2.31" fill="#fff"/><rect y="25.38" width="60" height="2.31" fill="#fff"/><rect width="24" height="16.15" fill="#002868"/></g></svg>',
                 'fr_FR' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" width="24" height="16"><rect width="10" height="20" fill="#002395"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ed2939"/></svg>',
                 'de_DE' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 18" width="24" height="14"><rect width="30" height="6" fill="#000"/><rect y="6" width="30" height="6" fill="#d00"/><rect y="12" width="30" height="6" fill="#fc0"/></svg>',
@@ -1436,7 +2585,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <?php wp_nonce_field('opti_behavior_language_settings', 'opti_behavior_language_nonce'); ?>
 
                         <?php if ($settings_saved): ?>
-                            <div class="notice notice-success is-dismissible" style="margin: 20px 0;">
+                            <div class="notice notice-success opti-behavior-notice is-dismissible" style="margin: 20px 0;">
                                 <p><?php esc_html_e('Language settings saved successfully. Reloading page to apply new language...', 'opti-behavior'); ?></p>
                             </div>
                             <script>
@@ -1537,14 +2686,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
 
             // Get and sanitize the selected language
-            $selected_language = isset($_POST['opti_behavior_language']) ? sanitize_text_field($_POST['opti_behavior_language']) : 'en_US';
+            $selected_language = isset($_POST['opti_behavior_language']) ? sanitize_text_field($_POST['opti_behavior_language']) : '';
 
-            // Whitelist of allowed languages
-            $allowed_languages = array('en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT');
+            // Whitelist of allowed languages ('' = follow the WordPress site locale)
+            $allowed_languages = array('', 'en_US', 'fr_FR', 'de_DE', 'es_ES', 'pt_BR', 'it_IT');
 
             // Validate against whitelist
             if (!in_array($selected_language, $allowed_languages, true)) {
-                $selected_language = 'en_US'; // Default to English if invalid
+                $selected_language = ''; // Default to "Same as WordPress" if invalid
             }
 
             // Save the language setting
@@ -1585,10 +2734,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Read consent banner options with defaults.
             $banner_defaults = array(
-                'consent_banner_enabled'      => true,
+                'consent_banner_enabled'      => false,
                 'consent_banner_position'     => 'compact-card',
                 'consent_banner_position_user_set' => false,
-                'consent_banner_accent_color' => '#2e7d32',
+                'consent_banner_accent_color' => '#6c5ce7',
                 'consent_banner_bg_color'     => '#ffffff',
                 'consent_banner_text_color'   => '#333333',
                 'consent_banner_title'        => '',
@@ -1601,8 +2750,15 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'consent_banner_analytics_description' => '',
                 'consent_banner_policy_label' => '',
                 'consent_banner_policy_url'   => '',
+                'consent_prefs_title'         => '',
+                'consent_prefs_description'   => '',
+                'consent_cookie_days'         => Opti_Behavior_Consent_Preferences::DEFAULT_CONSENT_DAYS,
             );
             $options = wp_parse_args( $options, $banner_defaults );
+            // Old default accent (green) was saved on every settings save; show the brand purple instead.
+            if ( '#2e7d32' === strtolower( (string) $options['consent_banner_accent_color'] ) ) {
+                $options['consent_banner_accent_color'] = '#6c5ce7';
+            }
             if ( empty( $options['consent_banner_position_user_set'] ) ) {
                 $options['consent_banner_position'] = 'compact-card';
             }
@@ -1631,7 +2787,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <?php esc_html_e( 'Privacy & GDPR Settings', 'opti-behavior' ); ?>
                         </h3>
                         <p class="section-description">
-                            <?php esc_html_e( 'Control how visitor data is collected and stored to comply with GDPR and other privacy regulations.', 'opti-behavior' ); ?>
+                            <?php esc_html_e( 'Control how visitor data is collected and stored on your server.', 'opti-behavior' ); ?>
                         </p>
                     </div>
 
@@ -1645,9 +2801,10 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         $opti_behavior_pill_ok  = 'display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#e8f5e9; color:#2e7d32;';
                         $opti_behavior_pill_req = 'display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#fce4ec; color:#c62828;';
                         ?>
-                        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; border:1px solid #ddd; border-radius:4px; overflow:hidden; color:#333;">
+                        <div class="ob-privacy-comparison-wrap">
+                        <div class="ob-privacy-comparison-table" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; border:1px solid #ddd; border-radius:4px; overflow:hidden; color:#333;">
                             <div style="padding:8px 10px; background:#f1f1f1; border-bottom:1px solid #ddd; font-weight:600;"><?php esc_html_e( 'Feature', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; background:#f1f1f1; border-bottom:1px solid #ddd; border-left:1px solid #ddd; font-weight:600; text-align:center;"><?php esc_html_e( 'Anonymous Mode', 'opti-behavior' ); ?></div>
+                            <div style="padding:8px 10px; background:#f1f1f1; border-bottom:1px solid #ddd; border-left:1px solid #ddd; font-weight:600; text-align:center;"><?php esc_html_e( 'Cookieless mode (pseudonymised, 24 h)', 'opti-behavior' ); ?></div>
                             <div style="padding:8px 10px; background:#f1f1f1; border-bottom:1px solid #ddd; border-left:1px solid #ddd; font-weight:600; text-align:center;"><?php esc_html_e( 'Full Tracking', 'opti-behavior' ); ?></div>
 
                             <div style="padding:8px 10px; border-bottom:1px solid #eee;"><?php esc_html_e( 'Cookies set', 'opti-behavior' ); ?></div>
@@ -1658,41 +2815,38 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center; background:#fafafa;"><span style="<?php echo esc_attr( $opti_behavior_pill_no ); ?>"><?php esc_html_e( 'Disabled', 'opti-behavior' ); ?></span></div>
                             <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center; background:#fafafa;"><span style="<?php echo esc_attr( $opti_behavior_pill_yes ); ?>"><?php esc_html_e( 'Enabled', 'opti-behavior' ); ?></span></div>
 
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee;"><?php esc_html_e( 'Geolocation API calls', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_no ); ?>"><?php esc_html_e( 'Disabled', 'opti-behavior' ); ?></span></div>
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_yes ); ?>"><?php esc_html_e( 'Enabled', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-bottom:1px solid #eee;"><?php esc_html_e( 'External geolocation calls', 'opti-behavior' ); ?></div>
+                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_no ); ?>"><?php esc_html_e( 'None (local database)', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_no ); ?>"><?php esc_html_e( 'None (local database)', 'opti-behavior' ); ?></span></div>
 
                             <div style="padding:8px 10px; border-bottom:1px solid #eee; background:#fafafa;"><?php esc_html_e( 'Visitor identification', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px;"><?php esc_html_e( 'Daily hash (non-personal)', 'opti-behavior' ); ?></div>
+                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px;"><?php esc_html_e( 'Daily hash (pseudonymised)', 'opti-behavior' ); ?></div>
                             <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px;"><?php esc_html_e( 'Persistent cookie', 'opti-behavior' ); ?></div>
 
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee;"><?php esc_html_e( 'Consent banner required', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_ok ); ?>"><?php esc_html_e( 'Not required', 'opti-behavior' ); ?></span></div>
-                            <div style="padding:8px 10px; border-bottom:1px solid #eee; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_req ); ?>"><?php esc_html_e( 'Required', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-bottom:1px solid #eee;"><?php esc_html_e( 'Waits for visitor consent', 'opti-behavior' ); ?></div>
+                            <div style="padding:8px 10px; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_ok ); ?>"><?php esc_html_e( 'No', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-left:1px solid #ddd; text-align:center;"><span style="<?php echo esc_attr( $opti_behavior_pill_req ); ?>"><?php esc_html_e( 'Yes', 'opti-behavior' ); ?></span></div>
 
-                            <div style="padding:8px 10px; background:#fafafa;"><?php esc_html_e( 'GDPR compliant', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa;"><span style="<?php echo esc_attr( $opti_behavior_pill_ok ); ?>">&#10003; <?php esc_html_e( 'By default', 'opti-behavior' ); ?></span></div>
-                            <div style="padding:8px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa;"><span style="<?php echo esc_attr( $opti_behavior_pill_ok ); ?>">&#10003; <?php esc_html_e( 'With consent', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-top:2px solid #ddd; font-weight:600; background:#fafafa;"><?php esc_html_e( 'Tracking quality', 'opti-behavior' ); ?></div>
+                            <div style="padding:8px 10px; border-left:1px solid #ddd; border-top:2px solid #ddd; text-align:center; background:#fafafa;"><span style="display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#fff3e0; color:#e65100;"><?php esc_html_e( 'Basic', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:8px 10px; border-left:1px solid #ddd; border-top:2px solid #ddd; text-align:center; background:#fafafa;"><span style="display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#e8f5e9; color:#2e7d32;"><?php esc_html_e( 'Complete', 'opti-behavior' ); ?></span></div>
 
-                            <div style="padding:8px 10px; border-top:2px solid #ddd; font-weight:600;"><?php esc_html_e( 'Tracking quality', 'opti-behavior' ); ?></div>
-                            <div style="padding:8px 10px; border-left:1px solid #ddd; border-top:2px solid #ddd; text-align:center;"><span style="display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#fff3e0; color:#e65100;"><?php esc_html_e( 'Basic', 'opti-behavior' ); ?></span></div>
-                            <div style="padding:8px 10px; border-left:1px solid #ddd; border-top:2px solid #ddd; text-align:center;"><span style="display:inline-block; padding:2px 12px; border-radius:10px; font-size:11px; font-weight:600; background:#e8f5e9; color:#2e7d32;"><?php esc_html_e( 'Complete', 'opti-behavior' ); ?></span></div>
+                            <div style="padding:6px 10px; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Returning visitors', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#999;"><?php esc_html_e( 'Not identified', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Recognized across visits', 'opti-behavior' ); ?></div>
 
-                            <div style="padding:6px 10px; background:#fafafa; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Returning visitors', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#999;"><?php esc_html_e( 'Not identified', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Recognized across visits', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; background:#fafafa; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Session accuracy', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#999;"><?php esc_html_e( 'Estimated (daily hash)', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Precise (cookie-based)', 'opti-behavior' ); ?></div>
 
-                            <div style="padding:6px 10px; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Session accuracy', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#999;"><?php esc_html_e( 'Estimated (daily hash)', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Precise (cookie-based)', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Visitor location', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Country', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Country', 'opti-behavior' ); ?></div>
 
-                            <div style="padding:6px 10px; background:#fafafa; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'Visitor location', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#999;"><?php esc_html_e( 'Not available', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Country & city level', 'opti-behavior' ); ?></div>
-
-                            <div style="padding:6px 10px; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'User journey tracking', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#999;"><?php esc_html_e( 'Single session only', 'opti-behavior' ); ?></div>
-                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Full cross-session journey', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; background:#fafafa; font-size:12px; color:#666; border-top:1px solid #eee;"><?php esc_html_e( 'User journey tracking', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#999;"><?php esc_html_e( 'Single session only', 'opti-behavior' ); ?></div>
+                            <div style="padding:6px 10px; border-left:1px solid #ddd; text-align:center; background:#fafafa; font-size:12px; color:#2e7d32;"><?php esc_html_e( 'Full cross-session journey', 'opti-behavior' ); ?></div>
+                        </div>
                         </div>
                     </div>
 
@@ -1700,7 +2854,8 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <?php wp_nonce_field( 'opti_behavior_privacy_settings', 'opti_behavior_privacy_nonce' ); ?>
 
                         <!-- Privacy Mode selector — same padding + 1fr 1fr 1fr as comparison table above -->
-                        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; align-items:stretch; padding:0 20px; margin-bottom:20px;">
+                        <div class="ob-privacy-mode-wrap">
+                        <div class="ob-privacy-mode-grid" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; align-items:stretch; padding:0 20px; margin-bottom:20px;">
                             <div style="padding:14px 10px 14px 0;">
                                 <span class="label-text" style="font-weight:600; font-size:14px;">
                                     <?php esc_html_e( 'Privacy Mode', 'opti-behavior' ); ?>
@@ -1712,11 +2867,12 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <input type="radio" name="privacy_mode" value="anonymous" <?php checked( $privacy_mode, 'anonymous' ); ?>>
                                     <span class="radio-label">
-                                        <?php esc_html_e( 'Anonymous Mode', 'opti-behavior' ); ?>
+                                        <?php esc_html_e( 'Cookieless mode (pseudonymised, 24 h)', 'opti-behavior' ); ?>
                                         <?php opti_behavior_tooltip_e( $tooltips['anonymous_mode']['title'], $tooltips['anonymous_mode']['content'], $tooltips['anonymous_mode']['simple'], $tooltips['anonymous_mode']['example'], array( 'position' => 'right' ) ); ?>
                                     </span>
                                 </div>
-                                <span class="radio-description" style="margin-top:8px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'GDPR-safe, recommended. No cookies, no IP storage, no geolocation. No consent banner needed.', 'opti-behavior' ); ?></span>
+                                <span class="radio-description" style="margin-top:8px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'Recommended. No cookies, no client-side storage, no IP storage. Country is looked up on your server from the IP address, which is then discarded.', 'opti-behavior' ); ?></span>
+                                <span class="radio-description ob-privacy-mode-legal-note" style="margin-top:6px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'No cookies or browser storage. Visitor ID = salted hash rotated daily; IP not stored. This is pseudonymisation, not anonymisation: GDPR still applies.', 'opti-behavior' ); ?></span>
                             </label>
                             <label class="radio-option ob-privacy-mode-option" style="margin:0; border-radius:0 6px 6px 0; flex-direction:column;">
                                 <div style="display:flex; align-items:center; gap:10px;">
@@ -1726,8 +2882,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                         <?php opti_behavior_tooltip_e( $tooltips['full_tracking']['title'], $tooltips['full_tracking']['content'], $tooltips['full_tracking']['simple'], $tooltips['full_tracking']['example'], array( 'position' => 'right' ) ); ?>
                                     </span>
                                 </div>
-                                <span class="radio-description" style="margin-top:8px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'Cookies, IP addresses, geolocation. More accurate tracking. Consent banner required.', 'opti-behavior' ); ?></span>
+                                <span class="radio-description" style="margin-top:8px; padding-left:28px; font-size:12px;"><?php esc_html_e( 'Cookies, stored IP addresses, country geolocation. More accurate tracking. Consent banner required.', 'opti-behavior' ); ?></span>
                             </label>
+                        </div>
                         </div>
 
                 <!-- Consent Banner Configuration (inside same form) -->
@@ -1789,7 +2946,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                             </span>
                                             <?php else : ?>
                                             <span class="radio-description" style="color:#b26200;">
-                                                &#9888; <?php esc_html_e( 'No third-party consent plugin detected — the built-in Opti-Behavior banner will be displayed. To disable the banner, switch to Anonymous Mode.', 'opti-behavior' ); ?>
+                                                &#9888; <?php esc_html_e( 'No third-party consent plugin detected — the built-in Opti-Behavior banner will be displayed. To disable the banner, switch to Cookieless mode.', 'opti-behavior' ); ?>
                                             </span>
                                             <?php endif; ?>
                                         </div>
@@ -1893,6 +3050,15 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                         <span class="ob-color-hex"><?php echo esc_html( $options['consent_banner_text_color'] ); ?></span>
                                     </div>
                                 </div>
+                                <?php if ( apply_filters( 'opti_behavior_consent_branding_setting_available', false ) ) : ?>
+                                <div class="ob-consent-branding-row" style="margin-top:12px;">
+                                    <input type="hidden" name="consent_banner_branding_field" value="1">
+                                    <label for="ob_consent_show_branding">
+                                        <input type="checkbox" id="ob_consent_show_branding" name="consent_banner_show_branding" value="1" <?php checked( ! isset( $options['consent_banner_show_branding'] ) || ! empty( $options['consent_banner_show_branding'] ) ); ?>>
+                                        <?php esc_html_e( 'Show "Powered by Opti-Behavior" and icon on the banner', 'opti-behavior' ); ?>
+                                    </label>
+                                </div>
+                                <?php endif; ?>
                             </div>
                         </div>
 
@@ -1994,6 +3160,47 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
                         </div>
 
+                        <!-- Cookie preferences page ([opti_behavior_cookie_settings] shortcode) -->
+                        <?php // Class name must not contain "cookie" / "gdpr": admin-notices.css hides such divs (third-party nag killer). ?>
+                        <div class="setting-item ob-prefs-shortcode-settings" style="margin-bottom:24px;">
+                            <label class="setting-label">
+                                <span class="label-text"><?php esc_html_e( 'Cookie Preferences Shortcode', 'opti-behavior' ); ?></span>
+                                <span class="label-description"><?php esc_html_e( 'GDPR requires that visitors can change or withdraw their consent as easily as they gave it. Paste this shortcode into your Privacy Policy or Cookie Policy page: it shows the visitor\'s current choice and lets them change it at any time.', 'opti-behavior' ); ?></span>
+                            </label>
+                            <div class="setting-control">
+                                <div class="ob-shortcode-box">
+                                    <code class="ob-shortcode-box__code" id="ob_cookie_prefs_shortcode">[<?php echo esc_html( Opti_Behavior_Consent_Preferences::SHORTCODE ); ?>]</code>
+                                    <button type="button" class="button ob-shortcode-box__copy" data-ob-copy-target="ob_cookie_prefs_shortcode" data-ob-copied-label="<?php esc_attr_e( 'Copied!', 'opti-behavior' ); ?>"><?php esc_html_e( 'Copy', 'opti-behavior' ); ?></button>
+                                </div>
+                                <p class="description" style="margin:8px 0 16px;">
+                                    <?php
+                                    printf(
+                                        /* translators: 1: shortcode displaying a link, 2: CSS class name. */
+                                        esc_html__( 'Prefer a simple footer link that reopens the banner? Use %1$s, or add the CSS class %2$s to any link or menu item.', 'opti-behavior' ),
+                                        '<code>[' . esc_html( Opti_Behavior_Consent_Preferences::SHORTCODE ) . ' display="link"]</code>',
+                                        '<code>ob-consent-open</code>'
+                                    );
+                                    ?>
+                                </p>
+                                <div class="ob-consent-field-grid ob-consent-field-grid--two">
+                                    <div class="ob-consent-field">
+                                        <label for="ob_consent_prefs_title"><?php esc_html_e( 'Preferences Title', 'opti-behavior' ); ?></label>
+                                        <input type="text" id="ob_consent_prefs_title" name="consent_prefs_title" value="<?php echo esc_attr( $options['consent_prefs_title'] ); ?>" placeholder="<?php esc_attr_e( 'Cookie preferences', 'opti-behavior' ); ?>" class="regular-text">
+                                    </div>
+                                    <div class="ob-consent-field">
+                                        <label for="ob_consent_cookie_days"><?php esc_html_e( 'Remember the visitor\'s choice for', 'opti-behavior' ); ?></label>
+                                        <select id="ob_consent_cookie_days" name="consent_cookie_days">
+                                            <option value="180" <?php selected( (int) $options['consent_cookie_days'], 180 ); ?>><?php esc_html_e( '6 months (recommended by the CNIL)', 'opti-behavior' ); ?></option>
+                                            <option value="365" <?php selected( (int) $options['consent_cookie_days'], 365 ); ?>><?php esc_html_e( '12 months', 'opti-behavior' ); ?></option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <label for="ob_consent_prefs_description"><?php esc_html_e( 'Preferences Description', 'opti-behavior' ); ?></label>
+                                <textarea id="ob_consent_prefs_description" name="consent_prefs_description" rows="3" class="large-text" placeholder="<?php esc_attr_e( 'Choose whether we may use analytics cookies. You can change your mind at any time — your new choice applies immediately.', 'opti-behavior' ); ?>"><?php echo esc_textarea( $options['consent_prefs_description'] ); ?></textarea>
+                                <p class="description" style="margin-top:8px;"><?php esc_html_e( 'The switch label, its description, the button texts and the policy link reuse the banner texts above. After this period the banner asks the visitor again.', 'opti-behavior' ); ?></p>
+                            </div>
+                        </div>
+
                 </div><!-- /.ob-consent-card -->
 
                         <div class="settings-actions" style="margin-top:24px;">
@@ -2004,6 +3211,13 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         </div>
                     </form>
                 </div>
+
+                <?php
+                // Installation status sharing (own admin-post form, outside the privacy form).
+                if ( class_exists( 'Opti_Behavior_Welcome' ) ) {
+                    Opti_Behavior_Welcome::render_share_status_setting();
+                }
+                ?>
 
             </div>
             <?php
@@ -2079,14 +3293,18 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             // Colors.
             $options['consent_banner_accent_color'] = isset( $_POST['consent_banner_accent_color'] )
-                ? ( sanitize_hex_color( wp_unslash( $_POST['consent_banner_accent_color'] ) ) ?: '#2e7d32' )
-                : '#2e7d32';
+                ? ( sanitize_hex_color( wp_unslash( $_POST['consent_banner_accent_color'] ) ) ?: '#6c5ce7' )
+                : '#6c5ce7';
             $options['consent_banner_bg_color'] = isset( $_POST['consent_banner_bg_color'] )
                 ? ( sanitize_hex_color( wp_unslash( $_POST['consent_banner_bg_color'] ) ) ?: '#ffffff' )
                 : '#ffffff';
             $options['consent_banner_text_color'] = isset( $_POST['consent_banner_text_color'] )
                 ? ( sanitize_hex_color( wp_unslash( $_POST['consent_banner_text_color'] ) ) ?: '#333333' )
                 : '#333333';
+            // Branding toggle is rendered only when Pro exposes it; keep stored value otherwise.
+            if ( isset( $_POST['consent_banner_branding_field'] ) ) {
+                $options['consent_banner_show_branding'] = empty( $_POST['consent_banner_show_branding'] ) ? 0 : 1;
+            }
 
             // Text fields.
             $options['consent_banner_title'] = isset( $_POST['consent_banner_title'] )
@@ -2121,6 +3339,31 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 : '';
 
             // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+            $this->merge_cookie_preferences_options( $options );
+        }
+
+        /**
+         * Merge the cookie preference centre POST fields ([opti_behavior_cookie_settings]
+         * shortcode) into the given options array (by reference).
+         *
+         * @since 1.9.1
+         * @param array &$options Options array to update in-place.
+         */
+        private function merge_cookie_preferences_options( &$options ) {
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified in calling function.
+            $options['consent_prefs_title'] = isset( $_POST['consent_prefs_title'] )
+                ? sanitize_text_field( wp_unslash( $_POST['consent_prefs_title'] ) )
+                : '';
+            $options['consent_prefs_description'] = isset( $_POST['consent_prefs_description'] )
+                ? sanitize_textarea_field( wp_unslash( $_POST['consent_prefs_description'] ) )
+                : '';
+
+            $days = isset( $_POST['consent_cookie_days'] ) ? absint( wp_unslash( $_POST['consent_cookie_days'] ) ) : 0;
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+            $options['consent_cookie_days'] = in_array( $days, Opti_Behavior_Consent_Preferences::allowed_consent_days(), true )
+                ? $days
+                : Opti_Behavior_Consent_Preferences::DEFAULT_CONSENT_DAYS;
         }
 
         /**
@@ -2160,9 +3403,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             // Color pickers — validate as hex color codes.
             $accent_color = isset( $_POST['consent_banner_accent_color'] )
                 ? sanitize_hex_color( wp_unslash( $_POST['consent_banner_accent_color'] ) )
-                : '#2e7d32';
+                : '#6c5ce7';
             if ( empty( $accent_color ) ) {
-                $accent_color = '#2e7d32';
+                $accent_color = '#6c5ce7';
             }
 
             $bg_color = isset( $_POST['consent_banner_bg_color'] )
@@ -2228,6 +3471,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $options['consent_banner_accent_color'] = $accent_color;
             $options['consent_banner_bg_color']     = $bg_color;
             $options['consent_banner_text_color']   = $text_color;
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified in calling function; presence checks only.
+            if ( isset( $_POST['consent_banner_branding_field'] ) ) {
+                $options['consent_banner_show_branding'] = empty( $_POST['consent_banner_show_branding'] ) ? 0 : 1;
+            }
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
             $options['consent_banner_title']        = $banner_title;
             $options['consent_banner_message']      = $banner_message;
             $options['consent_banner_accept_label'] = $banner_accept_label;
@@ -2238,6 +3486,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $options['consent_banner_analytics_description'] = $banner_analytics_description;
             $options['consent_banner_policy_label'] = $banner_policy_label;
             $options['consent_banner_policy_url']   = $banner_policy_url;
+            $this->merge_cookie_preferences_options( $options );
 
             update_option( 'opti_behavior_heatmap_option', maybe_serialize( $options ) );
 
@@ -2256,7 +3505,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         private function get_current_settings_impl() {
             $defaults = array(
                 'accuracy' => 2,
-                'report_non_singular' => 1,
+                'report_non_singular' => 0,
                 'ajax_delay_time' => 3000,
                 'drawing_points' => 3000,
                 'count_bar' => 1,
@@ -2340,6 +3589,8 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             // Check if URL hash setting changed
             $url_hash_changed = isset($options['keep_url_hash']) && $options['keep_url_hash'] !== $url_hash_value;
 
+            $non_singular_changed = ! isset( $options['report_non_singular'] ) || (int) $options['report_non_singular'] !== $non_singular_value;
+
             // Update only the changed settings
             $options['accuracy'] = $accuracy_value;
             $options['report_non_singular'] = $non_singular_value;
@@ -2350,17 +3601,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             update_option('opti_behavior_heatmap_option', maybe_serialize($options));
 
+            if ( $non_singular_changed && class_exists( 'Opti_Behavior_Heatmap_Page_Type_Prune' ) ) {
+                Opti_Behavior_Heatmap_Page_Type_Prune::note_user_choice( 1 === $non_singular_value );
+            }
+
             // If URL hash setting changed, rebuild all url2 fields
             if ($url_hash_changed) {
                 $database = $this->heatmap->get_database();
                 $count = $database->rebuild_all_url2();
                 add_action('admin_notices', function() use ($count) {
                     /* translators: %s: number of rebuilt URLs */
-                    echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( sprintf( __( 'Settings saved successfully! Rebuilt %s page URLs.', 'opti-behavior' ), $count ) ) . '</p></div>';
+                    echo '<div class="notice notice-success opti-behavior-notice is-dismissible"><p>' . esc_html( sprintf( __( 'Settings saved successfully! Rebuilt %s page URLs.', 'opti-behavior' ), $count ) ) . '</p></div>';
                 });
             } else {
                 add_action('admin_notices', function() {
-                    echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Settings saved successfully!', 'opti-behavior' ) . '</p></div>';
+                    echo '<div class="notice notice-success opti-behavior-notice is-dismissible"><p>' . esc_html__( 'Settings saved successfully!', 'opti-behavior' ) . '</p></div>';
                 });
             }
         }
@@ -2377,61 +3632,211 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 $accessible_count = isset($result['accessible_count']) ? $result['accessible_count'] : 0;
                 $auto_fixed = isset($result['auto_fixed']) ? $result['auto_fixed'] : array();
 
+                // These used to be queued on `admin_notices`, which WordPress
+                // has ALREADY fired by the time the page callback (this render)
+                // runs — so the recovery result was never shown to anyone. They
+                // go through the plugin's own settings-notice channel instead,
+                // the same one every other save on this page uses
+                // (render_settings_notices_impl()); the strings are unchanged.
                 if (!empty($auto_fixed)) {
-                    add_action('admin_notices', function() use ($event_count, $accessible_count, $auto_fixed) {
-                        echo '<div class="notice notice-success is-dismissible">';
-                        echo '<p><strong>' . esc_html__( '✅ Data Recovery Completed!', 'opti-behavior' ) . '</strong></p>';
-                        /* translators: %1$s: number of events, %2$s: number of accessible heatmaps */
-                        echo '<p>' . esc_html( sprintf( __( 'Found and recovered: %1$s events, %2$s accessible heatmaps.', 'opti-behavior' ), number_format($event_count), number_format($accessible_count) ) ) . '</p>';
-                        /* translators: %s: list of fixed issues */
-                        echo '<p>' . esc_html( sprintf( __( 'Issues fixed: %s', 'opti-behavior' ), implode(', ', array_map(function($fix) {
-                            return str_replace('_', ' ', ucfirst($fix));
-                        }, $auto_fixed)) ) ) . '</p>';
-                        echo '</div>';
-                    });
+                    add_settings_error(
+                        'opti_behavior_settings',
+                        'manual_recovery_completed',
+                        esc_html__( '✅ Data Recovery Completed!', 'opti-behavior' ) . ' '
+                            /* translators: %1$s: number of events, %2$s: number of accessible heatmaps */
+                            . esc_html( sprintf( __( 'Found and recovered: %1$s events, %2$s accessible heatmaps.', 'opti-behavior' ), number_format_i18n($event_count), number_format_i18n($accessible_count) ) ) . ' '
+                            /* translators: %s: list of fixed issues */
+                            . esc_html( sprintf( __( 'Issues fixed: %s', 'opti-behavior' ), implode(', ', array_map(function($fix) {
+                                return str_replace('_', ' ', ucfirst($fix));
+                            }, $auto_fixed)) ) ),
+                        'success'
+                    );
                 } else {
-                    add_action('admin_notices', function() use ($event_count) {
-                        echo '<div class="notice notice-info is-dismissible">';
-                        echo '<p><strong>' . esc_html__( '✅ Data Check Completed!', 'opti-behavior' ) . '</strong></p>';
-                        /* translators: %s: number of events */
-                        echo '<p>' . esc_html( sprintf( __( 'No issues detected. Your data is healthy with %s events.', 'opti-behavior' ), number_format($event_count) ) ) . '</p>';
-                        echo '</div>';
-                    });
+                    add_settings_error(
+                        'opti_behavior_settings',
+                        'manual_recovery_checked',
+                        esc_html__( '✅ Data Check Completed!', 'opti-behavior' ) . ' '
+                            /* translators: %s: number of events */
+                            . esc_html( sprintf( __( 'No issues detected. Your data is healthy with %s events.', 'opti-behavior' ), number_format_i18n($event_count) ) ),
+                        'info'
+                    );
                 }
             }
         }
 
         /**
-         * Render storage stats section
+         * Render storage stats section.
+         *
+         * Emits only a static shell with skeleton placeholders — no database
+         * or filesystem work happens here, so the page paints instantly.
+         * All data loads asynchronously via the optibehavior_storage_stats_*
+         * AJAX endpoints (see trait-opti-behavior-ajax-handlers.php) and is
+         * injected by the storage-stats module in assets/js/settings.js.
          */
+        /**
+         * Storage Stats tab — lean events migration status card (1.9.2).
+         *
+         * Shows where the one-off "scroll/move rows → session counters" migration
+         * stands (backfill / on hold / purge / optimize / done) and offers a
+         * "Run now" button that executes one tick synchronously instead of
+         * waiting for WP-Cron. Hidden once the migration is complete.
+         */
+        private function render_engagement_migration_status() {
+            if ( ! class_exists( 'Opti_Behavior_Heatmap_Engagement_Counters' ) ) {
+                return;
+            }
+            $p = Opti_Behavior_Heatmap_Engagement_Counters::progress();
+            if ( 'done' === $p['phase'] ) {
+                return;
+            }
+            $blocked_hint = '';
+            if ( 'pro_version' === $p['blocked_by'] ) {
+                $blocked_hint = sprintf(
+                    /* translators: %s: minimum Pro version */
+                    __( 'Opti-Behavior Pro must be updated to %s or newer first. Until then Free keeps writing the legacy rows so the older Pro keeps working.', 'opti-behavior' ),
+                    Opti_Behavior_Heatmap_Engagement_Counters::MIN_PRO_VERSION
+                );
+            } elseif ( 'storage_mode' === $p['blocked_by'] ) {
+                $blocked_hint = __( 'Heatmap storage mode is "database"; the cleanup only runs in file storage mode.', 'opti-behavior' );
+            } elseif ( 'filter' === $p['blocked_by'] ) {
+                $blocked_hint = __( 'Lean events mode is disabled by the opti_behavior_events_lean_mode filter.', 'opti-behavior' );
+            }
+            $can_run = ! in_array( $p['phase'], array( 'blocked', 'done' ), true );
+            ?>
+            <div class="settings-section" style="margin-top: 30px;" id="ob-engagement-migration">
+                <div class="section-header">
+                    <h3 class="section-title">
+                        <span class="section-icon"><i data-lucide="shrink"></i></span>
+                        <?php esc_html_e( 'Events Table Cleanup (one-time migration)', 'opti-behavior' ); ?>
+                    </h3>
+                    <p class="section-description">
+                        <?php esc_html_e( 'Scroll and mouse-move points are now kept only in the heatmap files and as per-session counters. This migration folds the old rows into the counters, deletes them in small background batches, then rebuilds the table so the space is released.', 'opti-behavior' ); ?>
+                    </p>
+                </div>
+                <div class="ob-migration-card" style="padding:16px 20px;border:1px solid #e2e4e7;border-radius:8px;background:#fff;">
+                    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+                        <div style="flex:1 1 320px;">
+                            <div id="ob-migration-label" style="font-weight:600;margin-bottom:6px;"><?php echo esc_html( $p['label'] ); ?></div>
+                            <?php if ( $blocked_hint ) : ?>
+                                <div style="color:#b32d2e;margin-bottom:6px;"><?php echo esc_html( $blocked_hint ); ?></div>
+                            <?php endif; ?>
+                            <div style="background:#f0f0f1;border-radius:4px;height:10px;overflow:hidden;">
+                                <div id="ob-migration-bar" style="height:100%;width:<?php echo esc_attr( max( 0.5, (float) $p['percent_fine'] ) ); ?>%;background:#6c5ce7;transition:width .3s;"></div>
+                            </div>
+                            <div id="ob-migration-meta" style="color:#646970;font-size:12px;margin-top:6px;">
+                                <?php
+                                printf(
+                                    /* translators: 1: percent with two decimals, 2: rows deleted so far */
+                                    esc_html__( '%1$s%% — %2$s rows deleted so far.', 'opti-behavior' ),
+                                    esc_html( number_format_i18n( (float) $p['percent_fine'], 2 ) ),
+                                    esc_html( number_format_i18n( $p['purged_rows'] ) )
+                                );
+                                // A tick only moves a fraction of a percent on a
+                                // multi-million-row table: the id cursor is the
+                                // proof that it is working (OPT-3199).
+                                if ( $p['total'] > 0 ) {
+                                    echo ' ' . esc_html( sprintf(
+                                        /* translators: 1: current row id, 2: last row id of this phase */
+                                        __( 'Row %1$s of %2$s.', 'opti-behavior' ),
+                                        number_format_i18n( $p['cursor'] ),
+                                        number_format_i18n( $p['total'] )
+                                    ) );
+                                }
+                                if ( $p['next_run'] ) {
+                                    echo ' ' . esc_html( sprintf(
+                                        /* translators: %s: human time diff */
+                                        __( 'Next background run in %s.', 'opti-behavior' ),
+                                        human_time_diff( time(), $p['next_run'] )
+                                    ) );
+                                } elseif ( $p['pending'] ) {
+                                    echo ' ' . esc_html__( 'No background run scheduled — click Run now.', 'opti-behavior' );
+                                }
+                                if ( $p['last_error'] ) {
+                                    echo ' <span class="ob-bg-error-text">' . esc_html( $this->ob_background_error_for_display( $p['last_error'] ) ) . '</span>';
+                                }
+                                ?>
+                            </div>
+                        </div>
+                        <div>
+                            <button type="button" class="button button-primary" id="ob-migration-run" <?php disabled( ! $can_run ); ?>>
+                                <?php esc_html_e( 'Run now', 'opti-behavior' ); ?>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <script>
+            (function(){
+                var btn = document.getElementById('ob-migration-run');
+                if (!btn || typeof jQuery === 'undefined') { return; }
+                var running = false;
+                // OPT-3199: the button used to read "Running…" at 0 % for ever on
+                // big tables — the loop had no way to tell slow progress from no
+                // progress. We now follow the id cursor: it is shown on every tick,
+                // and two ticks in a row without a single row moved stop the loop
+                // with a message instead of spinning silently.
+                var lastCursor = -1;
+                var stalled = 0;
+                function fmt( n ) {
+                    n = Number( n ) || 0;
+                    return n.toString().replace( /\B(?=(\d{3})+(?!\d))/g, ' ' );
+                }
+                function tick() {
+                    if (running) { return; }
+                    running = true;
+                    btn.disabled = true;
+                    btn.textContent = <?php echo wp_json_encode( __( 'Running…', 'opti-behavior' ) ); ?>;
+                    jQuery.post(
+                        (window.opti_behaviorSettings && opti_behaviorSettings.ajaxUrl) || window.ajaxurl,
+                        { action: 'optibehavior_engagement_migration_run', nonce: (window.opti_behaviorSettings && opti_behaviorSettings.storageStatsNonce) || '' }
+                    ).done(function(res){
+                        running = false;
+                        if (!res || !res.success) {
+                            btn.disabled = false;
+                            btn.textContent = <?php echo wp_json_encode( __( 'Run now', 'opti-behavior' ) ); ?>;
+                            alert((res && res.data && res.data.message) || 'Error');
+                            return;
+                        }
+                        var d = res.data;
+                        var fine = (typeof d.percent_fine !== 'undefined') ? d.percent_fine : d.percent;
+                        document.getElementById('ob-migration-label').textContent = d.label;
+                        document.getElementById('ob-migration-bar').style.width = Math.max(0.5, fine) + '%';
+                        var meta = fine + '% — ' + fmt(d.purged_rows) + ' rows deleted so far.';
+                        if (d.total > 0) {
+                            meta += ' Row ' + fmt(d.cursor) + ' of ' + fmt(d.total) + '.';
+                        }
+                        document.getElementById('ob-migration-meta').textContent = meta;
+                        var moved = (typeof d.cursor === 'undefined') || (d.cursor !== lastCursor);
+                        lastCursor = d.cursor;
+                        stalled = moved ? 0 : stalled + 1;
+                        if (d.pending && d.phase !== 'blocked' && stalled < 2) {
+                            tick(); // keep going until done
+                        } else if (stalled >= 2) {
+                            btn.disabled = false;
+                            btn.textContent = <?php echo wp_json_encode( __( 'Run now', 'opti-behavior' ) ); ?>;
+                            document.getElementById('ob-migration-meta').textContent = meta + ' ' + <?php echo wp_json_encode( __( 'This run moved no rows — it will retry in the background. Check the error above, if any.', 'opti-behavior' ) ); ?>;
+                        } else {
+                            window.location.reload();
+                        }
+                    }).fail(function(){
+                        running = false;
+                        btn.disabled = false;
+                        btn.textContent = <?php echo wp_json_encode( __( 'Run now', 'opti-behavior' ) ); ?>;
+                    });
+                }
+                btn.addEventListener('click', tick);
+            })();
+            </script>
+            <?php
+        }
+
         private function render_storage_stats_impl() {
-            global $wpdb;
             $tooltips = opti_behavior_get_settings_tooltips();
 
-            // Get database table stats
-            $table_stats = $this->get_database_table_stats();
-            $file_stats = $this->get_file_storage_stats();
-
-            // Calculate totals
-            $total_db_size = 0;
-            $total_records = 0;
-            $total_tables = count( $table_stats );
-
-            foreach ( $table_stats as $table ) {
-                $total_db_size += $table['total_size'];
-                $total_records += $table['rows'];
-            }
-
-            // Find max size for percentage calculations
-            $max_size = 0;
-            foreach ( $table_stats as $table ) {
-                if ( $table['total_size'] > $max_size ) {
-                    $max_size = $table['total_size'];
-                }
-            }
-
+            // OPT-3712 point 3 (HX): the overview comes first, the two
+            // migration blocks are printed at the BOTTOM of the page.
             ?>
-            <div class="opti-behavior-settings-form">
+            <div class="opti-behavior-settings-form" id="ob-storage-stats">
                 <!-- Summary Stats Section -->
                 <div class="settings-section">
                     <div class="section-header">
@@ -2449,7 +3854,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="storage-stat-icon"><i data-lucide="database"></i></div>
                             <div class="storage-stat-content">
                                 <div class="storage-stat-label"><?php esc_html_e( 'Database Size', 'opti-behavior' ); ?></div>
-                                <div class="storage-stat-value"><?php echo esc_html( $this->format_bytes( $total_db_size ) ); ?></div>
+                                <div class="storage-stat-value ob-skeleton" data-stat="db_size">&nbsp;</div>
                             </div>
                             <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['database_size']['title'], $tooltips['database_size']['content'], $tooltips['database_size']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
                         </div>
@@ -2458,7 +3863,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="storage-stat-icon"><i data-lucide="folder"></i></div>
                             <div class="storage-stat-content">
                                 <div class="storage-stat-label"><?php esc_html_e( 'File Storage', 'opti-behavior' ); ?></div>
-                                <div class="storage-stat-value"><?php echo esc_html( $this->format_bytes( $file_stats['total_size'] ) ); ?></div>
+                                <div class="storage-stat-value ob-skeleton" data-stat="file_size">&nbsp;</div>
                             </div>
                             <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['file_storage']['title'], $tooltips['file_storage']['content'], $tooltips['file_storage']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
                         </div>
@@ -2467,7 +3872,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="storage-stat-icon"><i data-lucide="table"></i></div>
                             <div class="storage-stat-content">
                                 <div class="storage-stat-label"><?php esc_html_e( 'Total Tables', 'opti-behavior' ); ?></div>
-                                <div class="storage-stat-value"><?php echo esc_html( number_format( $total_tables ) ); ?></div>
+                                <div class="storage-stat-value ob-skeleton" data-stat="tables">&nbsp;</div>
                             </div>
                             <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['total_tables']['title'], $tooltips['total_tables']['content'], $tooltips['total_tables']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
                         </div>
@@ -2476,26 +3881,28 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <div class="storage-stat-icon"><i data-lucide="rows-3"></i></div>
                             <div class="storage-stat-content">
                                 <div class="storage-stat-label"><?php esc_html_e( 'Total Records', 'opti-behavior' ); ?></div>
-                                <div class="storage-stat-value"><?php echo esc_html( number_format( $total_records ) ); ?></div>
+                                <div class="storage-stat-value ob-skeleton" data-stat="records">&nbsp;</div>
                             </div>
                             <div class="storage-stat-tooltip"><?php opti_behavior_tooltip_e( $tooltips['total_records']['title'], $tooltips['total_records']['content'], $tooltips['total_records']['simple'], '', array( 'position' => 'bottom' ) ); ?></div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Database Tables Section -->
-                <div class="settings-section" style="margin-top: 30px;">
-                    <div class="section-header">
-                        <h3 class="section-title">
-                            <span class="section-icon"><i data-lucide="database"></i></span>
-                            <?php esc_html_e( 'Database Tables', 'opti-behavior' ); ?>
-                        </h3>
-                        <p class="section-description">
-                            <?php esc_html_e( 'Detailed breakdown of storage usage per database table, sorted by size.', 'opti-behavior' ); ?>
-                        </p>
-                    </div>
+                <?php $this->render_engagement_migration_status(); ?>
 
-                    <?php if ( ! empty( $table_stats ) ) : ?>
+                <!-- Database Tables Section — folded by default (OPT-3712 point 4) -->
+                <div class="settings-section" style="margin-top: 30px;">
+                    <details class="ob-fold" id="ob-storage-tables-fold">
+                        <summary class="ob-fold__head">
+                            <span class="ob-fold__title">
+                                <span class="section-icon"><i data-lucide="database"></i></span>
+                                <?php esc_html_e( 'Database Tables', 'opti-behavior' ); ?>
+                                <span class="ob-fold__count" data-ob-tables-count></span>
+                            </span>
+                            <span class="ob-fold__hint"><?php esc_html_e( 'Size of every plugin table', 'opti-behavior' ); ?></span>
+                            <?php $this->ob_store_tip( __( 'Database Tables', 'opti-behavior' ), __( 'The size of every table the plugin uses, biggest first. Open it only when you want the detail: the exact row counts are measured when it opens.', 'opti-behavior' ), 'bottom' ); ?>
+                        </summary>
+
                     <div class="storage-table-container">
                         <table class="storage-table">
                             <thead>
@@ -2508,41 +3915,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                     <th class="storage-table-bar"><?php esc_html_e( 'Usage', 'opti-behavior' ); ?></th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                <?php foreach ( $table_stats as $table ) :
-                                    $percentage = $max_size > 0 ? ( $table['total_size'] / $max_size ) * 100 : 0;
-                                    $bar_class = $percentage > 75 ? 'high' : ( $percentage > 40 ? 'medium' : 'low' );
-                                ?>
-                                <tr>
-                                    <td class="storage-table-name">
-                                        <div class="table-name-wrapper">
-                                            <i data-lucide="<?php echo esc_attr( $table['icon'] ); ?>" class="table-icon"></i>
-                                            <div class="table-name-text">
-                                                <span class="table-friendly-name"><?php echo esc_html( $table['friendly_name'] ); ?></span>
-                                                <span class="table-technical-name"><?php echo esc_html( $table['table_name'] ); ?></span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="storage-table-rows"><?php echo esc_html( number_format( $table['rows'] ) ); ?></td>
-                                    <td class="storage-table-data"><?php echo esc_html( $this->format_bytes( $table['data_size'] ) ); ?></td>
-                                    <td class="storage-table-index"><?php echo esc_html( $this->format_bytes( $table['index_size'] ) ); ?></td>
-                                    <td class="storage-table-total"><strong><?php echo esc_html( $this->format_bytes( $table['total_size'] ) ); ?></strong></td>
-                                    <td class="storage-table-bar">
-                                        <div class="storage-bar-wrapper">
-                                            <div class="storage-bar storage-bar-<?php echo esc_attr( $bar_class ); ?>" style="width: <?php echo esc_attr( max( 2, $percentage ) ); ?>%;"></div>
-                                        </div>
-                                    </td>
+                            <tbody id="ob-storage-tables-body">
+                                <?php for ( $i = 0; $i < 6; $i++ ) : ?>
+                                <tr class="ob-skeleton-row">
+                                    <td class="storage-table-name"><span class="ob-skeleton ob-skeleton-line ob-skeleton-wide"></span></td>
+                                    <td class="storage-table-rows"><span class="ob-skeleton ob-skeleton-line"></span></td>
+                                    <td class="storage-table-data"><span class="ob-skeleton ob-skeleton-line"></span></td>
+                                    <td class="storage-table-index"><span class="ob-skeleton ob-skeleton-line"></span></td>
+                                    <td class="storage-table-total"><span class="ob-skeleton ob-skeleton-line"></span></td>
+                                    <td class="storage-table-bar"><span class="ob-skeleton ob-skeleton-line"></span></td>
                                 </tr>
-                                <?php endforeach; ?>
+                                <?php endfor; ?>
                             </tbody>
                         </table>
                     </div>
-                    <?php else : ?>
-                    <div class="storage-empty-state">
-                        <i data-lucide="database" class="empty-icon"></i>
-                        <p><?php esc_html_e( 'No database tables found.', 'opti-behavior' ); ?></p>
-                    </div>
-                    <?php endif; ?>
+                    </details>
                 </div>
 
                 <!-- File Storage Section -->
@@ -2563,63 +3950,462 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <i data-lucide="folder"></i>
                                 <?php esc_html_e( 'Storage Location', 'opti-behavior' ); ?>
                             </div>
-                            <code class="file-path-value"><?php echo esc_html( $file_stats['path'] ); ?></code>
+                            <code class="file-path-value ob-skeleton" data-file-stat="path">&nbsp;</code>
                         </div>
 
                         <div class="storage-file-stats-grid">
                             <div class="storage-file-stat">
                                 <div class="file-stat-icon"><i data-lucide="hard-drive"></i></div>
                                 <div class="file-stat-content">
-                                    <span class="file-stat-value"><?php echo esc_html( $this->format_bytes( $file_stats['total_size'] ) ); ?></span>
+                                    <span class="file-stat-value ob-skeleton" data-file-stat="total_size">&nbsp;</span>
                                     <span class="file-stat-label"><?php esc_html_e( 'Total Size', 'opti-behavior' ); ?></span>
                                 </div>
                             </div>
                             <div class="storage-file-stat">
                                 <div class="file-stat-icon"><i data-lucide="file"></i></div>
                                 <div class="file-stat-content">
-                                    <span class="file-stat-value"><?php echo esc_html( number_format( $file_stats['file_count'] ) ); ?></span>
+                                    <span class="file-stat-value ob-skeleton" data-file-stat="file_count">&nbsp;</span>
                                     <span class="file-stat-label"><?php esc_html_e( 'Files', 'opti-behavior' ); ?></span>
                                 </div>
                             </div>
                             <div class="storage-file-stat">
                                 <div class="file-stat-icon"><i data-lucide="folder-tree"></i></div>
                                 <div class="file-stat-content">
-                                    <span class="file-stat-value"><?php echo esc_html( number_format( $file_stats['folder_count'] ) ); ?></span>
+                                    <span class="file-stat-value ob-skeleton" data-file-stat="folder_count">&nbsp;</span>
                                     <span class="file-stat-label"><?php esc_html_e( 'Folders', 'opti-behavior' ); ?></span>
                                 </div>
                             </div>
                             <div class="storage-file-stat">
-                                <div class="file-stat-icon"><i data-lucide="<?php echo $file_stats['exists'] ? 'check-circle' : 'x-circle'; ?>"></i></div>
+                                <div class="file-stat-icon" data-file-stat-icon="status"><i data-lucide="circle"></i></div>
                                 <div class="file-stat-content">
-                                    <span class="file-stat-value file-stat-<?php echo $file_stats['exists'] ? 'success' : 'muted'; ?>">
-                                        <?php echo $file_stats['exists'] ? esc_html__( 'Active', 'opti-behavior' ) : esc_html__( 'Empty', 'opti-behavior' ); ?>
-                                    </span>
+                                    <span class="file-stat-value ob-skeleton" data-file-stat="status">&nbsp;</span>
                                     <span class="file-stat-label"><?php esc_html_e( 'Status', 'opti-behavior' ); ?></span>
                                 </div>
                             </div>
                         </div>
 
-                        <?php if ( ! $file_stats['exists'] ) : ?>
-                        <div class="storage-file-notice">
+                        <div class="ob-storage-file-notice" id="ob-storage-file-notice" style="display: none;">
                             <i data-lucide="info"></i>
                             <span><?php esc_html_e( 'File storage folder will be created automatically when recordings or file-based storage is enabled.', 'opti-behavior' ); ?></span>
                         </div>
-                        <?php endif; ?>
                     </div>
                 </div>
+            </div>
+            <?php
+            // Where the files live + the progress of a move (OPT-3196), then
+            // which database holds the tables (OPT-3199). Both at the bottom
+            // of the page (OPT-3712 point 3).
+            $this->render_storage_location_section();
+            $this->render_db_location_section();
+            // Give the space of deleted rows back to the disk (OPT-3721).
+            $this->render_reclaim_space_section();
+        }
+
+        /**
+         * "Give deleted space back to the disk" card (OPT-3721).
+         *
+         * A retention purge deletes rows, but InnoDB keeps their pages inside
+         * the table file: on the QA copy the pageviews table still weighed
+         * 2 825 MB with no live row left. Rebuilding the table hands that space
+         * back to the operating system. It happens on its own at night, one
+         * table per night; this card shows what is left to reclaim and lets the
+         * owner start it now, or stop what has not started yet.
+         *
+         * @return void
+         */
+        private function render_reclaim_space_section() {
+            if ( ! class_exists( 'Opti_Behavior_DB_Space_Reclaim' ) ) {
+                return;
+            }
+
+            $reclaim   = Opti_Behavior_DB_Space_Reclaim::status();
+            $tables    = isset( $reclaim['tables'] ) ? (array) $reclaim['tables'] : array();
+            $eligible  = array();
+            foreach ( $tables as $row ) {
+                if ( ! empty( $row['eligible'] ) ) {
+                    $eligible[] = $row;
+                }
+            }
+            $queue     = isset( $reclaim['queue'] ) ? (array) $reclaim['queue'] : array();
+            $running   = isset( $reclaim['running'] ) ? (string) $reclaim['running'] : '';
+            $busy      = '' !== $running || ! empty( $queue );
+            $disk_ok   = ! empty( $reclaim['disk_free_known'] );
+            $blocker   = isset( $reclaim['blocker'] ) ? (string) $reclaim['blocker'] : '';
+            $last      = isset( $reclaim['last'] ) ? (array) $reclaim['last'] : array();
+            ?>
+            <div class="settings-section" id="opti-behavior-reclaim-space" data-ob-reclaim="1" data-ob-reclaim-status="<?php echo esc_attr( $busy ? 'running' : '' ); ?>">
+                <div class="section-header">
+                    <h3 class="section-title">
+                        <span class="section-icon"><i data-lucide="hard-drive-download"></i></span>
+                        <?php esc_html_e( 'Give deleted space back to the disk', 'opti-behavior' ); ?>
+                    </h3>
+                    <p class="section-description"><?php esc_html_e( 'When old visits are deleted, your database server keeps their place inside the table files. Rebuilding a table gives that space back to the disk. The plugin does it by itself, one table per night between 01:00 and 05:00, while your site keeps reading and writing.', 'opti-behavior' ); ?></p>
+                </div>
+
+                <?php
+                // Three figures side by side instead of one dark path block
+                // (OPT-3724): the dark block is the style of a file path, and a
+                // single "0.0 MB" told the owner nothing about why.
+                ?>
+                <div class="ob-store-move__meta has-3 ob-reclaim-meta">
+                    <div class="ob-store-meta">
+                        <span class="ob-store-meta__value" data-ob-reclaim-total>
+                            <?php
+                            printf(
+                                /* translators: %s: megabytes. */
+                                esc_html__( '%s MB', 'opti-behavior' ),
+                                esc_html( number_format_i18n( (float) $reclaim['reclaimable_mb'], 1 ) )
+                            );
+                            ?>
+                        </span>
+                        <span class="ob-store-meta__label"><?php esc_html_e( 'Space that can come back', 'opti-behavior' ); ?></span>
+                    </div>
+                    <div class="ob-store-meta">
+                        <span class="ob-store-meta__value">
+                            <?php
+                            if ( $disk_ok ) {
+                                // "546 051.7 MB" is unreadable: the disk figure
+                                // goes through size_format (GB / TB).
+                                echo esc_html( size_format( (float) $reclaim['disk_free_mb'] * MB_IN_BYTES, 1 ) );
+                            } else {
+                                esc_html_e( 'Unknown', 'opti-behavior' );
+                            }
+                            ?>
+                        </span>
+                        <span class="ob-store-meta__label"><?php esc_html_e( 'Free on the disk that holds the database', 'opti-behavior' ); ?></span>
+                    </div>
+                    <div class="ob-store-meta">
+                        <span class="ob-store-meta__value"><?php echo esc_html( number_format_i18n( count( $eligible ) ) ); ?></span>
+                        <span class="ob-store-meta__label"><?php esc_html_e( 'Tables ready to rebuild', 'opti-behavior' ); ?></span>
+                    </div>
+                </div>
+                <?php if ( ! $disk_ok ) : ?>
+                    <p class="ob-store-help"><?php esc_html_e( 'Free disk space cannot be read here (database on another server): the rebuild never starts on its own.', 'opti-behavior' ); ?></p>
+                <?php endif; ?>
+
+                <?php if ( '' !== $blocker ) : ?>
+                    <div class="ob-store-result is-warn" role="status">
+                        <i data-lucide="info"></i>
+                        <p><?php echo esc_html( $blocker ); ?></p>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                // The screen listed every plugin table, one line each, with the
+                // same refusal sentence forty times (2 048 px of card at 1280 px,
+                // 5 238 px at 375 px, measured 16/11). Only the tables that are
+                // part of a rebuild stay in the open list; the rest is folded.
+                $active = array();
+                $others = array();
+                foreach ( $tables as $row ) {
+                    $row_name = isset( $row['name'] ) ? (string) $row['name'] : '';
+                    if ( ! empty( $row['eligible'] ) || $row_name === $running || in_array( $row_name, $queue, true ) ) {
+                        $active[] = $row;
+                    } else {
+                        $others[] = $row;
+                    }
+                }
+                ?>
+                <?php if ( $active ) : ?>
+                    <?php $this->ob_reclaim_table( $active, $running, $queue ); ?>
+                <?php endif; ?>
+
+                <?php if ( $others ) : ?>
+                    <details class="ob-reclaim-rest">
+                        <summary class="ob-reclaim-rest__head">
+                            <i data-lucide="chevron-right"></i>
+                            <span>
+                                <?php
+                                printf(
+                                    /* translators: %s: number of tables. */
+                                    esc_html__( 'Other tables, nothing to reclaim yet: %s', 'opti-behavior' ),
+                                    esc_html( number_format_i18n( count( $others ) ) )
+                                );
+                                ?>
+                            </span>
+                        </summary>
+                        <?php $this->ob_reclaim_table( $others, $running, $queue ); ?>
+                    </details>
+                <?php endif; ?>
+
+                <?php if ( ! $disk_ok && $eligible ) : ?>
+                    <div class="ob-store-stalled ob-reclaim-ack">
+                        <i data-lucide="alert-triangle"></i>
+                        <div class="ob-store-stalled__body">
+                            <b><?php esc_html_e( 'Free disk space is unknown here', 'opti-behavior' ); ?></b>
+                            <p><?php esc_html_e( 'A rebuild writes a second copy of the table before it frees the old one. Nothing here can check that the disk has room for it.', 'opti-behavior' ); ?></p>
+                            <label class="ob-store-ack">
+                                <input type="checkbox" data-ob-reclaim-ack="1" />
+                                <span><?php esc_html_e( 'Free disk space is unknown here. Rebuild anyway: I checked that the disk has room for one more copy of the biggest table.', 'opti-behavior' ); ?></span>
+                            </label>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                // Progress of the pass, table by table, in the shape of the
+                // folder / table move block of the same screen (OPT-3708).
+                $queue_total = count( $queue ) + ( '' !== $running ? 1 : 0 );
+                ?>
+                <div class="ob-store-move ob-reclaim-run" data-ob-reclaim-run <?php echo $busy ? '' : 'hidden="hidden"'; ?>>
+                    <div class="ob-store-move__head">
+                        <h4 class="ob-store-move__title"><?php esc_html_e( 'Rebuild in progress', 'opti-behavior' ); ?></h4>
+                        <span class="ob-store-pill" data-ob-reclaim-pill>
+                            <span class="ob-store-pill__dot"></span>
+                            <span data-ob-reclaim-pill-text><?php esc_html_e( 'Running', 'opti-behavior' ); ?></span>
+                        </span>
+                    </div>
+                    <div class="ob-store-progress">
+                        <span class="ob-store-progress__bar" data-ob-reclaim-bar style="width: 0%;"></span>
+                    </div>
+                    <p class="ob-store-help"
+                        data-ob-reclaim-step
+                        data-tpl-table="<?php echo esc_attr__( 'Rebuilding %s — the table is readable and writable the whole time.', 'opti-behavior' ); ?>"
+                        data-tpl-wait="<?php echo esc_attr__( 'Waiting for the background job to pick the next table.', 'opti-behavior' ); ?>">
+                        <?php
+                        if ( '' !== $running ) {
+                            printf(
+                                /* translators: %s: table name. */
+                                esc_html__( 'Rebuilding %s — the table is readable and writable the whole time.', 'opti-behavior' ),
+                                esc_html( $running )
+                            );
+                        } else {
+                            esc_html_e( 'Waiting for the background job to pick the next table.', 'opti-behavior' );
+                        }
+                        ?>
+                    </p>
+                    <div class="ob-store-move__meta has-2">
+                        <div class="ob-store-meta">
+                            <span class="ob-store-meta__value" data-ob-reclaim-left><?php echo esc_html( number_format_i18n( count( $queue ) ) ); ?></span>
+                            <span class="ob-store-meta__label"><?php esc_html_e( 'Tables still waiting', 'opti-behavior' ); ?></span>
+                        </div>
+                        <div class="ob-store-meta">
+                            <span class="ob-store-meta__value" data-ob-reclaim-total-tables><?php echo esc_html( number_format_i18n( $queue_total ) ); ?></span>
+                            <span class="ob-store-meta__label"><?php esc_html_e( 'Tables in this pass', 'opti-behavior' ); ?></span>
+                        </div>
+                    </div>
+                    <div class="ob-store-move__actions">
+                        <button type="button" class="btn-quiet is-danger" data-ob-reclaim-cancel="1">
+                            <?php esc_html_e( 'Stop', 'opti-behavior' ); ?>
+                        </button>
+                        <?php $this->ob_store_tip( __( 'Stop', 'opti-behavior' ), __( 'Drops the tables still waiting. The table being rebuilt right now cannot be interrupted safely: it finishes on its own.', 'opti-behavior' ) ); ?>
+                    </div>
+                </div>
+
+                <div class="ob-store-bar">
+                    <button type="button" class="btn-save" data-ob-reclaim-start="1" <?php disabled( ! $eligible || $busy ); ?>>
+                        <i data-lucide="hard-drive-download"></i>
+                        <?php esc_html_e( 'Reclaim this space now', 'opti-behavior' ); ?>
+                    </button>
+                    <?php $this->ob_store_tip( __( 'Reclaim this space now', 'opti-behavior' ), __( 'Rebuilds the tables one at a time, in the background, without waiting for the night. Your site keeps reading and writing the whole time; the rebuild needs as much free disk space as the table it rebuilds.', 'opti-behavior' ) ); ?>
+                    <?php if ( ! $eligible && ! $busy ) : ?>
+                        <span class="ob-reclaim-why" data-ob-reclaim-why>
+                            <?php
+                            echo esc_html(
+                                ! empty( $reclaim['reason'] )
+                                    ? (string) $reclaim['reason']
+                                    : __( 'Nothing to reclaim: no table has enough free space yet.', 'opti-behavior' )
+                            );
+                            ?>
+                        </span>
+                    <?php endif; ?>
+                </div>
+
+                <div class="ob-store-result is-ok" data-ob-reclaim-msg hidden="hidden" role="status">
+                    <i data-lucide="check-circle"></i>
+                    <p data-ob-reclaim-msg-text></p>
+                </div>
+
+                <?php
+                // The journal of the passes, one line per table (OPT-3724):
+                // before → after, MB given back, or the reason of a refusal.
+                $this->ob_reclaim_log();
+                ?>
+                <p class="ob-store-actions__hint"><?php esc_html_e( 'Every pass is written in the clean-up history too, with the size before and after.', 'opti-behavior' ); ?></p>
             </div>
             <?php
         }
 
         /**
-         * Get database table statistics for all plugin tables
+         * One table list of the reclaim card (OPT-3724, presentation only).
          *
-         * @return array Array of table statistics
+         * @param array  $rows    Candidate rows from Opti_Behavior_DB_Space_Reclaim::status().
+         * @param string $running Table being rebuilt right now.
+         * @param array  $queue   Tables waiting their turn.
+         * @return void
          */
-        private function get_database_table_stats() {
-            global $wpdb;
+        private function ob_reclaim_table( array $rows, $running, array $queue ) {
+            ?>
+            <div class="ob-reclaim-scroll" role="region" tabindex="0" aria-label="<?php echo esc_attr__( 'Tables and the space they can give back', 'opti-behavior' ); ?>">
+                <table class="ob-store-table ob-reclaim-table" data-ob-reclaim-tables>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?php esc_html_e( 'Table', 'opti-behavior' ); ?></th>
+                            <th scope="col" class="is-num"><?php esc_html_e( 'On disk (MB)', 'opti-behavior' ); ?></th>
+                            <th scope="col" class="is-num">
+                                <?php esc_html_e( 'Reclaimable (MB)', 'opti-behavior' ); ?>
+                                <?php $this->ob_store_tip( __( 'Reclaimable (MB)', 'opti-behavior' ), __( 'The space of deleted rows still held inside the table file. A rebuild gives it back to the disk.', 'opti-behavior' ) ); ?>
+                            </th>
+                            <th scope="col" class="is-num">
+                                <?php esc_html_e( 'Space needed (MB)', 'opti-behavior' ); ?>
+                                <?php $this->ob_store_tip( __( 'Space needed (MB)', 'opti-behavior' ), __( 'A rebuild writes a second copy of the table first: the disk needs at least this much room free while it runs.', 'opti-behavior' ) ); ?>
+                            </th>
+                            <th scope="col"><?php esc_html_e( 'Status', 'opti-behavior' ); ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ( $rows as $row ) : ?>
+                        <?php
+                        $row_name    = isset( $row['name'] ) ? (string) $row['name'] : '';
+                        $row_mb      = isset( $row['mb'] ) ? (float) $row['mb'] : 0.0;
+                        $row_gain    = isset( $row['reclaim_mb'] ) ? (float) $row['reclaim_mb'] : (float) $row['free_mb'];
+                        $row_needed  = isset( $row['needed_mb'] ) ? (float) $row['needed_mb'] : $row_mb;
+                        $row_running = $row_name === $running;
+                        $row_queued  = in_array( $row_name, $queue, true );
+                        $row_reason  = isset( $row['reason'] ) ? (string) $row['reason'] : '';
 
-            $table_definitions = array(
+                        if ( $row_running ) {
+                            $state_class = 'is-running';
+                            $state_label = __( 'Rebuilding now', 'opti-behavior' );
+                        } elseif ( $row_queued ) {
+                            $state_class = 'is-queued';
+                            $state_label = __( 'Waiting its turn', 'opti-behavior' );
+                        } elseif ( ! empty( $row['eligible'] ) ) {
+                            $state_class = 'is-ready';
+                            $state_label = __( 'Ready to rebuild', 'opti-behavior' );
+                        } else {
+                            $state_class = 'is-paused';
+                            $state_label = '' !== $row_reason ? $row_reason : __( 'Nothing to reclaim yet', 'opti-behavior' );
+                        }
+                        ?>
+                        <tr<?php echo $row_running ? ' class="is-running"' : ''; ?>>
+                            <td><code><?php echo esc_html( $row_name ); ?></code></td>
+                            <td class="is-num"><?php echo esc_html( number_format_i18n( $row_mb, 1 ) ); ?></td>
+                            <td class="is-num<?php echo $row_gain > 0 ? ' is-gain' : ''; ?>"><?php echo esc_html( number_format_i18n( $row_gain, 1 ) ); ?></td>
+                            <td class="is-num"><?php echo esc_html( number_format_i18n( $row_needed, 1 ) ); ?></td>
+                            <td>
+                                <span class="ob-store-pill <?php echo esc_attr( $state_class ); ?>">
+                                    <span class="ob-store-pill__dot"></span>
+                                    <?php echo esc_html( $state_label ); ?>
+                                </span>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php
+        }
+
+        /**
+         * Journal of the rebuild passes (OPT-3724, presentation only).
+         *
+         * Reads back the clean-up history lines the reclaim pass already writes
+         * (`Opti_Behavior_Background_Budget::log()`), and shows the last ones
+         * here so the owner does not have to open the Danger Zone tab.
+         *
+         * @return void
+         */
+        private function ob_reclaim_log() {
+            if ( ! class_exists( 'Opti_Behavior_DB_Space_Reclaim' ) || ! class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+                return;
+            }
+
+            $logs = get_option( Opti_Behavior_Background_Budget::LOG_OPTION, array() );
+            $logs = is_array( $logs ) ? $logs : array();
+            $mine = array();
+            foreach ( $logs as $log ) {
+                if ( is_array( $log ) && isset( $log['type'] ) && Opti_Behavior_DB_Space_Reclaim::LOG_TYPE === $log['type'] ) {
+                    $mine[] = $log;
+                }
+            }
+            $mine = array_slice( array_reverse( $mine ), 0, 10 );
+
+            $labels = array(
+                'completed'   => __( 'Rebuilt', 'opti-behavior' ),
+                'skipped'     => __( 'Skipped', 'opti-behavior' ),
+                'failed'      => __( 'Refused', 'opti-behavior' ),
+                'interrupted' => __( 'Stopped', 'opti-behavior' ),
+            );
+            $classes = array(
+                'completed'   => 'is-done',
+                'skipped'     => 'is-paused',
+                'failed'      => 'is-error',
+                'interrupted' => 'is-paused',
+            );
+            ?>
+            <details class="ob-reclaim-journal"<?php echo $mine ? '' : ' hidden="hidden"'; ?>>
+                <summary class="ob-reclaim-journal__head">
+                    <i data-lucide="history"></i>
+                    <span><?php esc_html_e( 'Rebuild log', 'opti-behavior' ); ?></span>
+                    <span class="ob-reclaim-journal__count"><?php echo esc_html( number_format_i18n( count( $mine ) ) ); ?></span>
+                </summary>
+                <?php if ( $mine ) : ?>
+                    <div class="ob-reclaim-scroll" role="region" tabindex="0" aria-label="<?php echo esc_attr__( 'Rebuild log', 'opti-behavior' ); ?>">
+                        <table class="ob-store-table ob-reclaim-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><?php esc_html_e( 'When', 'opti-behavior' ); ?></th>
+                                    <th scope="col"><?php esc_html_e( 'Table', 'opti-behavior' ); ?></th>
+                                    <th scope="col"><?php esc_html_e( 'Result', 'opti-behavior' ); ?></th>
+                                    <th scope="col" class="is-num"><?php esc_html_e( 'Given back', 'opti-behavior' ); ?></th>
+                                    <th scope="col"><?php esc_html_e( 'What happened', 'opti-behavior' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ( $mine as $log ) : ?>
+                                <?php
+                                $status = isset( $log['status'] ) ? (string) $log['status'] : 'completed';
+                                $table  = ! empty( $log['optimized_tables'] ) && is_array( $log['optimized_tables'] )
+                                    ? (string) reset( $log['optimized_tables'] )
+                                    : '';
+                                $note   = ! empty( $log['notes'] ) && is_array( $log['notes'] ) ? (string) reset( $log['notes'] ) : '';
+                                $stamp  = ! empty( $log['timestamp'] ) ? strtotime( (string) $log['timestamp'] ) : 0;
+                                $bytes  = isset( $log['estimated_bytes_reclaimed'] ) ? (int) $log['estimated_bytes_reclaimed'] : 0;
+                                ?>
+                                <tr>
+                                    <td class="ob-reclaim-journal__when">
+                                        <?php
+                                        echo esc_html(
+                                            $stamp
+                                                ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $stamp )
+                                                : '—'
+                                        );
+                                        ?>
+                                    </td>
+                                    <td><?php echo '' !== $table ? '<code>' . esc_html( $table ) . '</code>' : '—'; ?></td>
+                                    <td>
+                                        <span class="ob-store-pill <?php echo esc_attr( isset( $classes[ $status ] ) ? $classes[ $status ] : 'is-paused' ); ?>">
+                                            <span class="ob-store-pill__dot"></span>
+                                            <?php echo esc_html( isset( $labels[ $status ] ) ? $labels[ $status ] : $status ); ?>
+                                        </span>
+                                    </td>
+                                    <td class="is-num<?php echo $bytes > 0 ? ' is-gain' : ''; ?>">
+                                        <?php echo esc_html( $bytes > 0 ? size_format( $bytes, 1 ) : '—' ); ?>
+                                    </td>
+                                    <td class="ob-reclaim-journal__note"><?php echo esc_html( '' !== $note ? $note : '—' ); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </details>
+            <?php
+        }
+
+        /**
+         * Get the storage table definition map (table suffix => friendly name + icon).
+         *
+         * Single source of truth for which plugin tables the Storage Stats tab
+         * reports on. Also serves as the allowlist for AJAX exact-count requests
+         * (never trust client input for table names).
+         *
+         * @since 1.8.x
+         * @return array<string, array{name: string, icon: string}>
+         */
+        private function get_storage_table_definitions() {
+            return array(
                 'optibehavior_events' => array( 'name' => __( 'Click Events', 'opti-behavior' ), 'icon' => 'mouse-pointer-click' ),
                 'optibehavior_pages' => array( 'name' => __( 'Tracked Pages', 'opti-behavior' ), 'icon' => 'file-text' ),
                 'optibehavior_sessions' => array( 'name' => __( 'Sessions', 'opti-behavior' ), 'icon' => 'user' ),
@@ -2632,6 +4418,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'optibehavior_bot_visits' => array( 'name' => __( 'Bot Visits', 'opti-behavior' ), 'icon' => 'bot' ),
                 'optibehavior_heatmap_pages' => array( 'name' => __( 'Heatmap Data', 'opti-behavior' ), 'icon' => 'flame' ),
                 'optibehavior_daily_stats' => array( 'name' => __( 'Daily Stats', 'opti-behavior' ), 'icon' => 'bar-chart-2' ),
+                'optibehavior_visitor_daily_stats' => array( 'name' => __( 'Visitor Daily Stats', 'opti-behavior' ), 'icon' => 'calendar-days' ),
+                'optibehavior_insights' => array( 'name' => __( 'Smart Insights', 'opti-behavior' ), 'icon' => 'lightbulb' ),
+                'optibehavior_journey_groups' => array( 'name' => __( 'Journey Groups', 'opti-behavior' ), 'icon' => 'route' ),
                 'optibehavior_errors' => array( 'name' => __( 'JS Errors', 'opti-behavior' ), 'icon' => 'alert-circle' ),
                 'optibehavior_error_types' => array( 'name' => __( 'Error Types', 'opti-behavior' ), 'icon' => 'alert-triangle' ),
                 'optibehavior_friction' => array( 'name' => __( 'Friction Events', 'opti-behavior' ), 'icon' => 'zap-off' ),
@@ -2644,7 +4433,156 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'optibehavior_form_interactions' => array( 'name' => __( 'Form Interactions', 'opti-behavior' ), 'icon' => 'text-cursor-input' ),
                 'optibehavior_form_submissions' => array( 'name' => __( 'Form Submissions', 'opti-behavior' ), 'icon' => 'file-check' ),
                 'optibehavior_ab_decision_log' => array( 'name' => __( 'A/B Decision Log', 'opti-behavior' ), 'icon' => 'clipboard-list' ),
+                'optibehavior_ab_tests' => array( 'name' => __( 'A/B Tests', 'opti-behavior' ), 'icon' => 'flask-conical' ),
+                'optibehavior_ab_variants' => array( 'name' => __( 'A/B Variants', 'opti-behavior' ), 'icon' => 'git-fork' ),
+                'optibehavior_ab_goals' => array( 'name' => __( 'A/B Goals', 'opti-behavior' ), 'icon' => 'target' ),
+                'optibehavior_ab_impressions' => array( 'name' => __( 'A/B Impressions', 'opti-behavior' ), 'icon' => 'eye' ),
+                'optibehavior_ab_conversions' => array( 'name' => __( 'A/B Conversions', 'opti-behavior' ), 'icon' => 'check-circle' ),
+                'optibehavior_ab_daily_stats' => array( 'name' => __( 'A/B Daily Stats', 'opti-behavior' ), 'icon' => 'bar-chart-3' ),
+                'optibehavior_ab_targeting_rules' => array( 'name' => __( 'A/B Targeting Rules', 'opti-behavior' ), 'icon' => 'crosshair' ),
+                'optibehavior_ab_schedule' => array( 'name' => __( 'A/B Schedule', 'opti-behavior' ), 'icon' => 'calendar-clock' ),
             );
+        }
+
+        /**
+         * Get sizes + estimated row counts for all plugin tables in one query.
+         *
+         * Uses a single information_schema.TABLES query instead of per-table
+         * SHOW TABLES / SHOW TABLE STATUS / COUNT(*) round-trips, so it stays
+         * milliseconds-fast regardless of data volume. Existence check is
+         * implicit: missing tables are simply absent from the result.
+         *
+         * TABLE_ROWS is the InnoDB estimate — exact counts arrive later via
+         * get_storage_tables_exact_counts() in batched AJAX requests.
+         *
+         * @since 1.8.x
+         * @return array[] Per-table stats sorted by total_size DESC:
+         *                 {suffix, table_name, friendly_name, icon,
+         *                 rows_estimate, data_size, index_size, total_size}.
+         */
+        private function get_storage_tables_overview() {
+            global $wpdb;
+
+            $definitions     = $this->get_storage_table_definitions();
+            $suffix_by_table = array();
+            $table_names     = array();
+
+            foreach ( $definitions as $suffix => $definition ) {
+                $full_table_name                     = $wpdb->prefix . $suffix;
+                $suffix_by_table[ $full_table_name ] = $suffix;
+                $table_names[]                       = $full_table_name;
+            }
+
+            if ( empty( $table_names ) ) {
+                return array();
+            }
+
+            $placeholders = implode( ', ', array_fill( 0, count( $table_names ), '%s' ) );
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholder list built from the fixed definitions map; values passed via prepare().
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $rows = Opti_Behavior_DB::db()->get_results( $wpdb->prepare(
+                "SELECT table_name AS tbl,
+                        COALESCE( table_rows, 0 ) AS rows_estimate,
+                        COALESCE( data_length, 0 ) AS data_length,
+                        COALESCE( index_length, 0 ) AS index_length
+                 FROM information_schema.TABLES
+                 WHERE table_schema = %s AND table_name IN ( {$placeholders} )",
+                array_merge( array( Opti_Behavior_DB::name() ), $table_names )
+            ), ARRAY_A );
+
+            $stats = array();
+
+            if ( is_array( $rows ) ) {
+                foreach ( $rows as $row ) {
+                    if ( ! isset( $suffix_by_table[ $row['tbl'] ] ) ) {
+                        continue;
+                    }
+
+                    $suffix     = $suffix_by_table[ $row['tbl'] ];
+                    $definition = $definitions[ $suffix ];
+
+                    $rows_estimate = (int) $row['rows_estimate'];
+                    // When the table has 0 rows (estimate), report size as 0
+                    // (InnoDB tablespace overhead is not user data) — same rule
+                    // as the previous synchronous implementation.
+                    $data_size  = $rows_estimate > 0 ? (int) $row['data_length'] : 0;
+                    $index_size = $rows_estimate > 0 ? (int) $row['index_length'] : 0;
+
+                    $stats[] = array(
+                        'suffix'        => $suffix,
+                        'table_name'    => $row['tbl'],
+                        'friendly_name' => $definition['name'],
+                        'icon'          => $definition['icon'],
+                        'rows_estimate' => $rows_estimate,
+                        'data_size'     => $data_size,
+                        'index_size'    => $index_size,
+                        'total_size'    => $data_size + $index_size,
+                    );
+                }
+            }
+
+            // Sort by total size descending.
+            usort( $stats, function( $a, $b ) {
+                return $b['total_size'] - $a['total_size'];
+            } );
+
+            return $stats;
+        }
+
+        /**
+         * Get exact COUNT(*) row counts for a batch of plugin tables.
+         *
+         * Every suffix is validated against the get_storage_table_definitions()
+         * allowlist (client input is never used as a table name) and the batch
+         * is capped at 10 tables per call so a single request can never queue
+         * up dozens of expensive full-index scans.
+         *
+         * @since 1.8.x
+         * @param array $table_suffixes Table suffixes (without $wpdb->prefix).
+         * @return array<string, int> Map of suffix => exact row count.
+         */
+        private function get_storage_tables_exact_counts( array $table_suffixes ) {
+            global $wpdb;
+
+            $definitions = $this->get_storage_table_definitions();
+
+            $valid = array();
+            foreach ( $table_suffixes as $suffix ) {
+                if ( is_string( $suffix ) && isset( $definitions[ $suffix ] ) ) {
+                    $valid[] = $suffix;
+                }
+            }
+
+            $valid = array_slice( array_values( array_unique( $valid ) ), 0, 10 );
+
+            $counts = array();
+            foreach ( $valid as $suffix ) {
+                $full_table_name = $wpdb->prefix . $suffix;
+                // A table this install never created (deferred feature or
+                // Pro-only table, OPT-3722) counts as 0 rows: asking MySQL would
+                // only write an SQL error in the debug log.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
+                $exists = Opti_Behavior_DB::db_for( $full_table_name )->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table_name ) );
+                if ( (string) $full_table_name !== (string) $exists ) {
+                    $counts[ $suffix ] = 0;
+                    continue;
+                }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table name from the fixed allowlist + $wpdb->prefix.
+                $counts[ $suffix ] = (int) Opti_Behavior_DB::db_for( $full_table_name )->get_var( "SELECT COUNT(*) FROM `{$full_table_name}`" );
+            }
+
+            return $counts;
+        }
+
+        /**
+         * Get database table statistics for all plugin tables
+         *
+         * @return array Array of table statistics
+         */
+        private function get_database_table_stats() {
+            global $wpdb;
+
+            $table_definitions = $this->get_storage_table_definitions();
 
             $stats = array();
 
@@ -2653,7 +4591,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                 // Check if table exists first
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Checking table existence.
-                $table_exists = $wpdb->get_var( $wpdb->prepare(
+                $table_exists = Opti_Behavior_DB::db_for( $full_table_name )->get_var( $wpdb->prepare(
                     "SHOW TABLES LIKE %s",
                     $full_table_name
                 ) );
@@ -2664,14 +4602,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
                 // Get table status for size information
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- SHOW TABLE STATUS requires literal table name.
-                $table_status = $wpdb->get_row(
+                $table_status = Opti_Behavior_DB::db()->get_row(
                     "SHOW TABLE STATUS LIKE '" . esc_sql( $full_table_name ) . "'"
                 );
 
                 if ( $table_status ) {
                     // Use exact COUNT(*) instead of InnoDB estimated row counts
                     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-                    $row_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$full_table_name}`" );
+                    $row_count = (int) Opti_Behavior_DB::db_for( $full_table_name )->get_var( "SELECT COUNT(*) FROM `{$full_table_name}`" );
                     // When table has 0 rows, report size as 0 (InnoDB overhead is not user data)
                     $data_size = $row_count > 0 ? (int) $table_status->Data_length : 0;
                     $index_size = $row_count > 0 ? (int) $table_status->Index_length : 0;
@@ -2702,8 +4640,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          * @return array File storage statistics
          */
         private function get_file_storage_stats() {
-            $upload_dir = wp_upload_dir();
-            $storage_path = trailingslashit( $upload_dir['basedir'] ) . 'opti-behavior-data';
+            $storage_path = untrailingslashit( Opti_Behavior_Storage_Location::base_dir() );
 
             $stats = array(
                 'path' => str_replace( ABSPATH, '', $storage_path ),
@@ -2775,6 +4712,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $debug_settings = $debug_manager->get_settings();
             $log_file_path = $debug_manager->get_log_file_path();
             $log_file_size = $debug_manager->get_log_file_size();
+
+            // 3-hour auto-disable: lifetime + per-flag remaining time.
+            $debug_lifetime       = $debug_manager->get_max_debug_lifetime();
+            $debug_lifetime_hours = max( 1, (int) round( $debug_lifetime / HOUR_IN_SECONDS ) );
+            $now                  = time();
+            $php_debug_expires_at = ! empty( $debug_settings['php_debug_enabled'] ) && (int) $debug_settings['php_debug_enabled_at'] > 0
+                ? (int) $debug_settings['php_debug_enabled_at'] + $debug_lifetime
+                : 0;
+            $js_debug_expires_at  = ! empty( $debug_settings['js_debug_enabled'] ) && (int) $debug_settings['js_debug_enabled_at'] > 0
+                ? (int) $debug_settings['js_debug_enabled_at'] + $debug_lifetime
+                : 0;
             ?>
             <div class="opti-behavior-settings-form">
                 <div class="settings-section">
@@ -2786,6 +4734,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <p class="section-description">
                             <?php esc_html_e( 'Configure debug logging for PHP and JavaScript. Enable debugging to troubleshoot issues and monitor plugin behavior. Logs are stored securely and can be viewed or downloaded below.', 'opti-behavior' ); ?>
                         </p>
+                        <div class="notice notice-info opti-behavior-notice inline">
+                            <p>
+                                <?php
+                                printf(
+                                    /* translators: %d: number of hours before debug logging is automatically switched off. */
+                                    esc_html( _n( 'Debug logging switches off automatically after %d hour to protect site performance.', 'Debug logging switches off automatically after %d hours to protect site performance.', $debug_lifetime_hours, 'opti-behavior' ) ),
+                                    (int) $debug_lifetime_hours
+                                );
+                                ?>
+                            </p>
+                        </div>
                     </div>
 
                     <form method="post" class="debug-settings-form">
@@ -2806,6 +4765,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <p class="debug-field-description">
                                     <?php esc_html_e( 'Log PHP errors, warnings, and debug messages to custom log file', 'opti-behavior' ); ?>
                                 </p>
+                                <?php if ( $php_debug_expires_at > $now ) : ?>
+                                    <p class="debug-field-description debug-auto-disable-countdown">
+                                        <?php
+                                        printf(
+                                            /* translators: %s: human-readable time remaining (e.g. "2 hours"). */
+                                            esc_html__( 'Auto-disables in %s.', 'opti-behavior' ),
+                                            esc_html( human_time_diff( $now, $php_debug_expires_at ) )
+                                        );
+                                        ?>
+                                    </p>
+                                <?php endif; ?>
                             </div>
 
                             <div class="debug-field">
@@ -2849,6 +4819,28 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 </label>
                                 <p class="debug-field-description">
                                     <?php esc_html_e( 'Output debug messages to browser console with timestamps and formatting', 'opti-behavior' ); ?>
+                                </p>
+                                <?php if ( $js_debug_expires_at > $now ) : ?>
+                                    <p class="debug-field-description debug-auto-disable-countdown">
+                                        <?php
+                                        printf(
+                                            /* translators: %s: human-readable time remaining (e.g. "2 hours"). */
+                                            esc_html__( 'Auto-disables in %s.', 'opti-behavior' ),
+                                            esc_html( human_time_diff( $now, $js_debug_expires_at ) )
+                                        );
+                                        ?>
+                                    </p>
+                                <?php endif; ?>
+                            </div>
+
+                            <!-- Tracker status line (OPT-2957): same form, same Save button. -->
+                            <div class="debug-field">
+                                <label class="debug-checkbox-label">
+                                    <input type="checkbox" name="opti_behavior_signature" value="1" <?php checked( Opti_Behavior_Signature::is_enabled(), true ); ?>>
+                                    <span class="checkbox-text"><?php esc_html_e( 'Show tracker status in the console', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['tracker_status']['title'], $tooltips['tracker_status']['content'], $tooltips['tracker_status']['simple'], '', array( 'position' => 'right' ) ); ?></span>
+                                </label>
+                                <p class="debug-field-description">
+                                    <?php esc_html_e( 'Confirms in the browser console that the Opti-Behavior tracker loaded correctly.', 'opti-behavior' ); ?>
                                 </p>
                             </div>
                         </div>
@@ -2985,8 +4977,15 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             $debug_manager->save_settings($settings);
 
+            // Tracker status line (OPT-2957): saved with the other JavaScript debug
+            // settings, one autoloaded option read by the public pages.
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified in render_settings_impl() before this call.
+            $signature_enabled = isset( $_POST['opti_behavior_signature'] ) ? '1' : '0';
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+            update_option( Opti_Behavior_Signature::OPTION, $signature_enabled );
+
             add_action('admin_notices', function() {
-                echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Debug settings saved successfully!', 'opti-behavior' ) . '</p></div>';
+                echo '<div class="notice notice-success opti-behavior-notice is-dismissible"><p>' . esc_html__( 'Debug settings saved successfully!', 'opti-behavior' ) . '</p></div>';
             });
         }
 
@@ -2998,7 +4997,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $debug_manager->clear_log();
 
             add_action('admin_notices', function() {
-                echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Debug log cleared successfully!', 'opti-behavior' ) . '</p></div>';
+                echo '<div class="notice notice-success opti-behavior-notice is-dismissible"><p>' . esc_html__( 'Debug log cleared successfully!', 'opti-behavior' ) . '</p></div>';
             });
         }
 
@@ -3011,7 +5010,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $archiver = $this->heatmap->get_data_archiver();
 
             if (!$file_storage) {
-                echo '<div class="notice notice-error"><p>' . esc_html__( 'File storage system not available.', 'opti-behavior' ) . '</p></div>';
+                echo '<div class="notice notice-error opti-behavior-notice"><p>' . esc_html__( 'File storage system not available.', 'opti-behavior' ) . '</p></div>';
                 return;
             }
 
@@ -3043,21 +5042,21 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="stat-card">
                             <div class="stat-icon"><i data-lucide="files"></i></div>
                             <div class="stat-content">
-                                <div class="stat-value"><?php echo number_format($stats['file_count']); ?></div>
+                                <div class="stat-value"><?php echo esc_html( number_format_i18n( $stats['file_count'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Total Files', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
                             <div class="stat-icon"><i data-lucide="video"></i></div>
                             <div class="stat-content">
-                                <div class="stat-value"><?php echo number_format($stats['recordings_count']); ?></div>
+                                <div class="stat-value"><?php echo esc_html( number_format_i18n( $stats['recordings_count'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Recording Files', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
                             <div class="stat-icon"><i data-lucide="activity"></i></div>
                             <div class="stat-content">
-                                <div class="stat-value"><?php echo number_format($stats['events_count']); ?></div>
+                                <div class="stat-value"><?php echo esc_html( number_format_i18n( $stats['events_count'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Event Files', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
@@ -3067,14 +5066,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="stat-card">
                             <div class="stat-icon"><i data-lucide="database"></i></div>
                             <div class="stat-content">
-                                <div class="stat-value"><?php echo number_format($archiver_stats['db_recordings']); ?></div>
+                                <div class="stat-value"><?php echo esc_html( number_format_i18n( $archiver_stats['db_recordings'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'Database Recordings', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
                         <div class="stat-card">
                             <div class="stat-icon"><i data-lucide="folder-open"></i></div>
                             <div class="stat-content">
-                                <div class="stat-value"><?php echo number_format($archiver_stats['file_recordings']); ?></div>
+                                <div class="stat-value"><?php echo esc_html( number_format_i18n( $archiver_stats['file_recordings'] ) ); ?></div>
                                 <div class="stat-label"><?php esc_html_e( 'File-Based Recordings', 'opti-behavior' ); ?></div>
                             </div>
                         </div>
@@ -3157,14 +5156,24 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     <div class="settings-grid">
                         <div class="setting-item">
                             <label class="setting-label">
-                                <span class="label-text"><?php esc_html_e( 'Retention Period', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['retention_days']['title'], $tooltips['retention_days']['content'], $tooltips['retention_days']['simple'], '', array( 'position' => 'right' ) ); ?></span>
-                                <span class="label-description"><?php esc_html_e( 'Data older than this will be automatically deleted', 'opti-behavior' ); ?></span>
+                                <span class="label-text"><?php esc_html_e( 'Retention Period', 'opti-behavior' ); ?></span>
+                                <span class="label-description"><?php esc_html_e( 'File cleanup follows the master Data Retention setting (Danger Zone → Data Retention). Files are removed together with their database rows in the same daily cleanup.', 'opti-behavior' ); ?></span>
                             </label>
                             <div class="setting-control">
-                                <div class="input-with-suffix">
-                                    <input type="number" name="retention_days" value="<?php echo esc_attr($settings['retention_days']); ?>" min="1" max="730" class="number-input">
-                                    <span class="input-suffix"><?php esc_html_e( 'days', 'opti-behavior' ); ?></span>
-                                </div>
+                                <p class="setting-static-value">
+                                    <?php
+                                    $master_retention_days = function_exists( 'opti_behavior_get_raw_retention_days' ) ? intval( opti_behavior_get_raw_retention_days() ) : 365;
+                                    if ( $master_retention_days > 0 ) {
+                                        printf(
+                                            /* translators: %d: number of days from the master data retention setting */
+                                            esc_html__( 'Currently: %d days', 'opti-behavior' ),
+                                            absint( $master_retention_days )
+                                        );
+                                    } else {
+                                        esc_html_e( 'Currently: keep forever', 'opti-behavior' );
+                                    }
+                                    ?>
+                                </p>
                             </div>
                         </div>
 
@@ -3301,6 +5310,2292 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         }
 
         /**
+         * "Where your files are stored" card (OPT-3196): the folder, the choice
+         * of a custom one outside WordPress, and the progress of a move.
+         */
+        private function render_storage_location_section() {
+            $location  = Opti_Behavior_Storage_Location::get_settings();
+            $locked    = Opti_Behavior_Storage_Location::is_locked_by_constant();
+            $current   = untrailingslashit( Opti_Behavior_Storage_Location::base_dir() );
+            $legacy    = untrailingslashit( Opti_Behavior_Storage_Location::legacy_base_dir() );
+            $progress  = Opti_Behavior_Storage_Migration::progress();
+            $migrating = in_array( $progress['status'], array( 'running', 'paused' ), true );
+            $show_move = $migrating || in_array( $progress['status'], array( 'done', 'cancelled', 'error' ), true );
+            $custom    = 'custom' === $location['mode'];
+            ?>
+            <div class="settings-section" id="opti-behavior-storage-location" data-ob-store-panel="folder" data-ob-store-status="<?php echo esc_attr( (string) $progress['status'] ); ?>">
+                <div class="section-header">
+                    <h3 class="section-title">
+                        <span class="section-icon"><i data-lucide="folder-tree"></i></span>
+                        <?php esc_html_e( 'Where your files are stored', 'opti-behavior' ); ?>
+                    </h3>
+                    <p class="section-description"><?php esc_html_e( 'Heatmaps, sessions, recordings and screenshots are files. You can keep them in the WordPress uploads folder, or put them outside your site so your backups stay small.', 'opti-behavior' ); ?></p>
+                    <?php // OPT-3908: a choice made here lives in the WordPress database, so it goes away with a restore of that database. ?>
+                    <p class="section-description"><?php esc_html_e( 'Planning to restore WordPress from an old backup without losing this data? Set this folder in wp-config.php (OPTI_BEHAVIOR_DATA_DIR): what is chosen on this screen is saved in the WordPress database and a restore of that database takes it back.', 'opti-behavior' ); ?></p>
+                </div>
+
+                <?php if ( $locked ) : ?>
+                    <div class="ob-store-locked">
+                        <i data-lucide="lock"></i>
+                        <p>
+                            <b><?php esc_html_e( 'Decided in wp-config.php', 'opti-behavior' ); ?></b>
+                            <?php esc_html_e( 'This folder is set in wp-config.php (OPTI_BEHAVIOR_DATA_DIR), so it cannot be changed here.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                // OPT-3908: everything a poll may repaint lives inside this
+                // wrapper — the state, the bar, the figures and the buttons of
+                // the move. The form below it (the folder choice, the path) is
+                // NEVER touched by a poll, so a click on "Custom folder" or a
+                // half-typed path cannot be wiped 1.5 s later.
+                ?>
+                <div data-ob-store-live="folder-move">
+                <?php if ( ! empty( $progress['stalled'] ) ) : ?>
+                    <?php /* Page content, not an admin notice: the admin-notice classes made
+                       `admin-notices.css` hide it (its `#wpbody-content > .notice …`
+                       hide rule beats the `opti-behavior-notice` exception). Same
+                       shape as `.ob-store-locked` just above. */ ?>
+                    <div class="ob-store-stalled" role="alert">
+                        <i data-lucide="alarm-clock-off" aria-hidden="true"></i>
+                        <div class="ob-store-stalled__body">
+                            <p>
+                                <b><?php esc_html_e( 'The background tasks are not running.', 'opti-behavior' ); ?></b>
+                                <?php esc_html_e( 'This move has not progressed for fifteen minutes. WordPress cron is usually disabled on this site (DISABLE_WP_CRON) without a server cron to replace it: ask your host to call wp-cron.php every few minutes, or run the move from the terminal.', 'opti-behavior' ); ?>
+                            </p>
+                            <p><code>wp opti-behavior storage migrate</code></p>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ( $show_move ) : ?>
+                    <div class="ob-store-move" role="status">
+                        <div class="ob-store-move__head">
+                            <h4 class="ob-store-move__title"><?php esc_html_e( 'Moving your files', 'opti-behavior' ); ?></h4>
+                            <?php
+                            if ( 'running' === $progress['status'] ) {
+                                $move_pill_class = '';
+                            } elseif ( 'done' === $progress['status'] ) {
+                                $move_pill_class = ' is-done';
+                            } elseif ( 'error' === $progress['status'] ) {
+                                $move_pill_class = ' is-error';
+                            } else {
+                                $move_pill_class = ' is-paused';
+                            }
+                            ?>
+                            <span class="ob-store-pill<?php echo esc_attr( $move_pill_class ); ?>">
+                                <span class="ob-store-pill__dot"></span>
+                                <?php
+                                if ( 'running' === $progress['status'] ) {
+                                    echo esc_html(
+                                        sprintf(
+                                            /* translators: %d: percent done. */
+                                            __( '%d%% done', 'opti-behavior' ),
+                                            (int) $progress['percent']
+                                        )
+                                    );
+                                } elseif ( 'paused' === $progress['status'] ) {
+                                    esc_html_e( 'Paused', 'opti-behavior' );
+                                } elseif ( 'done' === $progress['status'] ) {
+                                    esc_html_e( 'Finished', 'opti-behavior' );
+                                } elseif ( 'cancelled' === $progress['status'] ) {
+                                    esc_html_e( 'Cancelled', 'opti-behavior' );
+                                } else {
+                                    esc_html_e( 'Stopped on an error', 'opti-behavior' );
+                                }
+                                ?>
+                            </span>
+                        </div>
+
+                        <?php if ( 'running' === $progress['status'] ) : ?>
+                            <div class="ob-store-progress">
+                                <div class="ob-store-progress__bar" style="width:<?php echo esc_attr( (int) $progress['percent'] ); ?>%"></div>
+                            </div>
+                            <div class="ob-store-move__meta">
+                                <div class="ob-store-meta">
+                                    <span class="ob-store-meta__value"><?php echo esc_html( $progress['files_done_h'] ); ?></span>
+                                    <span class="ob-store-meta__label"><?php esc_html_e( 'Files moved', 'opti-behavior' ); ?></span>
+                                </div>
+                                <div class="ob-store-meta">
+                                    <span class="ob-store-meta__value"><?php echo esc_html( $progress['bytes_done_h'] ); ?></span>
+                                    <span class="ob-store-meta__label">
+                                        <?php
+                                        echo esc_html(
+                                            sprintf(
+                                                /* translators: %s: estimated total size, e.g. "98 GB". */
+                                                __( 'of about %s', 'opti-behavior' ),
+                                                $progress['bytes_est_h']
+                                            )
+                                        );
+                                        ?>
+                                    </span>
+                                </div>
+                                <div class="ob-store-meta">
+                                    <span class="ob-store-meta__value">
+                                        <?php
+                                        echo (int) $progress['eta_seconds'] > 0
+                                            ? esc_html( human_time_diff( time(), time() + (int) $progress['eta_seconds'] ) )
+                                            : '—';
+                                        ?>
+                                    </span>
+                                    <span class="ob-store-meta__label">
+                                        <?php
+                                        // OPT-3578 point 4: the speed of the last round, so a
+                                        // percentage that barely moves still shows what happens.
+                                        if ( (int) $progress['bytes_per_sec'] > 0 ) {
+                                            echo esc_html(
+                                                sprintf(
+                                                    /* translators: %s: copy speed, e.g. "12 MB". */
+                                                    __( 'Time left (about %s/s)', 'opti-behavior' ),
+                                                    size_format( (int) $progress['bytes_per_sec'] )
+                                                )
+                                            );
+                                        } else {
+                                            esc_html_e( 'Time left', 'opti-behavior' );
+                                        }
+                                        ?>
+                                    </span>
+                                </div>
+                                <div class="ob-store-meta">
+                                    <span class="ob-store-meta__value">
+                                        <?php
+                                        if ( isset( $progress['mode'] ) && 'fast' === $progress['mode'] ) {
+                                            esc_html_e( 'Fast', 'opti-behavior' );
+                                        } else {
+                                            esc_html_e( 'Easy on the site', 'opti-behavior' );
+                                        }
+                                        ?>
+                                    </span>
+                                    <span class="ob-store-meta__label"><?php esc_html_e( 'Speed in use', 'opti-behavior' ); ?></span>
+                                </div>
+                            </div>
+                            <?php if ( ! empty( $progress['est_about'] ) ) : ?>
+                                <p class="ob-store-help">
+                                    <?php esc_html_e( 'The total is read on a sample of the folders, so it is an order of magnitude: the percentage and the time left can move as the real files are counted.', 'opti-behavior' ); ?>
+                                </p>
+                            <?php endif; ?>
+                            <?php
+                            // OPT-3870: a round that moved nothing says why, right
+                            // under the figures, instead of a bar that looks dead.
+                            $folder_round_note = $this->storage_round_note( 'folder' );
+                            ?>
+                            <?php if ( '' !== $folder_round_note ) : ?>
+                                <p class="ob-store-help ob-store-waiting" role="status"><?php echo esc_html( $folder_round_note ); ?></p>
+                            <?php endif; ?>
+                        <?php else : ?>
+                            <p class="ob-store-help">
+                                <?php
+                                if ( 'paused' === $progress['status'] ) {
+                                    esc_html_e( 'Paused. The files left in the previous folder are still read.', 'opti-behavior' );
+                                } elseif ( 'done' === $progress['status'] ) {
+                                    esc_html_e( 'Finished: everything is in the new folder.', 'opti-behavior' );
+                                } elseif ( 'cancelled' === $progress['status'] ) {
+                                    esc_html_e( 'Cancelled. What was moved is in the new folder, the rest stays readable where it is.', 'opti-behavior' );
+                                } else {
+                                    esc_html_e( 'Stopped on an error.', 'opti-behavior' );
+                                }
+                                ?>
+                            </p>
+                        <?php endif; ?>
+
+                        <?php if ( (int) $progress['errors'] > 0 ) : ?>
+                            <div class="ob-store-result is-warn" role="alert">
+                                <i data-lucide="alert-circle"></i>
+                                <p>
+                                    <?php
+                                    echo esc_html(
+                                        sprintf(
+                                            /* translators: %s: number of files that could not be moved. */
+                                            _n( '%s file could not be moved and stays in the previous folder.', '%s files could not be moved and stay in the previous folder.', (int) $progress['errors'], 'opti-behavior' ),
+                                            number_format_i18n( (int) $progress['errors'] )
+                                        )
+                                    );
+                                    ?>
+                                </p>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php
+                        // OPT-3712 point 5: one action bar on a single line under
+                        // the progress (Pause / Continue on the left, the speed in
+                        // a closed fold, Cancel as a quiet button on the right).
+                        ?>
+                        <form method="post" action="" class="ob-store-move__actions">
+                            <?php wp_nonce_field( 'opti_behavior_storage_migration', 'opti_behavior_storage_migration_nonce' ); ?>
+                            <div class="ob-store-bar">
+                                <?php if ( 'running' === $progress['status'] ) : ?>
+                                    <button type="submit" class="btn-save" name="opti_behavior_storage_migration_action" value="pause"><?php esc_html_e( 'Pause', 'opti-behavior' ); ?></button>
+                                    <?php $this->ob_store_tip( __( 'Pause', 'opti-behavior' ), __( 'Stops the move for now. Nothing is lost: the files already moved stay in the new folder, the others keep being read where they are.', 'opti-behavior' ) ); ?>
+                                <?php elseif ( 'paused' === $progress['status'] ) : ?>
+                                    <button type="submit" class="btn-save" name="opti_behavior_storage_migration_action" value="resume"><?php esc_html_e( 'Continue', 'opti-behavior' ); ?></button>
+                                    <?php $this->ob_store_tip( __( 'Continue', 'opti-behavior' ), __( 'Starts the move again where it stopped.', 'opti-behavior' ) ); ?>
+                                <?php endif; ?>
+                                <span class="ob-store-bar__spacer"></span>
+                                <?php if ( in_array( $progress['status'], array( 'running', 'paused' ), true ) ) : ?>
+                                    <button type="submit" class="btn-quiet is-danger" name="opti_behavior_storage_migration_action" value="cancel"><?php esc_html_e( 'Cancel the move', 'opti-behavior' ); ?></button>
+                                    <?php $this->ob_store_tip( __( 'Cancel the move', 'opti-behavior' ), __( 'Stops the move for good. What was already moved stays in the new folder, the rest stays readable where it is. Nothing is deleted.', 'opti-behavior' ) ); ?>
+                                <?php else : ?>
+                                    <button type="submit" class="btn-quiet" name="opti_behavior_storage_migration_action" value="dismiss"><?php esc_html_e( 'Hide this', 'opti-behavior' ); ?></button>
+                                <?php endif; ?>
+                            </div>
+                            <?php
+                            // Change of mind while it moves: same queue, next
+                            // round runs at the new speed (OPT-3578 point 2).
+                            if ( in_array( $progress['status'], array( 'running', 'paused' ), true ) ) :
+                                ?>
+                                <details class="ob-store-speed">
+                                    <summary class="ob-store-speed__head"><?php esc_html_e( 'Change the speed', 'opti-behavior' ); ?></summary>
+                                    <?php $this->render_background_mode_choice( 'bytes', 'storage', true ); ?>
+                                </details>
+                            <?php endif; ?>
+                        </form>
+
+                        <?php if ( $migrating ) : ?>
+                            <p class="ob-store-cli">
+                                <?php esc_html_e( 'A lot of data? This terminal command moves it much faster:', 'opti-behavior' ); ?>
+                                <code>wp opti-behavior storage migrate</code>
+                            </p>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+
+                <div class="ob-store-current">
+                    <span class="ob-store-current__label">
+                        <i data-lucide="folder"></i>
+                        <?php esc_html_e( 'Current folder:', 'opti-behavior' ); ?>
+                    </span>
+                    <code class="ob-store-path"><?php echo esc_html( $current ); ?></code>
+                    <?php if ( '' !== $legacy ) : ?>
+                        <p class="ob-store-sub">
+                            <?php esc_html_e( 'Also read (previous folder):', 'opti-behavior' ); ?>
+                            <code><?php echo esc_html( $legacy ); ?></code>
+                        </p>
+                    <?php endif; ?>
+                </div>
+                </div><?php // End of the live wrapper (OPT-3908). ?>
+
+                <form method="post" action="" class="opti-behavior-settings-form">
+                    <?php wp_nonce_field( 'opti_behavior_storage_location_settings', 'opti_behavior_storage_location_nonce' ); ?>
+                    <div class="ob-store-choices" role="radiogroup" aria-label="<?php esc_attr_e( 'Storage folder', 'opti-behavior' ); ?>">
+                        <label class="ob-store-choice<?php echo $custom ? '' : ' is-selected'; ?><?php echo $locked ? ' is-disabled' : ''; ?>">
+                            <input type="radio" name="opti_behavior_storage_mode" value="default" data-ob-store-mode="folder" <?php checked( false, $custom ); ?> <?php disabled( $locked ); ?> />
+                            <span>
+                                <span class="ob-store-choice__title"><?php esc_html_e( 'WordPress uploads folder (default)', 'opti-behavior' ); ?></span>
+                                <span class="ob-store-choice__help"><?php esc_html_e( 'Included in your usual backups', 'opti-behavior' ); ?></span>
+                            </span>
+                            <?php $this->ob_store_tip( __( 'WordPress uploads folder', 'opti-behavior' ), __( 'The usual place: wp-content/uploads. Nothing to set up, and your normal backup already takes these files — but it grows with them.', 'opti-behavior' ) ); ?>
+                        </label>
+                        <label class="ob-store-choice<?php echo $custom ? ' is-selected' : ''; ?><?php echo $locked ? ' is-disabled' : ''; ?>">
+                            <input type="radio" name="opti_behavior_storage_mode" value="custom" data-ob-store-mode="folder" <?php checked( true, $custom ); ?> <?php disabled( $locked ); ?> />
+                            <span>
+                                <span class="ob-store-choice__title"><?php esc_html_e( 'Custom folder (can be outside WordPress)', 'opti-behavior' ); ?></span>
+                                <span class="ob-store-choice__help"><?php esc_html_e( 'Keeps your site backups small', 'opti-behavior' ); ?></span>
+                            </span>
+                            <?php $this->ob_store_tip( __( 'Custom folder', 'opti-behavior' ), __( 'Your own folder, for example outside the site. Your site backups stay small, and you back up this folder the way you want.', 'opti-behavior' ) ); ?>
+                        </label>
+                    </div>
+
+                    <div class="ob-store-reveal" data-ob-store-reveal="folder" data-ob-store-mode-value="custom" <?php echo $custom ? '' : 'hidden="hidden"'; ?>>
+                        <div class="ob-store-field">
+                            <label for="opti-behavior-storage-path">
+                                <?php esc_html_e( 'Full path of the folder', 'opti-behavior' ); ?>
+                                <?php $this->ob_store_tip( __( 'Full path of the folder', 'opti-behavior' ), __( 'The complete path on the server, for example /var/opti-behavior-data or C:/data/opti-behavior. Your host can give it to you. PHP must be allowed to write in it.', 'opti-behavior' ) ); ?>
+                            </label>
+                            <input type="text" class="is-mono" id="opti-behavior-storage-path" name="opti_behavior_storage_path" value="<?php echo esc_attr( $location['path'] ); ?>" placeholder="/var/opti-behavior-data" <?php disabled( $locked ); ?> />
+                            <p class="ob-store-help"><?php esc_html_e( 'An absolute path PHP can write in, outside your WordPress folder if you want your backups to stay light. Not inside the plugins or WordPress folders.', 'opti-behavior' ); ?></p>
+                        </div>
+                        <div class="ob-store-field">
+                            <label>
+                                <?php esc_html_e( 'Files already recorded', 'opti-behavior' ); ?>
+                                <?php $this->ob_store_tip( __( 'Files already recorded', 'opti-behavior' ), __( 'What happens to the files recorded before this change. New files always go to the chosen folder.', 'opti-behavior' ) ); ?>
+                            </label>
+                            <div class="ob-store-choices ob-store-choices--compact" role="radiogroup" aria-label="<?php esc_attr_e( 'Files already recorded', 'opti-behavior' ); ?>">
+                                <label class="ob-store-choice is-selected<?php echo $locked ? ' is-disabled' : ''; ?>">
+                                    <input type="radio" name="opti_behavior_storage_existing" value="move" checked="checked" <?php disabled( $locked ); ?> />
+                                    <span>
+                                        <span class="ob-store-choice__title"><?php esc_html_e( 'Move them to the new folder', 'opti-behavior' ); ?></span>
+                                        <span class="ob-store-choice__help"><?php esc_html_e( 'Runs in the background, nothing is lost', 'opti-behavior' ); ?></span>
+                                    </span>
+                                    <?php $this->ob_store_tip( __( 'Move them', 'opti-behavior' ), __( 'The plugin copies the old files to the new folder in the background, then deletes them from the old one. Your replays stay readable the whole time.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <label class="ob-store-choice<?php echo $locked ? ' is-disabled' : ''; ?>">
+                                    <input type="radio" name="opti_behavior_storage_existing" value="keep" <?php disabled( $locked ); ?> />
+                                    <span>
+                                        <span class="ob-store-choice__title"><?php esc_html_e( 'Leave them where they are', 'opti-behavior' ); ?></span>
+                                        <span class="ob-store-choice__help"><?php esc_html_e( 'The old folder keeps being read', 'opti-behavior' ); ?></span>
+                                    </span>
+                                    <?php $this->ob_store_tip( __( 'Leave them', 'opti-behavior' ), __( 'Nothing is moved: the old files stay where they are and keep being read. Only the new files go to the chosen folder.', 'opti-behavior' ) ); ?>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <?php
+                    // The speed of the move of the files already recorded, picked
+                    // before it starts (OPT-3578).
+                    if ( ! $locked ) {
+                        $this->render_background_mode_choice( 'bytes', 'storage' );
+                    }
+                    ?>
+
+                    <?php
+                    // OPT-3795 point 10: ONE primary button, and its words say
+                    // what the click does — "move my files" when a folder of
+                    // your own is chosen, a plain save when the default one is.
+                    // The files already sit outside the default folder: choosing
+                    // the default one moves them back, so the button says that
+                    // instead of "Save" (Bras droit 15/11, defect 2).
+                    $folder_elsewhere  = $custom || ( '' !== $current && $current !== $legacy );
+                    $folder_label_save = $folder_elsewhere
+                        ? __( 'Move my files back to the default folder', 'opti-behavior' )
+                        : __( 'Save the storage folder', 'opti-behavior' );
+                    $folder_label_move = __( 'Move my files to this folder', 'opti-behavior' );
+                    ?>
+                    <div class="ob-store-actions">
+                        <button type="submit" class="btn-save" name="opti_behavior_storage_location_submit" value="1" data-ob-store-label-default="<?php echo esc_attr( $folder_label_save ); ?>" data-ob-store-label-custom="<?php echo esc_attr( $folder_label_move ); ?>" <?php disabled( $locked ); ?>><?php echo esc_html( $custom ? $folder_label_move : $folder_label_save ); ?></button>
+                        <?php $this->ob_store_tip( $folder_label_save, __( 'Saves this choice. New files go to the chosen folder right away; if you asked for the old files to be moved, the move starts in the background and you follow it here.', 'opti-behavior' ) ); ?>
+                        <p class="ob-store-actions__hint">
+                            <?php
+                            if ( $locked ) {
+                                esc_html_e( 'Remove the constant from wp-config.php to change it here.', 'opti-behavior' );
+                            } else {
+                                esc_html_e( 'New files go to the chosen folder right away; the old ones keep being read.', 'opti-behavior' );
+                            }
+                            ?>
+                        </p>
+                    </div>
+
+                    <?php
+                    // OPT-3795 point 7: the answer is printed here, right under
+                    // the button that was clicked, never at the top of the page.
+                    $this->render_storage_feedback( 'folder' );
+                    ?>
+                </form>
+            </div>
+            <?php
+        }
+
+        /**
+         * How much there is to copy, for the duration shown before a copy starts
+         * (OPT-3578 point 1): rows of the plugin tables, or bytes of the data
+         * folder.
+         *
+         * Both answers are cached for six hours: counting them asks
+         * information_schema, or walks the folder, and this runs on a settings
+         * page the owner may reload ten times in a row.
+         *
+         * @param string $kind 'rows' or 'bytes'.
+         * @return int
+         */
+        private function ob_background_units( $kind ) {
+            $kind      = 'bytes' === (string) $kind ? 'bytes' : 'rows';
+            $cache_key = 'opti_behavior_bg_units_' . $kind;
+            $cached    = get_transient( $cache_key );
+
+            if ( false !== $cached ) {
+                return (int) $cached;
+            }
+
+            $units = 0;
+
+            if ( 'rows' === $kind ) {
+                if ( class_exists( 'Opti_Behavior_DB_Size_Cap' ) ) {
+                    $measure = Opti_Behavior_DB_Size_Cap::measure();
+                    foreach ( (array) $measure['tables'] as $table ) {
+                        $units += isset( $table['rows'] ) ? (int) $table['rows'] : 0;
+                    }
+                }
+            } elseif ( class_exists( 'Opti_Behavior_Storage_Migration' ) && class_exists( 'Opti_Behavior_Storage_Location' ) ) {
+                $estimate = Opti_Behavior_Storage_Migration::estimate( Opti_Behavior_Storage_Location::base_dir() );
+                $units    = isset( $estimate['bytes'] ) ? (int) $estimate['bytes'] : 0;
+            }
+
+            set_transient( $cache_key, $units, 6 * HOUR_IN_SECONDS );
+
+            return $units;
+        }
+
+        /**
+         * The two speeds of the background copies, as a choice (OPT-3578, HX
+         * 13/11: "mode speed / mode slow avec explication").
+         *
+         * Shown twice, with the same words: above the button that starts the
+         * table copy, and above the one that starts the folder move. While a
+         * copy runs, the same block lets the owner change his mind without
+         * restarting anything: the new speed is used by the next round.
+         *
+         * @param string $kind    'rows' (table copy) or 'bytes' (folder move).
+         * @param string $action  POST field of that job ('db' or 'storage').
+         * @param bool   $running A copy is running right now.
+         * @return void
+         */
+        private function render_background_mode_choice( $kind, $action, $running = false ) {
+            if ( ! class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+                return;
+            }
+
+            $kind     = 'bytes' === (string) $kind ? 'bytes' : 'rows';
+            $mode     = Opti_Behavior_Background_Budget::mode();
+            $is_fast  = Opti_Behavior_Background_Budget::MODE_FAST === $mode;
+            $units    = $this->ob_background_units( $kind );
+            $measured = Opti_Behavior_Background_Budget::speed_is_measured( $kind );
+            $auto     = Opti_Behavior_Background_Budget::last_downgrade();
+            $field    = 'db' === $action ? 'opti_behavior_db_migration_action' : 'opti_behavior_storage_migration_action';
+
+            // One line of help per speed, plus "about 8 hours" for THIS site when
+            // we know how much there is to copy.
+            $durations = array();
+            foreach ( array( Opti_Behavior_Background_Budget::MODE_GENTLE, Opti_Behavior_Background_Budget::MODE_FAST ) as $one ) {
+                $seconds = $units > 0 ? Opti_Behavior_Background_Budget::estimate_seconds( $kind, $units, $one ) : 0;
+
+                $durations[ $one ] = $seconds > 0
+                    ? sprintf(
+                        /* translators: %s: a duration, e.g. "8 hours". */
+                        __( 'About %s for your data', 'opti-behavior' ),
+                        human_time_diff( time(), time() + $seconds )
+                    )
+                    : '';
+            }
+            ?>
+            <div class="ob-store-field ob-store-field--wide opti-behavior-bg-mode">
+                <label>
+                    <?php esc_html_e( 'Copy speed', 'opti-behavior' ); ?>
+                    <?php $this->ob_store_tip( __( 'Copy speed', 'opti-behavior' ), __( 'How much of your server the background copy may use. You can change it while the copy runs: nothing is restarted.', 'opti-behavior' ) ); ?>
+                </label>
+                <div class="ob-store-choices ob-store-choices--compact" role="radiogroup" aria-label="<?php esc_attr_e( 'Copy speed', 'opti-behavior' ); ?>">
+                    <label class="ob-store-choice<?php echo $is_fast ? '' : ' is-selected'; ?>">
+                        <input type="radio" name="opti_behavior_background_mode" value="gentle" <?php checked( false, $is_fast ); ?> />
+                        <span>
+                            <span class="ob-store-choice__title"><?php esc_html_e( 'Easy on the site (recommended)', 'opti-behavior' ); ?></span>
+                            <span class="ob-store-choice__help"><?php esc_html_e( 'Your site stays fast for your visitors. The copy takes longer.', 'opti-behavior' ); ?></span>
+                            <?php if ( '' !== $durations['gentle'] ) : ?>
+                                <span class="ob-store-choice__help"><b><?php echo esc_html( $durations['gentle'] ); ?></b></span>
+                            <?php endif; ?>
+                        </span>
+                        <?php $this->ob_store_tip( __( 'Easy on the site', 'opti-behavior' ), __( 'The copy takes small bites and pauses between them, so your visitors never feel it. It is the safe choice, and the slowest.', 'opti-behavior' ) ); ?>
+                    </label>
+                    <label class="ob-store-choice<?php echo $is_fast ? ' is-selected' : ''; ?>">
+                        <input type="radio" name="opti_behavior_background_mode" value="fast" <?php checked( true, $is_fast ); ?> />
+                        <span>
+                            <span class="ob-store-choice__title"><?php esc_html_e( 'Fast', 'opti-behavior' ); ?></span>
+                            <span class="ob-store-choice__help"><?php esc_html_e( 'The copy goes three times faster. Your pages may slow down while it runs: best started at night or during a quiet period.', 'opti-behavior' ); ?></span>
+                            <?php if ( '' !== $durations['fast'] ) : ?>
+                                <span class="ob-store-choice__help"><b><?php echo esc_html( $durations['fast'] ); ?></b></span>
+                            <?php endif; ?>
+                        </span>
+                        <?php $this->ob_store_tip( __( 'Fast', 'opti-behavior' ), __( 'About three times faster, but your pages may answer more slowly while it runs. Best at night or on a quiet day. The plugin goes back to the easy speed by itself if your site slows down.', 'opti-behavior' ) ); ?>
+                    </label>
+                </div>
+                <?php if ( $units > 0 && ! $measured ) : ?>
+                    <p class="ob-store-help">
+                        <?php esc_html_e( 'These durations are a first guess. They get closer to the truth once the copy has run for a few minutes on your server.', 'opti-behavior' ); ?>
+                    </p>
+                <?php endif; ?>
+                <?php if ( $running ) : ?>
+                    <div class="ob-store-actions">
+                        <button type="submit" class="btn-secondary" name="<?php echo esc_attr( $field ); ?>" value="speed"><?php esc_html_e( 'Use this speed', 'opti-behavior' ); ?></button>
+                        <?php $this->ob_store_tip( __( 'Use this speed', 'opti-behavior' ), __( 'Applies the speed you picked to the copy that is running. Nothing restarts and nothing is lost: the next round simply goes at the new speed.', 'opti-behavior' ) ); ?>
+                        <p class="ob-store-actions__hint">
+                            <?php esc_html_e( 'You can change the speed while the copy runs: nothing is restarted and nothing is lost.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+                <?php if ( ! empty( $auto['at'] ) ) : ?>
+                    <div class="ob-store-result is-warn inline opti-behavior-notice" role="status">
+                        <i data-lucide="alert-circle"></i>
+                        <p>
+                            <?php
+                            echo esc_html(
+                                sprintf(
+                                    /* translators: %s: how long ago, e.g. "5 minutes". */
+                                    __( 'The fast copy went back to the easy speed %s ago, because your pages were slowing down. The copy carried on.', 'opti-behavior' ),
+                                    human_time_diff( (int) $auto['at'], time() )
+                                )
+                            );
+                            ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php
+        }
+
+        /**
+         * One background-job error, ready to be read by a site owner (OPT-3280).
+         *
+         * Display only: the stored message keeps every detail for the logs, but
+         * the screen must never show a full server path nor a database account.
+         *
+         * @param string $message Raw error message.
+         * @return string
+         */
+        private function ob_background_error_for_display( $message ) {
+            $message = trim( preg_replace( '/\s+/', ' ', (string) $message ) );
+            if ( '' === $message ) {
+                return '';
+            }
+
+            // Windows separators first: one shape of path to work with.
+            $message = str_replace( '\\', '/', $message );
+
+            // Site paths first: they become the folder the owner knows.
+            $roots = array();
+            if ( defined( 'WP_CONTENT_DIR' ) ) {
+                $roots[ wp_normalize_path( WP_CONTENT_DIR ) ] = 'wp-content';
+            }
+            if ( defined( 'ABSPATH' ) ) {
+                $roots[ untrailingslashit( wp_normalize_path( ABSPATH ) ) ] = '';
+            }
+            foreach ( $roots as $root => $label ) {
+                if ( '' === $root ) {
+                    continue;
+                }
+                $message = str_replace( $root . '/', '' !== $label ? $label . '/' : '', $message );
+                $message = str_replace( $root, $label, $message );
+            }
+
+            // Any absolute path left (other disk, another site): keep its last two parts.
+            $message = preg_replace_callback(
+                // A path that starts a word: "C:/…" or "/…". Never the tail of
+                // something already shortened ("wp-content/uploads/…") nor the
+                // "//" of a URL.
+                '#(?<![^\s\'"(])(?:[A-Za-z]:/|/)[^\s\'"]{3,}#',
+                static function ( $m ) {
+                    $parts = preg_split( '#[\\\\/]#', trim( $m[0], '\\/' ) );
+                    $parts = array_values( array_filter( $parts, 'strlen' ) );
+                    $tail  = array_slice( $parts, -2 );
+
+                    return '…/' . implode( '/', $tail );
+                },
+                $message
+            );
+
+            // Database accounts: user'@'host', user:password@host, password=…
+            $message = preg_replace( "#'[^']*'@'[^']*'#", '***', $message );
+            $message = preg_replace( '#://[^/\s:@]+:[^/\s@]+@#', '://***@', $message );
+            // "password=x", "pwd: x", "identified by 'x'": the value stops at the
+            // first closing mark, so the sentence around it stays readable.
+            $secret = '(?:\'[^\']*\'|"[^"]*"|[^\s)\]}>\'",;]+)';
+            $message = preg_replace( '#(?i)\b(password|pass|pwd|identified by)\s*[:=]?\s*' . $secret . '#', '$1 ***', $message );
+            $message = preg_replace( '#(?i)\buser\s*[:=]\s*' . $secret . '#', 'user ***', $message );
+
+            // Long dumps of SQL: one readable sentence is enough on screen.
+            if ( function_exists( 'wp_html_excerpt' ) ) {
+                $short = wp_html_excerpt( $message, 220, '…' );
+                if ( '' !== $short ) {
+                    $message = $short;
+                }
+            }
+
+            return $message;
+        }
+
+        /**
+         * One "?" of the Storage screen (OPT-3712 point 1, HX: "des tooltips sur
+         * toutes les options avec les différentes langues pour simplifier").
+         *
+         * Same component as the rest of the plugin (`opti_behavior_tooltip_e`),
+         * always printed with a position that keeps the bubble inside the page:
+         * `tooltips.js` flips it at the edges, and the default alignment of
+         * `tooltips.css` opens it to the right of the "?", never off the left
+         * border of the screen (Bras droit, 14/11).
+         *
+         * @param string $title    Short title of the bubble.
+         * @param string $text     One or two simple sentences.
+         * @param string $position 'top' (default) or 'bottom'.
+         * @return void
+         */
+        private function ob_store_tip( $title, $text, $position = 'top' ) {
+            if ( ! function_exists( 'opti_behavior_tooltip_e' ) ) {
+                return;
+            }
+
+            opti_behavior_tooltip_e(
+                $title,
+                $text,
+                '',
+                '',
+                array(
+                    'position' => 'bottom' === $position ? 'bottom' : 'top',
+                    'size'     => 'sm',
+                )
+            );
+        }
+
+        /**
+         * The answer of a storage form, shown inside its own block (OPT-3224):
+         * a connection test or a save must be readable next to the fields, not
+         * only in the WordPress notice at the top of the page.
+         *
+         * @param string $key 'folder' or 'db'.
+         */
+        private function render_storage_feedback( $key ) {
+            if ( empty( $this->storage_feedback[ $key ] ) ) {
+                return;
+            }
+
+            foreach ( $this->storage_feedback[ $key ] as $item ) {
+                $type  = isset( $item['type'] ) ? $item['type'] : 'ok';
+                $class = 'error' === $type ? 'is-error' : ( 'warn' === $type ? 'is-warn' : 'is-ok' );
+                $icon  = 'error' === $type ? 'alert-circle' : ( 'warn' === $type ? 'info' : 'check-circle' );
+                $role  = 'error' === $type ? 'alert' : 'status';
+                ?>
+                <div class="ob-store-result <?php echo esc_attr( $class ); ?>" role="<?php echo esc_attr( $role ); ?>">
+                    <i data-lucide="<?php echo esc_attr( $icon ); ?>"></i>
+                    <p>
+                        <?php if ( ! empty( $item['title'] ) ) : ?>
+                            <b><?php echo esc_html( $item['title'] ); ?></b>
+                        <?php endif; ?>
+                        <?php echo esc_html( isset( $item['message'] ) ? $item['message'] : '' ); ?>
+                        <?php if ( ! empty( $item['detail'] ) ) : ?>
+                            <?php
+                            // OPT-3795 point 3: the sentence above is written for
+                            // the owner, in their language; what the server said
+                            // stays underneath as a technical detail.
+                            ?>
+                            <br />
+                            <small class="ob-store-result__detail">
+                                <?php esc_html_e( 'Message from the database:', 'opti-behavior' ); ?>
+                                <code class="ob-store-error-text"><?php echo esc_html( $item['detail'] ); ?></code>
+                            </small>
+                        <?php endif; ?>
+                    </p>
+                </div>
+                <?php
+            }
+        }
+
+        /**
+         * One database error, said in the owner's language (OPT-3795 point 3).
+         *
+         * The screen used to print the raw MySQL sentence straight into a French
+         * (or German…) page: half the block was in English and the owner could
+         * not tell what to do. The raw text is kept, but as a detail under a
+         * translated sentence that names the cause.
+         *
+         * @param string $raw Error message as the server (or the connector) said it.
+         * @return array { message, detail }
+         */
+        private function db_error_in_plain_words( $raw ) {
+            $raw   = (string) $raw;
+            $clean = $this->ob_background_error_for_display( $raw );
+            $probe = strtolower( $raw );
+
+            if ( false !== strpos( $probe, 'access denied' ) || false !== strpos( $probe, '1045' ) ) {
+                $message = __( 'The database refused this user name or password. Check them in your host\'s control panel, then test again.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, 'unknown database' ) || false !== strpos( $probe, '1049' ) ) {
+                $message = __( 'This database does not exist on that server. Create it in your host\'s control panel, then test again.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, 'unknown server host' ) || false !== strpos( $probe, '2005' ) || false !== strpos( $probe, 'getaddrinfo' ) ) {
+                $message = __( 'This server address cannot be found. Check the host name your provider gave you, then test again.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, "can't connect" ) || false !== strpos( $probe, 'connection refused' ) || false !== strpos( $probe, '2002' ) || false !== strpos( $probe, '2003' ) ) {
+                $message = __( 'The server did not answer. It may be switched off, or it may not accept connections from this site.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, 'too many connections' ) || false !== strpos( $probe, '1040' ) ) {
+                $message = __( 'The database server has no free connection right now. Try again in a few minutes.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, 'timed out' ) || false !== strpos( $probe, 'timeout' ) ) {
+                $message = __( 'The server took too long to answer. Check the address and the port, then test again.', 'opti-behavior' );
+            } elseif ( false !== strpos( $probe, 'command denied' ) || false !== strpos( $probe, 'denied to user' ) || false !== strpos( $probe, '1142' ) ) {
+                $message = __( 'This user can connect but is not allowed to create tables in that database. Give it full rights, then test again.', 'opti-behavior' );
+            } else {
+                $message = __( 'The database refused the request. The message it sent back is below.', 'opti-behavior' );
+            }
+
+            return array(
+                'message' => $message,
+                // A sentence already written by the plugin (not by the server) is
+                // no "detail": it would be printed twice.
+                'detail'  => $clean === $message ? '' : $clean,
+            );
+        }
+
+        /**
+         * Remember what to print inside the storage blocks (OPT-3224).
+         *
+         * @param string $key     'folder' or 'db'.
+         * @param string $type    'ok', 'warn' or 'error'.
+         * @param string $message The sentence shown to the user.
+         * @param string $title   Optional bold first line.
+         * @param string $detail  Optional technical line (what the server said).
+         */
+        private function add_storage_feedback( $key, $type, $message, $title = '', $detail = '' ) {
+            if ( ! isset( $this->storage_feedback[ $key ] ) ) {
+                $this->storage_feedback[ $key ] = array();
+            }
+
+            $this->storage_feedback[ $key ][] = array(
+                'type'    => $type,
+                'message' => $message,
+                'title'   => $title,
+                'detail'  => $detail,
+            );
+        }
+
+        /**
+         * Settings block: which database holds the plugin tables (OPT-3199).
+         *
+         * Default = the WordPress database, so nothing changes for anybody. A
+         * separate database keeps a busy site's WordPress database small; it is
+         * only saved after a successful connection test.
+         */
+        /**
+         * What the file journal holds right now (OPT-3199, point 4): the writes
+         * made while the separate database was unreachable. Shown only when
+         * something is actually waiting or was lost, so the normal case stays
+         * clean.
+         */
+        private function render_db_buffer_status() {
+            if ( ! class_exists( 'Opti_Behavior_DB_Buffer' ) ) {
+                return;
+            }
+
+            $buffer_state = Opti_Behavior_DB_Buffer::state();
+            $buffer_rows  = (int) $buffer_state['rows'];
+            $buffer_lost  = (int) $buffer_state['dropped'];
+
+            if ( $buffer_rows < 1 && $buffer_lost < 1 ) {
+                return;
+            }
+            ?>
+            <div class="ob-store-result is-warn" role="status">
+                <i data-lucide="info"></i>
+                <p>
+                    <?php if ( $buffer_rows > 0 ) : ?>
+                        <strong>
+                            <?php
+                            printf(
+                                /* translators: 1: number of buffered writes, 2: size on disk. */
+                                esc_html( _n( '%1$s write is waiting on disk (%2$s).', '%1$s writes are waiting on disk (%2$s).', $buffer_rows, 'opti-behavior' ) ),
+                                esc_html( number_format_i18n( $buffer_rows ) ),
+                                esc_html( size_format( (int) $buffer_state['bytes'] ) )
+                            );
+                            ?>
+                        </strong>
+                        <?php esc_html_e( 'They are sent to the database automatically, in order, as soon as it answers again (every fifteen minutes, and each time you open an admin page).', 'opti-behavior' ); ?>
+                        <?php if ( ! empty( $buffer_state['first_write'] ) ) : ?>
+                            <br />
+                            <?php
+                            printf(
+                                /* translators: %s: human time difference, e.g. "2 hours". */
+                                esc_html__( 'Oldest write: %s ago.', 'opti-behavior' ),
+                                esc_html( human_time_diff( (int) $buffer_state['first_write'] ) )
+                            );
+                            ?>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ( $buffer_lost > 0 ) : ?>
+                        <br />
+                        <?php
+                        printf(
+                            /* translators: %s: number of writes. */
+                            esc_html( _n( '%s write could not be buffered (the journal reached its limit or the disk was full) and is lost.', '%s writes could not be buffered (the journal reached its limit or the disk was full) and are lost.', $buffer_lost, 'opti-behavior' ) ),
+                            esc_html( number_format_i18n( $buffer_lost ) )
+                        );
+                        ?>
+                    <?php endif; ?>
+                </p>
+            </div>
+            <?php
+        }
+
+        private function render_db_location_section() {
+            if ( ! class_exists( 'Opti_Behavior_DB' ) ) {
+                return;
+            }
+
+            $db_settings = Opti_Behavior_DB::settings();
+            $db_locked   = Opti_Behavior_DB::is_locked_by_constant();
+            $db_separate = Opti_Behavior_DB::is_separate();
+            $db_down     = $db_separate && Opti_Behavior_DB::is_down();
+            $db_error    = get_option( 'opti_behavior_db_last_error', array() );
+            // OPT-3704: a separate database saved as the destination of the next
+            // copy, while the site still works on its WordPress database.
+            $db_pending  = Opti_Behavior_DB::has_pending_target();
+            // What was typed on a refused Test / Save, kept for ten minutes.
+            $db_kept     = $this->remembered_db_form();
+
+            // The form shows what the owner typed last, then what is saved.
+            $db_fields = array(
+                'host'   => isset( $db_kept['host'] ) ? (string) $db_kept['host'] : $db_settings['host'],
+                'name'   => isset( $db_kept['name'] ) ? (string) $db_kept['name'] : $db_settings['name'],
+                'user'   => isset( $db_kept['user'] ) ? (string) $db_kept['user'] : $db_settings['user'],
+                'prefix' => isset( $db_kept['prefix'] ) ? (string) $db_kept['prefix'] : $db_settings['prefix'],
+            );
+            $db_has_password = '' !== $db_settings['password'] || ! empty( $db_kept['has_password'] );
+
+            // OPT-3795: the poll of the block reads this status to know whether
+            // a copy is still moving (and must be pushed one round further).
+            $db_mig_status = '';
+            if ( class_exists( 'Opti_Behavior_DB_Table_Migration' ) ) {
+                $db_mig_state  = Opti_Behavior_DB_Table_Migration::progress();
+                $db_mig_status = isset( $db_mig_state['status'] ) ? (string) $db_mig_state['status'] : '';
+            }
+            ?>
+            <div class="settings-section" id="opti-behavior-db-location" data-ob-store-panel="db" data-ob-store-status="<?php echo esc_attr( $db_mig_status ); ?>">
+                <div class="section-header">
+                    <h3 class="section-title">
+                        <span class="section-icon"><i data-lucide="database"></i></span>
+                        <?php esc_html_e( 'Where your data tables live', 'opti-behavior' ); ?>
+                    </h3>
+                    <p class="section-description"><?php esc_html_e( 'By default the plugin uses your WordPress database. On a busy site you can put its tables in a separate database instead, so your WordPress database and its backups stay small.', 'opti-behavior' ); ?></p>
+                    <?php // OPT-3908: same warning as the folder block, for the database. ?>
+                    <p class="section-description"><?php esc_html_e( 'Planning to restore WordPress from an old backup without losing this data? Set this database in wp-config.php (OPTI_BEHAVIOR_DB_HOST, _NAME, _USER, _PASSWORD, _PREFIX): what is saved on this screen lives in the WordPress database and a restore of that database takes it back.', 'opti-behavior' ); ?></p>
+                </div>
+
+                <?php if ( $db_locked ) : ?>
+                    <div class="ob-store-locked">
+                        <i data-lucide="lock"></i>
+                        <p>
+                            <b><?php esc_html_e( 'Decided in wp-config.php', 'opti-behavior' ); ?></b>
+                            <?php esc_html_e( 'The database is set in wp-config.php (OPTI_BEHAVIOR_DB_HOST, _NAME, _USER, _PASSWORD, _PREFIX), so it cannot be changed here.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                // OPT-3908: same rule as the folder block — only this wrapper
+                // is repainted by a poll, so the database form (mode, name,
+                // user, password) keeps what the owner is choosing or typing.
+                ?>
+                <div data-ob-store-live="db-state">
+                <?php if ( $db_down ) : ?>
+                    <div class="ob-store-result is-error" role="alert">
+                        <i data-lucide="alert-circle"></i>
+                        <p>
+                            <b><?php esc_html_e( 'The separate database is not answering.', 'opti-behavior' ); ?></b>
+                            <?php esc_html_e( 'Visitor tracking is buffered on disk and replayed when the database comes back. Screens stay empty until then. Nothing is written to your WordPress database: your data is never split in two.', 'opti-behavior' ); ?>
+                            <?php if ( ! empty( $db_error['message'] ) ) : ?>
+                                <br /><code><?php echo esc_html( (string) $db_error['message'] ); ?></code>
+                            <?php endif; ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+
+                <?php $this->render_db_buffer_status(); ?>
+
+                <div class="ob-store-current">
+                    <span class="ob-store-current__label">
+                        <i data-lucide="database"></i>
+                        <?php esc_html_e( 'Current database:', 'opti-behavior' ); ?>
+                    </span>
+                    <code class="ob-store-path"><?php echo esc_html( Opti_Behavior_DB::name() ); ?></code>
+                    <p class="ob-store-sub">
+                        <?php esc_html_e( 'Tables', 'opti-behavior' ); ?>
+                        <code><?php echo esc_html( Opti_Behavior_DB::prefix() . 'optibehavior_*' ); ?></code>
+                    </p>
+                    <?php if ( $db_pending ) : ?>
+                        <p class="ob-store-sub">
+                            <?php esc_html_e( 'Saved target:', 'opti-behavior' ); ?>
+                            <code><?php echo esc_html( $db_settings['name'] ); ?></code>
+                            <?php esc_html_e( '— not used until the copy ends.', 'opti-behavior' ); ?>
+                        </p>
+                    <?php endif; ?>
+                </div>
+                </div><?php // End of the live wrapper (OPT-3908). ?>
+
+                <form method="post" action="" class="opti-behavior-settings-form">
+                    <?php wp_nonce_field( 'opti_behavior_db_location_settings', 'opti_behavior_db_location_nonce' ); ?>
+                    <?php
+                    // OPT-3704: the Separate choice stays selected while a target
+                    // is saved, and after a refused Test or Save - the radio used
+                    // to jump back to "WordPress database" and the next click
+                    // left with an empty form.
+                    $db_mode_separate = 'separate' === $db_settings['mode']
+                        || $db_pending
+                        || ( isset( $db_kept['mode'] ) && 'separate' === $db_kept['mode'] );
+                    ?>
+                    <div class="ob-store-choices" role="radiogroup" aria-label="<?php esc_attr_e( 'Database', 'opti-behavior' ); ?>">
+                        <label class="ob-store-choice<?php echo $db_mode_separate ? '' : ' is-selected'; ?><?php echo $db_locked ? ' is-disabled' : ''; ?>">
+                            <input type="radio" name="opti_behavior_db_mode" value="wp" data-ob-store-mode="db" <?php checked( false, $db_mode_separate ); ?> <?php disabled( $db_locked ); ?> />
+                            <span>
+                                <span class="ob-store-choice__title"><?php esc_html_e( 'WordPress database (default)', 'opti-behavior' ); ?></span>
+                                <span class="ob-store-choice__help"><?php esc_html_e( 'Nothing to set up, one database to back up', 'opti-behavior' ); ?></span>
+                            </span>
+                            <?php $this->ob_store_tip( __( 'WordPress database', 'opti-behavior' ), __( 'The plugin keeps its tables next to those of WordPress. Nothing to set up, and one single backup — but that backup grows with your traffic.', 'opti-behavior' ) ); ?>
+                        </label>
+                        <label class="ob-store-choice<?php echo $db_mode_separate ? ' is-selected' : ''; ?><?php echo $db_locked ? ' is-disabled' : ''; ?>">
+                            <input type="radio" name="opti_behavior_db_mode" value="separate" data-ob-store-mode="db" <?php checked( true, $db_mode_separate ); ?> <?php disabled( $db_locked ); ?> />
+                            <span>
+                                <span class="ob-store-choice__title"><?php esc_html_e( 'Separate database', 'opti-behavior' ); ?></span>
+                                <span class="ob-store-choice__help"><?php esc_html_e( 'Keeps your WordPress database and its backups small', 'opti-behavior' ); ?></span>
+                            </span>
+                            <?php $this->ob_store_tip( __( 'Separate database', 'opti-behavior' ), __( 'Another database, created at your host, only for the plugin tables. Your WordPress database and its backups stay small. Saving it changes nothing yet: your data moves only when you start the copy.', 'opti-behavior' ) ); ?>
+                        </label>
+                    </div>
+
+                    <div class="ob-store-reveal" data-ob-store-reveal="db" data-ob-store-mode-value="separate" <?php echo $db_mode_separate ? '' : 'hidden="hidden"'; ?>>
+                        <div class="ob-store-grid">
+                            <div class="ob-store-field">
+                                <label for="opti-behavior-db-host">
+                                    <?php esc_html_e( 'Host', 'opti-behavior' ); ?>
+                                    <?php $this->ob_store_tip( __( 'Host', 'opti-behavior' ), __( 'The address of the database server, given by your host. On most shared hosting it is simply localhost.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <input type="text" class="is-mono" id="opti-behavior-db-host" name="opti_behavior_db_host" value="<?php echo esc_attr( $db_fields['host'] ); ?>" placeholder="localhost" <?php disabled( $db_locked ); ?> />
+                                <p class="ob-store-help"><?php esc_html_e( 'Host name, host:port, or host:/path/to/socket.', 'opti-behavior' ); ?></p>
+                            </div>
+                            <div class="ob-store-field">
+                                <label for="opti-behavior-db-name">
+                                    <?php esc_html_e( 'Database name', 'opti-behavior' ); ?>
+                                    <?php $this->ob_store_tip( __( 'Database name', 'opti-behavior' ), __( 'The name of the database you created at your host for the plugin. It can be empty: the plugin creates its tables in it.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <input type="text" class="is-mono" id="opti-behavior-db-name" name="opti_behavior_db_name" value="<?php echo esc_attr( $db_fields['name'] ); ?>" <?php disabled( $db_locked ); ?> />
+                            </div>
+                            <div class="ob-store-field">
+                                <label for="opti-behavior-db-user">
+                                    <?php esc_html_e( 'User', 'opti-behavior' ); ?>
+                                    <?php $this->ob_store_tip( __( 'User', 'opti-behavior' ), __( 'The database account your host gave you for that database. It must be allowed to create tables in it.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <input type="text" class="is-mono" id="opti-behavior-db-user" name="opti_behavior_db_user" value="<?php echo esc_attr( $db_fields['user'] ); ?>" autocomplete="off" <?php disabled( $db_locked ); ?> />
+                                <p class="ob-store-help"><?php esc_html_e( 'This user must be allowed to create tables in that database.', 'opti-behavior' ); ?></p>
+                            </div>
+                            <div class="ob-store-field">
+                                <label for="opti-behavior-db-password">
+                                    <?php esc_html_e( 'Password', 'opti-behavior' ); ?>
+                                    <?php $this->ob_store_tip( __( 'Password', 'opti-behavior' ), __( 'The password of that database account. It is stored encrypted with your WordPress keys and never shown again: leave the field empty to keep the one already saved.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <input type="password" id="opti-behavior-db-password" name="opti_behavior_db_password" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( $db_has_password ? __( 'Password kept — leave empty to reuse it', 'opti-behavior' ) : '' ); ?>" <?php disabled( $db_locked ); ?> />
+                                <p class="ob-store-help"><?php esc_html_e( 'Stored encrypted with your WordPress keys and never shown again. If you change those keys in wp-config.php, type it again.', 'opti-behavior' ); ?></p>
+                            </div>
+                            <div class="ob-store-field ob-store-field--wide">
+                                <label for="opti-behavior-db-prefix">
+                                    <?php esc_html_e( 'Table prefix', 'opti-behavior' ); ?>
+                                    <?php $this->ob_store_tip( __( 'Table prefix', 'opti-behavior' ), __( 'The few letters in front of the table names. Useful when several sites share the same database. Leave it empty to reuse your WordPress prefix.', 'opti-behavior' ) ); ?>
+                                </label>
+                                <input type="text" class="is-mono is-prefix" id="opti-behavior-db-prefix" name="opti_behavior_db_prefix" value="<?php echo esc_attr( $db_fields['prefix'] ); ?>" placeholder="<?php echo esc_attr( $GLOBALS['wpdb']->prefix ); ?>" <?php disabled( $db_locked ); ?> />
+                                <p class="ob-store-help"><?php esc_html_e( 'Letters, numbers and underscores. Leave empty to reuse your WordPress prefix.', 'opti-behavior' ); ?></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <?php
+                    // Same fields, second action: copy what the plugin already
+                    // has into that database, then switch to it (OPT-3199).
+                    $db_can_migrate = class_exists( 'Opti_Behavior_DB_Table_Migration' ) && ! $db_locked && ! Opti_Behavior_DB_Table_Migration::is_active();
+                    if ( $db_can_migrate ) {
+                        wp_nonce_field( 'opti_behavior_db_migration', 'opti_behavior_db_migration_nonce' );
+                    }
+                    ?>
+
+                    <?php
+                    // The speed of the copy, picked before it starts (OPT-3578).
+                    if ( $db_can_migrate ) {
+                        $this->render_background_mode_choice( 'rows', 'db' );
+                    }
+                    ?>
+
+                    <?php
+                    // OPT-3795 point 10 (HX: "3 buttons, I do not know which one
+                    // to use"): ONE primary button per chosen mode. It does the
+                    // whole job in order — connection test, save, copy, switch —
+                    // and "Test the connection" is only a side link for the
+                    // curious. No more lone Save that writes a setting down and
+                    // moves nothing (the trap of point 0).
+                    ?>
+                    <div class="ob-store-reveal" data-ob-store-reveal="db" data-ob-store-mode-value="separate" <?php echo $db_mode_separate ? '' : 'hidden="hidden"'; ?>>
+                        <div class="ob-store-actions">
+                            <?php if ( $db_can_migrate && ! $db_separate ) : ?>
+                                <button type="submit" class="btn-save" name="opti_behavior_db_migration_action" value="start" data-ob-store-op="migrate" data-ob-store-direction="to_separate" <?php disabled( $db_locked ); ?>><?php esc_html_e( 'Move my data to this database', 'opti-behavior' ); ?></button>
+                                <?php $this->ob_store_tip( __( 'Move my data to this database', 'opti-behavior' ), __( 'One click does everything: it tries the connection, writes the database down, copies your tables into it in the background, and switches to it only when every row has arrived.', 'opti-behavior' ) ); ?>
+                            <?php else : ?>
+                                <button type="submit" class="btn-save" name="opti_behavior_db_location_submit" value="1" <?php disabled( $db_locked ); ?>><?php esc_html_e( 'Save these settings', 'opti-behavior' ); ?></button>
+                                <?php $this->ob_store_tip( __( 'Save these settings', 'opti-behavior' ), __( 'Your data already lives in a separate database: this only writes down the new connection details.', 'opti-behavior' ) ); ?>
+                            <?php endif; ?>
+                            <button type="submit" class="btn-quiet" name="opti_behavior_db_location_test" value="1" <?php disabled( $db_locked ); ?>><?php esc_html_e( 'Test the connection', 'opti-behavior' ); ?></button>
+                            <?php $this->ob_store_tip( __( 'Test the connection', 'opti-behavior' ), __( 'Optional: tries the host, the name, the user and the password you typed. Nothing is saved and nothing is written. The button above tests it too.', 'opti-behavior' ) ); ?>
+                            <p class="ob-store-actions__hint">
+                                <?php
+                                if ( $db_can_migrate && ! $db_separate ) {
+                                    esc_html_e( 'Your site keeps reading and writing its WordPress database the whole time, and switches to the new one only when every row has arrived and the counts match.', 'opti-behavior' );
+                                } else {
+                                    esc_html_e( 'Nothing moves when you save: your tables stay where they are.', 'opti-behavior' );
+                                }
+                                ?>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="ob-store-reveal" data-ob-store-reveal="db" data-ob-store-mode-value="wp" <?php echo $db_mode_separate ? 'hidden="hidden"' : ''; ?>>
+                        <div class="ob-store-actions">
+                            <?php if ( $db_can_migrate && $db_separate ) : ?>
+                                <button type="submit" class="btn-save" name="opti_behavior_db_migration_action" value="start" data-ob-store-op="migrate" data-ob-store-direction="to_wp"><?php esc_html_e( 'Bring my data back to the WordPress database', 'opti-behavior' ); ?></button>
+                                <?php $this->ob_store_tip( __( 'Bring my data back', 'opti-behavior' ), __( 'Copies everything back into your WordPress database, in the background, and switches back only at the end. The separate database is left untouched.', 'opti-behavior' ) ); ?>
+                                <p class="ob-store-actions__hint">
+                                    <?php esc_html_e( 'Your screens keep working during the copy; the switch happens when every row has arrived.', 'opti-behavior' ); ?>
+                                </p>
+                            <?php else : ?>
+                                <button type="submit" class="btn-save" name="opti_behavior_db_location_submit" value="1" <?php disabled( $db_locked ); ?>><?php esc_html_e( 'Use my WordPress database', 'opti-behavior' ); ?></button>
+                                <?php $this->ob_store_tip( __( 'Use my WordPress database', 'opti-behavior' ), __( 'The plugin keeps its tables next to those of WordPress. Nothing to set up.', 'opti-behavior' ) ); ?>
+                                <p class="ob-store-actions__hint">
+                                    <?php esc_html_e( 'This is the default: the plugin keeps its tables in your WordPress database.', 'opti-behavior' ); ?>
+                                </p>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <?php
+                    // OPT-3795 point 7: the answer of the click, under the
+                    // buttons of this block and nowhere else.
+                    $this->render_storage_feedback( 'db' );
+                    ?>
+
+                    <?php
+                    // OPT-3878: the copy stopped because the destination still
+                    // holds the old tables of an earlier move. Two buttons, no
+                    // SQL, no raw table name.
+                    $this->render_db_leftover_choice();
+                    ?>
+                </form>
+
+                <?php // OPT-3908: the copy progress is live, the form above is not. ?>
+                <div data-ob-store-live="db-progress">
+                    <?php $this->render_db_migration_progress(); ?>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * The choice offered when the destination still holds the old tables
+         * this plugin left there at the end of an earlier move (OPT-3878).
+         *
+         * HX on stag: the copy refused with a raw table name and no way out.
+         * Now the screen says what those tables are (how many, from which
+         * move, how many rows) and offers two buttons: replace them with the
+         * current data, or leave everything alone. Tables that are not ours
+         * keep the plain refusal of OPT-3704.
+         *
+         * @return void
+         */
+        private function render_db_leftover_choice() {
+            if ( ! class_exists( 'Opti_Behavior_DB_Table_Migration' ) ) {
+                return;
+            }
+
+            $question = Opti_Behavior_DB_Table_Migration::leftover_question();
+
+            if ( empty( $question ) || Opti_Behavior_DB_Table_Migration::is_active() ) {
+                return;
+            }
+
+            $direction = isset( $question['direction'] ) ? (string) $question['direction'] : '';
+            ?>
+            <div class="ob-store-result is-warn ob-store-leftover" role="alert">
+                <i data-lucide="help-circle"></i>
+                <div>
+                    <p><b><?php esc_html_e( 'Those tables are an old copy of your own data', 'opti-behavior' ); ?></b></p>
+                    <p class="ob-store-help">
+                        <?php
+                        printf(
+                            /* translators: 1: number of tables, 2: number of rows. */
+                            esc_html__( 'If you replace them, the plugin copies your current data into new tables first, checks that every row arrived and that the counts match, and only then puts them in place of the %1$s old tables (%2$s rows) and deletes those. Nothing is deleted if the copy fails.', 'opti-behavior' ),
+                            esc_html( number_format_i18n( (int) $question['tables'] ) ),
+                            esc_html( number_format_i18n( (int) $question['rows'] ) )
+                        );
+                        ?>
+                    </p>
+                    <div class="ob-store-bar">
+                        <button type="submit" class="btn-save" name="opti_behavior_db_migration_action" value="start_replace" data-ob-store-op="start_replace" data-ob-store-direction="<?php echo esc_attr( $direction ); ?>">
+                            <?php esc_html_e( 'Replace these old tables with my current data', 'opti-behavior' ); ?>
+                        </button>
+                        <span class="ob-store-bar__spacer"></span>
+                        <button type="submit" class="btn-quiet" name="opti_behavior_db_migration_action" value="leftover_cancel" data-ob-store-op="leftover_cancel">
+                            <?php esc_html_e( 'Cancel', 'opti-behavior' ); ?>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <?php
+        }
+
+        /**
+         * Where the table copy is (OPT-3199, point 5): progress, the buttons to
+         * pause / resume / cancel it, and after the switch the button that
+         * deletes the copy left in the old database.
+         */
+        private function render_db_migration_progress() {
+            if ( ! class_exists( 'Opti_Behavior_DB_Table_Migration' ) ) {
+                return;
+            }
+
+            $db_mig = Opti_Behavior_DB_Table_Migration::progress();
+
+            if ( 'idle' === $db_mig['status'] ) {
+                return;
+            }
+
+            $db_mig_running = 'running' === $db_mig['status'];
+            $db_mig_paused  = 'paused' === $db_mig['status'];
+            if ( $db_mig_running ) {
+                $db_mig_pill = '';
+            } elseif ( 'done' === $db_mig['status'] ) {
+                $db_mig_pill = ' is-done';
+            } elseif ( 'error' === $db_mig['status'] ) {
+                $db_mig_pill = ' is-error';
+            } else {
+                $db_mig_pill = ' is-paused';
+            }
+            ?>
+            <div class="ob-store-move" role="status">
+                <div class="ob-store-move__head">
+                    <h4 class="ob-store-move__title">
+                        <?php
+                        printf(
+                            /* translators: 1: source database, 2: target database. */
+                            esc_html__( 'Copying the plugin tables: %1$s → %2$s', 'opti-behavior' ),
+                            esc_html( $db_mig['source_label'] ),
+                            esc_html( $db_mig['target_label'] )
+                        );
+                        ?>
+                    </h4>
+                    <span class="ob-store-pill<?php echo esc_attr( $db_mig_pill ); ?>">
+                        <span class="ob-store-pill__dot"></span>
+                        <?php
+                        if ( $db_mig_running ) {
+                            echo esc_html(
+                                sprintf(
+                                    /* translators: %d: percent done. */
+                                    __( '%d%% done', 'opti-behavior' ),
+                                    (int) $db_mig['percent']
+                                )
+                            );
+                        } elseif ( $db_mig_paused ) {
+                            esc_html_e( 'Paused', 'opti-behavior' );
+                        } elseif ( 'done' === $db_mig['status'] ) {
+                            esc_html_e( 'Finished', 'opti-behavior' );
+                        } elseif ( 'cancelled' === $db_mig['status'] ) {
+                            esc_html_e( 'Cancelled', 'opti-behavior' );
+                        } else {
+                            esc_html_e( 'Stopped on an error', 'opti-behavior' );
+                        }
+                        ?>
+                    </span>
+                </div>
+                <div class="ob-store-progress">
+                    <div class="ob-store-progress__bar" style="width:<?php echo esc_attr( (string) (int) $db_mig['percent'] ); ?>%"></div>
+                </div>
+                <div class="ob-store-move__meta">
+                    <div class="ob-store-meta">
+                        <span class="ob-store-meta__value"><?php echo esc_html( number_format_i18n( (int) $db_mig['tables_done'] ) . ' / ' . number_format_i18n( (int) $db_mig['tables'] ) ); ?></span>
+                        <span class="ob-store-meta__label"><?php esc_html_e( 'Tables copied', 'opti-behavior' ); ?></span>
+                    </div>
+                    <div class="ob-store-meta">
+                        <span class="ob-store-meta__value"><?php echo esc_html( number_format_i18n( (int) $db_mig['rows_done'] ) ); ?></span>
+                        <span class="ob-store-meta__label">
+                            <?php
+                            echo esc_html(
+                                sprintf(
+                                    /* translators: %s: expected number of rows. */
+                                    __( 'of about %s rows', 'opti-behavior' ),
+                                    number_format_i18n( (int) $db_mig['rows_est'] )
+                                )
+                            );
+                            ?>
+                        </span>
+                    </div>
+                    <?php if ( $db_mig_running ) : ?>
+                        <div class="ob-store-meta">
+                            <span class="ob-store-meta__value">
+                                <?php
+                                echo (int) $db_mig['eta_seconds'] > 0
+                                    ? esc_html( human_time_diff( time(), time() + (int) $db_mig['eta_seconds'] ) )
+                                    : '—';
+                                ?>
+                            </span>
+                            <span class="ob-store-meta__label">
+                                <?php
+                                if ( (int) $db_mig['rows_per_sec'] > 0 ) {
+                                    echo esc_html(
+                                        sprintf(
+                                            /* translators: %s: rows copied per second. */
+                                            __( 'Time left (about %s rows/s)', 'opti-behavior' ),
+                                            number_format_i18n( (int) $db_mig['rows_per_sec'] )
+                                        )
+                                    );
+                                } else {
+                                    esc_html_e( 'Time left', 'opti-behavior' );
+                                }
+                                ?>
+                            </span>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ( '' !== $db_mig['current'] ) : ?>
+                        <div class="ob-store-meta">
+                            <span class="ob-store-meta__value"><?php echo esc_html( $db_mig['current'] ); ?></span>
+                            <span class="ob-store-meta__label"><?php esc_html_e( 'Table being copied', 'opti-behavior' ); ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <?php
+                    // OPT-3578 point 4: which of the two speeds is running right
+                    // now. The second "Time left" tile that used to sit here was
+                    // the same figure computed from the average since the start:
+                    // it disagreed with the tile above after a mode change.
+                    ?>
+                    <?php if ( $db_mig_running || $db_mig_paused ) : ?>
+                        <div class="ob-store-meta">
+                            <span class="ob-store-meta__value">
+                                <?php
+                                if ( isset( $db_mig['mode'] ) && 'fast' === $db_mig['mode'] ) {
+                                    esc_html_e( 'Fast', 'opti-behavior' );
+                                } else {
+                                    esc_html_e( 'Easy on the site', 'opti-behavior' );
+                                }
+                                ?>
+                            </span>
+                            <span class="ob-store-meta__label"><?php esc_html_e( 'Speed in use', 'opti-behavior' ); ?></span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php if ( 'done' === $db_mig['status'] ) : ?>
+                    <p class="ob-store-help"><?php esc_html_e( 'Finished: the plugin now reads and writes the new database. The old tables were left untouched, so you can check your screens before deleting them.', 'opti-behavior' ); ?></p>
+                <?php endif; ?>
+                <?php
+                // OPT-3870: a round that copied nothing says why (the files move
+                // owns the disk, no memory left…) instead of a bar stuck at 0 %.
+                $db_round_note = $db_mig_running ? $this->storage_round_note( 'db' ) : '';
+                ?>
+                <?php if ( '' !== $db_round_note ) : ?>
+                    <p class="ob-store-help ob-store-waiting" role="status"><?php echo esc_html( $db_round_note ); ?></p>
+                <?php endif; ?>
+                <?php
+                // A copy that reached "done" is a success: a message left by a
+                // retry or a catch-up round must never be painted red next to
+                // the "Finished" line (OPT-3568 D-1).
+                ?>
+                <?php if ( '' !== $db_mig['last_error'] && 'done' !== $db_mig['status'] ) : ?>
+                    <div class="ob-store-result is-error" role="alert">
+                        <i data-lucide="alert-circle"></i>
+                        <p>
+                            <b><?php esc_html_e( 'Last error reported by the database', 'opti-behavior' ); ?></b>
+                            <code class="ob-store-error-text"><?php echo esc_html( $this->ob_background_error_for_display( $db_mig['last_error'] ) ); ?></code>
+                        </p>
+                    </div>
+                <?php endif; ?>
+                <?php
+                // OPT-3712 point 5: same action bar as the folder panel — one
+                // line, Pause / Resume first, Cancel quiet on the right, the
+                // speed in a closed fold underneath.
+                ?>
+                <form method="post" action="" class="ob-store-move__actions">
+                    <?php wp_nonce_field( 'opti_behavior_db_migration', 'opti_behavior_db_migration_nonce' ); ?>
+                    <div class="ob-store-bar">
+                    <?php if ( $db_mig_running ) : ?>
+                        <button type="submit" class="btn-save" name="opti_behavior_db_migration_action" value="pause"><?php esc_html_e( 'Pause', 'opti-behavior' ); ?></button>
+                        <?php $this->ob_store_tip( __( 'Pause', 'opti-behavior' ), __( 'Stops the copy for now. Your site keeps using its current database; the rows already copied are kept and the copy starts again where it stopped.', 'opti-behavior' ) ); ?>
+                        <span class="ob-store-bar__spacer"></span>
+                        <button type="submit" class="btn-quiet is-danger" name="opti_behavior_db_migration_action" value="cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+                        <?php $this->ob_store_tip( __( 'Cancel', 'opti-behavior' ), __( 'Stops the copy for good. Your site stays on its current database and nothing is deleted: the half-filled copy is simply left aside.', 'opti-behavior' ) ); ?>
+                    <?php elseif ( $db_mig_paused ) : ?>
+                        <button type="submit" class="btn-save" name="opti_behavior_db_migration_action" value="resume"><?php esc_html_e( 'Resume', 'opti-behavior' ); ?></button>
+                        <?php $this->ob_store_tip( __( 'Resume', 'opti-behavior' ), __( 'Starts the copy again where it stopped.', 'opti-behavior' ) ); ?>
+                        <span class="ob-store-bar__spacer"></span>
+                        <button type="submit" class="btn-quiet is-danger" name="opti_behavior_db_migration_action" value="cancel"><?php esc_html_e( 'Cancel', 'opti-behavior' ); ?></button>
+                        <?php $this->ob_store_tip( __( 'Cancel', 'opti-behavior' ), __( 'Stops the copy for good. Your site stays on its current database and nothing is deleted: the half-filled copy is simply left aside.', 'opti-behavior' ) ); ?>
+                    <?php else : ?>
+                        <?php if ( ! empty( $db_mig['old_tables'] ) ) : ?>
+                            <button type="submit" class="btn-secondary" name="opti_behavior_db_migration_action" value="drop_old">
+                                <?php
+                                printf(
+                                    /* translators: 1: number of tables, 2: database name. */
+                                    esc_html__( 'Delete the %1$s old tables from %2$s', 'opti-behavior' ),
+                                    esc_html( number_format_i18n( (int) $db_mig['old_tables'] ) ),
+                                    esc_html( $db_mig['source_label'] )
+                                );
+                                ?>
+                            </button>
+                        <?php endif; ?>
+                        <span class="ob-store-bar__spacer"></span>
+                        <button type="submit" class="btn-quiet" name="opti_behavior_db_migration_action" value="dismiss"><?php esc_html_e( 'Hide this', 'opti-behavior' ); ?></button>
+                    <?php endif; ?>
+                    </div>
+                    <?php
+                    // Change of mind while it copies: same cursors, next round
+                    // runs at the new speed (OPT-3578 point 2).
+                    if ( $db_mig_running || $db_mig_paused ) :
+                        ?>
+                        <details class="ob-store-speed">
+                            <summary class="ob-store-speed__head"><?php esc_html_e( 'Change the speed', 'opti-behavior' ); ?></summary>
+                            <?php $this->render_background_mode_choice( 'rows', 'db', true ); ?>
+                        </details>
+                    <?php endif; ?>
+                </form>
+                <?php if ( $db_mig_running || $db_mig_paused ) : ?>
+                    <p class="ob-store-cli">
+                        <?php esc_html_e( 'On a big site, a terminal is much faster than WP-Cron:', 'opti-behavior' ); ?>
+                        <code>wp opti-behavior db migrate</code>
+                    </p>
+                <?php endif; ?>
+            </div>
+            <?php
+        }
+
+        /**
+         * Save the chosen database, or only test the connection (OPT-3199).
+         *
+         * Nothing is copied here: switching the setting only decides where the
+         * plugin reads and writes from now on. The copy of the existing tables
+         * runs in the background (and through WP-CLI on big sites).
+         */
+        private function handle_db_location_save_impl( $forced_op = '' ) {
+            if ( ! class_exists( 'Opti_Behavior_DB' ) ) {
+                return;
+            }
+
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            $mode  = isset( $_POST['opti_behavior_db_mode'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_mode'] ) ) : 'wp';
+            $creds = array(
+                'host'     => isset( $_POST['opti_behavior_db_host'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_host'] ) ) : '',
+                'name'     => isset( $_POST['opti_behavior_db_name'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_name'] ) ) : '',
+                'user'     => isset( $_POST['opti_behavior_db_user'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_user'] ) ) : '',
+                // Passwords are not sanitized: any character is legal. Never echoed back.
+                'password' => isset( $_POST['opti_behavior_db_password'] ) ? (string) wp_unslash( $_POST['opti_behavior_db_password'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Secret kept verbatim, stored encrypted, never printed.
+                'prefix'   => isset( $_POST['opti_behavior_db_prefix'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_prefix'] ) ) : '',
+            );
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+            $saved_settings = Opti_Behavior_DB::settings();
+            if ( '' === $creds['password'] && '' !== $saved_settings['password'] ) {
+                $creds['password'] = $saved_settings['password'];
+            }
+
+            // OPT-3704: nothing saved yet (a Test, then a Save) and the field
+            // left empty: the password typed a minute ago is reused, instead of
+            // leaving with an empty one and blaming the server.
+            if ( '' === $creds['password'] ) {
+                $creds['password'] = $this->remembered_db_password();
+            }
+
+            // OPT-3704: a refused Test or Save used to clear the whole form (the
+            // radio even jumped back to "WordPress database"), so the next click
+            // left with an empty password - which is how a Test that worked was
+            // followed by a Save that said "the server did not answer". What was
+            // typed is kept for ten minutes, password included (encrypted, never
+            // printed back).
+            $this->remember_db_form( $mode, $creds );
+
+            // "Test the connection": nothing is saved. OPT-3795: the AJAX panel
+            // asks for the same step by name, without touching $_POST.
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            $is_test = 'test' === (string) $forced_op || ( '' === (string) $forced_op && isset( $_POST['opti_behavior_db_location_test'] ) );
+            if ( $is_test ) {
+                $test = Opti_Behavior_DB::test_credentials( $creds );
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+                if ( is_wp_error( $test ) ) {
+                    // OPT-3795 point 3: a sentence in the owner's language, the
+                    // raw server message underneath.
+                    $said = $this->db_error_in_plain_words( $test->get_error_message() );
+                    add_settings_error( 'opti_behavior_settings', 'db_location_test', esc_html( $said['message'] ), 'error' );
+                    $this->add_storage_feedback( 'db', 'error', $said['message'], __( 'The connection failed', 'opti-behavior' ), $said['detail'] );
+                } else {
+                    add_settings_error( 'opti_behavior_settings', 'db_location_test', esc_html__( 'Connection works and this user can create tables.', 'opti-behavior' ), 'success' );
+                    $this->add_storage_feedback( 'db', 'ok', __( 'Connection works and this user can create tables.', 'opti-behavior' ), __( 'Connection tested', 'opti-behavior' ) );
+                }
+                return;
+            }
+
+            $result = Opti_Behavior_DB::save_location( $mode, $creds );
+            if ( is_wp_error( $result ) ) {
+                $said = $this->db_error_in_plain_words( $result->get_error_message() );
+                add_settings_error( 'opti_behavior_settings', 'db_location_error', esc_html( $said['message'] ), 'error' );
+                $this->add_storage_feedback( 'db', 'error', $said['message'], __( 'Not saved', 'opti-behavior' ), $said['detail'] );
+                return;
+            }
+
+            // Saved and accepted: the fields now come from the saved settings.
+            $this->forget_db_form();
+
+            if ( Opti_Behavior_DB::has_pending_target() ) {
+                // OPT-3704: saved as the destination of the next copy. The site
+                // still reads and writes the WordPress database.
+                $message = __( 'Separate database saved. Nothing has moved: your site keeps using its WordPress database until you click "Copy my data and switch".', 'opti-behavior' );
+                add_settings_error( 'opti_behavior_settings', 'db_location_saved', esc_html( $message ), 'success' );
+                $this->add_storage_feedback( 'db', 'ok', $message );
+                return;
+            }
+
+            if ( 'separate' === $result['mode'] ) {
+                add_settings_error( 'opti_behavior_settings', 'db_location_saved', esc_html__( 'Separate database saved. Your existing tables have not moved yet.', 'opti-behavior' ), 'success' );
+                $this->add_storage_feedback( 'db', 'ok', __( 'Separate database saved. Your existing tables have not moved yet.', 'opti-behavior' ) );
+                return;
+            }
+
+            add_settings_error( 'opti_behavior_settings', 'db_location_saved', esc_html__( 'The plugin uses your WordPress database.', 'opti-behavior' ), 'success' );
+        }
+
+        /**
+         * Keep what was typed in the database form for ten minutes (OPT-3704).
+         *
+         * @param string $mode  Chosen mode.
+         * @param array  $creds Credentials as typed (password in clear text).
+         * @return void
+         */
+        private function remember_db_form( $mode, $creds ) {
+            set_transient(
+                'opti_behavior_db_form_' . get_current_user_id(),
+                array(
+                    'mode'     => 'separate' === $mode ? 'separate' : 'wp',
+                    'host'     => (string) $creds['host'],
+                    'name'     => (string) $creds['name'],
+                    'user'     => (string) $creds['user'],
+                    'prefix'   => (string) $creds['prefix'],
+                    'password' => '' !== (string) $creds['password'] ? Opti_Behavior_DB::encrypt( (string) $creds['password'] ) : '',
+                ),
+                10 * MINUTE_IN_SECONDS
+            );
+        }
+
+        /**
+         * What was typed in the database form, or an empty array (OPT-3704).
+         *
+         * The password is never returned: only the fact that one is kept.
+         *
+         * @return array
+         */
+        private function remembered_db_form() {
+            $kept = get_transient( 'opti_behavior_db_form_' . get_current_user_id() );
+            if ( ! is_array( $kept ) ) {
+                return array();
+            }
+
+            $kept['has_password'] = ! empty( $kept['password'] );
+            unset( $kept['password'] );
+
+            return $kept;
+        }
+
+        /**
+         * The password kept with the form, in clear text (OPT-3704).
+         *
+         * @return string Empty when nothing is kept.
+         */
+        private function remembered_db_password() {
+            $kept = get_transient( 'opti_behavior_db_form_' . get_current_user_id() );
+            if ( ! is_array( $kept ) || empty( $kept['password'] ) ) {
+                return '';
+            }
+
+            return (string) Opti_Behavior_DB::decrypt( (string) $kept['password'] );
+        }
+
+        /**
+         * Drop the kept form (saved for good, OPT-3704).
+         *
+         * @return void
+         */
+        private function forget_db_form() {
+            delete_transient( 'opti_behavior_db_form_' . get_current_user_id() );
+        }
+
+        /**
+         * Save where the data files live (OPT-3196).
+         *
+         * The files themselves are NEVER moved here: the new folder is used for
+         * writing at once, the previous one stays readable, and the move runs in
+         * the background (Opti_Behavior_Storage_Migration).
+         */
+        private function handle_storage_location_save_impl() {
+            if ( Opti_Behavior_Storage_Location::is_locked_by_constant() ) {
+                add_settings_error( 'opti_behavior_settings', 'storage_locked', esc_html__( 'The storage folder is set in wp-config.php (OPTI_BEHAVIOR_DATA_DIR) and cannot be changed here.', 'opti-behavior' ), 'error' );
+                return;
+            }
+
+            if ( Opti_Behavior_Storage_Migration::is_active() ) {
+                add_settings_error( 'opti_behavior_settings', 'storage_migration_busy', esc_html__( 'A move of the data folder is still running. Wait for it to finish, or cancel it, before changing the folder again.', 'opti-behavior' ), 'error' );
+                $this->add_storage_feedback( 'folder', 'warn', __( 'A move of the data folder is still running. Wait for it to finish, or cancel it, before changing the folder again.', 'opti-behavior' ) );
+                return;
+            }
+
+            // The speed the move of the existing files will run at (OPT-3578).
+            $this->ob_save_background_mode();
+
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            $mode = isset( $_POST['opti_behavior_storage_mode'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_mode'] ) ) : 'default';
+            $mode = 'custom' === $mode ? 'custom' : 'default';
+            $path = isset( $_POST['opti_behavior_storage_path'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_path'] ) ) : '';
+            $what = isset( $_POST['opti_behavior_storage_existing'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_existing'] ) ) : 'move';
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+            $what = 'keep' === $what ? 'keep' : 'move';
+
+            $previous = Opti_Behavior_Storage_Location::base_dir();
+            $saved    = Opti_Behavior_Storage_Location::save_location( $mode, $path, true );
+
+            if ( is_wp_error( $saved ) ) {
+                add_settings_error( 'opti_behavior_settings', 'storage_location_error', esc_html( $saved->get_error_message() ), 'error' );
+                $this->add_storage_feedback( 'folder', 'error', $saved->get_error_message(), __( 'Not saved', 'opti-behavior' ) );
+                return;
+            }
+
+            $new = Opti_Behavior_Storage_Location::base_dir();
+
+            if ( trailingslashit( $new ) === trailingslashit( $previous ) ) {
+                add_settings_error( 'opti_behavior_settings', 'storage_location_same', esc_html__( 'Storage folder saved. Nothing changed.', 'opti-behavior' ), 'success' );
+                $this->add_storage_feedback( 'folder', 'ok', __( 'Storage folder saved. Nothing changed.', 'opti-behavior' ) );
+                return;
+            }
+
+            if ( 'keep' === $what ) {
+                add_settings_error(
+                    'opti_behavior_settings',
+                    'storage_location_saved',
+                    esc_html(
+                        sprintf(
+                            /* translators: %s: new folder. */
+                            __( 'New files are now written to %s. The files already recorded stay where they were and keep being read.', 'opti-behavior' ),
+                            $new
+                        )
+                    ),
+                    'success'
+                );
+                return;
+            }
+
+            $started = Opti_Behavior_Storage_Migration::start( $previous );
+            if ( is_wp_error( $started ) ) {
+                add_settings_error(
+                    'opti_behavior_settings',
+                    'storage_migration_error',
+                    esc_html(
+                        sprintf(
+                            /* translators: %s: reason the move cannot start. */
+                            __( 'New files are written to the new folder, but the move of the existing files could not start: %s', 'opti-behavior' ),
+                            $started->get_error_message()
+                        )
+                    ),
+                    'warning'
+                );
+                return;
+            }
+
+            add_settings_error(
+                'opti_behavior_settings',
+                'storage_migration_started',
+                esc_html(
+                    sprintf(
+                        /* translators: 1: estimated number of files, 2: estimated size. */
+                        __( 'Move started in the background: about %1$s files (%2$s). Your screens keep working while it runs.', 'opti-behavior' ),
+                        number_format_i18n( $started['files_est'] ),
+                        size_format( $started['bytes_est'] )
+                    )
+                ),
+                'success'
+            );
+        }
+
+        /**
+         * Save the copy speed the owner picked, when the form carried it
+         * (OPT-3578). Takes effect on the next round of the job: a copy already
+         * running keeps its cursors and is never restarted.
+         *
+         * @return string The mode now in use, '' when the form did not carry one.
+         */
+        private function ob_save_background_mode() {
+            if ( ! class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+                return '';
+            }
+
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            if ( ! isset( $_POST['opti_behavior_background_mode'] ) ) {
+                return '';
+            }
+            $wanted = sanitize_text_field( wp_unslash( $_POST['opti_behavior_background_mode'] ) );
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+            return Opti_Behavior_Background_Budget::set_mode( $wanted );
+        }
+
+        /**
+         * Say what the chosen speed changes, in the owner's words (OPT-3578).
+         *
+         * @param string $mode Mode that was stored.
+         * @return void
+         */
+        private function ob_background_mode_notice( $mode ) {
+            if ( '' === (string) $mode ) {
+                return;
+            }
+
+            $message = Opti_Behavior_Background_Budget::MODE_FAST === $mode
+                ? __( 'Fast speed saved. The copy speeds up within a minute, and keeps everything it has already done. If your pages start to suffer, it goes back to the easy speed by itself.', 'opti-behavior' )
+                : __( 'Easy speed saved. The copy slows down within a minute, and keeps everything it has already done.', 'opti-behavior' );
+
+            add_settings_error( 'opti_behavior_settings', 'background_mode_saved', esc_html( $message ), 'success' );
+        }
+
+        /**
+         * Pause / resume / cancel / restart a move of the data folder.
+         */
+        private function handle_storage_migration_action_impl( $forced_action = '' ) {
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            $action = isset( $_POST['opti_behavior_storage_migration_action'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_storage_migration_action'] ) ) : '';
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+            // OPT-3795: the AJAX panel names the action instead of posting it.
+            if ( '' !== (string) $forced_action ) {
+                $action = (string) $forced_action;
+            }
+
+            // Every button of this screen may carry the speed (OPT-3578).
+            $mode = $this->ob_save_background_mode();
+
+            if ( 'speed' === $action ) {
+                $this->ob_background_mode_notice( $mode );
+                return;
+            }
+
+            switch ( $action ) {
+                case 'start':
+                    $result = Opti_Behavior_Storage_Migration::start();
+                    if ( is_wp_error( $result ) ) {
+                        add_settings_error( 'opti_behavior_settings', 'storage_migration_error', esc_html( $result->get_error_message() ), 'error' );
+                        return;
+                    }
+                    add_settings_error( 'opti_behavior_settings', 'storage_migration_started', esc_html__( 'Move started in the background.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'pause':
+                    Opti_Behavior_Storage_Migration::pause();
+                    add_settings_error( 'opti_behavior_settings', 'storage_migration_paused', esc_html__( 'Move paused. Nothing is lost: the files left in the previous folder are still read.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'resume':
+                    $result = Opti_Behavior_Storage_Migration::resume();
+                    if ( is_wp_error( $result ) ) {
+                        add_settings_error( 'opti_behavior_settings', 'storage_migration_error', esc_html( $result->get_error_message() ), 'error' );
+                        return;
+                    }
+                    add_settings_error( 'opti_behavior_settings', 'storage_migration_resumed', esc_html__( 'Move resumed.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'cancel':
+                    Opti_Behavior_Storage_Migration::cancel();
+                    add_settings_error( 'opti_behavior_settings', 'storage_migration_cancelled', esc_html__( 'Move cancelled. The files already moved are in the new folder, the others stay in the previous one and keep being read.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'dismiss':
+                    Opti_Behavior_Storage_Migration::dismiss();
+                    return;
+            }
+        }
+
+        /**
+         * Start / pause / resume / cancel a table migration, or delete the copy
+         * left in the database the plugin migrated away from (OPT-3199).
+         */
+        private function handle_db_migration_action_impl( $forced_action = '', $forced_direction = '' ) {
+            if ( ! class_exists( 'Opti_Behavior_DB_Table_Migration' ) ) {
+                return;
+            }
+
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the settings dispatcher before this handler runs.
+            $action = isset( $_POST['opti_behavior_db_migration_action'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_migration_action'] ) ) : '';
+            // OPT-3795: the AJAX panel names the action and the direction.
+            if ( '' !== (string) $forced_action ) {
+                $action = (string) $forced_action;
+            }
+
+            // Every button of this screen may carry the speed (OPT-3578).
+            $mode = $this->ob_save_background_mode();
+
+            if ( 'speed' === $action ) {
+                $this->ob_background_mode_notice( $mode );
+                return;
+            }
+
+            switch ( $action ) {
+                case 'leftover_cancel':
+                    // OPT-3878: the owner reads what those old tables are and
+                    // decides not to touch them. Nothing is changed.
+                    Opti_Behavior_DB_Table_Migration::forget_leftover_question();
+                    add_settings_error( 'opti_behavior_settings', 'db_migration_leftover_cancelled', esc_html__( 'Nothing was changed: the old tables are still there and your data stayed where it is.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'start':
+                case 'start_replace':
+                    $direction = isset( $_POST['opti_behavior_db_migration_direction'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_migration_direction'] ) ) : '';
+                    if ( '' !== (string) $forced_direction ) {
+                        $direction = (string) $forced_direction;
+                    }
+                    // OPT-3878: the "replace the old tables" click answers a
+                    // question that already knows which way the copy goes.
+                    $leftover_q = Opti_Behavior_DB_Table_Migration::leftover_question();
+                    if ( 'start_replace' === $action && ! empty( $leftover_q['direction'] ) ) {
+                        $direction = (string) $leftover_q['direction'];
+                    }
+                    if ( '' === $direction ) {
+                        // OPT-3795: no direction given (a browser without JS) =
+                        // the only move that makes sense from where we are.
+                        $direction = Opti_Behavior_DB::is_separate() ? 'to_wp' : 'to_separate';
+                    }
+                    $creds = array();
+
+                    if ( 'to_separate' === $direction ) {
+                        $creds = array(
+                            'host'     => isset( $_POST['opti_behavior_db_host'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_host'] ) ) : '',
+                            'name'     => isset( $_POST['opti_behavior_db_name'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_name'] ) ) : '',
+                            'user'     => isset( $_POST['opti_behavior_db_user'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_user'] ) ) : '',
+                            // Not sanitized on purpose: a password may hold any character. It is never printed.
+                            'password' => isset( $_POST['opti_behavior_db_password'] ) ? (string) wp_unslash( $_POST['opti_behavior_db_password'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+                            'prefix'   => isset( $_POST['opti_behavior_db_prefix'] ) ? sanitize_text_field( wp_unslash( $_POST['opti_behavior_db_prefix'] ) ) : '',
+                        );
+                        // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+                        // OPT-3704: the password field is always sent empty (it
+                        // is never printed back). The saved one is used by the
+                        // migration itself; the one typed a minute ago covers
+                        // the case where nothing is saved yet.
+                        if ( '' === $creds['password'] ) {
+                            $creds['password'] = $this->remembered_db_password();
+                        }
+                    }
+
+                    $result = Opti_Behavior_DB_Table_Migration::start(
+                        $direction,
+                        $creds,
+                        array( 'replace_leftovers' => 'start_replace' === $action )
+                    );
+                    if ( is_wp_error( $result ) ) {
+                        // OPT-3878: old tables of an earlier move = a question
+                        // with two buttons under the block, not a red wall.
+                        $type = 'leftover_tables' === $result->get_error_code() ? 'warning' : 'error';
+                        add_settings_error( 'opti_behavior_settings', 'db_migration_error', esc_html( $result->get_error_message() ), $type );
+                        return;
+                    }
+                    if ( 'start_replace' === $action ) {
+                        add_settings_error( 'opti_behavior_settings', 'db_migration_started', esc_html__( 'Copy started in the background. The old tables are only replaced at the end, once every row has arrived and the counts match.', 'opti-behavior' ), 'success' );
+                        return;
+                    }
+                    add_settings_error( 'opti_behavior_settings', 'db_migration_started', esc_html__( 'Copy started in the background. Your site keeps using its current database until every row is copied.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'pause':
+                    Opti_Behavior_DB_Table_Migration::pause();
+                    add_settings_error( 'opti_behavior_settings', 'db_migration_paused', esc_html__( 'Copy paused. Nothing was switched.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'resume':
+                    $result = Opti_Behavior_DB_Table_Migration::resume();
+                    if ( is_wp_error( $result ) ) {
+                        add_settings_error( 'opti_behavior_settings', 'db_migration_error', esc_html( $result->get_error_message() ), 'error' );
+                        return;
+                    }
+                    add_settings_error( 'opti_behavior_settings', 'db_migration_resumed', esc_html__( 'Copy resumed.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'cancel':
+                    Opti_Behavior_DB_Table_Migration::cancel();
+                    add_settings_error( 'opti_behavior_settings', 'db_migration_cancelled', esc_html__( 'Copy cancelled. Your data stayed where it was; the half-written copy was left in place and can be deleted by hand.', 'opti-behavior' ), 'success' );
+                    return;
+
+                case 'drop_old':
+                    $result = Opti_Behavior_DB_Table_Migration::drop_old_tables();
+                    if ( is_wp_error( $result ) ) {
+                        add_settings_error( 'opti_behavior_settings', 'db_migration_error', esc_html( $result->get_error_message() ), 'error' );
+                        return;
+                    }
+                    add_settings_error(
+                        'opti_behavior_settings',
+                        'db_migration_dropped',
+                        esc_html(
+                            sprintf(
+                                /* translators: %s: number of tables. */
+                                _n( '%s old table deleted.', '%s old tables deleted.', (int) $result['dropped'], 'opti-behavior' ),
+                                number_format_i18n( (int) $result['dropped'] )
+                            )
+                        ),
+                        'success'
+                    );
+                    return;
+
+                case 'dismiss':
+                    Opti_Behavior_DB_Table_Migration::dismiss();
+                    return;
+            }
+        }
+
+        /**
+         * The two storage blocks, without a single page reload (OPT-3795, HX
+         * 15/11 points 6 to 10).
+         *
+         * Every button of "Where your files are stored" and "Where your data
+         * tables live" posts here, and a poll comes back every few seconds
+         * while something is moving. The answer is the freshly rendered block:
+         * the message lands inside it (point 7), the progress figures move on
+         * their own (points 8 and 9), and the page itself never reloads, so the
+         * scroll position and the typed values stay where they are (point 6).
+         *
+         * @return void
+         */
+        public function ajax_storage_panel() {
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Insufficient permissions', 'opti-behavior' ) ), 403 );
+            }
+
+            check_ajax_referer( 'opti_behavior_storage_panel', 'nonce' );
+
+            $block = isset( $_POST['ob_block'] ) && 'db' === $_POST['ob_block'] ? 'db' : 'folder';
+            $op    = isset( $_POST['ob_op'] ) ? sanitize_key( wp_unslash( $_POST['ob_op'] ) ) : 'poll';
+
+            // The old handlers read the form fields from $_POST, and this
+            // request carries the very same field names: they are reused as
+            // they are, so the AJAX path and the plain form path cannot drift.
+            $this->storage_feedback = array();
+
+            global $wp_settings_errors;
+            $kept_errors        = is_array( $wp_settings_errors ) ? $wp_settings_errors : array();
+            $wp_settings_errors = array();
+
+            if ( 'folder' === $block ) {
+                $this->run_storage_panel_folder_op( $op );
+            } else {
+                $this->run_storage_panel_db_op( $op );
+            }
+
+            // Point 7: anything the handlers announced through
+            // add_settings_error() is printed inside the block instead, and no
+            // notice is left for the top of the page.
+            $this->fold_settings_errors_into_block( $block );
+            $wp_settings_errors = $kept_errors;
+
+            // Point 7 again, measured in a browser on 15/11: the answer was
+            // printed under the buttons, then the first poll (2.5 s later)
+            // repainted the block from a request that had no feedback of its
+            // own and wiped it. The owner saw the sentence blink and vanish.
+            // So the feedback of a click is remembered for a short while and
+            // re-printed by the polls that follow it.
+            // 'poll' and 'work' are the screen's own rounds, not a click: they
+            // must never erase what the owner was told.
+            if ( 'poll' === $op || 'work' === $op ) {
+                $this->restore_storage_feedback( $block );
+            } else {
+                $this->remember_storage_feedback( $block, 'dismiss' !== $op );
+            }
+
+            // Points 8 and 9: the move goes forward as long as this page stays
+            // open, with or without WP-Cron.
+            //
+            // Measured in a browser on 15/11: when the SAME request both moved
+            // files and repainted the block, the answer took 2.5 to 5 s, so one
+            // tick out of two was dropped (`inFlight`) and the figures only
+            // moved every 5 to 7.5 s — HX asked for 2 to 3 s. The round of work
+            // now has a request of its own ('work'), fired next to the poll:
+            // the repaint stays short and keeps its rhythm.
+            if ( 'poll' !== $op && 'dismiss' !== $op ) {
+                $this->run_storage_panel_batch( $block );
+            }
+
+            // A 'work' round answers nothing to paint: the next poll shows what
+            // it did. Keeping the HTML out of it halves the work of a tick.
+            if ( 'work' === $op ) {
+                wp_send_json_success(
+                    array(
+                        'html'   => '',
+                        'status' => $this->storage_panel_status( $block ),
+                    )
+                );
+            }
+
+            ob_start();
+            if ( 'folder' === $block ) {
+                $this->render_storage_location_section();
+            } else {
+                $this->render_db_location_section();
+            }
+            $html = ob_get_clean();
+
+            wp_send_json_success(
+                array(
+                    'html'   => $html,
+                    'status' => $this->storage_panel_status( $block ),
+                )
+            );
+        }
+
+        /**
+         * One click of the folder block (OPT-3795).
+         *
+         * @param string $op Operation asked by the panel.
+         * @return void
+         */
+        private function run_storage_panel_folder_op( $op ) {
+            if ( 'save' === $op ) {
+                $this->handle_storage_location_save_impl();
+                return;
+            }
+
+            if ( in_array( $op, array( 'start', 'pause', 'resume', 'cancel', 'dismiss', 'speed' ), true ) ) {
+                $this->handle_storage_migration_action_impl( $op );
+            }
+        }
+
+        /**
+         * One click of the database block (OPT-3795).
+         *
+         * @param string $op Operation asked by the panel.
+         * @return void
+         */
+        private function run_storage_panel_db_op( $op ) {
+            if ( 'test' === $op || 'save' === $op ) {
+                $this->handle_db_location_save_impl( 'test' === $op ? 'test' : 'save' );
+                return;
+            }
+
+            if ( 'migrate' === $op ) {
+                $this->run_storage_panel_db_migrate();
+                return;
+            }
+
+            // OPT-3878: the two answers of the "old tables" question.
+            if ( in_array( $op, array( 'start_replace', 'leftover_cancel', 'pause', 'resume', 'cancel', 'drop_old', 'dismiss', 'speed' ), true ) ) {
+                $this->handle_db_migration_action_impl( $op );
+            }
+        }
+
+        /**
+         * The single migration button of the database block (OPT-3795 point
+         * 10): test the connection, write it down, then copy and switch — in
+         * that order, and it stops at the first step that fails so the owner
+         * reads the real cause instead of a saved setting that moves nothing.
+         *
+         * @return void
+         */
+        private function run_storage_panel_db_migrate() {
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by ajax_storage_panel() before this runs.
+            $direction = isset( $_POST['ob_direction'] ) ? sanitize_key( wp_unslash( $_POST['ob_direction'] ) ) : '';
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+            if ( 'to_wp' !== $direction ) {
+                $direction = 'to_separate';
+            }
+
+            if ( 'to_separate' === $direction ) {
+                $this->handle_db_location_save_impl( 'test' );
+                if ( $this->storage_panel_block_failed( 'db' ) ) {
+                    return;
+                }
+
+                // The test passed: only its failure is worth printing.
+                $this->storage_feedback['db'] = array();
+
+                $this->handle_db_location_save_impl( 'save' );
+                if ( $this->storage_panel_block_failed( 'db' ) ) {
+                    return;
+                }
+
+                // "Saved, nothing has moved" would contradict what comes next.
+                $this->storage_feedback['db'] = array();
+            }
+
+            $this->handle_db_migration_action_impl( 'start', $direction );
+        }
+
+        /**
+         * Did the last step of this block fail (OPT-3795)?
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return bool
+         */
+        private function storage_panel_block_failed( $block ) {
+            if ( empty( $this->storage_feedback[ $block ] ) ) {
+                return false;
+            }
+
+            foreach ( $this->storage_feedback[ $block ] as $item ) {
+                if ( isset( $item['type'] ) && 'error' === $item['type'] ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /**
+         * Move every settings notice of this request into the block (OPT-3795
+         * point 7), without repeating a sentence the handler already printed
+         * there.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return void
+         */
+        private function fold_settings_errors_into_block( $block ) {
+            $notices = get_settings_errors( 'opti_behavior_settings' );
+            if ( empty( $notices ) ) {
+                return;
+            }
+
+            $already = array();
+            if ( ! empty( $this->storage_feedback[ $block ] ) ) {
+                foreach ( $this->storage_feedback[ $block ] as $item ) {
+                    $already[] = isset( $item['message'] ) ? (string) $item['message'] : '';
+                }
+            }
+
+            foreach ( $notices as $notice ) {
+                $message = isset( $notice['message'] ) ? wp_strip_all_tags( (string) $notice['message'] ) : '';
+                if ( '' === $message || in_array( $message, $already, true ) ) {
+                    continue;
+                }
+
+                $type = isset( $notice['type'] ) ? (string) $notice['type'] : 'info';
+                if ( 'error' === $type ) {
+                    $kind = 'error';
+                } elseif ( 'warning' === $type ) {
+                    $kind = 'warn';
+                } else {
+                    $kind = 'ok';
+                }
+
+                $this->add_storage_feedback( $block, $kind, $message );
+                $already[] = $message;
+            }
+        }
+
+        /**
+         * Where the feedback of a click is kept between two polls (OPT-3795
+         * point 7). One key per owner and per block: two people on the screen
+         * never see each other's answer.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return string
+         */
+        private function storage_feedback_key( $block ) {
+            $block = 'db' === (string) $block ? 'db' : 'folder';
+
+            return 'opti_behavior_store_fb_' . get_current_user_id() . '_' . $block;
+        }
+
+        /**
+         * Keeps the feedback of this click for the polls that follow it
+         * (OPT-3795 point 7). Two minutes: long enough to be read, short
+         * enough never to greet the owner on a later visit.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @param bool   $keep  False on "Hide this": the message goes away.
+         * @return void
+         */
+        private function remember_storage_feedback( $block, $keep = true ) {
+            $key = $this->storage_feedback_key( $block );
+
+            if ( ! $keep || empty( $this->storage_feedback[ $block ] ) ) {
+                delete_transient( $key );
+                return;
+            }
+
+            set_transient(
+                $key,
+                array(
+                    'page'  => $this->storage_panel_page_id(),
+                    'items' => $this->storage_feedback[ $block ],
+                ),
+                2 * MINUTE_IN_SECONDS
+            );
+        }
+
+        /**
+         * Which open page asked (OPT-3795 point 7). The browser sends one id
+         * per page load, so the answer of a click is re-printed by the polls of
+         * THAT page only: a page opened later never greets its owner with an
+         * old sentence.
+         *
+         * @return string
+         */
+        private function storage_panel_page_id() {
+            // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by ajax_storage_panel() before this runs (OPT-3827).
+            return isset( $_POST['ob_page'] ) ? substr( sanitize_key( wp_unslash( $_POST['ob_page'] ) ), 0, 32 ) : '';
+            // phpcs:enable WordPress.Security.NonceVerification.Missing
+        }
+
+        /**
+         * Re-prints the feedback of the last click inside a poll answer
+         * (OPT-3795 point 7). A poll that found something to say of its own
+         * wins: the newest sentence is the true one.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return void
+         */
+        private function restore_storage_feedback( $block ) {
+            if ( ! empty( $this->storage_feedback[ $block ] ) ) {
+                return;
+            }
+
+            $kept = get_transient( $this->storage_feedback_key( $block ) );
+            if ( ! is_array( $kept ) || empty( $kept['items'] ) || ! is_array( $kept['items'] ) ) {
+                return;
+            }
+
+            $page = $this->storage_panel_page_id();
+            if ( '' === $page || ! isset( $kept['page'] ) || $page !== $kept['page'] ) {
+                return;
+            }
+
+            $this->storage_feedback[ $block ] = $kept['items'];
+        }
+
+        /**
+         * One round of the background job of this block, run inside the poll
+         * (OPT-3795 points 8 and 9). A few seconds at most: the answer has to
+         * come back before the next poll.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return void
+         */
+        private function run_storage_panel_batch( $block ) {
+            // OPT-3870: the owner is watching this bar. The round still has a few
+            // seconds at most, but it does not give the hand back because the
+            // machine is loaded, and it does not sleep between two chunks.
+            if ( class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+                Opti_Behavior_Background_Budget::watch_round( true );
+            }
+
+            $out = null;
+
+            if ( 'folder' === $block ) {
+                if ( class_exists( 'Opti_Behavior_Storage_Migration' ) && Opti_Behavior_Storage_Migration::is_running() ) {
+                    $out = Opti_Behavior_Storage_Migration::run_batch( 3 );
+                }
+            } elseif ( class_exists( 'Opti_Behavior_DB_Table_Migration' ) && Opti_Behavior_DB_Table_Migration::is_running() ) {
+                $out = Opti_Behavior_DB_Table_Migration::run_batch( 3 );
+            }
+
+            if ( class_exists( 'Opti_Behavior_Background_Budget' ) ) {
+                Opti_Behavior_Background_Budget::watch_round( false );
+            }
+
+            $this->remember_storage_round( $block, $out );
+        }
+
+        /**
+         * Why the last round of this block moved nothing (OPT-3870).
+         *
+         * HX, 16/11: « 0% done, 0 files, 0 B » for a quarter of an hour, with no
+         * word on the screen, « ce n'est pas professionnel ». A round can come
+         * back empty for honest reasons — the other move owns the disk, the
+         * machine has no memory left — and the owner has to read them instead of
+         * watching a frozen bar.
+         *
+         * @param string     $block 'folder' or 'db'.
+         * @param array|null $out   What run_batch() returned, null when no round ran.
+         * @return void
+         */
+        private function remember_storage_round( $block, $out ) {
+            $key = 'opti_behavior_storage_round_' . ( 'db' === $block ? 'db' : 'folder' );
+
+            if ( ! is_array( $out ) ) {
+                delete_transient( $key );
+                return;
+            }
+
+            $moved = isset( $out['moved'] ) ? (int) $out['moved'] : 0;
+            $moved += isset( $out['rows'] ) ? (int) $out['rows'] : 0;
+
+            if ( $moved > 0 || ! empty( $out['done'] ) ) {
+                delete_transient( $key );
+                return;
+            }
+
+            $reason = '';
+
+            if ( ! empty( $out['locked'] ) ) {
+                $reason = 'busy';
+            } elseif ( isset( $out['stop'] ) && in_array( (string) $out['stop'], array( 'memory', 'load' ), true ) ) {
+                $reason = (string) $out['stop'];
+            } elseif ( class_exists( 'Opti_Behavior_Background_Budget' ) && Opti_Behavior_Background_Budget::memory_tight() ) {
+                $reason = 'memory';
+            } elseif ( 'db' === $block && class_exists( 'Opti_Behavior_Storage_Migration' ) && Opti_Behavior_Storage_Migration::is_running() ) {
+                // The table copy waits while the files are moving, by design.
+                $reason = 'files_first';
+            } elseif ( ! empty( $out['idle'] ) ) {
+                $reason = 'idle';
+            }
+
+            if ( '' === $reason ) {
+                delete_transient( $key );
+                return;
+            }
+
+            /*
+             * One empty round means nothing: the lock is taken by the round
+             * before it, or by the cron round that is doing the work. Measured
+             * in a browser on 16/11: "another job is using the disk" showed up
+             * while the bar climbed from 5 % to 98 %. The sentence only appears
+             * after three empty rounds in a row — about eight seconds without a
+             * single file.
+             */
+            $kept  = get_transient( $key );
+            $count = ( is_array( $kept ) && isset( $kept['count'] ) ) ? (int) $kept['count'] + 1 : 1;
+
+            set_transient(
+                $key,
+                array(
+                    'reason' => $reason,
+                    'count'  => $count,
+                ),
+                5 * MINUTE_IN_SECONDS
+            );
+        }
+
+
+        /**
+         * The sentence of the last empty round of this block (OPT-3870), '' when
+         * the last round did move something.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return string
+         */
+        protected function storage_round_note( $block ) {
+            $kept = get_transient( 'opti_behavior_storage_round_' . ( 'db' === $block ? 'db' : 'folder' ) );
+            if ( ! is_array( $kept ) || empty( $kept['reason'] ) ) {
+                return '';
+            }
+
+            // Three empty rounds in a row (about eight seconds) before a word:
+            // one empty round only means another round owns the disk right now.
+            if ( (int) $kept['count'] < 3 ) {
+                return '';
+            }
+
+            $reason = (string) $kept['reason'];
+
+            if ( 'files_first' === $reason ) {
+                return __( 'Waiting: your files are being moved first. The tables start copying as soon as that move is over.', 'opti-behavior' );
+            }
+
+            if ( 'busy' === $reason ) {
+                return __( 'Waiting: another background job of the plugin is using the disk right now. This starts again on its own, within a minute.', 'opti-behavior' );
+            }
+
+            if ( 'memory' === $reason ) {
+                return __( 'Waiting: PHP has no memory left for one more batch right now. It tries again on its own; raising the PHP memory limit makes it go faster.', 'opti-behavior' );
+            }
+
+            if ( 'load' === $reason ) {
+                return __( 'Waiting: your server is busy. The move goes on as soon as it quietens down.', 'opti-behavior' );
+            }
+
+            return __( 'The last round moved nothing. Check that PHP may read the previous folder and write in the new one.', 'opti-behavior' );
+        }
+
+        /**
+         * Where the job of this block is, for the poll (OPT-3795): 'running',
+         * 'paused', 'done', 'cancelled', 'error' or '' when there is none.
+         *
+         * @param string $block 'folder' or 'db'.
+         * @return string
+         */
+        private function storage_panel_status( $block ) {
+            if ( 'folder' === $block ) {
+                if ( ! class_exists( 'Opti_Behavior_Storage_Migration' ) ) {
+                    return '';
+                }
+                $progress = Opti_Behavior_Storage_Migration::progress();
+
+                return isset( $progress['status'] ) ? (string) $progress['status'] : '';
+            }
+
+            if ( ! class_exists( 'Opti_Behavior_DB_Table_Migration' ) ) {
+                return '';
+            }
+            $progress = Opti_Behavior_DB_Table_Migration::progress();
+
+            return isset( $progress['status'] ) ? (string) $progress['status'] : '';
+        }
+
+        /**
          * Handle file storage settings save
          */
         private function handle_file_storage_settings_save_impl() {
@@ -3308,17 +7603,22 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             if (!$file_storage) {
                 add_action('admin_notices', function() {
-                    echo '<div class="notice notice-error is-dismissible"><p>' . esc_html__( 'File storage system not available.', 'opti-behavior' ) . '</p></div>';
+                    echo '<div class="notice notice-error opti-behavior-notice is-dismissible"><p>' . esc_html__( 'File storage system not available.', 'opti-behavior' ) . '</p></div>';
                 });
                 return;
             }
+
+            // Retention no longer editable here — file cleanup follows the master
+            // Data Retention setting (Unified Retention Protocol). Preserve the
+            // stored value so legacy fallbacks keep a sane number.
+            $current_settings = $file_storage->get_settings();
 
             // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified in calling function (line 68)
             // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- wp_unslash not needed for sanitize_text_field
             $new_settings = array(
                 'storage_mode'   => sanitize_text_field($_POST['storage_mode'] ?? 'file'),
                 'compression'    => isset($_POST['compression']),
-                'retention_days' => absint($_POST['retention_days'] ?? 30),
+                'retention_days' => absint($current_settings['retention_days'] ?? 30),
                 'max_storage_mb' => absint($_POST['max_storage_mb'] ?? 5000),
                 'auto_cleanup'   => isset($_POST['auto_cleanup']),
             );
@@ -3328,8 +7628,61 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $file_storage->update_settings($new_settings);
 
             add_action('admin_notices', function() {
-                echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'File storage settings saved successfully!', 'opti-behavior' ) . '</p></div>';
+                echo '<div class="notice notice-success opti-behavior-notice is-dismissible"><p>' . esc_html__( 'File storage settings saved successfully!', 'opti-behavior' ) . '</p></div>';
             });
+        }
+
+        /**
+         * Render the Free "Session Recordings" settings tab.
+         *
+         * Free has no recordings settings, but the tab is reachable through old
+         * bookmarks and documentation deep links (`settings_tab=recordings`).
+         * Render an explicit upgrade surface rather than silently falling through
+         * to the Privacy & GDPR panel.
+         *
+         * @since 1.9.0.7
+         * @return void
+         */
+        private function render_recordings_upgrade_tab() {
+            $recordings_page_url = admin_url( 'admin.php?page=opti-behavior-recordings' );
+            ?>
+            <div class="opti-behavior-settings-form opti-behavior-upgrade upgrade-card recordings-upgrade-content">
+                <div class="settings-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon"><i data-lucide="video"></i></span>
+                            <?php esc_html_e( 'Session Recordings', 'opti-behavior' ); ?>
+                        </h2>
+                        <p class="section-description">
+                            <?php esc_html_e( 'Session Recordings is an Opti-Behavior Pro feature. Upgrade to replay real visitor sessions and configure recording settings here.', 'opti-behavior' ); ?>
+                        </p>
+                    </div>
+                    <ul class="pro-upgrade-features">
+                        <li><?php esc_html_e( 'Replay real visitor sessions with clicks, scrolls and rage-click markers', 'opti-behavior' ); ?></li>
+                        <li><?php esc_html_e( 'Sampling, duration limits and per-page recording rules', 'opti-behavior' ); ?></li>
+                        <li><?php esc_html_e( 'Automatic masking of sensitive form fields', 'opti-behavior' ); ?></li>
+                        <li><?php esc_html_e( 'Compressed file storage with automatic retention cleanup', 'opti-behavior' ); ?></li>
+                    </ul>
+                    <p class="pro-upgrade-actions">
+                        <a href="<?php echo esc_url( $recordings_page_url ); ?>" class="button button-primary button-large">
+                            <?php esc_html_e( 'See what Session Recordings offers', 'opti-behavior' ); ?>
+                        </a>
+                        <a href="<?php echo esc_url( class_exists( 'Opti_Behavior_Trial_Invite' ) ? Opti_Behavior_Trial_Invite::link_url( 'settings-recordings' ) : '' ); ?>" class="button button-secondary button-large" target="_blank" rel="noopener noreferrer">
+                            <?php esc_html_e( 'Upgrade to Opti-Behavior Pro', 'opti-behavior' ); ?>
+                        </a>
+                    </p>
+                    <p class="description">
+                        <?php
+                        printf(
+                            /* translators: %s: link to the Privacy & GDPR settings tab. */
+                            esc_html__( 'Looking for tracking privacy options? They live on the %s tab.', 'opti-behavior' ),
+                            '<a href="' . esc_url( admin_url( 'admin.php?page=opti-behavior-settings&settings_tab=privacy-gdpr' ) ) . '">' . esc_html__( 'Privacy & GDPR', 'opti-behavior' ) . '</a>'
+                        );
+                        ?>
+                    </p>
+                </div>
+            </div>
+            <?php
         }
 
         /**
@@ -3354,7 +7707,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <li>✅ <?php esc_html_e( 'Support for high-traffic sites (30K+ visits/day)', 'opti-behavior' ); ?></li>
                     </ul>
                     <div class="pro-upgrade-actions">
-                        <a href="#" class="button button-primary button-large pro-upgrade-button">
+                        <a href="<?php echo esc_url( class_exists( 'Opti_Behavior_Trial_Invite' ) ? Opti_Behavior_Trial_Invite::link_url( 'settings-storage' ) : '' ); ?>" class="button button-primary button-large pro-upgrade-button" target="_blank" rel="noopener noreferrer">
                             🚀 <?php esc_html_e( 'Upgrade to Pro', 'opti-behavior' ); ?>
                         </a>
                         <a href="#" class="button button-secondary button-large">
@@ -3384,19 +7737,33 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             // Get and sanitize settings
             $traffic_settings = isset( $_POST['opti_behavior_traffic'] ) ? map_deep( wp_unslash( $_POST['opti_behavior_traffic'] ), 'sanitize_text_field' ) : array();
 
-            $settings = array(
-                'bot_detection_enabled'        => isset( $traffic_settings['bot_detection_enabled'] ) ? true : false,
-                'automated_detection_enabled'  => isset( $traffic_settings['automated_detection_enabled'] ) ? true : false,
-                'spam_detection_enabled'       => isset( $traffic_settings['spam_detection_enabled'] ) ? true : false,
-                'spam_duration_threshold'      => isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 20,
-                'spam_min_scrolls_threshold'   => isset( $traffic_settings['spam_min_scrolls_threshold'] ) ? intval( $traffic_settings['spam_min_scrolls_threshold'] ) : 1,
-                'spam_min_clicks_threshold'    => isset( $traffic_settings['spam_min_clicks_threshold'] ) ? intval( $traffic_settings['spam_min_clicks_threshold'] ) : 1,
-                'custom_bot_patterns'          => array(),
+            // Merge over the existing option so keys owned by other forms on this
+            // tab (e.g. track_admin_users from the Admin Tracking form) are
+            // preserved instead of being wiped on every traffic settings save.
+            $existing_settings = get_option( 'opti_behavior_traffic_settings', array() );
+            if ( ! is_array( $existing_settings ) ) {
+                $existing_settings = array();
+            }
+
+            $settings = array_merge(
+                $existing_settings,
+                array(
+                    'bot_detection_enabled'        => isset( $traffic_settings['bot_detection_enabled'] ) ? true : false,
+                    'automated_detection_enabled'  => isset( $traffic_settings['automated_detection_enabled'] ) ? true : false,
+                    'spam_detection_enabled'       => isset( $traffic_settings['spam_detection_enabled'] ) ? true : false,
+                    'spam_duration_threshold'      => isset( $traffic_settings['spam_duration_threshold'] ) ? intval( $traffic_settings['spam_duration_threshold'] ) : 3,
+                    'spam_min_scrolls_threshold'   => isset( $traffic_settings['spam_min_scrolls_threshold'] ) ? intval( $traffic_settings['spam_min_scrolls_threshold'] ) : 0,
+                    'spam_min_clicks_threshold'    => isset( $traffic_settings['spam_min_clicks_threshold'] ) ? intval( $traffic_settings['spam_min_clicks_threshold'] ) : 1,
+                    'custom_bot_patterns'          => array(),
+                    'spam_referrer_hosts'          => array(),
+                    // OPT-3822: believe X-Forwarded-For / X-Real-IP, off by default.
+                    'trust_proxy_headers'          => isset( $traffic_settings['trust_proxy_headers'] ) ? true : false,
+                )
             );
 
             // Validate thresholds
-            if ( $settings['spam_duration_threshold'] < 1 ) {
-                $settings['spam_duration_threshold'] = 1;
+            if ( $settings['spam_duration_threshold'] < 0 ) {
+                $settings['spam_duration_threshold'] = 0;
             }
             if ( $settings['spam_duration_threshold'] > 120 ) {
                 $settings['spam_duration_threshold'] = 120;
@@ -3414,10 +7781,15 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 $settings['spam_min_clicks_threshold'] = 10;
             }
 
-            // Parse custom bot patterns (already unslashed and sanitized above)
-            if ( isset( $traffic_settings['custom_bot_patterns'] ) && ! empty( $traffic_settings['custom_bot_patterns'] ) ) {
-                $patterns_text = $traffic_settings['custom_bot_patterns'];
-                $patterns = explode( "\n", $patterns_text );
+            // Parse custom bot patterns (one pattern per line).
+            // Read from $_POST directly with sanitize_textarea_field: the map_deep
+            // sanitize_text_field pass above strips newlines, which would merge
+            // all textarea lines into one unusable pattern.
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+            if ( isset( $_POST['opti_behavior_traffic']['custom_bot_patterns'] ) ) {
+                // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+                $patterns_text = sanitize_textarea_field( wp_unslash( $_POST['opti_behavior_traffic']['custom_bot_patterns'] ) );
+                $patterns      = preg_split( '/\r\n|\r|\n/', $patterns_text );
                 foreach ( $patterns as $pattern ) {
                     $pattern = trim( $pattern );
                     if ( ! empty( $pattern ) ) {
@@ -3426,19 +7798,53 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 }
             }
 
+            // Parse the extra spam domains (one host per line). Same reason as
+            // above for reading $_POST directly: the sanitize pass strips newlines.
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+            if ( isset( $_POST['opti_behavior_traffic']['spam_referrer_hosts'] ) ) {
+                // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+                $hosts_text = sanitize_textarea_field( wp_unslash( $_POST['opti_behavior_traffic']['spam_referrer_hosts'] ) );
+                foreach ( preg_split( '/\r\n|\r|\n/', $hosts_text ) as $host_line ) {
+                    $host_line = trim( $host_line );
+                    if ( '' !== $host_line ) {
+                        $settings['spam_referrer_hosts'][] = $host_line;
+                    }
+                }
+            }
+
+            // Parse excluded IPs (one rule per line: exact IP, CIDR, or IPv4 wildcard).
+            // Read from $_POST directly with sanitize_textarea_field: the map_deep
+            // sanitize_text_field pass above strips newlines, which would merge
+            // all textarea lines into one unparseable string.
+            $invalid_ip_rules = array();
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+            if ( isset( $_POST['opti_behavior_traffic']['excluded_ips'] ) ) {
+                // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this method.
+                $excluded_ips_raw         = sanitize_textarea_field( wp_unslash( $_POST['opti_behavior_traffic']['excluded_ips'] ) );
+                $parsed                   = Opti_Behavior_IP_Exclusion::parse_rules( $excluded_ips_raw );
+                $settings['excluded_ips'] = $parsed['valid'];
+                $invalid_ip_rules         = $parsed['invalid'];
+            } else {
+                $settings['excluded_ips'] = array();
+            }
+
             // Save settings
             update_option( 'opti_behavior_traffic_settings', $settings );
+            Opti_Behavior_IP_Exclusion::flush_cache();
+            // OPT-3822: the proxy probe only serves the "turn it on" notice.
+            if ( ! empty( $settings['trust_proxy_headers'] ) && class_exists( 'Opti_Behavior_Proxy_Detector' ) ) {
+                Opti_Behavior_Proxy_Detector::reset();
+            }
+            if ( method_exists( 'Opti_Behavior_Stats_Spam_Filter', 'flush_spam_referrer_hosts' ) ) {
+                Opti_Behavior_Stats_Spam_Filter::flush_spam_referrer_hosts();
+            }
 
             // Clear traffic classification cache
             global $wpdb;
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti_behavior_traffic_class_%'" );
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti_behavior_traffic_class_%'" );
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_opti_recordings_by_page_%'" );
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_opti_recordings_by_page_%'" );
+            // 1.9.0.6: index-friendly, delete-by-name helper (was 4 unescaped LIKE scans).
+            if ( function_exists( 'opti_behavior_delete_transients_by_prefix' ) ) {
+                opti_behavior_delete_transients_by_prefix( array( 'opti_behavior_traffic_class_', 'opti_recordings_by_page_' ) );
+            }
 
             // Note: Spam recalculation is now handled via AJAX with progress bar
             // The JavaScript will trigger batch recalculation after settings are saved
@@ -3451,6 +7857,20 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 __( 'Traffic classification settings saved successfully.', 'opti-behavior' ),
                 'updated'
             );
+
+            // Warn about dropped IP-exclusion rules (invalid format).
+            if ( ! empty( $invalid_ip_rules ) ) {
+                add_settings_error(
+                    'opti_behavior_settings',
+                    'invalid_excluded_ips',
+                    sprintf(
+                        /* translators: %s: comma-separated list of rejected IP rules. */
+                        __( 'Some excluded IP entries were ignored because they are not valid IPs, CIDR ranges, or wildcards: %s', 'opti-behavior' ),
+                        implode( ', ', array_map( 'esc_html', $invalid_ip_rules ) )
+                    ),
+                    'warning'
+                );
+            }
             set_transient( 'settings_errors', get_settings_errors(), 30 );
         }
 
@@ -3572,7 +7992,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
          */
         private function render_dashboard_settings_tab() {
             ?>
-            <div class="opti-behavior-settings-form">
+            <div class="opti-behavior-settings-form opti-behavior-traffic-settings-form">
                 <div class="settings-section">
                     <div class="section-header">
                         <h2 class="section-title">
@@ -3611,6 +8031,19 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <?php $this->render_user_intent_rules_category(); ?>
                     </div>
                 </div>
+
+                <?php
+                // Shop events switch (WooCommerce sites only). Own admin-post form, outside every settings form of this tab.
+                if ( class_exists( 'Opti_Behavior_Shop_Events' ) ) {
+                    Opti_Behavior_Shop_Events::render_settings_block();
+                }
+
+                // Country database (DB-IP Lite, shipped with the plugin; a newer file only after the admin asks for it).
+                // Own admin-post links, outside every settings form of this tab.
+                if ( class_exists( 'Opti_Behavior_Geo_Country' ) ) {
+                    Opti_Behavior_Geo_Country::render_settings_block();
+                }
+                ?>
             </div>
             <?php
         }
@@ -3624,8 +8057,8 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 'bot_detection_enabled'        => true,
                 'automated_detection_enabled'  => true,
                 'spam_detection_enabled'       => true,
-                'spam_duration_threshold'      => 10,
-                'spam_min_scrolls_threshold'   => 1,
+                'spam_duration_threshold'      => 3,
+                'spam_min_scrolls_threshold'   => 0,
                 'spam_min_clicks_threshold'    => 1,
                 'custom_bot_patterns'          => array(),
             ) );
@@ -3633,11 +8066,23 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $bot_enabled = isset( $settings['bot_detection_enabled'] ) ? (bool) $settings['bot_detection_enabled'] : true;
             $automated_enabled = isset( $settings['automated_detection_enabled'] ) ? (bool) $settings['automated_detection_enabled'] : true;
             $spam_enabled = isset( $settings['spam_detection_enabled'] ) ? (bool) $settings['spam_detection_enabled'] : true;
-            $spam_duration = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 10;
-            $spam_min_scrolls = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 1;
+            $spam_status_class = $spam_enabled ? 'is-enabled' : 'is-disabled';
+            $spam_status_text = $spam_enabled ? __( 'Enabled', 'opti-behavior' ) : __( 'Disabled', 'opti-behavior' );
+            $spam_duration = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 3;
+            $spam_min_scrolls = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 0;
             $spam_min_clicks = isset( $settings['spam_min_clicks_threshold'] ) ? intval( $settings['spam_min_clicks_threshold'] ) : 1;
             $custom_patterns = isset( $settings['custom_bot_patterns'] ) && is_array( $settings['custom_bot_patterns'] ) ? $settings['custom_bot_patterns'] : array();
             $custom_patterns_text = implode( "\n", $custom_patterns );
+            $spam_referrer_hosts = isset( $settings['spam_referrer_hosts'] ) && is_array( $settings['spam_referrer_hosts'] ) ? $settings['spam_referrer_hosts'] : array();
+            $spam_referrer_hosts_text = implode( "\n", $spam_referrer_hosts );
+            $excluded_ips = isset( $settings['excluded_ips'] ) && is_array( $settings['excluded_ips'] ) ? $settings['excluded_ips'] : array();
+            $excluded_ips_text = implode( "\n", $excluded_ips );
+            $current_visitor_ip = Opti_Behavior_IP_Exclusion::get_client_ip();
+            // OPT-3822: CDN / reverse proxy in front of the site.
+            $trust_proxy_headers = ! empty( $settings['trust_proxy_headers'] );
+            $proxy_probe         = class_exists( 'Opti_Behavior_Proxy_Detector' ) ? Opti_Behavior_Proxy_Detector::status() : array( 'detected' => false, 'remote' => '', 'clients' => 0 );
+            $proxy_probe_remote  = ( ! $trust_proxy_headers && ! empty( $proxy_probe['detected'] ) ) ? (string) $proxy_probe['remote'] : '';
+            $proxy_probe_clients = isset( $proxy_probe['clients'] ) ? (int) $proxy_probe['clients'] : 0;
             ?>
             <form method="post" action="" class="opti-behavior-category-form">
                 <?php wp_nonce_field( 'opti_behavior_traffic_settings_submit', '_wpnonce' ); ?>
@@ -3689,49 +8134,149 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 </table>
 
                 <!-- Spam Traffic Section -->
-                <h4 style="margin: 30px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
-                    <span class="dashicons dashicons-warning" style="margin-right: 8px;"></span>
-                    <?php esc_html_e( 'Spam Traffic', 'opti-behavior' ); ?>
+                <section class="ob-spam-traffic-card <?php echo esc_attr( $spam_status_class ); ?>" aria-labelledby="ob-spam-traffic-title">
+                    <div class="ob-spam-traffic-card__header">
+                        <div class="ob-spam-traffic-card__identity">
+                            <span class="ob-spam-traffic-card__icon" aria-hidden="true">
+                                <span class="dashicons dashicons-shield-alt"></span>
+                            </span>
+                            <div>
+                                <h4 id="ob-spam-traffic-title"><?php esc_html_e( 'Spam Traffic', 'opti-behavior' ); ?></h4>
+                                <p><?php esc_html_e( 'Filters suspicious non-human or low-engagement sessions before they pollute your reports.', 'opti-behavior' ); ?></p>
+                            </div>
+                        </div>
+                        <span class="ob-spam-traffic-card__status"><?php echo esc_html( $spam_status_text ); ?></span>
+                    </div>
+
+                    <div class="ob-spam-traffic-card__toggle-row">
+                        <label class="ob-spam-traffic-card__toggle-label">
+                            <input type="checkbox" name="opti_behavior_traffic[spam_detection_enabled]" value="1" <?php checked( $spam_enabled ); ?> />
+                            <span class="ob-spam-traffic-card__toggle-ui" aria-hidden="true"></span>
+                            <span class="ob-spam-traffic-card__toggle-copy">
+                                <strong><?php esc_html_e( 'Enable spam traffic detection', 'opti-behavior' ); ?></strong>
+                                <span><?php esc_html_e( 'Classify brief, inactive, or suspicious sessions so analytics stay focused on real visitors.', 'opti-behavior' ); ?></span>
+                            </span>
+                        </label>
+                        <div class="ob-spam-traffic-card__tooltip">
+                            <?php opti_behavior_tooltip_e( $tooltips['spam_detection_setting']['title'], $tooltips['spam_detection_setting']['content'], $tooltips['spam_detection_setting']['simple'], '', array( 'position' => 'left' ) ); ?>
+                        </div>
+                    </div>
+
+                    <div class="ob-spam-traffic-card__thresholds" aria-label="<?php esc_attr_e( 'Spam traffic thresholds', 'opti-behavior' ); ?>">
+                        <div class="ob-spam-threshold-card">
+                            <div class="ob-spam-threshold-card__label-row">
+                                <label for="ob-spam-duration-threshold"><?php esc_html_e( 'Duration threshold', 'opti-behavior' ); ?></label>
+                                <?php opti_behavior_tooltip_e( $tooltips['spam_duration']['title'], $tooltips['spam_duration']['content'], $tooltips['spam_duration']['simple'], $tooltips['spam_duration']['example'], array( 'position' => 'right' ) ); ?>
+                            </div>
+                            <p><?php esc_html_e( 'Sessions shorter than this may be spam.', 'opti-behavior' ); ?></p>
+                            <div class="ob-spam-threshold-card__control">
+                                <input id="ob-spam-duration-threshold" type="number" name="opti_behavior_traffic[spam_duration_threshold]" value="<?php echo esc_attr( $spam_duration ); ?>" min="0" max="120" step="1" class="small-text" />
+                                <span><?php esc_html_e( 'seconds', 'opti-behavior' ); ?></span>
+                            </div>
+                        </div>
+
+                        <div class="ob-spam-threshold-card">
+                            <div class="ob-spam-threshold-card__label-row">
+                                <label for="ob-spam-min-scrolls-threshold"><?php esc_html_e( 'Minimum scrolls', 'opti-behavior' ); ?></label>
+                                <?php opti_behavior_tooltip_e( $tooltips['spam_min_scrolls']['title'], $tooltips['spam_min_scrolls']['content'], $tooltips['spam_min_scrolls']['simple'], '', array( 'position' => 'right' ) ); ?>
+                            </div>
+                            <p><?php esc_html_e( 'Require real page movement before a visit counts as legitimate.', 'opti-behavior' ); ?></p>
+                            <div class="ob-spam-threshold-card__control">
+                                <input id="ob-spam-min-scrolls-threshold" type="number" name="opti_behavior_traffic[spam_min_scrolls_threshold]" value="<?php echo esc_attr( $spam_min_scrolls ); ?>" min="0" max="10" step="1" class="small-text" />
+                                <span><?php esc_html_e( 'scrolls', 'opti-behavior' ); ?></span>
+                            </div>
+                        </div>
+
+                        <div class="ob-spam-threshold-card">
+                            <div class="ob-spam-threshold-card__label-row">
+                                <label for="ob-spam-min-clicks-threshold"><?php esc_html_e( 'Minimum clicks', 'opti-behavior' ); ?></label>
+                                <?php opti_behavior_tooltip_e( $tooltips['spam_min_clicks']['title'], $tooltips['spam_min_clicks']['content'], $tooltips['spam_min_clicks']['simple'], '', array( 'position' => 'right' ) ); ?>
+                            </div>
+                            <p><?php esc_html_e( 'Require meaningful interaction signals from buttons, links, or page elements.', 'opti-behavior' ); ?></p>
+                            <div class="ob-spam-threshold-card__control">
+                                <input id="ob-spam-min-clicks-threshold" type="number" name="opti_behavior_traffic[spam_min_clicks_threshold]" value="<?php echo esc_attr( $spam_min_clicks ); ?>" min="0" max="10" step="1" class="small-text" />
+                                <span><?php esc_html_e( 'clicks', 'opti-behavior' ); ?></span>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="description ob-spam-traffic-card__scope"><?php esc_html_e( 'These thresholds apply only to visits without a referring site (direct or unknown). Visits that arrive from another site (search engine, social network, link) are kept, unless they come from a known bot or an automation tool.', 'opti-behavior' ); ?></p>
+
+                    <div class="ob-spam-referrer-hosts">
+                        <label for="ob-spam-referrer-hosts"><?php esc_html_e( 'Extra spam domains', 'opti-behavior' ); ?></label>
+                        <textarea id="ob-spam-referrer-hosts" name="opti_behavior_traffic[spam_referrer_hosts]" rows="4" class="large-text code" placeholder="<?php echo esc_attr( "spam-referrer.example\nfake-traffic.example" ); ?>"><?php echo esc_textarea( $spam_referrer_hosts_text ); ?></textarea>
+                        <p class="description"><?php esc_html_e( 'One domain per line. Visits that arrive from these sites are counted as spam, whatever their duration or clicks. A domain also covers its sub-domains. The plugin already ships with a list of known spam referrers, so you only add what you see on your own site.', 'opti-behavior' ); ?></p>
+                    </div>
+
+                    <div class="ob-spam-traffic-card__note">
+                        <span class="dashicons dashicons-info-outline" aria-hidden="true"></span>
+                        <p><?php esc_html_e( 'Spam traffic filtering protects browser, device, source, and session analytics from crawler noise, search engine probes, and LLM/AI fetchers that can create browser-like but non-human traffic signals.', 'opti-behavior' ); ?></p>
+                    </div>
+                </section>
+
+                <!-- Excluded IPs Section -->
+                <h4 style="margin: 20px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
+                    <span class="dashicons dashicons-hidden" style="margin-right: 8px;"></span>
+                    <?php esc_html_e( 'Excluded IP Addresses', 'opti-behavior' ); ?>
                 </h4>
                 <table class="form-table" style="margin-top: 0;">
                 <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Traffic Detection', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_detection_setting']['title'], $tooltips['spam_detection_setting']['content'], $tooltips['spam_detection_setting']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                    <th scope="row"><?php esc_html_e( 'Block Tracking for IPs', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['excluded_ips']['title'], $tooltips['excluded_ips']['content'], $tooltips['excluded_ips']['simple'], $tooltips['excluded_ips']['example'], array( 'position' => 'right' ) ); ?></th>
+                    <td>
+                        <textarea name="opti_behavior_traffic[excluded_ips]" rows="5" class="large-text code" placeholder="<?php echo esc_attr( "192.168.1.10\n203.0.113.0/24\n10.0.1.*\n2001:db8::1" ); ?>"><?php echo esc_textarea( $excluded_ips_text ); ?></textarea>
+                        <p class="description">
+                            <?php esc_html_e( 'One entry per line. Visitors from these IPs are completely ignored: no heatmap, behavior, A/B, funnel, session recording, form analytics or error tracking scripts are loaded for them. Useful to exclude your own or your team\'s traffic from analytics.', 'opti-behavior' ); ?>
+                        </p>
+                        <p class="description">
+                            <?php esc_html_e( 'Supported formats: exact IPv4/IPv6 (192.168.1.10, 2001:db8::1), CIDR ranges (203.0.113.0/24, 2001:db8::/32) and IPv4 wildcards (10.0.1.*).', 'opti-behavior' ); ?>
+                        </p>
+                        <?php if ( '' !== $current_visitor_ip ) : ?>
+                        <p class="description">
+                            <strong><?php esc_html_e( 'Your current IP:', 'opti-behavior' ); ?></strong>
+                            <code><?php echo esc_html( $current_visitor_ip ); ?></code>
+                            <?php if ( Opti_Behavior_IP_Exclusion::is_excluded( $current_visitor_ip ) ) : ?>
+                                <span style="color: #d63638; font-weight: 600;"><?php esc_html_e( '(currently excluded from tracking)', 'opti-behavior' ); ?></span>
+                            <?php endif; ?>
+                        </p>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                </table>
+
+                <!-- CDN / reverse proxy (OPT-3822) -->
+                <h4 id="ob-trust-proxy" style="margin: 20px 0 10px 0; padding: 10px 0; border-bottom: 1px solid #ccc; color: #1d2327;">
+                    <span class="dashicons dashicons-admin-site-alt3" style="margin-right: 8px;"></span>
+                    <?php esc_html_e( 'CDN or Reverse Proxy', 'opti-behavior' ); ?>
+                </h4>
+                <table class="form-table" style="margin-top: 0;">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Visitor address', 'opti-behavior' ); ?></th>
                     <td>
                         <label>
-                            <input type="checkbox" name="opti_behavior_traffic[spam_detection_enabled]" value="1" <?php checked( $spam_enabled ); ?> />
-                            <?php esc_html_e( 'Enable spam traffic detection', 'opti-behavior' ); ?>
+                            <input type="checkbox" name="opti_behavior_traffic[trust_proxy_headers]" value="1" <?php checked( $trust_proxy_headers ); ?> />
+                            <?php esc_html_e( 'My site is behind a CDN or reverse proxy (Hostinger CDN, QUIC.cloud, Bunny, Fastly, Sucuri...)', 'opti-behavior' ); ?>
                         </label>
-                        <p class="description"><?php esc_html_e( 'Detect low-quality traffic based on session behavior patterns.', 'opti-behavior' ); ?></p>
+                        <p class="description">
+                            <?php esc_html_e( 'Turn this on only if a CDN or proxy serves your site. Opti-Behavior then reads the visitor address from the X-Forwarded-For (or X-Real-IP) header instead of the address of the proxy. Without it, every visit arrives from the same address and all your visitors are counted as one person.', 'opti-behavior' ); ?>
+                        </p>
+                        <p class="description">
+                            <?php esc_html_e( 'Leave it off on a normal site: the header can be invented by anyone, so a visitor could claim a new address on every page and dodge your IP exclusions.', 'opti-behavior' ); ?>
+                        </p>
+                        <?php if ( '' !== $proxy_probe_remote ) : ?>
+                        <p class="description">
+                            <strong><?php esc_html_e( 'What we see:', 'opti-behavior' ); ?></strong>
+                            <?php
+                            printf(
+                                /* translators: 1: IP address in front of the site, 2: number of different visitor addresses announced by the proxy. */
+                                esc_html__( 'every visit reaches WordPress from %1$s, which announces %2$d different visitor addresses. A proxy is in front of your site.', 'opti-behavior' ),
+                                '<code>' . esc_html( $proxy_probe_remote ) . '</code>',
+                                (int) $proxy_probe_clients
+                            );
+                            ?>
+                        </p>
+                        <?php endif; ?>
                     </td>
                 </tr>
-
-                <tr>
-                    <th scope="row"><?php esc_html_e( 'Spam Duration Threshold', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_duration']['title'], $tooltips['spam_duration']['content'], $tooltips['spam_duration']['simple'], $tooltips['spam_duration']['example'], array( 'position' => 'right' ) ); ?></th>
-                    <td>
-                        <input type="number" name="opti_behavior_traffic[spam_duration_threshold]" value="<?php echo esc_attr( $spam_duration ); ?>" min="1" max="120" step="1" class="small-text" />
-                        <span><?php esc_html_e( 'seconds', 'opti-behavior' ); ?></span>
-                        <p class="description"><?php esc_html_e( 'Sessions shorter than this duration may be classified as spam.', 'opti-behavior' ); ?></p>
-                    </td>
-                </tr>
-
-                <tr>
-                    <th scope="row"><?php esc_html_e( 'Minimum Scrolls', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_scrolls']['title'], $tooltips['spam_min_scrolls']['content'], $tooltips['spam_min_scrolls']['simple'], '', array( 'position' => 'right' ) ); ?></th>
-                    <td>
-                        <input type="number" name="opti_behavior_traffic[spam_min_scrolls_threshold]" value="<?php echo esc_attr( $spam_min_scrolls ); ?>" min="0" max="10" step="1" class="small-text" />
-                        <span><?php esc_html_e( 'scrolls', 'opti-behavior' ); ?></span>
-                        <p class="description"><?php esc_html_e( 'Minimum scroll events required for a session to be considered legitimate. Sessions with fewer scrolls may be classified as spam.', 'opti-behavior' ); ?></p>
-                    </td>
-                </tr>
-
-                <tr>
-                    <th scope="row"><?php esc_html_e( 'Minimum Clicks', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['spam_min_clicks']['title'], $tooltips['spam_min_clicks']['content'], $tooltips['spam_min_clicks']['simple'], '', array( 'position' => 'right' ) ); ?></th>
-                    <td>
-                        <input type="number" name="opti_behavior_traffic[spam_min_clicks_threshold]" value="<?php echo esc_attr( $spam_min_clicks ); ?>" min="0" max="10" step="1" class="small-text" />
-                        <span><?php esc_html_e( 'clicks', 'opti-behavior' ); ?></span>
-                        <p class="description"><?php esc_html_e( 'Minimum click events required for a session to be considered legitimate. Sessions with fewer clicks may be classified as spam.', 'opti-behavior' ); ?></p>
-                    </td>
-                </tr>
-            </table>
+                </table>
 
             <button type="submit" name="opti_behavior_traffic_settings_submit" class="btn-save">
                 <span class="btn-icon"><i data-lucide="save"></i></span>
@@ -4179,71 +8724,36 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
         private function recalculate_session_spam_flags( $settings ) {
             global $wpdb;
 
-            $spam_duration_threshold      = isset( $settings['spam_duration_threshold'] ) ? intval( $settings['spam_duration_threshold'] ) : 10;
-            $spam_min_scrolls_threshold   = isset( $settings['spam_min_scrolls_threshold'] ) ? intval( $settings['spam_min_scrolls_threshold'] ) : 1;
-            $spam_min_clicks_threshold    = isset( $settings['spam_min_clicks_threshold'] ) ? intval( $settings['spam_min_clicks_threshold'] ) : 1;
+            $spam_duration_threshold      = isset( $settings['spam_duration_threshold'] ) ? max( 0, intval( $settings['spam_duration_threshold'] ) ) : 3;
+            $spam_min_scrolls_threshold   = isset( $settings['spam_min_scrolls_threshold'] ) ? max( 0, intval( $settings['spam_min_scrolls_threshold'] ) ) : 0;
+            $spam_min_clicks_threshold    = isset( $settings['spam_min_clicks_threshold'] ) ? max( 0, intval( $settings['spam_min_clicks_threshold'] ) ) : 1;
 
-            $sessions_table = $wpdb->prefix . 'optibehavior_sessions';
-            $events_table = $wpdb->prefix . 'optibehavior_events';
+            $sessions_table = Opti_Behavior_DB::table( 'sessions' );
+            $events_table = Opti_Behavior_DB::table( 'events' );
 
             // First, reset all sessions to 'human' traffic type (except bots)
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-            $wpdb->query(
+            Opti_Behavior_DB::db()->query(
                 "UPDATE {$sessions_table} SET traffic_type = 'human', spam_reason = NULL WHERE traffic_type = 'spam' OR traffic_type IS NULL"
             );
 
-            // Mark sessions as spam if they fail ANY criterion (OR logic):
-            // A legitimate session must meet ALL: duration >= threshold AND scrolls >= min AND clicks >= min
-            // So spam = fails at least one criterion
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names from $wpdb->prefix; analytics queries.
-            $wpdb->query( $wpdb->prepare(
-                "UPDATE {$sessions_table} s
-                 LEFT JOIN (
-                     SELECT session_id, COUNT(*) as scroll_count
-                     FROM {$events_table}
-                     WHERE event IN (32,33)
-                     GROUP BY session_id
-                 ) sc ON s.id = sc.session_id
-                 LEFT JOIN (
-                     SELECT session_id, COUNT(*) as click_count
-                     FROM {$events_table}
-                     WHERE event IN (16,17)
-                     GROUP BY session_id
-                 ) cc ON s.id = cc.session_id
-                 SET s.traffic_type = 'spam',
-                     s.spam_reason = CONCAT_WS(',',
-                         CASE WHEN (
-                             CASE WHEN s.duration > 0 THEN s.duration
-                                  ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
-                             END
-                         ) < %d THEN 'short_duration' ELSE NULL END,
-                         CASE WHEN COALESCE(sc.scroll_count, 0) < %d THEN 'few_scrolls' ELSE NULL END,
-                         CASE WHEN COALESCE(cc.click_count, 0) < %d THEN 'few_clicks' ELSE NULL END
-                     )
-                 WHERE (s.traffic_type IS NULL OR s.traffic_type = 'human')
-                 AND (
-                     (
-                         CASE
-                             WHEN s.duration > 0 THEN s.duration
-                             ELSE TIMESTAMPDIFF(SECOND, s.start_time, COALESCE(s.end_time, s.start_time))
-                         END
-                     ) < %d
-                     OR COALESCE(sc.scroll_count, 0) < %d
-                     OR COALESCE(cc.click_count, 0) < %d
-                 )",
-                $spam_duration_threshold,
-                $spam_min_scrolls_threshold,
-                $spam_min_clicks_threshold,
-                $spam_duration_threshold,
-                $spam_min_scrolls_threshold,
-                $spam_min_clicks_threshold
-            ) );
+            // Mark sessions as spam if they fail ANY criterion (OR logic), through the
+            // shared multi-source marker so this path, the batch recalculation, the
+            // scheduled cleanup and the recordings filter all read the same evidence.
+            Opti_Behavior_Stats_Spam_Filter::mark_spam_sessions(
+                null,
+                array(
+                    'duration' => $spam_duration_threshold,
+                    'scrolls'  => $spam_min_scrolls_threshold,
+                    'clicks'   => $spam_min_clicks_threshold,
+                )
+            );
 
             // Clear all related caches
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_optibehavior_top_users_%'" );
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cache cleanup query.
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}options WHERE option_name LIKE '_transient_timeout_optibehavior_top_users_%'" );
+            // 1.9.0.6: index-friendly, delete-by-name helper (was 2 unescaped LIKE scans).
+            if ( function_exists( 'opti_behavior_delete_transients_by_prefix' ) ) {
+                opti_behavior_delete_transients_by_prefix( array( 'optibehavior_top_users_' ) );
+            }
         }
 
         /**
@@ -4262,6 +8772,11 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $schedules = $scheduler->get_schedules();
             $stats = $scheduler->get_stats();
             $logs = $scheduler->get_logs( 0, array( 'limit' => 10 ) );
+
+            $report_cron_next = wp_next_scheduled( 'opti_behavior_send_scheduled_reports' );
+            $report_cron_schedule = $report_cron_next ? wp_get_schedule( 'opti_behavior_send_scheduled_reports' ) : false;
+            $report_cron_healthy = $report_cron_next && 'every_fifteen_minutes' === $report_cron_schedule;
+            $wp_cron_disabled = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
 
             // Get available sections for the form
             $available_sections = $generator->get_available_sections();
@@ -4310,9 +8825,47 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Paused', 'opti-behavior' ); ?></div>
                     </div>
                     <div class="stat-card" style="background: #f9fafb; border-radius: 8px; padding: 16px; text-align: center;">
-                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #18181b;"><?php echo esc_html( $stats['success_rate'] ); ?>%</div>
-                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Success Rate', 'opti-behavior' ); ?></div>
+                        <?php // OB-22: accepted by the mail system, not delivered; no send yet = "–". ?>
+                        <div class="stat-value" style="font-size: 28px; font-weight: 700; color: #18181b;"><?php echo esc_html( null === $stats['success_rate'] ? '–' : number_format_i18n( $stats['success_rate'], 1 ) . '%' ); ?></div>
+                        <div class="stat-label" style="font-size: 12px; color: #71717a; text-transform: uppercase;"><?php esc_html_e( 'Accepted for sending', 'opti-behavior' ); ?></div>
                     </div>
+                </div>
+
+                <!-- Worker Status -->
+                <div class="opti-behavior-report-worker-status" style="background: <?php echo $report_cron_healthy ? '#f0fdf4' : '#fef2f2'; ?>; border: 1px solid <?php echo $report_cron_healthy ? '#bbf7d0' : '#fecaca'; ?>; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
+                    <h4 style="margin: 0 0 10px; font-size: 14px; font-weight: 600; color: #18181b;">
+                        <i data-lucide="activity" style="width: 16px; height: 16px; vertical-align: middle; margin-right: 8px;"></i>
+                        <?php esc_html_e( 'Report Worker Status', 'opti-behavior' ); ?>
+                    </h4>
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; font-size: 12px; color: #52525b;">
+                        <div>
+                            <strong style="display: block; color: #18181b;"><?php esc_html_e( 'Worker', 'opti-behavior' ); ?></strong>
+                            <span style="color: <?php echo $report_cron_healthy ? '#16a34a' : '#dc2626'; ?>; font-weight: 600;">
+                                <?php echo esc_html( $report_cron_healthy ? __( 'Scheduled every 15 minutes', 'opti-behavior' ) : __( 'Missing or incorrect', 'opti-behavior' ) ); ?>
+                            </span>
+                        </div>
+                        <div>
+                            <strong style="display: block; color: #18181b;"><?php esc_html_e( 'Next worker run', 'opti-behavior' ); ?></strong>
+                            <?php echo esc_html( $report_cron_next ? date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $report_cron_next ) : __( 'Not scheduled', 'opti-behavior' ) ); ?>
+                        </div>
+                        <div>
+                            <strong style="display: block; color: #18181b;"><?php esc_html_e( 'Site time', 'opti-behavior' ); ?></strong>
+                            <?php echo esc_html( current_time( 'mysql' ) ); ?>
+                        </div>
+                    </div>
+                    <?php if ( $wp_cron_disabled ) : ?>
+                        <p style="margin: 12px 0 0; color: #b45309; font-size: 12px;">
+                            <?php esc_html_e( 'DISABLE_WP_CRON is enabled. Make sure a real server cron calls wp-cron.php regularly.', 'opti-behavior' ); ?>
+                        </p>
+                    <?php elseif ( ! $report_cron_healthy && $stats['enabled'] > 0 ) : ?>
+                        <p style="margin: 12px 0 0; color: #dc2626; font-size: 12px;">
+                            <?php esc_html_e( 'Active schedules exist, but the report worker is not currently scheduled. Saving or toggling a schedule will repair it automatically.', 'opti-behavior' ); ?>
+                        </p>
+                    <?php else : ?>
+                    <p style="margin: 12px 0 0; color: #6b7280; font-size: 12px;">
+                    <?php esc_html_e( 'WP-Cron currently runs inside visitor page loads. On busy or shared hosting, define DISABLE_WP_CRON in wp-config.php and call wp-cron.php from a real server cron (every 5 minutes) so cleanup, reports and database upkeep never run inside a visitor request.', 'opti-behavior' ); ?>
+                    </p>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Email Settings -->
@@ -4566,6 +9119,16 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <?php foreach ( $logs as $log ) :
                                     $status_color = 'success' === $log['status'] ? '#16a34a' : ( 'failed' === $log['status'] ? '#dc2626' : '#d97706' );
                                     $status_bg = 'success' === $log['status'] ? '#f0fdf4' : ( 'failed' === $log['status'] ? '#fef2f2' : '#fef3c7' );
+                                    // OB-22: "success" only means the mail system took the e-mail.
+                                    if ( 'success' === $log['status'] ) {
+                                        $status_text = __( 'Accepted', 'opti-behavior' );
+                                    } elseif ( 'partial' === $log['status'] ) {
+                                        $status_text = __( 'Partly accepted', 'opti-behavior' );
+                                    } elseif ( 'failed' === $log['status'] ) {
+                                        $status_text = __( 'Failed', 'opti-behavior' );
+                                    } else {
+                                        $status_text = (string) $log['status'];
+                                    }
                                 ?>
                                     <tr style="border-top: 1px solid #e4e4e7;">
                                         <td style="padding: 12px; color: #18181b;"><?php echo esc_html( $log['schedule_name'] ?? __( 'Deleted Schedule', 'opti-behavior' ) ); ?></td>
@@ -4574,7 +9137,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                         </td>
                                         <td style="padding: 12px; text-align: center;">
                                             <span style="display: inline-block; padding: 2px 8px; background: <?php echo esc_attr( $status_bg ); ?>; color: <?php echo esc_attr( $status_color ); ?>; border-radius: 4px; font-size: 11px; font-weight: 500; text-transform: uppercase;">
-                                                <?php echo esc_html( $log['status'] ); ?>
+                                                <?php echo esc_html( $status_text ); ?>
                                             </span>
                                         </td>
                                         <td style="padding: 12px; text-align: right; color: #71717a;">
@@ -4593,6 +9156,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </tbody>
                         </table>
                     </div>
+                    <p class="ob-report-logs-note" style="margin: 8px 0 0; font-size: 12px; color: #71717a;">
+                        <?php esc_html_e( 'Accepted = your site\'s mail system (WordPress mail or SMTP) took the e-mail for the recipients shown. Opti-Behavior cannot see whether it reached the inbox. A failed send is not retried: the next scheduled send tries again.', 'opti-behavior' ); ?>
+                    </p>
                 </div>
                 <?php endif; ?>
             </div>
@@ -4973,7 +9539,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                     $.post(ajaxurl, postData, function(response) {
                         $btn.prop('disabled', false).html(originalText);
                         if (response.success) {
-                            var $notice = $('<div class="notice notice-success is-dismissible" style="margin: 10px 0;"><p><?php echo esc_js( __( 'Email settings saved successfully!', 'opti-behavior' ) ); ?></p></div>');
+                            var $notice = $('<div class="notice notice-success opti-behavior-notice is-dismissible" style="margin: 10px 0;"><p><?php echo esc_js( __( 'Email settings saved successfully!', 'opti-behavior' ) ); ?></p></div>');
                             $('#email-settings-form').prepend($notice);
                             setTimeout(function() { $notice.fadeOut(); }, 3000);
                         } else {
@@ -5027,6 +9593,9 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $scheduler_state    = class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ? Opti_Behavior_Smart_Insights_Scheduler::get_state() : array();
             $next_kickoff       = class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ? Opti_Behavior_Smart_Insights_Scheduler::get_next_kickoff_timestamp() : false;
             $tooltips = function_exists( 'opti_behavior_get_smart_insights_tooltips' ) ? opti_behavior_get_smart_insights_tooltips() : array();
+            $conversion_value   = get_option( 'opti_behavior_smart_insights_conversion_value', array() );
+            $conversion_amount  = is_array( $conversion_value ) && isset( $conversion_value['amount'] ) && (float) $conversion_value['amount'] > 0 ? (float) $conversion_value['amount'] : '';
+            $conversion_currency = is_array( $conversion_value ) && isset( $conversion_value['currency'] ) ? (string) $conversion_value['currency'] : '';
             $has_pro    = false;
 
             if ( class_exists( 'Opti_Behavior_Smart_Insights_Capabilities' ) ) {
@@ -5051,11 +9620,23 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                 : __( 'The full launcher is available for your account.', 'opti-behavior' );
             ?>
             <div class="ob-smart-insights-settings opti-behavior-settings-form">
-                <?php if ( get_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() ) ) : ?>
-                    <?php delete_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() ); ?>
-                    <div style="background:#d1fae5;border:1px solid #6ee7b7;color:#065f46;padding:12px 16px;border-radius:8px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+                <?php $saved_flag = get_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() ); ?>
+                <?php if ( $saved_flag ) : ?>
+                    <?php
+                    delete_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id() );
+                    // A recovery button stores its own key: the message names only that action (OPT-267).
+                    $recovery_messages = array(
+                        'show_again'   => __( 'Your full launcher is back. Other settings were not changed.', 'opti-behavior' ),
+                        'compact_side' => __( 'Your launcher is now on the side point. Other settings were not changed.', 'opti-behavior' ),
+                        'reset_seen'   => __( 'Your unread badge was cleared. Other settings were not changed.', 'opti-behavior' ),
+                    );
+                    $saved_message = is_string( $saved_flag ) && isset( $recovery_messages[ $saved_flag ] )
+                        ? $recovery_messages[ $saved_flag ]
+                        : __( 'Smart Insights notification settings saved.', 'opti-behavior' );
+                    ?>
+                    <div class="notice notice-success opti-behavior-notice is-dismissible ob-si-saved-notice" style="background:#d1fae5;border:1px solid #6ee7b7;color:#065f46;padding:12px 16px;border-radius:8px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
                         <span aria-hidden="true" style="font-size:16px;">✓</span>
-                        <strong><?php esc_html_e( 'Smart Insights notification settings saved.', 'opti-behavior' ); ?></strong>
+                        <strong><?php echo esc_html( $saved_message ); ?></strong>
                     </div>
                 <?php endif; ?>
 
@@ -5110,7 +9691,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                         </div>
                     </div>
 
-                    <form method="post" action="" class="opti-behavior-category-form">
+                    <form method="post" action="" class="opti-behavior-category-form" id="ob-si-settings-form">
                         <?php wp_nonce_field( 'opti_behavior_smart_insights_notifications_save', 'opti_behavior_smart_insights_notifications_nonce' ); ?>
 
                         <?php if ( ! empty( $scheduler_settings ) ) : ?>
@@ -5200,6 +9781,24 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </div>
                         </div>
                         <?php endif; ?>
+
+                        <div class="settings-category">
+                            <h3 class="category-title">
+                                <span class="category-icon"><i data-lucide="coins"></i></span>
+                                <?php esc_html_e( 'Value of one conversion', 'opti-behavior' ); ?>
+                            </h3>
+                            <p class="category-description"><?php esc_html_e( 'What one conversion is worth to this site. Smart Insights uses it to express a leak in money instead of visitors when no WooCommerce order history is readable for the analysed period. Leave the amount empty to keep the visitor-based wording.', 'opti-behavior' ); ?></p>
+                            <table class="form-table">
+                                <tr>
+                                    <th scope="row"><label for="opti-si-conversion-amount"><?php esc_html_e( 'Amount per conversion', 'opti-behavior' ); ?></label></th>
+                                    <td>
+                                        <input type="number" step="0.01" min="0" id="opti-si-conversion-amount" name="opti_si_conversion_value[amount]" value="<?php echo esc_attr( $conversion_amount ); ?>" class="small-text" />
+                                        <input type="text" id="opti-si-conversion-currency" name="opti_si_conversion_value[currency]" value="<?php echo esc_attr( $conversion_currency ); ?>" maxlength="3" size="4" placeholder="<?php esc_attr_e( 'EUR', 'opti-behavior' ); ?>" aria-label="<?php esc_attr_e( 'Currency code', 'opti-behavior' ); ?>" />
+                                        <p class="description"><?php esc_html_e( 'Three-letter currency code, for example EUR, USD or GBP. WooCommerce order data, when available for the period, always takes precedence over this value.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
 
                         <div class="settings-category">
                             <h3 class="category-title">
@@ -5298,13 +9897,14 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                 <tr>
                                     <th scope="row"><?php esc_html_e( 'Recovery controls', 'opti-behavior' ); ?> <?php if ( ! empty( $tooltips['recovery_controls'] ) && function_exists( 'opti_behavior_tooltip_e' ) ) { opti_behavior_tooltip_e( $tooltips['recovery_controls']['title'], $tooltips['recovery_controls']['content'], $tooltips['recovery_controls']['simple'], '', array( 'position' => 'right' ) ); } ?></th>
                                     <td style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                                        <button type="submit" name="opti_behavior_smart_insights_show_again" class="button">
+                                        <?php // Submitted by the separate #ob-si-recovery-form below: they never post (nor drop) the settings fields (OPT-267). ?>
+                                        <button type="submit" form="ob-si-recovery-form" name="opti_behavior_smart_insights_show_again" class="button">
                                             <?php esc_html_e( 'Restore full launcher for me', 'opti-behavior' ); ?>
                                         </button>
-                                        <button type="submit" name="opti_behavior_smart_insights_compact_side" class="button">
+                                        <button type="submit" form="ob-si-recovery-form" name="opti_behavior_smart_insights_compact_side" class="button">
                                             <?php esc_html_e( 'Move mine to side point', 'opti-behavior' ); ?>
                                         </button>
-                                        <button type="submit" name="opti_behavior_smart_insights_reset_seen" class="button">
+                                        <button type="submit" form="ob-si-recovery-form" name="opti_behavior_smart_insights_reset_seen" class="button">
                                             <?php esc_html_e( 'Clear unread badge for me', 'opti-behavior' ); ?>
                                         </button>
                                         <p class="description" style="flex-basis:100%;margin:0;"><?php esc_html_e( 'Use these controls to recover from compact/hidden side mode or to intentionally place your personal launcher back on the side point.', 'opti-behavior' ); ?></p>
@@ -5320,6 +9920,33 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             </button>
                         </p>
                     </form>
+
+                    <?php // Personal recovery actions: own form, same nonce and handler (OPT-267). ?>
+                    <form method="post" action="" id="ob-si-recovery-form">
+                        <input type="hidden" name="opti_behavior_smart_insights_notifications_nonce" value="<?php echo esc_attr( wp_create_nonce( 'opti_behavior_smart_insights_notifications_save' ) ); ?>" />
+                    </form>
+                    <script>
+                    ( function () {
+                        var settingsForm = document.getElementById( 'ob-si-settings-form' );
+                        var recoveryForm = document.getElementById( 'ob-si-recovery-form' );
+                        if ( ! settingsForm || ! recoveryForm || ! window.FormData ) {
+                            return;
+                        }
+                        var snapshot = function () {
+                            var parts = [];
+                            new window.FormData( settingsForm ).forEach( function ( value, key ) {
+                                parts.push( key + '=' + value );
+                            } );
+                            return parts.join( '&' );
+                        };
+                        var initial = snapshot();
+                        recoveryForm.addEventListener( 'submit', function ( event ) {
+                            if ( snapshot() !== initial && ! window.confirm( <?php echo wp_json_encode( __( 'You changed settings on this page without saving them. This button does not save them. Continue and lose these changes?', 'opti-behavior' ) ); ?> ) ) {
+                                event.preventDefault();
+                            }
+                        } );
+                    }() );
+                    </script>
                 </div>
             </div>
             <?php
@@ -5341,21 +9968,22 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             if ( isset( $_POST['opti_behavior_smart_insights_show_again'] ) ) {
                 delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_hidden' );
                 delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized' );
-                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                // The action key (not true) makes the notice name this action only (OPT-267).
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), 'show_again', 30 );
                 return;
             }
 
             if ( isset( $_POST['opti_behavior_smart_insights_compact_side'] ) ) {
                 update_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized', 1 );
                 delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_hidden' );
-                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), 'compact_side', 30 );
                 return;
             }
 
             if ( isset( $_POST['opti_behavior_smart_insights_reset_seen'] ) ) {
                 update_user_meta( get_current_user_id(), 'opti_behavior_si_notifications_last_seen', time() );
                 delete_user_meta( get_current_user_id(), 'opti_behavior_si_notification_minimized' );
-                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), true, 30 );
+                set_transient( 'opti_behavior_si_notifications_saved_' . get_current_user_id(), 'reset_seen', 30 );
                 return;
             }
 
@@ -5374,6 +10002,28 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             );
 
             update_option( 'opti_behavior_smart_insights_notifications', $settings );
+
+            $conversion_input  = isset( $_POST['opti_si_conversion_value'] ) && is_array( $_POST['opti_si_conversion_value'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['opti_si_conversion_value'] ) ) : array();
+            $conversion_amount = isset( $conversion_input['amount'] ) && is_numeric( $conversion_input['amount'] ) ? max( 0, (float) $conversion_input['amount'] ) : 0;
+            $conversion_raw    = isset( $conversion_input['currency'] ) ? $conversion_input['currency'] : '';
+            if ( class_exists( 'Opti_Behavior_Smart_Insights_Impact_Calculator' ) ) {
+                $conversion_code = Opti_Behavior_Smart_Insights_Impact_Calculator::sanitize_currency_code( $conversion_raw );
+            } else {
+                $conversion_code = strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) $conversion_raw ) );
+                $conversion_code = 3 === strlen( $conversion_code ) ? $conversion_code : '';
+            }
+
+            if ( $conversion_amount > 0 ) {
+                update_option(
+                    'opti_behavior_smart_insights_conversion_value',
+                    array(
+                        'amount'   => $conversion_amount,
+                        'currency' => $conversion_code,
+                    )
+                );
+            } else {
+                delete_option( 'opti_behavior_smart_insights_conversion_value' );
+            }
 
             if ( class_exists( 'Opti_Behavior_Smart_Insights_Scheduler' ) ) {
                 $scheduler_input = isset( $_POST['opti_si_scheduler'] ) && is_array( $_POST['opti_si_scheduler'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['opti_si_scheduler'] ) ) : array();
@@ -5422,6 +10072,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
             $tooltips = opti_behavior_get_settings_tooltips();
             $defaults = array(
                 'enabled'           => true,
+                'hide_in_builders'  => true,
                 'period'            => 'last30days',
                 'color_theme'       => 'dark',
                 'show_visitors'     => true,
@@ -5467,7 +10118,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                             <?php esc_html_e( 'Frontend Stats Bar', 'opti-behavior' ); ?>
                         </h2>
                         <p class="section-description">
-                            <?php esc_html_e( 'Display a compact analytics bar at the top of every frontend page. Visible only to administrators. Stats load asynchronously — zero impact on page speed.', 'opti-behavior' ); ?>
+                            <?php esc_html_e( 'Display a compact analytics bar at the top of every frontend page. Visible only to administrators. Stats load asynchronously, after the page.', 'opti-behavior' ); ?>
                         </p>
                     </div>
 
@@ -5489,6 +10140,16 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
                                             <span class="opti-toggle-slider"></span>
                                         </label>
                                         <p class="description"><?php esc_html_e( 'Show the analytics bar on all frontend pages for administrators.', 'opti-behavior' ); ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row"><?php esc_html_e( 'Hide in Page Builders', 'opti-behavior' ); ?><?php opti_behavior_tooltip_e( $tooltips['hide_in_builders']['title'], $tooltips['hide_in_builders']['content'], $tooltips['hide_in_builders']['simple'], '', array( 'position' => 'right' ) ); ?></th>
+                                    <td>
+                                        <label class="opti-toggle-switch">
+                                            <input type="checkbox" name="opti_fsb[hide_in_builders]" value="1" <?php checked( $settings['hide_in_builders'] ); ?> />
+                                            <span class="opti-toggle-slider"></span>
+                                        </label>
+                                        <p class="description"><?php esc_html_e( 'Automatically hide the stats bar inside visual builder editors (Elementor, Divi, Beaver Builder, WPBakery, Brizy, Oxygen, Breakdance, SiteOrigin, Visual Composer, Themify, and more) so it never blocks the editing interface.', 'opti-behavior' ); ?></p>
                                     </td>
                                 </tr>
                                 <tr>
@@ -5647,6 +10308,7 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             $settings = array(
                 'enabled'           => ! empty( $input['enabled'] ),
+                'hide_in_builders'  => ! empty( $input['hide_in_builders'] ),
                 'period'            => in_array( ( $input['period'] ?? 'today' ), $allowed_periods, true ) ? $input['period'] : 'today',
                 'color_theme'       => in_array( ( $input['color_theme'] ?? 'dark' ), $allowed_themes, true ) ? $input['color_theme'] : 'dark',
                 'show_visitors'     => ! empty( $input['show_visitors'] ),
@@ -5663,10 +10325,17 @@ if ( ! trait_exists( 'opti_behavior_Settings_Views_Trait' ) ) {
 
             update_option( 'opti_behavior_frontend_stats_bar', $settings );
 
-            // Clear cached stats so next load picks up new period
+            // Clear cached stats so the next load picks up the new period/toggles.
+            // The frontend also caches per-request permutations under hashed keys
+            // (`opti_behavior_frontend_stats_<md5>`, see
+            // public/class-opti-behavior-heatmap-frontend.php), so deleting only the
+            // three period keys left stale bars behind — sweep the whole prefix.
             delete_transient( 'opti_behavior_frontend_stats_today' );
             delete_transient( 'opti_behavior_frontend_stats_last7days' );
             delete_transient( 'opti_behavior_frontend_stats_last30days' );
+            if ( function_exists( 'opti_behavior_delete_transients_by_prefix' ) ) {
+                opti_behavior_delete_transients_by_prefix( array( 'opti_behavior_frontend_stats_' ) );
+            }
 
             // Use transient for inline success message (admin notices are suppressed on plugin pages)
             set_transient( 'opti_behavior_fsb_saved', true, 30 );

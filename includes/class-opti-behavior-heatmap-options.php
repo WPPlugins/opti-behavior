@@ -34,24 +34,64 @@ class Opti_Behavior_Heatmap_Options implements ArrayAccess {
 	public static function get_defaults() {
 		return array(
 			// Privacy mode.
-			'privacy_mode'               => 'full',
+			'privacy_mode'               => 'anonymous',
+
+			// Heatmaps on archive pages (tags, categories, authors, dates,
+			// search, /page/N): 0 = posts, pages, products, home and shop only
+			// (1.9.5 default), 1 = all pages. Sessions are counted either way.
+			'report_non_singular'        => 0,
 
 			// Consent banner preference: 'auto' = use third-party if detected, else built-in;
 			// 'builtin' = always use built-in; 'thirdparty' = always defer to third-party.
 			'consent_banner_prefer'      => 'auto',
 
 			// Built-in consent banner: toggle and position.
-			'consent_banner_enabled'     => true,
+			'consent_banner_enabled'     => false,
 			'consent_banner_position'    => 'bottom-bar',
 
 			// Built-in consent banner: colors.
-			'consent_banner_accent_color' => '#2e7d32',
+			'consent_banner_accent_color' => '#6c5ce7',
 			'consent_banner_bg_color'    => '#ffffff',
 			'consent_banner_text_color'  => '#333333',
 
 			// Built-in consent banner: copy (empty = use translatable defaults).
 			'consent_banner_title'       => '',
 			'consent_banner_message'     => '',
+
+			// Click/scroll/move event batching cadence for the frontend
+			// HeatmapTracker (assets/js/opti-behavior-heatmap-simple.js): a
+			// batch is flushed once it reaches `ajax_bulk` events, or once
+			// `ajax_interval` ms have passed since the last flush — whichever
+			// happens first. These two keys previously had NO default here, so
+			// `intval( $options['ajax_bulk'] )` / `intval( $options['ajax_interval'] )`
+			// both localized to JS as 0, making every single click fire its own
+			// individual, non-batched AJAX request instead of being grouped —
+			// needlessly multiplying the number of independent, abortable
+			// in-flight requests race-competing against the sendBeacon
+			// session-end call at unload. See Bug #3 (spam misclassification
+			// investigation).
+			// Perf fix (customer report 2026-07): 5000ms default made every
+			// visitor POST to admin-ajax.php (= full WP bootstrap) every 5s,
+			// saturating PHP-FPM on busy/plugin-heavy sites. 15000ms keeps
+			// batching responsive while cutting request volume ~3x; the
+			// sendBeacon unload flush still guarantees tail delivery.
+			// Perf Fix B (customer report 2026-08): raised 15000ms -> 30000ms.
+			// The Free heatmap flush was a secondary contributor to the observed
+			// ~8-11s admin-ajax cadence alongside the Pro recorder; 30s halves its
+			// request volume again. Flush is still size-triggered (`ajax_bulk`)
+			// and the sendBeacon unload flush guarantees tail delivery.
+			'ajax_bulk'                   => 5,
+			'ajax_interval'               => 30000,
+
+			// Legacy data-retention period in months for the daily cron's
+			// delete_old_data() call. 0 = retention disabled (never delete).
+			// This key historically had NO default and no settings UI, so
+			// $options['period'] resolved to null → absint(null) = 0 → the
+			// old "< 1 → clamp to 1" logic in delete_old_data() silently
+			// wiped ALL data older than 1 month, every day, on every
+			// install. Retention deletion is now solely the job of the
+			// Smart Cleanup service unless a period is explicitly set.
+			'period'                      => 0,
 		);
 	}
 

@@ -16,6 +16,80 @@
 	var isPro   = cfg.is_pro;
 	var limits  = cfg.free_limits || {};
 
+	// -------------------------------------------------------------------------
+	// Preview thumbnails (variant/control cards + results cards) render the
+	// target page inside an iframe at a wide "desktop" viewport, then CSS-scale
+	// that render down to fit the small card. The render width is DYNAMIC: it
+	// follows the current admin browser viewport, so a desktop admin sees a
+	// desktop layout and a small/mobile viewport sees a mobile layout — instead
+	// of the iframe collapsing to its ~280px container and always rendering the
+	// theme's mobile breakpoint.
+	//
+	// Fully defensive: on any error / missing layout it leaves the element on
+	// its static CSS default (width:1440px + fixed scale), so it can never break
+	// rendering of the surrounding admin UI.
+	//
+	// @param {HTMLIFrameElement} iframe   The preview iframe element.
+	// @param {boolean}           centered When true, keep the translateX(-50%)
+	//                                      horizontal centering (results cards).
+	function applyDynamicPreviewSize( iframe, centered ) {
+		try {
+			if ( ! iframe || ! iframe.parentElement ) { return; }
+			var containerWidth = iframe.parentElement.clientWidth;
+			if ( ! containerWidth ) { return; } // not laid out yet — keep CSS default
+			var renderWidth = window.innerWidth || 0;
+			// Small floor keeps the scale math finite; no upper clamp so the
+			// render width tracks the real viewport and the preview switches
+			// between desktop and mobile layouts naturally.
+			if ( renderWidth < 320 ) { renderWidth = 320; }
+			var scale = containerWidth / renderWidth;
+			iframe.style.width = renderWidth + 'px';
+			iframe.style.transform = ( centered ? 'translateX(-50%) ' : '' ) + 'scale(' + scale + ')';
+		} catch ( e ) {}
+	}
+
+	// Re-apply dynamic sizing to every existing preview iframe. Used on window
+	// resize so previews stay in sync with the current viewport. Scoped strictly
+	// to the two preview iframe classes — touches nothing else in the admin UI.
+	function refreshAllPreviewSizes() {
+		$('.ob-vcard__left-iframe').each(function() { applyDynamicPreviewSize( this, false ); });
+		$('.ob-res-vcard__iframe').each(function() { applyDynamicPreviewSize( this, true ); });
+	}
+
+	function getExcludeSpamFlag() {
+		var params = new URLSearchParams(window.location.search);
+		if (params.has('exclude_spam')) {
+			return params.get('exclude_spam') === '1' ? '1' : '0';
+		}
+		if (cfg.exclude_spam !== undefined) {
+			return String(cfg.exclude_spam) === '1' ? '1' : '0';
+		}
+		if (window.optiBehaviorCurrentExcludeSpamFlag) {
+			return window.optiBehaviorCurrentExcludeSpamFlag();
+		}
+		return '1';
+	}
+
+	function setExcludeSpamFlag(value) {
+		var flag = value === '1' ? '1' : '0';
+		var $button = $('#opti-ab-exclude-spam-toggle');
+		cfg.exclude_spam = flag;
+		window.optiBehaviorCurrentExcludeSpamFlag = function() {
+			return String(cfg.exclude_spam) === '1' ? '1' : '0';
+		};
+		if ($button.length) {
+			$button.toggleClass('active', flag === '1');
+			$button.attr('aria-pressed', flag === '1' ? 'true' : 'false');
+			$button.find('i[data-lucide]').attr('data-lucide', flag === '1' ? 'shield-check' : 'shield-off');
+		}
+		var url = new URL(window.location.href);
+		url.searchParams.set('exclude_spam', flag);
+		window.history.replaceState({}, '', url.toString());
+		if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+			lucide.createIcons();
+		}
+	}
+
 	// Pagination state.
 	var currentPage = 1;
 	var PER_PAGE    = 10;
@@ -46,6 +120,9 @@
 		// Global action buttons.
 		$(document).on('click', '.opti-ab-action-btn', handleActionButton);
 		initConfirmModal();
+
+		// Keep preview thumbnails in sync with the viewport (desktop <-> mobile).
+		$(window).on('resize.optiAbPreview', debounce(refreshAllPreviewSizes, 200));
 	});
 
 	// =========================================================================
@@ -53,6 +130,7 @@
 	// =========================================================================
 
 	function initTestList() {
+		setExcludeSpamFlag(getExcludeSpamFlag());
 		loadTests();
 
 		$('#opti-ab-filter-status, #opti-ab-filter-type').on('change', function() {
@@ -73,6 +151,13 @@
 				loadTests();
 			}
 		});
+
+		$('#opti-ab-exclude-spam-toggle').on('click', function(e) {
+			e.preventDefault();
+			currentPage = 1;
+			setExcludeSpamFlag(getExcludeSpamFlag() === '1' ? '0' : '1');
+			loadTests();
+		});
 	}
 
 	function loadTests() {
@@ -86,7 +171,8 @@
 			type:     $('#opti-ab-filter-type').val(),
 			search:   $('#opti-ab-search').val(),
 			page_num: currentPage,
-			per_page: PER_PAGE
+			per_page: PER_PAGE,
+			exclude_spam: getExcludeSpamFlag()
 		}, function(res) {
 			if ( ! res.success ) {
 				$list.html('<div class="notice notice-error"><p>' + (res.data && res.data.message ? res.data.message : strings.error) + '</p></div>');
@@ -124,11 +210,12 @@
 		var html = '';
 
 		tests.forEach(function(test) {
-			var resultsUrl = cfg.ajax_url.replace('admin-ajax.php', 'admin.php') + '?page=opti-behavior-ab-testing&view=results&test_id=' + test.id;
+			var resultsUrl = cfg.ajax_url.replace('admin-ajax.php', 'admin.php') + '?page=opti-behavior-ab-testing&view=results&test_id=' + test.id + '&exclude_spam=' + getExcludeSpamFlag();
 			var editUrl    = cfg.ajax_url.replace('admin-ajax.php', 'admin.php') + '?page=opti-behavior-ab-testing&view=builder&test_id=' + test.id;
 
 			var impressions = parseInt(test.total_impressions, 10) || 0;
-			var conversions = parseInt(test.total_conversions, 10) || 0;
+			var conversions = parseInt(test.primary_conversions !== undefined ? test.primary_conversions : test.total_conversions, 10) || 0;
+			var allGoalConversions = parseInt(test.all_goal_conversions !== undefined ? test.all_goal_conversions : conversions, 10) || 0;
 			var rate        = impressions > 0 ? (conversions / impressions * 100) : 0;
 			var rateText    = impressions > 0 ? rate.toFixed(rate >= 10 ? 0 : 1) + '%' : '—';
 			var isConcluded = (test.status === 'completed' || test.status === 'archived');
@@ -136,11 +223,11 @@
 			html += '<div class="opti-ab-test-card" data-test-id="' + test.id + '">';
 			html += '  <div class="opti-ab-test-card__main">';
 			html += '    <h3 class="opti-ab-test-card__name">';
-			html += '      <a href="' + resultsUrl + '">' + escHtml(test.name || 'Untitled Test') + '</a>';
+			html += '      <a href="' + resultsUrl + '">' + escHtml(test.name || ( strings.untitled_test || 'Untitled Test' )) + '</a>';
 			if ( isConcluded && test.winner_variant_name ) {
-				html += '      <span class="opti-ab-test-card__winner" title="Winning variant">'
+				html += '      <span class="opti-ab-test-card__winner" title="' + escAttr( strings.tooltip_winning_variant || 'Winning variant' ) + '">'
 					+ '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>'
-					+ 'Winner: ' + escHtml(test.winner_variant_name)
+					+ ( strings.winner_prefix || 'Winner: ' ) + escHtml(test.winner_variant_name)
 					+ '</span>';
 			}
 			html += '    </h3>';
@@ -148,13 +235,13 @@
 			html += '      <span class="opti-ab-badge opti-ab-badge--' + test.status + '">' + ucfirst(test.status) + '</span>';
 			html += '      <span>' + ucfirst((test.test_type || '').replace(/_/g, ' ')) + '</span>';
 			if ( test.started_at ) {
-				html += '      <span>Started: ' + formatDate(test.started_at) + '</span>';
+				html += '      <span>' + escHtml( strings.started_prefix || 'Started: ' ) + formatDate(test.started_at) + '</span>';
 			}
 			if ( isConcluded && test.ended_at ) {
-				html += '      <span>Ended: ' + formatDate(test.ended_at) + '</span>';
+				html += '      <span>' + escHtml( strings.ended_prefix || 'Ended: ' ) + formatDate(test.ended_at) + '</span>';
 				var durDays = diffDays(test.started_at, test.ended_at);
 				if ( durDays !== null ) {
-					html += '      <span>' + durDays + ' ' + (durDays === 1 ? 'day' : 'days') + '</span>';
+					html += '      <span>' + durDays + ' ' + (durDays === 1 ? ( strings.day_one || 'day' ) : ( strings.day_many || 'days' )) + '</span>';
 				}
 			}
 			html += '    </div>';
@@ -164,40 +251,44 @@
 			html += '  <div class="opti-ab-test-card__stats">';
 			html += '    <div class="opti-ab-test-card__stat opti-ab-test-card__stat--impressions">';
 			html += '      <span class="opti-ab-test-card__stat-value">' + formatNumber(impressions) + '</span>';
-			html += '      <span class="opti-ab-test-card__stat-label">Impressions</span>';
+			html += '      <span class="opti-ab-test-card__stat-label">' + escHtml( strings.stat_impressions || 'Impressions' ) + '</span>';
 			html += '    </div>';
 			html += '    <div class="opti-ab-test-card__stat opti-ab-test-card__stat--conversions">';
 			html += '      <span class="opti-ab-test-card__stat-value">' + formatNumber(conversions) + '</span>';
-			html += '      <span class="opti-ab-test-card__stat-label">Conversions</span>';
+			html += '      <span class="opti-ab-test-card__stat-label">' + escHtml( strings.stat_primary_conversions || 'Primary Conversions' ) + '</span>';
 			html += '    </div>';
-			html += '    <div class="opti-ab-test-card__stat opti-ab-test-card__stat--rate" title="Overall conversion rate (conversions / impressions)">';
+			html += '    <div class="opti-ab-test-card__stat opti-ab-test-card__stat--rate" title="' + escAttr( strings.tooltip_primary_rate || 'Primary-goal conversion rate (primary conversions / impressions)' ) + '">';
 			html += '      <span class="opti-ab-test-card__stat-value">' + rateText + '</span>';
-			html += '      <span class="opti-ab-test-card__stat-label">Conv. Rate</span>';
+			html += '      <span class="opti-ab-test-card__stat-label">' + escHtml( strings.stat_primary_rate || 'Primary Rate' ) + '</span>';
+			html += '    </div>';
+			html += '    <div class="opti-ab-test-card__stat opti-ab-test-card__stat--all-conversions" title="' + escAttr( strings.tooltip_all_goal_conv || 'All goal conversions can exceed impressions when a visitor completes multiple goals.' ) + '">';
+			html += '      <span class="opti-ab-test-card__stat-value">' + formatNumber(allGoalConversions) + '</span>';
+			html += '      <span class="opti-ab-test-card__stat-label">' + escHtml( strings.stat_all_goal_conv || 'All-Goal Conv.' ) + '</span>';
 			html += '    </div>';
 			html += '  </div>';
 
 			// Actions
 			html += '  <div class="opti-ab-test-card__actions">';
 			if ( test.status === 'draft' ) {
-				html += '<a href="' + editUrl + '" class="button">Edit</a>';
-				html += '<button class="button button-primary opti-ab-action-btn" data-action="start" data-test-id="' + test.id + '">Start</button>';
+				html += '<a href="' + editUrl + '" class="button">' + escHtml( strings.card_edit || 'Edit' ) + '</a>';
+				html += '<button class="button button-primary opti-ab-action-btn" data-action="start" data-test-id="' + test.id + '">' + escHtml( strings.card_start || 'Start' ) + '</button>';
 			} else if ( test.status === 'running' ) {
-				html += '<a href="' + resultsUrl + '" class="button button-primary">Results</a>';
-				html += '<button class="button opti-ab-action-btn" data-action="pause" data-test-id="' + test.id + '">Pause</button>';
+				html += '<a href="' + resultsUrl + '" class="button button-primary">' + escHtml( strings.card_results || 'Results' ) + '</a>';
+				html += '<button class="button opti-ab-action-btn" data-action="pause" data-test-id="' + test.id + '">' + escHtml( strings.card_pause || 'Pause' ) + '</button>';
 			} else if ( test.status === 'paused' ) {
-				html += '<a href="' + resultsUrl + '" class="button">Results</a>';
-				html += '<button class="button button-primary opti-ab-action-btn" data-action="start" data-test-id="' + test.id + '">Resume</button>';
+				html += '<a href="' + resultsUrl + '" class="button">' + escHtml( strings.card_results || 'Results' ) + '</a>';
+				html += '<button class="button button-primary opti-ab-action-btn" data-action="start" data-test-id="' + test.id + '">' + escHtml( strings.card_resume || 'Resume' ) + '</button>';
 			} else if ( test.status === 'completed' || test.status === 'archived' ) {
-				html += '<a href="' + resultsUrl + '" class="button button-primary">Results</a>';
+				html += '<a href="' + resultsUrl + '" class="button button-primary">' + escHtml( strings.card_results || 'Results' ) + '</a>';
 			} else if ( test.status === 'applied' ) {
 				// DEF-AB-005 fix: applied tests used to render ONLY the delete + duplicate icons,
 				// leaving users with no way to open the Results page or roll back the applied winner.
 				// Surface both Results (primary CTA) and the rollback entry-point so the applied
 				// state isn't a dead-end.
-				html += '<a href="' + resultsUrl + '" class="button button-primary">Results</a>';
+				html += '<a href="' + resultsUrl + '" class="button button-primary">' + escHtml( strings.card_results || 'Results' ) + '</a>';
 			}
-			html += '<button class="button opti-ab-action-btn" data-action="duplicate" data-test-id="' + test.id + '" title="Duplicate">⎘</button>';
-			html += '<button class="button button-link-delete opti-ab-action-btn" data-action="delete" data-test-id="' + test.id + '" title="Delete">✕</button>';
+			html += '<button class="button opti-ab-action-btn" data-action="duplicate" data-test-id="' + test.id + '" title="' + escAttr( strings.tooltip_duplicate || 'Duplicate' ) + '">⎘</button>';
+			html += '<button class="button button-link-delete opti-ab-action-btn" data-action="delete" data-test-id="' + test.id + '" title="' + escAttr( strings.tooltip_delete || 'Delete' ) + '">✕</button>';
 			html += '  </div>';
 			html += '</div>';
 		});
@@ -251,7 +342,7 @@
 		// Info text.
 		var from = (page - 1) * perPage + 1;
 		var to   = Math.min(page * perPage, total);
-		html += '<div class="opti-ab-pagination__info">Showing ' + from + '&ndash;' + to + ' of ' + total + ' tests</div>';
+		html += '<div class="opti-ab-pagination__info">' + ( strings.pagination_info || 'Showing %1$s–%2$s of %3$s tests' ).replace( '%1$s', from ).replace( '%2$s', to ).replace( '%3$s', total ) + '</div>';
 
 		$pag.html(html);
 	}
@@ -314,7 +405,7 @@
 			test_id: testId
 		}, function(res) {
 			if ( res.success ) {
-				showToast(res.data.message || 'Done!', 'success');
+				showToast(res.data.message || ( strings.action_done || 'Done!' ), 'success');
 				// Refresh list if on list page.
 				if ( $('#opti-ab-test-list').length ) {
 					loadTests();
@@ -417,6 +508,9 @@
 	var wizardTestId = 0;
 
 	function initWizard() {
+		// Hides the floating Smart Insights launcher, which covered the wizard's
+		// bottom-right Next / Save / Launch buttons (smart-insights-notifications.css).
+		document.body.classList.add('opti-ab-wizard-open');
 		var $wizard  = $('#opti-ab-wizard');
 		var testId   = parseInt($wizard.data('test-id'), 10) || 0;
 		wizardTestId = testId;
@@ -426,6 +520,17 @@
 		var urlParams = new URLSearchParams(window.location.search);
 		var linkedTargetUrl = urlParams.get('target_url') || '';
 		var linkedTargetPostId = parseInt(urlParams.get('target_post_id'), 10) || 0;
+		// Smart Insights story prefill. Only ever present when the builder was
+		// opened from an insight AND no existing test is being edited, so the
+		// classic builder path is untouched.
+		var insightPrefill = ( ! testId ) ? readInsightPrefill($wizard) : null;
+
+		if ( insightPrefill && insightPrefill.target_url && ! linkedTargetUrl ) {
+			linkedTargetUrl = String(insightPrefill.target_url);
+		}
+		if ( insightPrefill && insightPrefill.target_post_id && ! linkedTargetPostId ) {
+			linkedTargetPostId = parseInt(insightPrefill.target_post_id, 10) || 0;
+		}
 
 		// Pre-populate from existing test.
 		if ( testJson && typeof testJson === 'object' ) {
@@ -443,12 +548,16 @@
 			wizardData.target_post_id = linkedTargetPostId;
 		}
 
+		if ( insightPrefill && insightPrefill.test_type ) {
+			wizardData.test_type = String(insightPrefill.test_type);
+		}
+
 		// Init variant rows.
 		var variants = ( varsJson && Array.isArray(varsJson) ) ? varsJson : [];
 		if ( variants.length === 0 ) {
 			// Default: Control + Variant B.
-			addVariantRow(true, 'Control', '');
-			addVariantRow(false, 'Variant B', '');
+			addVariantRow(true, ( strings.variant_badge_control || 'Control' ), '');
+			addVariantRow(false, ( strings.chart_variant_prefix || 'Variant ' ) + 'B', '');
 		} else {
 			variants.forEach(function(v) {
 				addVariantRow(!!parseInt(v.is_control, 10), v.name, v.variant_data || '{}', parseInt(v.traffic_weight, 10) || 50, v.id || 0);
@@ -463,12 +572,18 @@
 		// Init goal rows.
 		var goals = ( goalsJson && Array.isArray(goalsJson) ) ? goalsJson : [];
 		if ( goals.length === 0 ) {
-			addGoalRow('page_visit', '');
+			var prefillGoal = ( insightPrefill && insightPrefill.goal && typeof insightPrefill.goal === 'object' ) ? insightPrefill.goal : null;
+			addGoalRow(
+				( prefillGoal && prefillGoal.type ) ? String(prefillGoal.type) : 'page_visit',
+				( prefillGoal && prefillGoal.config ) ? prefillGoal.config : ''
+			);
 		} else {
 			goals.forEach(function(g) {
 				addGoalRow(g.goal_type, g.goal_config || '{}');
 			});
 		}
+
+		initElementTargetPicker();
 
 		// Select pre-chosen type.
 		if ( wizardData.test_type ) {
@@ -477,6 +592,7 @@
 			updateGoalTypesForTestType(wizardData.test_type);
 		}
 		applySmartInsightsTargetPrefill(linkedTargetUrl, linkedTargetPostId);
+		applyInsightStoryPrefill(insightPrefill);
 
 		// Type selection.
 		$('.opti-ab-type-card input[name="test_type"]').on('change', function() {
@@ -522,7 +638,7 @@
 				return;
 			}
 			var letter = String.fromCharCode(65 + idx); // A, B, C, D...
-			addVariantRow(false, 'Variant ' + letter, '');
+			addVariantRow(false, ( strings.chart_variant_prefix || 'Variant ' ) + letter, '');
 			redistributeWeights();
 			// Only populate the newly added row — don't rebuild existing iframes.
 			var $newRow = $('#opti-ab-variants-list .opti-ab-variant-row').last();
@@ -567,9 +683,9 @@
 			}
 
 			if ( typeof window.showToast === 'function' ) {
-				window.showToast( 'Saving draft. Click Open Visual Editor again after the direct link appears.', 'info' );
+				window.showToast( ( strings.ve_saving_draft_retry || 'Saving draft. Click Open Visual Editor again after the direct link appears.' ), 'info' );
 			} else {
-				alert( 'Saving draft. Click Open Visual Editor again after the direct link appears.' );
+				alert( ( strings.ve_saving_draft_retry || 'Saving draft. Click Open Visual Editor again after the direct link appears.' ) );
 			}
 
 			openVEAfterAutoSave( currentTestId, variantIndex, veUrl );
@@ -671,9 +787,10 @@
 
 		// Restore last visited step on page refresh (existing tests only).
 		if ( wizardTestId > 0 ) {
-			var restoredStep = 1;
+			var requestedStep = parseInt( urlParams.get('builder_step') || urlParams.get('step'), 10 ) || 0;
+			var restoredStep = requestedStep;
 			try {
-				restoredStep = parseInt( sessionStorage.getItem( 'opti_ab_wizard_step_' + wizardTestId ), 10 ) || 1;
+				restoredStep = restoredStep || parseInt( sessionStorage.getItem( 'opti_ab_wizard_step_' + wizardTestId ), 10 ) || 1;
 			} catch (e) {}
 			if ( restoredStep > 1 && restoredStep <= 6 ) {
 				goToStep( restoredStep );
@@ -729,11 +846,24 @@
 		}
 	}
 
+	/**
+	 * The tracker matches click goals with element.matches() / closest(): CSS only.
+	 * Anything else (an XPath copied from the browser tools) would never count a click.
+	 */
+	function isValidCssSelector( selector ) {
+		try {
+			document.createDocumentFragment().querySelector( selector );
+			return true;
+		} catch ( ex ) {
+			return false;
+		}
+	}
+
 	function validateStep(step) {
 		switch (step) {
 			case 1:
 				if ( ! $('input[name="test_type"]:checked').val() ) {
-					showToast('Please select a test type.', 'error');
+					showToast(strings.validate_select_type || 'Please select a test type.', 'error');
 					return false;
 				}
 				wizardData.test_type = $('input[name="test_type"]:checked').val();
@@ -742,7 +872,7 @@
 			case 2:
 				var name = $('#opti-ab-test-name').val().trim();
 				if ( ! name ) {
-					showToast('Please enter a test name.', 'error');
+					showToast(strings.validate_enter_name || 'Please enter a test name.', 'error');
 					$('#opti-ab-test-name').focus();
 					return false;
 				}
@@ -752,11 +882,27 @@
 				if ( wizardData.test_type === 'woocommerce' ) {
 					var wooProductId = $('#opti-ab-woo-selected-product-id').val();
 					if ( ! wooProductId ) {
-						showToast('Please select a WooCommerce product.', 'error');
+						showToast(strings.validate_select_product || 'Please select a WooCommerce product.', 'error');
 						return false;
 					}
 					wizardData.target_post_id = parseInt( wooProductId, 10 );
 					wizardData.target_url = '';
+				} else if ( wizardData.test_type === 'element' ) {
+					var elementTargetState = getElementTargetState();
+					if ( ! elementTargetState.target_post_id && ! elementTargetState.target_url ) {
+						showToast(strings.validate_select_target || 'Please select WordPress content or enter a same-site URL.', 'error');
+						focusElementTargetPicker();
+						return false;
+					}
+					if ( ! elementTargetState.target_post_id && ! isSameSiteUrl( elementTargetState.target_url ) ) {
+						markElementTargetUrlInvalid(true);
+						showToast( strings.target_picker_url_invalid || 'Please enter a same-site URL.', 'error' );
+						$('#opti-ab-target-url-proxy').focus();
+						return false;
+					}
+					markElementTargetUrlInvalid(false);
+					wizardData.target_post_id = elementTargetState.target_post_id;
+					wizardData.target_url = elementTargetState.target_url;
 				} else {
 					wizardData.target_url     = $('#opti-ab-target-url').val().trim();
 					wizardData.target_post_id = $('#opti-ab-target-post').val() || 0;
@@ -766,7 +912,7 @@
 			case 3:
 				var rows = $('#opti-ab-variants-list .opti-ab-variant-row');
 				if ( rows.length < 2 ) {
-					showToast('You need at least 2 variants.', 'error');
+					showToast(strings.validate_min_variants || 'You need at least 2 variants.', 'error');
 					return false;
 				}
 				var maxVariants = isPro ? 10 : ( parseInt( limits.max_variants_per_test, 10 ) || 3 );
@@ -779,7 +925,7 @@
 					totalWeight += parseInt( $(this).find('.opti-ab-variant-weight').val(), 10 ) || 0;
 				});
 				if ( totalWeight !== 100 ) {
-					showToast( 'Variant traffic weights must total 100%. Current total: ' + totalWeight + '%.', 'error' );
+					showToast( ( strings.validate_weights_total || 'Variant traffic weights must total 100%. Current total: %s%.' ).replace( '%s', totalWeight ), 'error' );
 					return false;
 				}
 				return true;
@@ -787,12 +933,29 @@
 			case 4:
 				var goalRows = $('#opti-ab-goals-list .opti-ab-goal-row');
 				if ( goalRows.length < 1 ) {
-					showToast('You need at least 1 goal.', 'error');
+					showToast(strings.validate_min_goals || 'You need at least 1 goal.', 'error');
 					return false;
 				}
 				var maxGoals = isPro ? 20 : ( parseInt( limits.max_goals_per_test, 10 ) || 3 );
 				if ( goalRows.length > maxGoals ) {
 					showToast( ( strings.limit_goals_reached || 'Free plan limit reached: maximum %d goals per test.' ).replace( '%d', maxGoals ), 'error' );
+					return false;
+				}
+				var $badSelector = null;
+				goalRows.each(function() {
+					if ( $(this).find('.opti-ab-goal-type').val() !== 'click' ) { return; }
+					$(this).find('.opti-ab-goal-selectors-list .opti-ab-goal-selector-input').each(function() {
+						var v = $(this).val().trim();
+						if ( v && ! isValidCssSelector( v ) ) {
+							$badSelector = $(this);
+							return false;
+						}
+					});
+					if ( $badSelector ) { return false; }
+				});
+				if ( $badSelector ) {
+					showToast( strings.validate_goal_selector || 'This is not a CSS selector, so clicks would never be counted (XPath is not supported). Example: #menu a, .buy-button', 'error' );
+					$badSelector.focus();
 					return false;
 				}
 				return true;
@@ -813,37 +976,599 @@
 			$('#opti-ab-target-post-group').hide();
 			$('#opti-ab-woo-product-picker-group').hide();
 			$('#opti-ab-step2-title').text( strings.step_target || 'Select Target' );
-			$('#opti-ab-step2-desc').text( 'Choose which page or post this test applies to.' );
+			$('#opti-ab-step2-desc').text( strings.step2_desc_page || 'Choose which page or post this test applies to.' );
 		} else if ( type === 'woocommerce' ) {
 			$('#opti-ab-target-url-group').hide();
 			$('#opti-ab-target-post-group').hide();
 			$('#opti-ab-woo-product-picker-group').show();
-			$('#opti-ab-step2-title').text( 'Select Product' );
-			$('#opti-ab-step2-desc').text( 'Choose the WooCommerce product you want to A/B test.' );
+			$('#opti-ab-step2-title').text( strings.step2_title_product || 'Select Product' );
+			$('#opti-ab-step2-desc').text( strings.step2_desc_product || 'Choose the WooCommerce product you want to A/B test.' );
 		} else if ( type === 'element' ) {
 			$('#opti-ab-target-url-group').hide();
 			$('#opti-ab-target-post-group').show();
 			$('#opti-ab-woo-product-picker-group').hide();
 			$('#opti-ab-step2-title').text( strings.step_target || 'Select Target' );
-			$('#opti-ab-step2-desc').text( 'Choose which page or post this test applies to.' );
+			$('#opti-ab-step2-desc').text( strings.step2_desc_element || 'Choose WordPress content or enter a same-site URL for this Element test.' );
+			syncElementTargetPickerState();
 		} else {
 			$('#opti-ab-target-url-group').show();
 			$('#opti-ab-target-post-group').hide();
 			$('#opti-ab-woo-product-picker-group').hide();
 			$('#opti-ab-step2-title').text( strings.step_target || 'Select Target' );
-			$('#opti-ab-step2-desc').text( 'Choose which page or post this test applies to.' );
+			$('#opti-ab-step2-desc').text( strings.step2_desc_page || 'Choose which page or post this test applies to.' );
 		}
+	}
+
+	/**
+	 * Read the Smart Insights story prefill emitted by the builder view.
+	 *
+	 * The payload is produced server-side by the Pro hypothesis builder; Free
+	 * installs never receive one, so this returns null and the wizard behaves
+	 * exactly as before.
+	 *
+	 * @param {jQuery} $wizard Wizard container.
+	 * @return {Object|null} Prefill payload.
+	 */
+	function readInsightPrefill($wizard) {
+		var raw = $wizard.attr('data-insight-prefill');
+		if ( ! raw ) {
+			return null;
+		}
+
+		var parsed = null;
+		try {
+			parsed = JSON.parse(raw);
+		} catch (e) {
+			return null;
+		}
+
+		return ( parsed && typeof parsed === 'object' && ! Array.isArray(parsed) ) ? parsed : null;
+	}
+
+	/**
+	 * Apply the non-target parts of a Smart Insights story prefill.
+	 *
+	 * Target URL/post are handled by applySmartInsightsTargetPrefill(); this
+	 * fills the test name, the statistical settings suggested by the sample-size
+	 * estimate, and surfaces the hypothesis so the user sees what they are about
+	 * to test. Pro listens to the emitted event to apply segment targeting.
+	 *
+	 * @param {Object|null} prefill Prefill payload.
+	 */
+	function applyInsightStoryPrefill(prefill) {
+		if ( ! prefill ) {
+			return;
+		}
+
+		if ( prefill.name && ! $('#opti-ab-test-name').val() ) {
+			$('#opti-ab-test-name').val(String(prefill.name));
+			wizardData.name = String(prefill.name);
+		}
+
+		var minSample = parseInt(prefill.min_sample_size, 10) || 0;
+		if ( minSample > 0 ) {
+			$('#opti-ab-min-sample').val(minSample);
+			wizardData.min_sample_size = minSample;
+		}
+
+		var minDuration = parseInt(prefill.min_duration_days, 10) || 0;
+		if ( minDuration > 0 ) {
+			$('#opti-ab-min-duration').val(minDuration);
+			wizardData.min_duration_days = minDuration;
+		}
+
+		renderInsightPrefillNotice(prefill);
+
+		// Pro applies suggested segment targeting from here.
+		$(document).trigger('opti-ab-insight-prefill', [prefill]);
+	}
+
+	/**
+	 * Render the "started from insight" banner above the wizard.
+	 *
+	 * @param {Object} prefill Prefill payload.
+	 */
+	function renderInsightPrefillNotice(prefill) {
+		var hypothesis = ( prefill.hypothesis && typeof prefill.hypothesis === 'object' ) ? prefill.hypothesis : {};
+		var statement  = String(hypothesis.statement || '').trim();
+		if ( ! statement ) {
+			return;
+		}
+
+		var lines = [];
+		if ( hypothesis.expected_range_label ) {
+			lines.push(String(hypothesis.expected_range_label));
+		}
+		if ( hypothesis.sample_size_label ) {
+			lines.push(String(hypothesis.sample_size_label));
+		}
+
+		// The class name is deliberately plain. notice-cleanup.js removes, and
+		// admin-notices.css hides, any div whose class contains "notice",
+		// "message", "alert", or "-banner" unless it is prefixed ob-/opti-behavior,
+		// so a friendlier-sounding class would make this block vanish on render.
+		var html = '<div class="opti-ab-insight-prefill">';
+		html += '<p class="opti-ab-insight-prefill__title"><strong>' + escHtml( strings.insight_prefill_title || 'Started from a Smart Insight' ) + '</strong></p>';
+		html += '<p class="opti-ab-insight-prefill__statement">' + escHtml(statement) + '</p>';
+		if ( lines.length ) {
+			html += '<p class="opti-ab-insight-prefill__meta description">' + escHtml(lines.join(' — ')) + '</p>';
+		}
+		html += '</div>';
+
+		$('#opti-ab-wizard').before(html);
 	}
 
 	function applySmartInsightsTargetPrefill(targetUrl, targetPostId) {
 		if (targetUrl) {
 			$('#opti-ab-target-url').val(targetUrl);
+			$('#opti-ab-target-url-proxy').val(targetUrl);
 			wizardData.target_url = targetUrl;
 		}
 		if (targetPostId) {
+			ensureTargetPostOption({
+				id: targetPostId,
+				title: ( strings.target_post_fallback || 'Post #' ) + targetPostId,
+				post_type: '',
+				type_label: ( strings.target_picker_content_mode || 'WordPress Content' ),
+				url: targetUrl || '',
+				status: ''
+			});
 			$('#opti-ab-target-post').val(String(targetPostId));
 			wizardData.target_post_id = targetPostId;
 		}
+		if ( targetUrl || targetPostId ) {
+			if ( targetPostId ) {
+				selectElementTarget({
+					id: targetPostId,
+					title: $('#opti-ab-target-post option:selected').data('title') || ( ( strings.target_post_fallback || 'Post #' ) + targetPostId ),
+					post_type: $('#opti-ab-target-post option:selected').data('post-type') || '',
+					type_label: $('#opti-ab-target-post option:selected').data('type-label') || ( strings.target_picker_content_mode || 'WordPress Content' ),
+					url: targetUrl || $('#opti-ab-target-post option:selected').data('url') || '',
+					status: $('#opti-ab-target-post option:selected').data('status') || ''
+				});
+			} else {
+				switchElementTargetMode('url');
+				syncElementUrlMode(targetUrl);
+			}
+		}
+	}
+
+	var elementTargetPicker = {
+		initialized: false,
+		mode: 'content',
+		page: 1,
+		perPage: 20,
+		total: 0,
+		search: '',
+		loading: false,
+		hasLoadedInitial: false,
+		xhr: null
+	};
+
+	function initElementTargetPicker() {
+		var $picker = $('#opti-ab-element-target-picker');
+		if ( ! $picker.length || elementTargetPicker.initialized ) {
+			return;
+		}
+
+		var pickerCfg = cfg.target_picker || {};
+		elementTargetPicker.initialized = true;
+		elementTargetPicker.mode = $picker.data('initial-mode') || 'content';
+		elementTargetPicker.perPage = parseInt( pickerCfg.per_page, 10 ) || 20;
+
+		var initialTarget = parseJsonAttr( $picker.attr('data-selected-target') );
+		if ( initialTarget && initialTarget.id ) {
+			selectElementTarget( initialTarget, { silent: true, keepMode: true } );
+		} else if ( $('#opti-ab-target-url-proxy').val() || $('#opti-ab-target-url').val() ) {
+			elementTargetPicker.mode = 'url';
+			syncElementUrlMode( $('#opti-ab-target-url-proxy').val() || $('#opti-ab-target-url').val(), { silent: true } );
+		}
+
+		switchElementTargetMode( elementTargetPicker.mode, { silent: true } );
+
+		$('#opti-ab-target-search').on('input', debounce(function() {
+			elementTargetPicker.search = $(this).val().trim();
+			searchElementTargets(1, false);
+		}, 300));
+
+		$('#opti-ab-target-search').on('focus', function() {
+			if ( elementTargetPicker.mode === 'content' && ! elementTargetPicker.hasLoadedInitial && ! $('#opti-ab-target-post').val() ) {
+				searchElementTargets(1, false);
+			}
+		});
+
+		$('#opti-ab-target-load-more').on('click', function() {
+			if ( elementTargetPicker.loading ) {
+				return;
+			}
+			searchElementTargets(elementTargetPicker.page + 1, true);
+		});
+
+		$('#opti-ab-target-results').on('click', '.opti-ab-target-result', function() {
+			selectElementTarget({
+				id: parseInt( $(this).data('target-id'), 10 ) || 0,
+				title: $(this).data('target-title') || '',
+				post_type: $(this).data('target-post-type') || '',
+				type_label: $(this).data('target-type-label') || '',
+				url: $(this).data('target-url') || '',
+				status: $(this).data('target-status') || ''
+			});
+		});
+
+		$('.opti-ab-target-picker__mode').on('click', function() {
+			switchElementTargetMode( $(this).data('target-mode') || 'content' );
+		});
+
+		$('#opti-ab-target-change').on('click', function() {
+			showElementTargetSearch(true);
+			$('#opti-ab-target-search').focus();
+			if ( ! elementTargetPicker.hasLoadedInitial ) {
+				searchElementTargets(1, false);
+			}
+		});
+
+		$('#opti-ab-target-clear').on('click', function() {
+			clearElementTarget();
+			$('#opti-ab-target-search').focus();
+		});
+
+		$('#opti-ab-target-url-proxy').on('input blur', function() {
+			syncElementUrlMode( $(this).val() );
+		});
+
+		$('.opti-ab-target-quick').on('click', function() {
+			var targetUrl = $(this).data('target-url') || '';
+			switchElementTargetMode('url');
+			$('#opti-ab-target-source').val( $(this).data('target-source') || 'url' );
+			$('#opti-ab-target-label').val( $(this).data('target-label') || targetUrl );
+			$('#opti-ab-target-url-proxy').val(targetUrl);
+			syncElementUrlMode(targetUrl);
+		});
+
+		$('#opti-ab-target-post').on('change', function() {
+			syncElementTargetPickerState();
+		});
+	}
+
+	function searchElementTargets(page, append) {
+		var $results = $('#opti-ab-target-results');
+		var $status = $('#opti-ab-target-search-status');
+		var $loadMore = $('#opti-ab-target-load-more');
+		var pickerCfg = cfg.target_picker || {};
+
+		if ( ! ajaxUrl || ! nonce ) {
+			return;
+		}
+
+		if ( elementTargetPicker.xhr && elementTargetPicker.xhr.readyState !== 4 ) {
+			elementTargetPicker.xhr.abort();
+		}
+
+		elementTargetPicker.loading = true;
+		elementTargetPicker.page = page;
+		elementTargetPicker.search = $('#opti-ab-target-search').val().trim();
+		$loadMore.hide().prop('disabled', true);
+		$status.text( strings.target_picker_searching || 'Searching targets...' );
+
+		if ( ! append ) {
+			$results.empty();
+		}
+
+		elementTargetPicker.xhr = $.post(ajaxUrl, {
+			action: pickerCfg.search_action || 'opti_behavior_ab_search_targets',
+			nonce: nonce,
+			search: elementTargetPicker.search,
+			page: page,
+			per_page: elementTargetPicker.perPage
+		}, function(res) {
+			var data = res && res.data ? res.data : {};
+			var targets = data.targets || [];
+			elementTargetPicker.total = parseInt(data.total, 10) || 0;
+			elementTargetPicker.page = parseInt(data.page, 10) || page;
+			elementTargetPicker.hasLoadedInitial = true;
+
+			if ( ! res.success ) {
+				$status.text( data.message || strings.error || 'An error occurred.' );
+				return;
+			}
+
+			renderElementTargetResults(targets, append);
+
+			if ( targets.length === 0 && ! append ) {
+				$status.text( strings.target_picker_no_results || 'No matching targets found.' );
+			} else {
+				var shown = $('#opti-ab-target-results .opti-ab-target-result').length;
+				$status.text( shown + ' of ' + elementTargetPicker.total + ' targets shown.' );
+				if ( shown < elementTargetPicker.total ) {
+					$loadMore.text( strings.target_picker_load_more || 'Load more results' ).show().prop('disabled', false);
+				}
+			}
+		}).fail(function(xhr, status) {
+			if ( status !== 'abort' ) {
+				$status.text( strings.error || 'An error occurred.' );
+			}
+		}).always(function() {
+			elementTargetPicker.loading = false;
+			$loadMore.prop('disabled', false);
+		});
+	}
+
+	function renderElementTargetResults(targets, append) {
+		var html = '';
+		targets.forEach(function(target) {
+			var title = target.title || ( ( strings.target_post_fallback || 'Post #' ) + target.id );
+			var typeLabel = target.type_label || target.post_type || ( strings.target_type_content || 'Content' );
+			var shortUrl = formatShortUrl( target.url || '' );
+			html += '<button type="button" class="opti-ab-target-result" role="option"';
+			html += ' data-target-id="' + escAttr(target.id || 0) + '"';
+			html += ' data-target-title="' + escAttr(title) + '"';
+			html += ' data-target-post-type="' + escAttr(target.post_type || '') + '"';
+			html += ' data-target-type-label="' + escAttr(typeLabel) + '"';
+			html += ' data-target-url="' + escAttr(target.url || '') + '"';
+			html += ' data-target-status="' + escAttr(target.status || '') + '">';
+			html += '<span class="opti-ab-target-result__title">' + escHtml(title) + '</span>';
+			html += '<span class="opti-ab-target-result__meta">' + escHtml(typeLabel) + ( target.status ? ' · ' + escHtml(target.status) : '' ) + '</span>';
+			if ( shortUrl ) {
+				html += '<span class="opti-ab-target-result__url">' + escHtml(shortUrl) + '</span>';
+			}
+			html += '</button>';
+		});
+
+		if ( append ) {
+			$('#opti-ab-target-results').append(html);
+		} else {
+			$('#opti-ab-target-results').html(html);
+		}
+	}
+
+	function selectElementTarget(target, options) {
+		options = options || {};
+		if ( ! target || ! target.id ) {
+			return;
+		}
+
+		var normalized = {
+			id: parseInt(target.id, 10) || 0,
+			title: target.title || ( ( strings.target_post_fallback || 'Post #' ) + target.id ),
+			post_type: target.post_type || '',
+			type_label: target.type_label || target.post_type || ( strings.target_type_content || 'Content' ),
+			url: target.url || '',
+			status: target.status || ''
+		};
+
+		ensureTargetPostOption(normalized);
+		$('#opti-ab-target-post').val(String(normalized.id));
+		$('#opti-ab-target-url').val(normalized.url);
+		$('#opti-ab-target-url-proxy').val(normalized.url);
+		$('#opti-ab-target-source').val('content');
+		$('#opti-ab-target-label').val(normalized.title);
+
+		$('#opti-ab-target-selected-title').text(normalized.title);
+		$('#opti-ab-target-selected-type').text(normalized.type_label);
+		$('#opti-ab-target-selected-status').text(normalized.status);
+		$('#opti-ab-target-selected-url')
+			.attr('href', normalized.url || '#')
+			.text(formatShortUrl(normalized.url));
+		$('#opti-ab-target-selected').show();
+		showElementTargetSearch(false);
+
+		wizardData.target_post_id = normalized.id;
+		wizardData.target_url = normalized.url;
+		markElementTargetUrlInvalid(false);
+
+		if ( ! options.keepMode ) {
+			switchElementTargetMode('content', { silent: true });
+		}
+		if ( ! options.silent ) {
+			refreshElementVariantPreviews();
+		}
+	}
+
+	function clearElementTarget() {
+		$('#opti-ab-target-post').val('');
+		$('#opti-ab-target-source').val('content');
+		$('#opti-ab-target-label').val('');
+		$('#opti-ab-target-selected').hide();
+		$('#opti-ab-target-selected-title, #opti-ab-target-selected-type, #opti-ab-target-selected-status, #opti-ab-target-selected-url').text('');
+		$('#opti-ab-target-selected-url').attr('href', '#');
+		wizardData.target_post_id = 0;
+		if ( elementTargetPicker.mode === 'content' ) {
+			$('#opti-ab-target-url').val('');
+			wizardData.target_url = '';
+		}
+		showElementTargetSearch(true);
+		refreshElementVariantPreviews();
+	}
+
+	function switchElementTargetMode(mode, options) {
+		options = options || {};
+		mode = mode === 'url' ? 'url' : 'content';
+		elementTargetPicker.mode = mode;
+		$('#opti-ab-target-source').val(mode);
+		$('.opti-ab-target-picker__mode').removeClass('is-active').attr('aria-selected', 'false');
+		$('.opti-ab-target-picker__mode[data-target-mode="' + mode + '"]').addClass('is-active').attr('aria-selected', 'true');
+		$('#opti-ab-target-content-panel').toggle(mode === 'content');
+		$('#opti-ab-target-url-panel').toggle(mode === 'url');
+
+		if ( mode === 'url' ) {
+			var url = $('#opti-ab-target-url-proxy').val() || $('#opti-ab-target-url').val();
+			syncElementUrlMode(url, { silent: true });
+		} else {
+			syncElementTargetPickerState();
+			if ( ! $('#opti-ab-target-post').val() ) {
+				showElementTargetSearch(true);
+			}
+		}
+
+		if ( ! options.silent ) {
+			refreshElementVariantPreviews();
+		}
+	}
+
+	function syncElementUrlMode(url, options) {
+		options = options || {};
+		url = (url || '').trim();
+		$('#opti-ab-target-url').val(url);
+		$('#opti-ab-target-url-proxy').val(url);
+		$('#opti-ab-target-post').val('');
+		$('#opti-ab-target-label').val(url);
+		$('#opti-ab-target-selected').hide();
+		$('#opti-ab-target-url-summary').toggle(!!url);
+		$('#opti-ab-target-url-summary-link')
+			.attr('href', url || '#')
+			.text(formatShortUrl(url));
+
+		wizardData.target_post_id = 0;
+		wizardData.target_url = url;
+		markElementTargetUrlInvalid(!!url && ! isSameSiteUrl(url));
+
+		if ( ! options.silent ) {
+			refreshElementVariantPreviews();
+		}
+	}
+
+	function syncElementTargetPickerState() {
+		if ( elementTargetPicker.mode === 'url' ) {
+			syncElementUrlMode( $('#opti-ab-target-url-proxy').val() || $('#opti-ab-target-url').val(), { silent: true } );
+			return;
+		}
+
+		var $selected = $('#opti-ab-target-post option:selected');
+		var selectedId = parseInt( $('#opti-ab-target-post').val(), 10 ) || 0;
+		if ( selectedId ) {
+			selectElementTarget({
+				id: selectedId,
+				title: $selected.data('title') || $selected.text() || ( ( strings.target_post_fallback || 'Post #' ) + selectedId ),
+				post_type: $selected.data('post-type') || '',
+				type_label: $selected.data('type-label') || ( strings.target_type_content || 'Content' ),
+				url: $selected.data('url') || $('#opti-ab-target-url').val() || '',
+				status: $selected.data('status') || ''
+			}, { silent: true, keepMode: true });
+		} else {
+			wizardData.target_post_id = 0;
+			$('#opti-ab-target-selected').hide();
+			if ( wizardData.test_type === 'element' ) {
+				showElementTargetSearch(true);
+			}
+		}
+	}
+
+	function getElementTargetState() {
+		if ( elementTargetPicker.mode === 'url' || $('#opti-ab-target-source').val() === 'url' ) {
+			syncElementUrlMode( $('#opti-ab-target-url-proxy').val() || $('#opti-ab-target-url').val(), { silent: true } );
+			return {
+				target_post_id: 0,
+				target_url: ($('#opti-ab-target-url').val() || '').trim()
+			};
+		}
+
+		var postId = parseInt( $('#opti-ab-target-post').val(), 10 ) || 0;
+		var targetUrl = getElementTargetUrl();
+		return {
+			target_post_id: postId,
+			target_url: postId ? targetUrl : ''
+		};
+	}
+
+	function getElementTargetUrl() {
+		var canonicalUrl = ($('#opti-ab-target-url').val() || '').trim();
+		var selectedUrl = $('#opti-ab-target-post option:selected').data('url') || '';
+		var postId = parseInt( wizardData.target_post_id || $('#opti-ab-target-post').val(), 10 ) || 0;
+		var homeUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.home_url ) || '';
+
+		if ( canonicalUrl && ( elementTargetPicker.mode === 'url' || postId ) ) {
+			return canonicalUrl;
+		}
+		if ( selectedUrl ) {
+			return selectedUrl;
+		}
+		if ( postId && homeUrl ) {
+			return homeUrl.replace(/\/+$/, '') + '/?p=' + postId;
+		}
+		return '';
+	}
+
+	function ensureTargetPostOption(target) {
+		var $select = $('#opti-ab-target-post');
+		var id = parseInt(target.id, 10) || 0;
+		if ( ! id || ! $select.length ) {
+			return;
+		}
+
+		var $option = $select.find('option[value="' + id + '"]');
+		if ( ! $option.length ) {
+			$option = $('<option></option>').attr('value', id).appendTo($select);
+		}
+		$option
+			.text(( target.title || ( ( strings.target_post_fallback || 'Post #' ) + id ) ) + ( target.type_label ? ' (' + target.type_label + ')' : '' ))
+			.attr('data-url', target.url || '')
+			.attr('data-title', target.title || '')
+			.attr('data-post-type', target.post_type || '')
+			.attr('data-type-label', target.type_label || '')
+			.attr('data-status', target.status || '')
+			.data('url', target.url || '')
+			.data('title', target.title || '')
+			.data('post-type', target.post_type || '')
+			.data('type-label', target.type_label || '')
+			.data('status', target.status || '');
+	}
+
+	function showElementTargetSearch(show) {
+		$('#opti-ab-target-search-wrap, #opti-ab-target-results, #opti-ab-target-search-status').toggle(!!show);
+		if ( ! show ) {
+			$('#opti-ab-target-load-more').hide();
+		}
+	}
+
+	function focusElementTargetPicker() {
+		if ( elementTargetPicker.mode === 'url' ) {
+			$('#opti-ab-target-url-proxy').focus();
+		} else if ( $('#opti-ab-target-post').val() ) {
+			$('#opti-ab-target-change').focus();
+		} else {
+			$('#opti-ab-target-search').focus();
+		}
+	}
+
+	function markElementTargetUrlInvalid(invalid) {
+		$('#opti-ab-target-url-proxy').toggleClass('is-invalid', !!invalid);
+		$('#opti-ab-element-target-picker').toggleClass('has-error', !!invalid);
+	}
+
+	function isSameSiteUrl(url) {
+		if ( ! url ) {
+			return false;
+		}
+		try {
+			var siteUrl = new URL( cfg.home_url || window.location.origin );
+			var targetUrl = new URL( url, siteUrl.href );
+			return targetUrl.origin === siteUrl.origin;
+		} catch (e) {
+			return false;
+		}
+	}
+
+	function refreshElementVariantPreviews() {
+		if ( wizardData.test_type !== 'element' ) {
+			return;
+		}
+		$('#opti-ab-variants-list .opti-ab-variant-row .opti-ab-variant-type-fields').empty();
+		updateVariantTypeFields('element');
+	}
+
+	function parseJsonAttr(value) {
+		if ( ! value || value === 'null' ) {
+			return null;
+		}
+		try {
+			return JSON.parse(value);
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function formatShortUrl(url) {
+		return (url || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 	}
 
 	/**
@@ -883,9 +1608,9 @@
 				// Redirect URL input for non-control page-split variants.
 				var redirectUrl = currentData.redirect_url || '';
 				$container.append(
-					'<label class="opti-ab-field-label">Redirect URL</label>' +
+					'<label class="opti-ab-field-label">' + escHtml( strings.variant_redirect_url_label || 'Redirect URL' ) + '</label>' +
 					'<input type="url" class="opti-ab-input opti-ab-input--full opti-ab-variant-redirect-url"' +
-					' value="' + escAttr(redirectUrl) + '" placeholder="https://example.com/variant-page">'
+					' value="' + escAttr(redirectUrl) + '" placeholder="' + escAttr( strings.variant_redirect_url_placeholder || 'https://example.com/variant-page' ) + '">'
 				);
 			} else if ( type === 'element' && ! isControl ) {
 				// Element type: Open Visual Editor button for non-control variants.
@@ -900,7 +1625,7 @@
 						summaryHtml += '<div class="opti-ab-ve-changes-summary">';
 						summaryHtml += '<div class="opti-ab-ve-changes-summary__header">';
 						summaryHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.855z"/></svg>';
-						summaryHtml += '<span>' + changes.length + ' change' + ( changes.length !== 1 ? 's' : '' ) + '</span>';
+						summaryHtml += '<span>' + changes.length + ' ' + ( changes.length !== 1 ? ( strings.change_many || 'changes' ) : ( strings.change_one || 'change' ) ) + '</span>';
 						summaryHtml += '</div>';
 						summaryHtml += '<div class="opti-ab-ve-changes-summary__list">';
 
@@ -911,24 +1636,24 @@
 
 							if ( ch.insert_after ) {
 								icon = '➕';
-								label = ( ch.block_name || 'Block' ) + ' after ' + ( ch.selector || 'page' );
+								label = ( ch.block_name || ( strings.vc_block || 'Block' ) ) + ' ' + ( strings.vc_after || 'after' ) + ' ' + ( ch.selector || ( strings.vc_page || 'page' ) );
 							} else if ( ch.duplicate ) {
 								icon = '📋';
-								label = 'Duplicate ' + ch.selector;
+								label = ( strings.vc_duplicate || 'Duplicate' ) + ' ' + ch.selector;
 							} else if ( ch.hide ) {
 								icon = '🙈';
-								label = 'Hide ' + ch.selector;
+								label = ( strings.vc_hide || 'Hide' ) + ' ' + ch.selector;
 							} else if ( typeof ch.move_delta !== 'undefined' ) {
 								icon = '↕️';
-								label = 'Move ' + ch.selector;
+								label = ( strings.vc_move || 'Move' ) + ' ' + ch.selector;
 							} else if ( ch.text || ch.html ) {
 								icon = '✏️';
-								label = 'Edit ' + ch.selector;
+								label = ( strings.vc_edit || 'Edit' ) + ' ' + ch.selector;
 							} else if ( ch.css || ch.design ) {
 								icon = '🎨';
-								label = 'Style ' + ch.selector;
+								label = ( strings.vc_style || 'Style' ) + ' ' + ch.selector;
 							} else {
-								label = ch.selector || 'Unknown';
+								label = ch.selector || ( strings.vc_unknown || 'Unknown' );
 							}
 
 							// Truncate long selectors.
@@ -946,11 +1671,7 @@
 					}
 
 					// Build the preview thumbnail context.
-					var targetUrl = wizardData.target_url || $('#opti-ab-target-url').val() || '';
-					if ( ! targetUrl && wizardData.target_post_id ) {
-						targetUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.home_url ) || '';
-						targetUrl = targetUrl ? targetUrl + '/?p=' + wizardData.target_post_id : '';
-					}
+					var targetUrl = getElementTargetUrl();
 					var currentTestId = parseInt($('#opti-ab-wizard').data('test-id'), 10) || 0;
 					var storedVariantId = parseInt($row.find('.opti-ab-variant-db-id').val(), 10) || 0;
 					// Show iframe whenever a target URL exists; use variant-preview endpoint only when changes are stored.
@@ -966,8 +1687,8 @@
 						cardHtml += '<div class="ob-vcard__left-loading"><div class="ob-vcard__spinner"></div></div>';
 					} else {
 						cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>';
-						cardHtml += '<span class="ob-vcard__empty-title">No changes yet</span>';
-						cardHtml += '<span class="ob-vcard__empty-hint">Add changes via Visual Editor</span>';
+						cardHtml += '<span class="ob-vcard__empty-title">' + escHtml( strings.ve_no_changes_yet || 'No changes yet' ) + '</span>';
+						cardHtml += '<span class="ob-vcard__empty-hint">' + escHtml( strings.ve_add_changes_hint || 'Add changes via Visual Editor' ) + '</span>';
 					}
 					cardHtml += '</div>';
 
@@ -980,12 +1701,12 @@
 						cardHtml += '<a href="' + escAttr( buildVisualEditorHref( veUrl, currentTestId, storedVariantId ) ) + '" class="button opti-ab-ve-open-btn" target="_blank" rel="noopener noreferrer">';
 						cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 						cardHtml += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
-						cardHtml += ' Open Visual Editor</a>';
+						cardHtml += ' ' + escHtml( strings.ve_open_editor || 'Open Visual Editor' ) + '</a>';
 					} else {
 						cardHtml += '<button type="button" class="button opti-ab-ve-open-btn">';
 						cardHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 						cardHtml += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
-						cardHtml += ' Open Visual Editor</button>';
+						cardHtml += ' ' + escHtml( strings.ve_open_editor || 'Open Visual Editor' ) + '</button>';
 					}
 					if ( changes.length > 0 ) {
 						var styleCount = 0, insertCount = 0, hideCount = 0, otherCount = 0;
@@ -997,10 +1718,10 @@
 							else otherCount++;
 						}
 						cardHtml += '<div class="ob-vcard__pills">';
-						if ( styleCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--style">◆ ' + styleCount + ' styled</span>';
-						if ( insertCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--insert">+ ' + insertCount + ' added</span>';
-						if ( hideCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--hide">− ' + hideCount + ' hidden</span>';
-						if ( otherCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--other">✎ ' + otherCount + ' edited</span>';
+						if ( styleCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--style">◆ ' + styleCount + ' ' + ( strings.vc_styled || 'styled' ) + '</span>';
+						if ( insertCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--insert">+ ' + insertCount + ' ' + ( strings.vc_added || 'added' ) + '</span>';
+						if ( hideCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--hide">− ' + hideCount + ' ' + ( strings.vc_hidden || 'hidden' ) + '</span>';
+						if ( otherCount ) cardHtml += '<span class="ob-vcard__pill ob-vcard__pill--other">✎ ' + otherCount + ' ' + ( strings.vc_edited || 'edited' ) + '</span>';
 						cardHtml += '</div>';
 					}
 					cardHtml += '</div>';
@@ -1012,25 +1733,25 @@
 							var ch = changes[ci], icon, iconClass, label;
 							if ( ch.insert_after ) {
 								icon = '+'; iconClass = 'insert';
-								label = ( ch.block_name || 'Block' ) + ' <span class="ob-vcard__sel">after ' + escAttr(ch.selector || 'page') + '</span>';
+								label = escHtml( ch.block_name || ( strings.vc_block || 'Block' ) ) + ' <span class="ob-vcard__sel">' + ( strings.vc_after || 'after' ) + ' ' + escAttr(ch.selector || ( strings.vc_page || 'page' )) + '</span>';
 							} else if ( ch.duplicate ) {
 								icon = '⧉'; iconClass = 'other';
-								label = 'Duplicate <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+								label = ( strings.vc_duplicate || 'Duplicate' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 							} else if ( ch.hide ) {
 								icon = '−'; iconClass = 'hide';
-								label = 'Hide <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+								label = ( strings.vc_hide || 'Hide' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 							} else if ( typeof ch.move_delta !== 'undefined' ) {
 								icon = '↕'; iconClass = 'other';
-								label = 'Move <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+								label = ( strings.vc_move || 'Move' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 							} else if ( ch.css || ch.design ) {
 								icon = '◆'; iconClass = 'style';
-								label = 'Style <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+								label = ( strings.vc_style || 'Style' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 							} else if ( ch.text || ch.html ) {
 								icon = '✎'; iconClass = 'other';
-								label = 'Edit <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+								label = ( strings.vc_edit || 'Edit' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 							} else {
 								icon = '•'; iconClass = 'other';
-								label = '<span class="ob-vcard__sel">' + escAttr(ch.selector || 'Unknown') + '</span>';
+								label = '<span class="ob-vcard__sel">' + escAttr(ch.selector || ( strings.vc_unknown || 'Unknown' )) + '</span>';
 							}
 							cardHtml += '<div class="ob-vcard__ch ob-vcard__ch--' + iconClass + '"><span class="ob-vcard__ch-icon">' + icon + '</span><span class="ob-vcard__ch-text">' + label + '</span></div>';
 						}
@@ -1048,42 +1769,49 @@
 							pUrl = targetUrl + ( targetUrl.indexOf('?') === -1 ? '?' : '&' ) +
 								'opti_ab_preview_test=' + currentTestId +
 								'&opti_ab_preview_variant=' + storedVariantId +
+								'&opti_ab_admin_preview=1' +
 								'&opti_ab_cache_bust=' + Date.now();
 						} else {
+							// opti_ab_admin_preview=1: this iframe renders the live
+							// target page inside wp-admin. Without the marker it is
+							// an ordinary tracked visit — the admin gets bucketed,
+							// an impression is recorded, and the iframe left open on
+							// screen fires the time-based goals.
 							pUrl = targetUrl + ( targetUrl.indexOf('?') === -1 ? '?' : '&' ) +
-								'opti_ab_cache_bust=' + Date.now();
+								'opti_ab_admin_preview=1' +
+								'&opti_ab_cache_bust=' + Date.now();
 						}
 						$container.find('.ob-vcard__left').html(
 							'<div class="ob-vcard__left-loader"><div class="ob-vcard__spinner"></div></div>' +
 							'<iframe class="ob-vcard__left-iframe" src="' + escAttr(pUrl) + '" ' +
 							'sandbox="allow-same-origin allow-scripts" ' +
-							'loading="lazy" tabindex="-1" title="Variant preview" ' +
+							'loading="lazy" tabindex="-1" title="' + escAttr( strings.preview_variant || 'Variant preview' ) + '" ' +
 							'onload="if(this.previousElementSibling)this.previousElementSibling.style.display=\'none\'"></iframe>'
 						);
+						applyDynamicPreviewSize( $container.find('.ob-vcard__left-iframe').get(0), false );
 					}
 				}
 			} else if ( type === 'element' && isControl ) {
 				// Control variant — show preview of the original page + info label.
-				var ctrlTargetUrl = wizardData.target_url || $('#opti-ab-target-url').val() || '';
-				if ( ! ctrlTargetUrl && wizardData.target_post_id ) {
-					ctrlTargetUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.home_url ) || '';
-					ctrlTargetUrl = ctrlTargetUrl ? ctrlTargetUrl + '/?p=' + wizardData.target_post_id : '';
-				}
+				var ctrlTargetUrl = getElementTargetUrl();
 				var ctrlHasUrl = !!ctrlTargetUrl;
 
 				var ctrlHtml = '<div class="ob-vcard ob-vcard--control">';
 				// LEFT: preview
 				ctrlHtml += '<div class="ob-vcard__left' + ( ctrlHasUrl ? '' : ' ob-vcard__left--empty' ) + '">';
 				if ( ctrlHasUrl ) {
-					var ctrlPreviewUrl = ctrlTargetUrl + ( ctrlTargetUrl.indexOf('?') === -1 ? '?' : '&' ) + 'opti_ab_cache_bust=' + Date.now();
+					// opti_ab_admin_preview=1 — see the note on the variant preview
+					// URL above: an unmarked iframe is a fully tracked visit.
+					var ctrlPreviewUrl = ctrlTargetUrl + ( ctrlTargetUrl.indexOf('?') === -1 ? '?' : '&' ) +
+						'opti_ab_admin_preview=1&opti_ab_cache_bust=' + Date.now();
 					ctrlHtml += '<div class="ob-vcard__left-loader"><div class="ob-vcard__spinner"></div></div>';
 					ctrlHtml += '<iframe class="ob-vcard__left-iframe" src="' + escAttr(ctrlPreviewUrl) + '" ' +
-						'sandbox="allow-same-origin allow-scripts" loading="lazy" tabindex="-1" title="Original page" ' +
+						'sandbox="allow-same-origin allow-scripts" loading="lazy" tabindex="-1" title="' + escAttr( strings.preview_original_page || 'Original page' ) + '" ' +
 						'onload="if(this.previousElementSibling)this.previousElementSibling.style.display=\'none\'"></iframe>';
 				} else {
 					ctrlHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
-					ctrlHtml += '<span class="ob-vcard__empty-title">No target page</span>';
-					ctrlHtml += '<span class="ob-vcard__empty-hint">Configure a target in Step 2</span>';
+					ctrlHtml += '<span class="ob-vcard__empty-title">' + escHtml( strings.ve_no_target_page || 'No target page' ) + '</span>';
+					ctrlHtml += '<span class="ob-vcard__empty-hint">' + escHtml( strings.ve_configure_target_hint || 'Configure a target in Step 2' ) + '</span>';
 				}
 				ctrlHtml += '</div>';
 				// RIGHT: info
@@ -1091,13 +1819,14 @@
 				ctrlHtml += '<div class="ob-vcard__toolbar">';
 				ctrlHtml += '<div class="opti-ab-ve-control-info">';
 				ctrlHtml += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>';
-				ctrlHtml += '<span>Original page — no modifications</span>';
+				ctrlHtml += '<span>' + escHtml( strings.ve_original_no_mods || 'Original page — no modifications' ) + '</span>';
 				ctrlHtml += '</div></div>';
 				ctrlHtml += '<div class="ob-vcard__control-desc">';
-				ctrlHtml += '<p>Visitors in this group see the unmodified page. This is the baseline your variants are compared against.</p>';
+				ctrlHtml += '<p>' + escHtml( strings.ve_control_desc || 'Visitors in this group see the unmodified page. This is the baseline your variants are compared against.' ) + '</p>';
 				ctrlHtml += '</div>';
 				ctrlHtml += '</div></div>';
 				$container.append(ctrlHtml);
+				applyDynamicPreviewSize( $container.find('.ob-vcard__left-iframe').get(0), false );
 			}
 			// woocommerce     → WooCommerce fields injected by Pro JS (initWooCommerceVariantFields).
 			// All other types → container stays empty (incl. legacy headline / css / shortcode).
@@ -1109,20 +1838,20 @@
 		variantId = variantId || 0;
 		var $list = $('#opti-ab-variants-list');
 		var controlClass = isControl ? ' opti-ab-variant-row--control' : '';
-		var badgeText = isControl ? 'Control' : 'Variant';
+		var badgeText = isControl ? ( strings.variant_badge_control || 'Control' ) : ( strings.variant_badge_variant || 'Variant' );
 
 		var html = '<div class="opti-ab-variant-row' + controlClass + '">';
-		html += '  <span class="opti-ab-variant-row__badge">' + badgeText + '</span>';
+		html += '  <span class="opti-ab-variant-row__badge">' + escHtml( badgeText ) + '</span>';
 		html += '  <div class="opti-ab-variant-row__fields">';
-		html += '    <input type="text" class="opti-ab-input opti-ab-input--full opti-ab-variant-name" value="' + escAttr(name) + '" placeholder="Variant name">';
+		html += '    <input type="text" class="opti-ab-input opti-ab-input--full opti-ab-variant-name" value="' + escAttr(name) + '" placeholder="' + escAttr( strings.variant_name_placeholder || 'Variant name' ) + '">';
 		html += '    <input type="hidden" class="opti-ab-variant-data" value="' + escAttr( typeof data === 'string' ? data : JSON.stringify(data) ) + '">';
 		html += '    <input type="hidden" class="opti-ab-variant-control" value="' + ( isControl ? '1' : '0' ) + '">';
 		html += '    <input type="hidden" class="opti-ab-variant-db-id" value="' + parseInt(variantId, 10) + '">';
-		html += '    <input type="number" class="opti-ab-input opti-ab-variant-weight" value="' + weight + '" min="1" max="100" style="width:80px" title="Traffic weight">';
+		html += '    <input type="number" class="opti-ab-input opti-ab-variant-weight" value="' + weight + '" min="1" max="100" style="width:80px" title="' + escAttr( strings.variant_weight_title || 'Traffic weight' ) + '">';
 		html += '    <div class="opti-ab-variant-type-fields"></div>';
 		html += '  </div>';
 		if ( ! isControl ) {
-			html += '  <button type="button" class="opti-ab-variant-row__remove" title="Remove">';
+			html += '  <button type="button" class="opti-ab-variant-row__remove" title="' + escAttr( strings.remove || 'Remove' ) + '">';
 			html += '    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 			html += '  </button>';
 		}
@@ -1170,7 +1899,7 @@
 		html += '    <select class="opti-ab-select opti-ab-goal-type">';
 		allGoalTypes.forEach(function(gt) {
 			var disabled  = ( ! isPro && freeGoalTypes.indexOf(gt) === -1 ) ? ' disabled' : '';
-			var proLabel  = disabled ? ' (Pro)' : '';
+			var proLabel  = disabled ? ( strings.pro_suffix || ' (Pro)' ) : '';
 			var selected  = ( gt === type ) ? ' selected' : '';
 			var wooHidden = ( wooGoalTypes.indexOf(gt) !== -1 ) ? ' style="display:none"' : '';
 			html += '<option value="' + gt + '"' + selected + disabled + wooHidden + '>' + ucfirst(gt.replace(/_/g, ' ')) + proLabel + '</option>';
@@ -1179,7 +1908,7 @@
 		html += '    <input type="hidden" class="opti-ab-goal-config-raw" value="">';
 		html += '    <div class="opti-ab-goal-config-fields"></div>';
 		html += '  </div>';
-		html += '  <button type="button" class="opti-ab-goal-row__remove" title="Remove">';
+		html += '  <button type="button" class="opti-ab-goal-row__remove" title="' + escAttr( strings.remove || 'Remove' ) + '">';
 		html += '    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 		html += '  </button>';
 		html += '</div>';
@@ -1287,7 +2016,7 @@
 						'<button type="button" class="button opti-ab-goal-pick-selector" disabled aria-disabled="true"' +
 							' title="' + escAttr( strings.goal_click_pick_pro_title || 'Upgrade to Pro to pick elements visually from the live page.' ) + '">' +
 							escHtml( strings.goal_click_pick_element || '✦ Pick Element Visually' ) +
-							' <span class="opti-ab-pro-badge">Pro</span>' +
+							' <span class="opti-ab-pro-badge">' + escHtml( strings.pro_badge || 'Pro' ) + '</span>' +
 						'</button>' +
 					'</div>' +
 					'<p class="opti-ab-field-help">' + escHtml( strings.goal_selector_help || 'Track clicks on one or more elements. Add multiple elements to track any of them.' ) + '</p>'
@@ -1333,7 +2062,7 @@
 					$container.append(
 						'<label class="opti-ab-field-label">' +
 							escHtml( strings.goal_scroll_label || 'Scroll Depth' ) +
-							' <span class="opti-ab-pro-badge">Pro</span>' +
+							' <span class="opti-ab-pro-badge">' + escHtml( strings.pro_badge || 'Pro' ) + '</span>' +
 						'</label>' +
 						'<div class="opti-ab-goal-scroll-wrap">' +
 							'<input type="range" class="opti-ab-goal-scroll-slider" min="0" max="100" step="5"' +
@@ -1363,7 +2092,7 @@
 					$container.append(
 						'<label class="opti-ab-field-label">' +
 							escHtml( strings.goal_time_label || 'Time on Page' ) +
-							' <span class="opti-ab-pro-badge">Pro</span>' +
+							' <span class="opti-ab-pro-badge">' + escHtml( strings.pro_badge || 'Pro' ) + '</span>' +
 						'</label>' +
 						'<div class="opti-ab-goal-time-wrap">' +
 							'<input type="number" class="opti-ab-input opti-ab-goal-time-value"' +
@@ -1392,7 +2121,7 @@
 				if ( ! isPro ) {
 					$container.append(
 						'<div class="opti-ab-goal-pro-required">' +
-							'<span class="opti-ab-pro-badge">Pro</span>' +
+							'<span class="opti-ab-pro-badge">' + escHtml( strings.pro_badge || 'Pro' ) + '</span>' +
 							'<p class="opti-ab-goal-pro-required__msg">' +
 								escHtml( strings.goal_pro_required || 'Upgrade to Opti-Behavior Pro to use this goal type.' ) +
 							'</p>' +
@@ -1422,7 +2151,7 @@
 		html += '<input type="text" class="opti-ab-input opti-ab-input--full opti-ab-goal-selector-input"';
 		html += ' value="' + escAttr( selectorVal ) + '" placeholder="' + escAttr( placeholder ) + '">';
 		html += '</div>';
-		html += '<button type="button" class="opti-ab-goal-selector-entry__remove" title="Remove">&times;</button>';
+		html += '<button type="button" class="opti-ab-goal-selector-entry__remove" title="' + escAttr( strings.remove || 'Remove' ) + '">&times;</button>';
 		html += '</div>';
 		$list.append( html );
 	}
@@ -1489,6 +2218,7 @@
 			});
 
 			variants.push({
+				id:             parseInt($row.find('.opti-ab-variant-db-id').val(), 10) || 0,
 				name:           $row.find('.opti-ab-variant-name').val(),
 				is_control:     parseInt($row.find('.opti-ab-variant-control').val(), 10),
 				traffic_weight: parseInt($row.find('.opti-ab-variant-weight').val(), 10) || 50,
@@ -1567,17 +2297,26 @@
 		// Merge with wizard settings data.
 		var currentType = wizardData.test_type || $('input[name="test_type"]:checked').val();
 		var targetPostId = wizardData.target_post_id || $('#opti-ab-target-post').val() || 0;
+		var targetUrl = wizardData.target_url || $('#opti-ab-target-url').val();
 
 		// WooCommerce type: use the product picker hidden input.
 		if ( currentType === 'woocommerce' ) {
 			targetPostId = parseInt( $('#opti-ab-woo-selected-product-id').val(), 10 ) || targetPostId;
+			targetUrl = '';
+		} else if ( currentType === 'element' ) {
+			var elementTargetState = getElementTargetState();
+			targetPostId = elementTargetState.target_post_id;
+			targetUrl = elementTargetState.target_url;
+		} else {
+			targetPostId = 0;
 		}
 
 		return {
 			test_id:            parseInt($('#opti-ab-wizard').data('test-id'), 10) || 0,
+			origin_insight_id:  parseInt($('#opti-ab-wizard').data('origin-insight-id'), 10) || 0,
 			name:               wizardData.name || $('#opti-ab-test-name').val(),
 			test_type:          currentType,
-			target_url:         wizardData.target_url || $('#opti-ab-target-url').val(),
+			target_url:         targetUrl,
 			target_post_id:     targetPostId,
 			confidence_level:   parseFloat($('#opti-ab-confidence').val()) || 0.95,
 			traffic_percentage: parseInt($('#opti-ab-traffic').val(), 10) || 100,
@@ -1601,7 +2340,15 @@
 			return;
 		}
 
-		var data = collectWizardData();
+		// Use Pro collector if available, otherwise free collector — mirrors
+		// autoSaveDraft()/openVEAfterAutoSave() so the final save always picks
+		// up Pro-specific goal fields (e.g. woo_purchase/woo_add_to_cart/revenue scope).
+		var data;
+		if ( window.optiBehaviorABProModule && typeof window.optiBehaviorABProModule.collectWizardDataForSave === 'function' ) {
+			data = window.optiBehaviorABProModule.collectWizardDataForSave();
+		} else {
+			data = collectWizardData();
+		}
 		var $btn = ( mode === 'launch' ) ? $('#opti-ab-wizard-launch') : $('#opti-ab-wizard-save-draft');
 		$btn.prop('disabled', true).text(strings.saving);
 
@@ -1613,20 +2360,35 @@
 		}, function(res) {
 			$btn.prop('disabled', false);
 			if ( res.success ) {
+				syncVariantIdsFromResponse( res.data );
 				try { sessionStorage.removeItem( 'opti_ab_wizard_step_' + wizardTestId ); } catch (e) {}
 				showToast(strings.saved, 'success');
+
+				// Add-ons (Pro targeting rules, schedule) persist their own
+				// data on this event. They push their jqXHRs into `pending` so
+				// the redirect below cannot abort a save in flight.
+				var pending = [];
+				$(document).trigger('opti_behavior_ab_test_saved', [res.data, pending]);
+
 				// Redirect to list or results.
 				var targetPage = mode === 'launch' ?
 					'admin.php?page=opti-behavior-ab-testing&view=results&test_id=' + res.data.test_id :
 					'admin.php?page=opti-behavior-ab-testing';
-				window.location.href = ajaxUrl.replace('admin-ajax.php', targetPage);
+				var redirect = function() {
+					window.location.href = ajaxUrl.replace('admin-ajax.php', targetPage);
+				};
+				if ( pending.length ) {
+					$.when.apply($, pending).always(redirect);
+				} else {
+					redirect();
+				}
 			} else {
 				showToast(res.data && res.data.message ? res.data.message : strings.error, 'error');
-				$btn.text(mode === 'launch' ? 'Launch Test' : 'Save Draft');
+				$btn.text(mode === 'launch' ? ( strings.launch_test || 'Launch Test' ) : ( strings.save_draft || 'Save Draft' ));
 			}
 		}).fail(function() {
 			showToast(strings.error, 'error');
-			$btn.prop('disabled', false).text(mode === 'launch' ? 'Launch Test' : 'Save Draft');
+			$btn.prop('disabled', false).text(mode === 'launch' ? ( strings.launch_test || 'Launch Test' ) : ( strings.save_draft || 'Save Draft' ));
 		});
 	}
 
@@ -1662,6 +2424,10 @@
 			launch:    0
 		}, function(res) {
 			if ( res.success && res.data.test_id ) {
+				syncVariantIdsFromResponse( res.data );
+				// Same contract as saveTest(): let add-ons persist their own
+				// data for this test id (no redirect here, nothing to wait on).
+				$(document).trigger('opti_behavior_ab_test_saved', [res.data, []]);
 				// Store the new test_id if this was a brand-new test.
 				var newId = parseInt(res.data.test_id, 10);
 				if ( newId && ! wizardTestId ) {
@@ -1695,7 +2461,37 @@
 	 * @return {string} Editor URL.
 	 */
 	function buildVisualEditorHref( veUrl, testId, variantId ) {
-		return veUrl + '&test_id=' + encodeURIComponent( testId ) + '&variant_id=' + encodeURIComponent( variantId );
+		return veUrl + '&test_id=' + encodeURIComponent( testId ) + '&variant_id=' + encodeURIComponent( variantId ) + '&builder_step=3';
+	}
+
+	/**
+	 * Sync hidden variant IDs after full-save so direct Visual Editor links keep
+	 * pointing at the same database rows across autosaves.
+	 *
+	 * @param {Object} data AJAX response data.
+	 */
+	function syncVariantIdsFromResponse( data ) {
+		var variants = data && Array.isArray( data.variants ) ? data.variants : [];
+		if ( ! variants.length ) { return; }
+
+		var currentTestId = parseInt( ( data && data.test_id ) || $('#opti-ab-wizard').data('test-id'), 10 ) || 0;
+		var veUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.visual_editor_url ) || '';
+		var $rows = $('#opti-ab-variants-list .opti-ab-variant-row');
+
+		variants.forEach(function(variant) {
+			var index = parseInt( variant.index, 10 );
+			var id    = parseInt( variant.id, 10 ) || 0;
+			if ( isNaN(index) || ! id ) { return; }
+
+			var $row = $rows.eq(index);
+			if ( ! $row.length ) { return; }
+
+			$row.find('.opti-ab-variant-db-id').val(id);
+
+			if ( veUrl && currentTestId ) {
+				$row.find('.opti-ab-ve-open-btn[href]').attr('href', buildVisualEditorHref( veUrl, currentTestId, id ));
+			}
+		});
 	}
 
 	/**
@@ -1723,11 +2519,12 @@
 		}, function( saveRes ) {
 			if ( ! saveRes.success ) {
 				if ( typeof window.showToast === 'function' ) {
-					window.showToast( 'Could not save draft. Please try again.', 'error' );
+					window.showToast( ( strings.ve_draft_save_failed || 'Could not save draft. Please try again.' ), 'error' );
 				}
 				return;
 			}
 
+			syncVariantIdsFromResponse( saveRes.data );
 			var savedTestId = parseInt( saveRes.data.test_id, 10 ) || testId;
 			$('#opti-ab-wizard').data( 'test-id', savedTestId );
 			if ( ! wizardTestId ) { wizardTestId = savedTestId; }
@@ -1748,36 +2545,44 @@
 					$row.find('.opti-ab-variant-db-id').val( variantId );
 					updateVariantTypeFields( wizardData.test_type, $row );
 					if ( typeof window.showToast === 'function' ) {
-						window.showToast( 'Draft saved. Click Open Visual Editor again to open the direct link.', 'success' );
+						window.showToast( ( strings.ve_draft_saved_retry || 'Draft saved. Click Open Visual Editor again to open the direct link.' ), 'success' );
 					}
 				} else if ( typeof window.showToast === 'function' ) {
-					window.showToast( 'Draft saved but could not find variant. Please save the draft, then use the direct Visual Editor link.', 'error' );
+					window.showToast( ( strings.ve_draft_saved_no_variant || 'Draft saved but could not find variant. Please save the draft, then use the direct Visual Editor link.' ), 'error' );
 				}
 			} ).fail( function() {
 				if ( typeof window.showToast === 'function' ) {
-					window.showToast( 'Draft saved but variant data could not be loaded. Please save the draft, then use the direct Visual Editor link.', 'error' );
+					window.showToast( ( strings.ve_draft_saved_no_data || 'Draft saved but variant data could not be loaded. Please save the draft, then use the direct Visual Editor link.' ), 'error' );
 				}
 			} );
 		} ).fail( function() {
 			if ( typeof window.showToast === 'function' ) {
-				window.showToast( 'Could not save draft. Please try again.', 'error' );
+				window.showToast( ( strings.ve_draft_save_failed || 'Could not save draft. Please try again.' ), 'error' );
 			}
 		} );
 	}
 
 	function buildReviewSummary() {
-		var data = collectWizardData();
+		// Use Pro collector if available, otherwise free collector — so the
+		// review step reflects Pro-specific goal fields (scope, product_id, etc.)
+		// rather than the free plugin's placeholder defaults.
+		var data;
+		if ( window.optiBehaviorABProModule && typeof window.optiBehaviorABProModule.collectWizardDataForSave === 'function' ) {
+			data = window.optiBehaviorABProModule.collectWizardDataForSave();
+		} else {
+			data = collectWizardData();
+		}
 		var html = '';
 
 		// Test info.
-		html += '<div class="opti-ab-review-section"><h4>Test Info</h4><table>';
-		html += '<tr><td>Name</td><td>' + escHtml(data.name) + '</td></tr>';
-		html += '<tr><td>Type</td><td>' + ucfirst((data.test_type || '').replace(/_/g, ' ')) + '</td></tr>';
-		html += '<tr><td>Target</td><td>' + escHtml(data.target_url || 'Post #' + data.target_post_id) + '</td></tr>';
+		html += '<div class="opti-ab-review-section"><h4>' + escHtml( strings.review_test_info || 'Test Info' ) + '</h4><table>';
+		html += '<tr><td>' + escHtml( strings.review_name || 'Name' ) + '</td><td>' + escHtml(data.name) + '</td></tr>';
+		html += '<tr><td>' + escHtml( strings.review_type || 'Type' ) + '</td><td>' + ucfirst((data.test_type || '').replace(/_/g, ' ')) + '</td></tr>';
+		html += '<tr><td>' + escHtml( strings.review_target || 'Target' ) + '</td><td>' + escHtml(data.target_url || ( strings.target_post_fallback || 'Post #' ) + data.target_post_id) + '</td></tr>';
 		html += '</table></div>';
 
 		// Variants.
-		html += '<div class="opti-ab-review-section"><h4>Variants (' + data.variants.length + ')</h4><table>';
+		html += '<div class="opti-ab-review-section"><h4>' + escHtml( strings.step_variants || 'Variants' ) + ' (' + data.variants.length + ')</h4><table>';
 		data.variants.forEach(function(v) {
 			var vd = {};
 			try { vd = JSON.parse(v.variant_data || '{}'); } catch(e) {}
@@ -1788,19 +2593,19 @@
 				typeDetail = ' &rarr; ' + escHtml(vd.redirect_url);
 			} else if ( data.test_type === 'woocommerce' ) {
 				var wooDetails = [];
-				if ( vd.title ) { wooDetails.push('title: ' + escHtml(vd.title)); }
-				if ( vd.price ) { wooDetails.push('price: ' + escHtml(String(vd.price))); }
+				if ( vd.title ) { wooDetails.push(( strings.review_woo_title_prefix || 'title: ' ) + escHtml(vd.title)); }
+				if ( vd.price ) { wooDetails.push(( strings.review_woo_price_prefix || 'price: ' ) + escHtml(String(vd.price))); }
 				if ( wooDetails.length ) { typeDetail = ' &mdash; ' + wooDetails.join(', '); }
 			} else if ( data.test_type === 'element' || data.test_type === 'css' ) {
-				typeDetail = ' <em>(Visual Editor)</em>';
+				typeDetail = ' <em>' + escHtml( strings.review_visual_editor || '(Visual Editor)' ) + '</em>';
 			}
 
-			html += '<tr><td>' + escHtml(v.name) + '</td><td>' + (v.is_control ? '<strong>Control</strong>' : 'Variant') + ' &mdash; Weight: ' + v.traffic_weight + '%' + typeDetail + '</td></tr>';
+			html += '<tr><td>' + escHtml(v.name) + '</td><td>' + (v.is_control ? '<strong>' + escHtml( strings.variant_badge_control || 'Control' ) + '</strong>' : escHtml( strings.variant_badge_variant || 'Variant' )) + ' &mdash; ' + escHtml( strings.review_weight || 'Weight: ' ) + v.traffic_weight + '%' + typeDetail + '</td></tr>';
 		});
 		html += '</table></div>';
 
 		// Goals.
-		html += '<div class="opti-ab-review-section"><h4>Goals (' + data.goals.length + ')</h4><table>';
+		html += '<div class="opti-ab-review-section"><h4>' + escHtml( strings.step_goals || 'Goals' ) + ' (' + data.goals.length + ')</h4><table>';
 		data.goals.forEach(function(g) {
 			var gcObj = {};
 			try { gcObj = JSON.parse(g.goal_config || '{}'); } catch (e) {}
@@ -1820,7 +2625,7 @@
 						? gcObj.selectors
 						: ( gcObj.selector ? [ gcObj.selector ] : [] );
 					if ( revClickSels.length > 0 ) {
-						goalDetail = revClickSels.length + ' element' + ( revClickSels.length > 1 ? 's' : '' ) + ': ';
+						goalDetail = revClickSels.length + ' ' + ( revClickSels.length > 1 ? ( strings.review_element_many || 'elements' ) : ( strings.review_element_one || 'element' ) ) + ': ';
 						goalDetail += revClickSels.map(function( s ) { return '<code>' + escHtml( s ) + '</code>'; }).join(', ');
 					} else {
 						goalDetail = '<em>' + escHtml(strings.review_goal_no_selector || '(no selector set)') + '</em>';
@@ -1897,11 +2702,11 @@
 		html += '</table></div>';
 
 		// Settings.
-		html += '<div class="opti-ab-review-section"><h4>Settings</h4><table>';
-		html += '<tr><td>Confidence</td><td>' + (data.confidence_level * 100) + '%</td></tr>';
-		html += '<tr><td>Traffic %</td><td>' + data.traffic_percentage + '%</td></tr>';
-		html += '<tr><td>Min Sample Size</td><td>' + data.min_sample_size + '</td></tr>';
-		html += '<tr><td>Min Duration</td><td>' + data.min_duration_days + ' days</td></tr>';
+		html += '<div class="opti-ab-review-section"><h4>' + escHtml( strings.step_settings || 'Settings' ) + '</h4><table>';
+		html += '<tr><td>' + escHtml( strings.review_confidence || 'Confidence' ) + '</td><td>' + (data.confidence_level * 100) + '%</td></tr>';
+		html += '<tr><td>' + escHtml( strings.review_traffic || 'Traffic %' ) + '</td><td>' + data.traffic_percentage + '%</td></tr>';
+		html += '<tr><td>' + escHtml( strings.review_min_sample || 'Min Sample Size' ) + '</td><td>' + data.min_sample_size + '</td></tr>';
+		html += '<tr><td>' + escHtml( strings.review_min_duration || 'Min Duration' ) + '</td><td>' + data.min_duration_days + ' ' + escHtml( strings.day_many || 'days' ) + '</td></tr>';
 		html += '</table></div>';
 
 		$('#opti-ab-review-summary').html(html);
@@ -1915,15 +2720,15 @@
 	 * Goal type human-readable labels.
 	 */
 	var goalTypeLabels = {
-		page_visit:      'Page Visit',
-		click:           'Click',
-		form_submit:     'Form Submit',
-		scroll_depth:    'Scroll Depth',
-		time_on_page:    'Time on Page',
-		revenue:         'Revenue',
-		bounce_rate:     'Bounce Rate',
-		woo_add_to_cart: 'Woo Add to Cart',
-		woo_purchase:    'Woo Purchase'
+		page_visit:      ( strings.goal_label_page_visit || 'Page Visit' ),
+		click:           ( strings.goal_label_click || 'Click' ),
+		form_submit:     ( strings.goal_label_form_submit || 'Form Submit' ),
+		scroll_depth:    ( strings.goal_label_scroll_depth || 'Scroll Depth' ),
+		time_on_page:    ( strings.goal_label_time_on_page || 'Time on Page' ),
+		revenue:         ( strings.goal_label_revenue || 'Revenue' ),
+		bounce_rate:     ( strings.goal_label_bounce_rate || 'Bounce Rate' ),
+		woo_add_to_cart: ( strings.goal_label_woo_add_to_cart || 'Woo Add to Cart' ),
+		woo_purchase:    ( strings.goal_label_woo_purchase || 'Woo Purchase' )
 	};
 
 	/**
@@ -1932,28 +2737,33 @@
 	 * the currently-selected tab.
 	 */
 	var goalTypeHints = {
-		page_visit:      'Counts a conversion each time a visitor loads the target URL.',
-		click:           'Counts a conversion each time a visitor clicks an element matching any of the selectors below.',
-		form_submit:     'Counts a conversion each time a visitor submits a form matching the selector.',
-		scroll_depth:    'Counts a conversion when the visitor scrolls at least this far down the page.',
-		time_on_page:    'Counts a conversion when the visitor stays on the page for at least this long.',
-		revenue:         'Aggregates revenue from WooCommerce orders attributed to the test.',
-		bounce_rate:     'Session is a “non-bounce” when it lasts longer than this threshold.',
-		woo_add_to_cart: 'Counts a conversion when the visitor adds the test product to their cart.',
-		woo_purchase:    'Counts a conversion when the visitor completes a purchase of the test product.'
+		page_visit:      ( strings.goal_hint_page_visit || 'Counts a conversion each time a visitor loads the target URL.' ),
+		click:           ( strings.goal_hint_click || 'Counts a conversion each time a visitor clicks an element matching any of the selectors below.' ),
+		form_submit:     ( strings.goal_hint_form_submit || 'Counts a conversion each time a visitor submits a form matching the selector.' ),
+		scroll_depth:    ( strings.goal_hint_scroll_depth || 'Counts a conversion when the visitor scrolls at least this far down the page.' ),
+		time_on_page:    ( strings.goal_hint_time_on_page || 'Counts a conversion when the visitor stays on the page for at least this long.' ),
+		revenue:         ( strings.goal_hint_revenue || 'Aggregates revenue from WooCommerce orders attributed to the test.' ),
+		bounce_rate:     ( strings.goal_hint_bounce_rate || 'Session is a “non-bounce” when it lasts longer than this threshold.' ),
+		woo_add_to_cart: ( strings.goal_hint_woo_add_to_cart || 'Counts a conversion when the visitor adds the test product to their cart.' ),
+		woo_purchase:    ( strings.goal_hint_woo_purchase || 'Counts a conversion when the visitor completes a purchase of the test product.' )
 	};
 
 	/**
 	 * Goal type → conversion label for variant cards.
 	 */
 	var goalConversionLabels = {
-		page_visit:  'Page Visits',
-		click:       'Clicks',
-		form_submit: 'Form Submissions',
-		scroll_depth:'Scroll Conversions',
-		time_on_page:'Time Conversions',
-		revenue:     'Revenue Conversions',
-		bounce_rate: 'Bounce Conversions'
+		page_visit:  ( strings.goal_conv_page_visit || 'Page Visits' ),
+		click:       ( strings.goal_conv_click || 'Clicks' ),
+		form_submit: ( strings.goal_conv_form_submit || 'Form Submissions' ),
+		scroll_depth:( strings.goal_conv_scroll_depth || 'Scroll Conversions' ),
+		time_on_page:( strings.goal_conv_time_on_page || 'Time Conversions' ),
+		revenue:     ( strings.goal_conv_revenue || 'Revenue Conversions' ),
+		bounce_rate: ( strings.goal_conv_bounce_rate || 'Bounce Conversions' ),
+		// WooCommerce goals: without these entries both Woo tabs fell back to
+		// the generic "Conversions" label, so an add-to-cart count and a
+		// purchase count were indistinguishable on the results panel.
+		woo_add_to_cart: ( strings.goal_conv_woo_add_to_cart || 'Add-to-Cart Conversions' ),
+		woo_purchase:    ( strings.goal_conv_woo_purchase || 'Purchases' )
 	};
 
 	/**
@@ -1986,6 +2796,104 @@
 	 * Eliminates redundant AJAX calls when switching between previously-viewed tabs.
 	 */
 	var resultsCache = {};
+
+	/**
+	 * Monotonic token for results requests.
+	 *
+	 * Every goal switch (AJAX or cache) increments this. An in-flight AJAX
+	 * response is only rendered when its token is still the newest one, so a
+	 * slow response for a goal the user has already navigated away from can
+	 * never overwrite the panel — or the active tab — of the goal they are
+	 * actually looking at.
+	 */
+	var resultsRequestToken = 0;
+
+	function getResultsCacheKey(goalId) {
+		return (goalId || '_default') + '_spam_' + getExcludeSpamFlag();
+	}
+
+	/**
+	 * Resolve which goal a results payload belongs to.
+	 *
+	 * The initial load sends no goal_id, so the server echoes back
+	 * active_goal_id = null. In that case the payload describes the primary
+	 * goal, so resolve it from the goals list rather than leaving it null —
+	 * otherwise the tablist cannot mark the right tab active.
+	 *
+	 * @param {Object} data AJAX payload.
+	 * @return {number} Goal ID the payload's numbers belong to (0 if unknown).
+	 */
+	function resolveResultsGoalId(data) {
+		var goalId = parseInt(data.active_goal_id, 10) || 0;
+		if ( goalId ) {
+			return goalId;
+		}
+
+		var goals = data.goals || [];
+		for ( var i = 0; i < goals.length; i++ ) {
+			if ( parseInt(goals[i].is_primary, 10) ) {
+				return parseInt(goals[i].id, 10) || 0;
+			}
+		}
+
+		return goals.length ? ( parseInt(goals[0].id, 10) || 0 ) : 0;
+	}
+
+	/**
+	 * Blank every goal-specific figure currently rendered in the goal panel and
+	 * relabel the conversion metric for the goal that is being loaded.
+	 *
+	 * Without this, the previously-selected goal's numbers stay in the DOM for
+	 * the whole round-trip, so the panel reads as if the newly-activated tab
+	 * had produced them (e.g. the Bounce Rate tab showing Time on Page counts
+	 * labelled "Scroll Conversions").
+	 *
+	 * Visitor counts and test duration are goal-independent and are left alone.
+	 *
+	 * @param {string} goalType Goal type of the goal being loaded.
+	 */
+	function blankGoalMetrics(goalType) {
+		var convLabel   = goalConversionLabels[goalType] || ( strings.conversions || 'Conversions' );
+		var placeholder = '—';
+
+		// Hero cards that depend on the selected goal (NOT #opti-ab-duration or
+		// #opti-ab-total-impressions, which are the same for every goal).
+		$('#opti-ab-best-rate, #opti-ab-sig-hero, #opti-ab-significance-pct').text(placeholder);
+		$('#opti-ab-significance-hint').text( strings.loading || 'Loading…' );
+
+		// Per-variant conversion rate / improvement / significance.
+		$('#opti-ab-variant-cards')
+			.find('.opti-ab-vs-card__rate, .opti-ab-variant-card__rate')
+			.text(placeholder);
+		$('#opti-ab-variant-cards')
+			.find('.opti-ab-vs-card__baseline, .opti-ab-variant-card__improvement, .opti-ab-vs-card__sig, .opti-ab-variant-card__significance, .opti-ab-vs-divider__improvement')
+			.text(placeholder);
+
+		// Per-variant stat rows: blank every value, and relabel the conversion
+		// metric (always the second stat item) for the incoming goal.
+		$('#opti-ab-variant-cards')
+			.find('.opti-ab-vs-card__stats, .opti-ab-variant-card__stats')
+			.each(function() {
+				var $items = $(this).children();
+				$items.each(function(index) {
+					// Index 0 is the goal-independent visitor count — keep it.
+					if ( 0 === index ) {
+						return;
+					}
+					$(this).find('strong').text(placeholder);
+				});
+
+				var $conv = $items.eq(1);
+				if ( ! $conv.length ) {
+					return;
+				}
+				$conv.contents().filter(function() {
+					return 3 === this.nodeType;
+				}).last().each(function() {
+					this.nodeValue = convLabel;
+				});
+			});
+	}
 
 	function initResults() {
 		var testId = parseInt($('#opti-ab-results-summary').data('test-id'), 10);
@@ -2020,10 +2928,20 @@
 				// Only update if this is a different goal than currently loaded.
 				var currentGoalId = parseInt($('#opti-ab-goal-select').val(), 10) || 0;
 				if ( goalId !== currentGoalId ) {
+					// The clicked tab is the selection of record from now on:
+					// sync it immediately so a slow response for the previous
+					// goal cannot claim the panel, and so the conversion labels
+					// already describe the goal being loaded.
+					activeGoalType = ( goalsById[ goalId ] && goalsById[ goalId ].goal_type ) || activeGoalType;
+					$('#opti-ab-goal-select').val(String(goalId));
+
 					// Check cache first — instant switch if previously loaded.
-					if ( resultsCache[goalId] ) {
+					if ( resultsCache[getResultsCacheKey(goalId)] ) {
 						renderFromCache(testId, goalId);
 					} else {
+						// Drop the outgoing goal's figures before the round-trip
+						// so no stale number is ever attributed to this tab.
+						blankGoalMetrics( activeGoalType );
 						showGoalLoadingOverlay();
 						loadResults(testId, goalId);
 					}
@@ -2087,7 +3005,7 @@
 		$('#opti-ab-woo-modal').remove();
 
 		var readOnly = isControl;
-		var title    = isControl ? 'Product Info — Control (Original)' : 'Edit Variant — ' + escHtml(variantName);
+		var title    = isControl ? escHtml( strings.woo_modal_control_title || 'Product Info — Control (Original)' ) : escHtml( strings.woo_modal_edit_title || 'Edit Variant — ' ) + escHtml(variantName);
 
 		var html = '<div id="opti-ab-woo-modal" class="opti-ab-woo-modal">';
 		html += '<div class="opti-ab-woo-modal__overlay"></div>';
@@ -2096,7 +3014,7 @@
 		// Header
 		html += '<div class="opti-ab-woo-modal__header">';
 		html += '<h3>' + title + '</h3>';
-		html += '<button type="button" class="opti-ab-woo-modal__close" aria-label="Close">&times;</button>';
+		html += '<button type="button" class="opti-ab-woo-modal__close" aria-label="' + escAttr( strings.close || 'Close' ) + '">&times;</button>';
 		html += '</div>';
 
 		// Body
@@ -2105,24 +3023,24 @@
 		// Image preview
 		if ( vd.image_url ) {
 			html += '<div class="opti-ab-woo-modal__image">';
-			html += '<img src="' + escAttr(vd.image_url) + '" alt="Product image">';
+			html += '<img src="' + escAttr(vd.image_url) + '" alt="' + escAttr( strings.woo_product_image_alt || 'Product image' ) + '">';
 			html += '</div>';
 		}
 
 		// Title field
 		html += '<div class="opti-ab-woo-modal__field">';
-		html += '<label>Title</label>';
+		html += '<label>' + escHtml( strings.woo_field_title || 'Title' ) + '</label>';
 		html += '<input type="text" id="opti-woo-modal-title" value="' + escAttr(vd.title || '') + '"'
 			+ (readOnly ? ' readonly' : '')
-			+ ' placeholder="Original product title">';
+			+ ' placeholder="' + escAttr( strings.woo_ph_title || 'Original product title' ) + '">';
 		html += '</div>';
 
 		// Short description
 		html += '<div class="opti-ab-woo-modal__field">';
-		html += '<label>Short description</label>';
+		html += '<label>' + escHtml( strings.woo_field_short_desc || 'Short description' ) + '</label>';
 		html += '<textarea id="opti-woo-modal-short-desc" rows="3"'
 			+ (readOnly ? ' readonly' : '')
-			+ ' placeholder="Original short description">'
+			+ ' placeholder="' + escAttr( strings.woo_ph_short_desc || 'Original short description' ) + '">'
 			+ escHtml(vd.short_description || vd.description || '')
 			+ '</textarea>';
 		html += '</div>';
@@ -2130,13 +3048,13 @@
 		// Pricing row
 		html += '<div class="opti-ab-woo-modal__row">';
 		html += '<div class="opti-ab-woo-modal__field opti-ab-woo-modal__field--half">';
-		html += '<label>Regular price</label>';
+		html += '<label>' + escHtml( strings.woo_field_regular_price || 'Regular price' ) + '</label>';
 		html += '<input type="number" step="0.01" id="opti-woo-modal-regular-price" value="' + escAttr(vd.regular_price || '') + '"'
 			+ (readOnly ? ' readonly' : '')
 			+ ' placeholder="—">';
 		html += '</div>';
 		html += '<div class="opti-ab-woo-modal__field opti-ab-woo-modal__field--half">';
-		html += '<label>Sale price</label>';
+		html += '<label>' + escHtml( strings.woo_field_sale_price || 'Sale price' ) + '</label>';
 		html += '<input type="number" step="0.01" id="opti-woo-modal-sale-price" value="' + escAttr(vd.sale_price || '') + '"'
 			+ (readOnly ? ' readonly' : '')
 			+ ' placeholder="—">';
@@ -2145,10 +3063,10 @@
 
 		// CTA button text
 		html += '<div class="opti-ab-woo-modal__field">';
-		html += '<label>Button text (CTA)</label>';
+		html += '<label>' + escHtml( strings.woo_field_cta || 'Button text (CTA)' ) + '</label>';
 		html += '<input type="text" id="opti-woo-modal-cta" value="' + escAttr(vd.add_to_cart_text || '') + '"'
 			+ (readOnly ? ' readonly' : '')
-			+ ' placeholder="Original button text">';
+			+ ' placeholder="' + escAttr( strings.woo_ph_cta || 'Original button text' ) + '">';
 		html += '</div>';
 
 		html += '</div>'; // body
@@ -2158,9 +3076,9 @@
 		if ( ! readOnly ) {
 			html += '<button type="button" id="opti-ab-woo-modal-save" class="button button-primary"'
 				+ ' data-test-id="' + testId + '" data-variant-id="' + variantId + '">'
-				+ 'Save Changes</button>';
+				+ escHtml( strings.woo_save_changes || 'Save Changes' ) + '</button>';
 		}
-		html += '<button type="button" class="button opti-ab-woo-modal__close">Close</button>';
+		html += '<button type="button" class="button opti-ab-woo-modal__close">' + escHtml( strings.close || 'Close' ) + '</button>';
 		html += '</div>';
 
 		html += '</div>'; // dialog
@@ -2186,7 +3104,7 @@
 			add_to_cart_text:  $('#opti-woo-modal-cta').val()
 		};
 
-		$btn.prop('disabled', true).text('Saving…');
+		$btn.prop('disabled', true).text(( strings.saving || 'Saving…' ));
 
 		$.post(ajaxUrl, {
 			action:       'opti_behavior_ab_update_variant_data',
@@ -2196,57 +3114,102 @@
 			variant_data: JSON.stringify(updatedData)
 		}, function(res) {
 			if ( res.success ) {
-				showToast('Variant updated successfully.', 'success');
+				showToast(( strings.woo_variant_updated || 'Variant updated successfully.' ), 'success');
 				$('#opti-ab-woo-modal').remove();
 				// Reload results to reflect changes.
 				loadResults(testId);
 			} else {
-				showToast(res.data && res.data.message ? res.data.message : 'Failed to save.', 'error');
-				$btn.prop('disabled', false).text('Save Changes');
+				showToast(res.data && res.data.message ? res.data.message : ( strings.woo_save_failed || 'Failed to save.' ), 'error');
+				$btn.prop('disabled', false).text(( strings.woo_save_changes || 'Save Changes' ));
 			}
 		}).fail(function() {
-			showToast('Network error.', 'error');
-			$btn.prop('disabled', false).text('Save Changes');
+			showToast(( strings.network_error || 'Network error.' ), 'error');
+			$btn.prop('disabled', false).text(( strings.woo_save_changes || 'Save Changes' ));
 		});
 	}
 
 	function loadResults(testId, goalId) {
+		setExcludeSpamFlag(getExcludeSpamFlag());
 		var postData = {
 			action:  'opti_behavior_ab_get_results',
 			nonce:   nonce,
-			test_id: testId
+			test_id: testId,
+			exclude_spam: getExcludeSpamFlag()
 		};
 		if ( goalId ) {
 			postData.goal_id = goalId;
 		}
+		$('#opti-ab-exclude-spam-toggle').off('click.optiAbExcludeSpam').on('click.optiAbExcludeSpam', function(e) {
+			e.preventDefault();
+			resultsCache = {};
+			setExcludeSpamFlag(getExcludeSpamFlag() === '1' ? '0' : '1');
+			loadResults(testId, goalId);
+		});
+		// Token for this request — only the newest one may render.
+		var requestToken = ++resultsRequestToken;
+
 		$.post(ajaxUrl, postData, function(res) {
+			// The user switched goals while this was in flight: cache the
+			// payload for later but never render it, otherwise it would
+			// overwrite the panel — and the active tab — of the goal they are
+			// now looking at.
+			var isStale = ( requestToken !== resultsRequestToken );
+
 			if ( ! res.success ) {
-				removeGoalLoadingOverlay();
-				showToast(res.data && res.data.message ? res.data.message : strings.error, 'error');
+				if ( ! isStale ) {
+					removeGoalLoadingOverlay();
+					showToast(res.data && res.data.message ? res.data.message : strings.error, 'error');
+				}
 				return;
 			}
 
 			var data      = res.data;
 			var goals     = data.goals || [];
-			var activeGId = data.active_goal_id;
+			var activeGId = resolveResultsGoalId(data);
 
 			// Store in cache for instant switching later.
-			var cacheKey = goalId || '_default';
+			var cacheKey = getResultsCacheKey(goalId);
 			resultsCache[cacheKey] = data;
+
+			// QA-B-AB-012 / QA-B-AB-075: the first load carries every goal's
+			// numbers (`goal_results`), so seed the cache for all of them. Goal
+			// tabs then render from memory instead of paying a full admin-ajax
+			// round trip each, which was ~8 s per tab on a 20-goal test.
+			var prefetched = data.goal_results || [];
+			for ( var pi = 0; pi < prefetched.length; pi++ ) {
+				var prefetch = prefetched[pi];
+				var prefetchGoalId = parseInt(prefetch.active_goal_id, 10) || 0;
+				if ( ! prefetchGoalId ) {
+					continue;
+				}
+				var prefetchKey = getResultsCacheKey(prefetchGoalId);
+				if ( resultsCache[prefetchKey] ) {
+					continue;
+				}
+				// `test` and `goals` are goal-independent: the server sends them
+				// once, in this payload.
+				prefetch.test  = data.test;
+				prefetch.goals = goals;
+				resultsCache[prefetchKey] = prefetch;
+			}
 
 			// On initial load (no explicit goalId), also cache under the
 			// primary goal's ID so switching BACK to it is instant.
 			if ( ! goalId && goals.length ) {
 				for ( var ci = 0; ci < goals.length; ci++ ) {
 					if ( parseInt(goals[ci].is_primary, 10) ) {
-						resultsCache[ parseInt(goals[ci].id, 10) ] = data;
+						resultsCache[ getResultsCacheKey(parseInt(goals[ci].id, 10)) ] = data;
 						break;
 					}
 				}
 				// Fallback: if no primary flag, cache under the first goal's ID.
-				if ( ! resultsCache[ parseInt(goals[0].id, 10) ] ) {
-					resultsCache[ parseInt(goals[0].id, 10) ] = data;
+				if ( ! resultsCache[ getResultsCacheKey(parseInt(goals[0].id, 10)) ] ) {
+					resultsCache[ getResultsCacheKey(parseInt(goals[0].id, 10)) ] = data;
 				}
+			}
+
+			if ( isStale ) {
+				return;
 			}
 
 			populateGoalSelector(goals, activeGId);
@@ -2258,7 +3221,11 @@
 				testId:       testId,
 				goals:        goals,
 				results:      data.results || [],
-				activeGoalId: activeGId
+				activeGoalId: activeGId,
+				excludeSpam:  getExcludeSpamFlag(),
+				// Lets the Pro header know a winner is already declared (QA-P-AB-071).
+				winnerVariantId: ( data.test && data.test.winner_variant_id ) ? parseInt( data.test.winner_variant_id, 10 ) || 0 : 0,
+				testStatus:      ( data.test && data.test.status ) ? String( data.test.status ) : ''
 			};
 
 			// Notify Pro plugins that a results render cycle completed.
@@ -2266,6 +3233,9 @@
 				new CustomEvent( 'opti_ab_results_loaded', { detail: window.OptiABResultsState } )
 			);
 		}).fail(function() {
+			if ( requestToken !== resultsRequestToken ) {
+				return;
+			}
 			removeGoalLoadingOverlay();
 			showToast(strings.error, 'error');
 		});
@@ -2279,9 +3249,17 @@
 	 * @param {number} goalId Goal ID to render from cache.
 	 */
 	function renderFromCache(testId, goalId) {
-		var data      = resultsCache[goalId];
-		var goals     = data.goals || [];
-		var activeGId = data.active_goal_id;
+		var data  = resultsCache[getResultsCacheKey(goalId)];
+		var goals = data.goals || [];
+
+		// Rendering from cache supersedes any in-flight request.
+		resultsRequestToken++;
+		removeGoalLoadingOverlay();
+
+		// Prefer the goal the caller asked for: the payload cached on the
+		// initial page load carries active_goal_id = null (no goal_id was
+		// sent), which would otherwise leave the tablist without an active tab.
+		var activeGId = parseInt(goalId, 10) || resolveResultsGoalId(data);
 
 		populateGoalSelector(goals, activeGId);
 		renderResults(data);
@@ -2291,7 +3269,10 @@
 			testId:       testId,
 			goals:        goals,
 			results:      data.results || [],
-			activeGoalId: activeGId
+			activeGoalId: activeGId,
+			excludeSpam:  getExcludeSpamFlag(),
+			winnerVariantId: ( data.test && data.test.winner_variant_id ) ? parseInt( data.test.winner_variant_id, 10 ) || 0 : 0,
+			testStatus:      ( data.test && data.test.status ) ? String( data.test.status ) : ''
 		};
 
 		document.dispatchEvent(
@@ -2340,15 +3321,22 @@
 
 		// ── 2. Rebuild goal tab buttons (keep any Pro-injected tabs untouched) ──
 		// Pro-injected tabs have data-panel but no data-goal-id; only remove ours.
+		// A non-goal tab (e.g. Decision Engine) that the user activated while
+		// this payload was in flight must keep the selection — rebuilding the
+		// goal tabs below would otherwise silently steal it back.
+		var nonGoalTabActive = $('#opti-ab-results-tabs [role="tab"].opti-ab-tab--active').not('[data-goal-id]').length > 0;
+
 		$('#opti-ab-results-tabs [data-goal-id]').remove();
 
 		for ( var j = 0; j < goals.length; j++ ) {
 			var goal      = goals[j];
 			var tabLabel  = goal.name || goalTypeLabels[goal.goal_type] || goal.goal_type.replace(/_/g, ' ');
 			var isPrimary = !! parseInt(goal.is_primary, 10);
-			var tabActive = activeGoalId
-				? parseInt(goal.id, 10) === parseInt(activeGoalId, 10)
-				: isPrimary;
+			var tabActive = ! nonGoalTabActive && (
+				activeGoalId
+					? parseInt(goal.id, 10) === parseInt(activeGoalId, 10)
+					: isPrimary
+			);
 
 			var $tab = $('<button></button>')
 				.attr({
@@ -2366,8 +3354,8 @@
 				$tab.append(
 					$('<span></span>')
 						.addClass('opti-ab-tab__primary-badge')
-						.attr('aria-label', '(Primary)')
-						.text('Primary')
+						.attr('aria-label', ( strings.goal_primary_suffix || ' (Primary)' ))
+						.text(( strings.primary || 'Primary' ))
 				);
 			}
 
@@ -2467,9 +3455,13 @@
 		if ( $panel.find('.opti-ab-goal-loading-overlay').length ) {
 			return; // Already showing.
 		}
+		$panel.attr('aria-busy', 'true');
 		$panel.append(
 			'<div class="opti-ab-goal-loading-overlay">' +
-				'<div class="opti-ab-spinner"></div>' +
+				'<div class="opti-ab-goal-loading-overlay__inner">' +
+					'<div class="opti-ab-spinner"></div>' +
+					'<span>' + escHtml( strings.loading || 'Loading…' ) + '</span>' +
+				'</div>' +
 			'</div>'
 		);
 	}
@@ -2478,6 +3470,7 @@
 	 * Remove the loading overlay from the goal panel.
 	 */
 	function removeGoalLoadingOverlay() {
+		$('#opti-ab-goal-panel').removeAttr('aria-busy');
 		$('#opti-ab-goal-panel .opti-ab-goal-loading-overlay').remove();
 	}
 
@@ -2533,37 +3526,37 @@
 		switch ( goal.goal_type ) {
 			case 'page_visit':
 				if ( config.url ) {
-					configHtml = '<span class="opti-ab-goal-config-label">URL:</span> <span class="opti-ab-goal-config-value">' + escHtml(config.url) + '</span>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_url_label || 'URL:' ) + '</span> <span class="opti-ab-goal-config-value">' + escHtml(config.url) + '</span>';
 				}
 				break;
 			case 'click':
 				if ( config.selector ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Selector:</span> <code class="opti-ab-goal-config-value">' + escHtml(config.selector) + '</code>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_selector_label || 'Selector:' ) + '</span> <code class="opti-ab-goal-config-value">' + escHtml(config.selector) + '</code>';
 				}
 				break;
 			case 'form_submit':
 				if ( config.selector ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Form:</span> <code class="opti-ab-goal-config-value">' + escHtml(config.selector) + '</code>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_form_label || 'Form:' ) + '</span> <code class="opti-ab-goal-config-value">' + escHtml(config.selector) + '</code>';
 				}
 				break;
 			case 'scroll_depth':
 				if ( config.depth ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Depth:</span> <span class="opti-ab-goal-config-value">' + escHtml(config.depth) + '%</span>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_depth_label || 'Depth:' ) + '</span> <span class="opti-ab-goal-config-value">' + escHtml(config.depth) + '%</span>';
 				}
 				break;
 			case 'time_on_page':
 				if ( config.seconds ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Time:</span> <span class="opti-ab-goal-config-value">' + escHtml(config.seconds) + 's</span>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_time_label || 'Time:' ) + '</span> <span class="opti-ab-goal-config-value">' + escHtml(config.seconds) + 's</span>';
 				}
 				break;
 			case 'revenue':
 				if ( config.threshold ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Threshold:</span> <span class="opti-ab-goal-config-value">$' + escHtml(config.threshold) + '</span>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_threshold_label || 'Threshold:' ) + '</span> <span class="opti-ab-goal-config-value">$' + escHtml(config.threshold) + '</span>';
 				}
 				break;
 			case 'bounce_rate':
 				if ( config.threshold ) {
-					configHtml = '<span class="opti-ab-goal-config-label">Threshold:</span> <span class="opti-ab-goal-config-value">' + escHtml(config.threshold) + 's</span>';
+					configHtml = '<span class="opti-ab-goal-config-label">' + escHtml( strings.gc_threshold_label || 'Threshold:' ) + '</span> <span class="opti-ab-goal-config-value">' + escHtml(config.threshold) + 's</span>';
 				}
 				break;
 		}
@@ -2627,23 +3620,23 @@
 		$name.text(name);
 
 		if ( isPrimary ) {
-			$badge.text('Primary').removeAttr('hidden').addClass('opti-ab-goal-config-card__badge--primary');
+			$badge.text(( strings.primary || 'Primary' )).removeAttr('hidden').addClass('opti-ab-goal-config-card__badge--primary');
 		} else {
 			$badge.attr('hidden', 'hidden').removeClass('opti-ab-goal-config-card__badge--primary');
 		}
 
 		// ── Type-specific rows ────────────────────────────────────────────
 		var rows = '';
-		rows += goalCardRow('Type', '<span class="opti-ab-goal-config-card__chip">' + escHtml(typeLabel) + '</span>');
+		rows += goalCardRow(( strings.gcc_type || 'Type' ), '<span class="opti-ab-goal-config-card__chip">' + escHtml(typeLabel) + '</span>');
 
 		switch ( goal.goal_type ) {
 			case 'page_visit':
 				if ( config.url ) {
 					var safeUrl = escAttr(config.url);
 					var human   = escHtml( config.url.replace(/^https?:\/\//, '').replace(/\/$/, '') );
-					rows += goalCardRow('URL', '<a href="' + safeUrl + '" target="_blank" rel="noopener">' + human + '</a>', true);
+					rows += goalCardRow(( strings.gcc_url || 'URL' ), '<a href="' + safeUrl + '" target="_blank" rel="noopener">' + human + '</a>', true);
 				} else {
-					rows += goalCardRow('URL', '<em>Any page</em>');
+					rows += goalCardRow(( strings.gcc_url || 'URL' ), '<em>' + escHtml( strings.gcc_any_page || 'Any page' ) + '</em>');
 				}
 				break;
 
@@ -2661,48 +3654,48 @@
 						chipsHtml += '<li><code class="opti-ab-goal-config-card__code">' + escHtml(selectors[si]) + '</code></li>';
 					}
 					chipsHtml += '</ul>';
-					var rowLabel = selectors.length > 1 ? 'Selectors' : 'Selector';
+					var rowLabel = selectors.length > 1 ? ( strings.gcc_selectors || 'Selectors' ) : ( strings.gcc_selector || 'Selector' );
 					rows += goalCardRow(rowLabel, chipsHtml, true);
 				} else {
-					rows += goalCardRow('Selector', '<em>Any click</em>');
+					rows += goalCardRow(( strings.gcc_selector || 'Selector' ), '<em>' + escHtml( strings.gcc_any_click || 'Any click' ) + '</em>');
 				}
 				break;
 
 			case 'form_submit':
-				rows += goalCardRow('Form', '<code class="opti-ab-goal-config-card__code">' + escHtml(config.selector || 'form') + '</code>', true);
+				rows += goalCardRow(( strings.gcc_form || 'Form' ), '<code class="opti-ab-goal-config-card__code">' + escHtml(config.selector || 'form') + '</code>', true);
 				break;
 
 			case 'scroll_depth':
-				rows += goalCardRow('Depth', '<strong>' + escHtml(config.depth || 75) + '%</strong> of the page');
+				rows += goalCardRow(( strings.gcc_depth || 'Depth' ), '<strong>' + escHtml(config.depth || 75) + '</strong>' + escHtml( strings.gcc_depth_value || '% of the page' ));
 				break;
 
 			case 'time_on_page':
-				rows += goalCardRow('Time', '<strong>' + escHtml(config.seconds || 30) + '</strong> seconds on page');
+				rows += goalCardRow(( strings.gcc_time || 'Time' ), '<strong>' + escHtml(config.seconds || 30) + '</strong> ' + escHtml( strings.gcc_time_value || 'seconds on page' ));
 				break;
 
 			case 'revenue':
 				if ( config.threshold ) {
-					rows += goalCardRow('Threshold', '<strong>$' + escHtml(config.threshold) + '</strong>');
+					rows += goalCardRow(( strings.gcc_threshold || 'Threshold' ), '<strong>$' + escHtml(config.threshold) + '</strong>');
 				}
 				if ( config.track_revenue ) {
-					rows += goalCardRow('Source', 'All WooCommerce orders attributed to this test');
+					rows += goalCardRow(( strings.gcc_source || 'Source' ), escHtml( strings.gcc_source_value || 'All WooCommerce orders attributed to this test' ));
 				}
 				break;
 
 			case 'bounce_rate':
 				var secs = config.threshold_seconds || config.threshold || 10;
-				rows += goalCardRow('Threshold', '<strong>' + escHtml(secs) + '</strong> seconds');
+				rows += goalCardRow(( strings.gcc_threshold || 'Threshold' ), '<strong>' + escHtml(secs) + '</strong> ' + escHtml( strings.gcc_seconds || 'seconds' ));
 				if ( config.inverse ) {
-					rows += goalCardRow('Mode', '<span class="opti-ab-goal-config-card__chip">Inverse</span> (session longer than threshold = conversion)');
+					rows += goalCardRow(( strings.gcc_mode || 'Mode' ), '<span class="opti-ab-goal-config-card__chip">' + escHtml( strings.gcc_inverse || 'Inverse' ) + '</span> ' + escHtml( strings.gcc_inverse_desc || '(session longer than threshold = conversion)' ));
 				}
 				break;
 
 			case 'woo_add_to_cart':
 			case 'woo_purchase':
-				var productName = goalCardTestMeta.target_product_name || 'Test product';
-				rows += goalCardRow('Product', escHtml(productName));
+				var productName = goalCardTestMeta.target_product_name || ( strings.gcc_test_product || 'Test product' );
+				rows += goalCardRow(( strings.gcc_product || 'Product' ), escHtml(productName));
 				if ( goalCardTestMeta.target_url ) {
-					rows += goalCardRow('URL', '<a href="' + escAttr(goalCardTestMeta.target_url) + '" target="_blank" rel="noopener">' + escHtml( goalCardTestMeta.target_url.replace(/^https?:\/\//, '').replace(/\/$/, '') ) + '</a>', true);
+					rows += goalCardRow(( strings.gcc_url || 'URL' ), '<a href="' + escAttr(goalCardTestMeta.target_url) + '" target="_blank" rel="noopener">' + escHtml( goalCardTestMeta.target_url.replace(/^https?:\/\//, '').replace(/\/$/, '') ) + '</a>', true);
 				}
 				break;
 		}
@@ -2745,18 +3738,18 @@
 			+ 'data-variant-data="' + escAttr(v.variant_data || '{}') + '">'
 			+ '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
 			+ '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg> '
-			+ (isControl ? 'View Product Info' : 'View / Edit Variant')
+			+ (isControl ? escHtml( strings.woo_view_product_info || 'View Product Info' ) : escHtml( strings.woo_view_edit_variant || 'View / Edit Variant' ))
 			+ '</button>';
 
 		// Show a quick summary of what's changed.
 		if ( ! isControl ) {
 			var changes = [];
-			if ( vd.title )             changes.push('Title');
-			if ( vd.short_description ) changes.push('Description');
-			if ( vd.regular_price )     changes.push('Price');
-			if ( vd.sale_price )        changes.push('Sale price');
-			if ( vd.add_to_cart_text )  changes.push('CTA');
-			if ( vd.image_id || (vd.image_url && vd.image_url !== test.control_image_url) ) changes.push('Image');
+			if ( vd.title )             changes.push(( strings.woo_change_title || 'Title' ));
+			if ( vd.short_description ) changes.push(( strings.woo_change_description || 'Description' ));
+			if ( vd.regular_price )     changes.push(( strings.woo_change_price || 'Price' ));
+			if ( vd.sale_price )        changes.push(( strings.woo_change_sale_price || 'Sale price' ));
+			if ( vd.add_to_cart_text )  changes.push(( strings.woo_change_cta || 'CTA' ));
+			if ( vd.image_id || (vd.image_url && vd.image_url !== test.control_image_url) ) changes.push(( strings.woo_change_image || 'Image' ));
 			if ( changes.length ) {
 				html += '<span class="opti-ab-woo-info-changes">'
 					+ '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838.838-2.872a2 2 0 0 1 .506-.855z"/></svg> '
@@ -2807,22 +3800,30 @@
 		html += '<div class="ob-res-vcard__left' + ( hasPreview ? '' : ' ob-res-vcard__left--empty' ) + '">';
 		if ( hasPreview ) {
 			var pUrl;
+			// opti_ab_admin_preview=1 keeps these results-page thumbnails out of
+			// the test's own data. The control thumbnail in particular is a plain
+			// frontend load: unmarked, it bucketed the admin, recorded an
+			// impression and — since the card stays on screen — fired the
+			// time_on_page / bounce_rate goals, so merely opening the results page
+			// changed the results being shown.
 			if ( isControl ) {
-				pUrl = targetUrl + ( targetUrl.indexOf('?') === -1 ? '?' : '&' ) + 'opti_ab_cache_bust=' + Date.now();
+				pUrl = targetUrl + ( targetUrl.indexOf('?') === -1 ? '?' : '&' ) +
+					'opti_ab_admin_preview=1&opti_ab_cache_bust=' + Date.now();
 			} else {
 				pUrl = targetUrl + ( targetUrl.indexOf('?') === -1 ? '?' : '&' ) +
 					'opti_ab_preview_test=' + testId +
 					'&opti_ab_preview_variant=' + variantId +
+					'&opti_ab_admin_preview=1' +
 					'&opti_ab_cache_bust=' + Date.now();
 			}
 			html += '<div class="ob-res-vcard__loader"><div class="ob-vcard__spinner"></div></div>';
 			html += '<iframe class="ob-res-vcard__iframe" src="' + escAttr(pUrl) + '" ' +
 				'sandbox="allow-same-origin allow-scripts" loading="lazy" tabindex="-1" ' +
-				'title="' + escAttr(isControl ? 'Original page' : v.variant_name) + '" ' +
+				'title="' + escAttr(isControl ? ( strings.preview_original_page || 'Original page' ) : v.variant_name) + '" ' +
 				'onload="if(this.previousElementSibling)this.previousElementSibling.style.display=\'none\'"></iframe>';
 		} else {
 			html += '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
-			html += '<span>No preview</span>';
+			html += '<span>' + escHtml( strings.ve_no_preview || 'No preview' ) + '</span>';
 		}
 		html += '</div>';
 
@@ -2834,9 +3835,9 @@
 			html += '<div class="ob-res-vcard__toolbar">';
 			html += '<div class="ob-res-vcard__control-info">';
 			html += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>';
-			html += '<span>Original page — no modifications</span>';
+			html += '<span>' + escHtml( strings.ve_original_no_mods || 'Original page — no modifications' ) + '</span>';
 			html += '</div></div>';
-			html += '<div class="ob-res-vcard__control-desc"><p>Visitors in this group see the unmodified page.</p></div>';
+			html += '<div class="ob-res-vcard__control-desc"><p>' + escHtml( strings.ve_control_desc_short || 'Visitors in this group see the unmodified page.' ) + '</p></div>';
 		} else {
 			// Variant: Open Visual Editor button + changes list
 			var veUrl = ( window.optiBehaviorABAdmin && window.optiBehaviorABAdmin.visual_editor_url ) || '';
@@ -2846,7 +3847,7 @@
 				html += '<a href="' + escAttr(editorHref) + '" class="button ob-res-vcard__ve-btn" target="_blank" rel="noopener noreferrer">';
 				html += '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 				html += '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>';
-				html += ' Open Visual Editor</a>';
+				html += ' ' + escHtml( strings.ve_open_editor || 'Open Visual Editor' ) + '</a>';
 			}
 			html += '</div>';
 
@@ -2857,31 +3858,31 @@
 					var ch = changes[ci], chIcon, chClass, chLabel;
 					if ( ch.insert_after ) {
 						chIcon = '+'; chClass = 'insert';
-						chLabel = ( ch.block_name || 'Block' ) + ' <span class="ob-vcard__sel">after ' + escAttr(ch.selector || 'page') + '</span>';
+						chLabel = escHtml( ch.block_name || ( strings.vc_block || 'Block' ) ) + ' <span class="ob-vcard__sel">' + ( strings.vc_after || 'after' ) + ' ' + escAttr(ch.selector || ( strings.vc_page || 'page' )) + '</span>';
 					} else if ( ch.duplicate ) {
 						chIcon = '⧉'; chClass = 'other';
-						chLabel = 'Duplicate <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+						chLabel = ( strings.vc_duplicate || 'Duplicate' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 					} else if ( ch.hide ) {
 						chIcon = '−'; chClass = 'hide';
-						chLabel = 'Hide <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+						chLabel = ( strings.vc_hide || 'Hide' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 					} else if ( typeof ch.move_delta !== 'undefined' ) {
 						chIcon = '↕'; chClass = 'other';
-						chLabel = 'Move <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+						chLabel = ( strings.vc_move || 'Move' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 					} else if ( ch.css || ch.design ) {
 						chIcon = '◆'; chClass = 'style';
-						chLabel = 'Style <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+						chLabel = ( strings.vc_style || 'Style' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 					} else if ( ch.text || ch.html ) {
 						chIcon = '✎'; chClass = 'other';
-						chLabel = 'Edit <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
+						chLabel = ( strings.vc_edit || 'Edit' ) + ' <span class="ob-vcard__sel">' + escAttr(ch.selector) + '</span>';
 					} else {
 						chIcon = '•'; chClass = 'other';
-						chLabel = '<span class="ob-vcard__sel">' + escAttr(ch.selector || 'Unknown') + '</span>';
+						chLabel = '<span class="ob-vcard__sel">' + escAttr(ch.selector || ( strings.vc_unknown || 'Unknown' )) + '</span>';
 					}
 					html += '<div class="ob-vcard__ch ob-vcard__ch--' + chClass + '"><span class="ob-vcard__ch-icon">' + chIcon + '</span><span class="ob-vcard__ch-text">' + chLabel + '</span></div>';
 				}
 				html += '</div>';
 			} else {
-				html += '<div class="ob-res-vcard__control-desc"><p>No visual changes configured yet.</p></div>';
+				html += '<div class="ob-res-vcard__control-desc"><p>' + escHtml( strings.ve_no_visual_changes || 'No visual changes configured yet.' ) + '</p></div>';
 			}
 		}
 
@@ -2945,12 +3946,17 @@
 		var sigConfidence = 0;
 		var sigTarget = 95;
 		var sigIsSignificant = false;
+		var sigNotEnough     = false;
+		var sigMessage       = '';
 
 		if ( typeof sigData === 'object' ) {
 			sigBarPct        = parseFloat(sigData.bar_pct) || 0;
 			sigConfidence    = parseFloat(sigData.confidence) || 0;
 			sigTarget        = parseFloat(sigData.target) || 95;
 			sigIsSignificant = !!sigData.is_significant;
+			// OPT-2978: a variant below the minimum sample size = no confidence figure.
+			sigNotEnough     = !!sigData.not_enough;
+			sigMessage       = sigData.message || '';
 		} else {
 			// Backward compat: old format was just a number.
 			sigBarPct = parseInt(sigData, 10) || 0;
@@ -2958,10 +3964,10 @@
 		}
 
 		// Hero confidence card.
-		$('#opti-ab-sig-hero').text(sigConfidence.toFixed(1) + '%');
+		$('#opti-ab-sig-hero').text(sigNotEnough ? '—' : sigConfidence.toFixed(1) + '%');
 
 		// Radial gauge: update pct label and SVG arc stroke-dashoffset.
-		$('#opti-ab-significance-pct').text(sigConfidence.toFixed(1) + '%');
+		$('#opti-ab-significance-pct').text(sigNotEnough ? '—' : sigConfidence.toFixed(1) + '%');
 		var arc = document.getElementById('opti-ab-significance-fill');
 		if ( arc ) {
 			var circumference = 515;
@@ -2974,13 +3980,15 @@
 		}
 
 		// Update hint text with context.
-		if ( sigIsSignificant ) {
-			$('#opti-ab-significance-hint').text('Statistical significance reached! The result is reliable.').show();
+		if ( sigNotEnough ) {
+			$('#opti-ab-significance-hint').text( sigMessage || ( strings.sig_collecting || 'Collecting data — more visitors are needed to reach statistical significance.' ) ).show();
+		} else if ( sigIsSignificant ) {
+			$('#opti-ab-significance-hint').text(( strings.sig_reached || 'Statistical significance reached! The result is reliable.' )).show();
 		} else if ( sigConfidence > 0 ) {
 			var remaining = (sigTarget - sigConfidence).toFixed(1);
-			$('#opti-ab-significance-hint').text('Current confidence: ' + sigConfidence.toFixed(1) + '%. Need ' + remaining + ' more percentage points to reach ' + sigTarget.toFixed(0) + '% significance threshold.').show();
+			$('#opti-ab-significance-hint').text(( strings.sig_progress || 'Current confidence: %1$s%. Need %2$s more percentage points to reach %3$s% significance threshold.' ).replace( '%1$s', sigConfidence.toFixed(1) ).replace( '%2$s', remaining ).replace( '%3$s', sigTarget.toFixed(0) )).show();
 		} else {
-			$('#opti-ab-significance-hint').text('Collecting data — more visitors are needed to reach statistical significance.').show();
+			$('#opti-ab-significance-hint').text(( strings.sig_collecting || 'Collecting data — more visitors are needed to reach statistical significance.' )).show();
 		}
 
 		var sigPct = sigBarPct; // keep variable for winner-actions check below
@@ -3033,21 +4041,21 @@
 					cardHtml += '</div>';
 				}
 
-				cardHtml += '<div class="opti-ab-vs-card__label">' + escHtml(isControl ? 'Control' : 'Variant') + '</div>';
+				cardHtml += '<div class="opti-ab-vs-card__label">' + escHtml(isControl ? ( strings.variant_badge_control || 'Control' ) : ( strings.variant_badge_variant || 'Variant' )) + '</div>';
 				cardHtml += '<div class="opti-ab-vs-card__name">' + escHtml(v.variant_name) + '</div>';
 				cardHtml += '<div class="opti-ab-vs-card__rate">' + (rate * 100).toFixed(2) + '%</div>';
 
 				if ( isControl ) {
-					cardHtml += '<div class="opti-ab-vs-card__baseline">Baseline</div>';
+					cardHtml += '<div class="opti-ab-vs-card__baseline">' + escHtml( strings.baseline || 'Baseline' ) + '</div>';
 				} else {
 					// Improvement vs control — shown in card subtitle and VS divider.
 					if ( controlRate === 0 ) {
 						var absDiff = (rate * 100).toFixed(1);
 						if ( rate > 0 ) {
-							cardHtml += '<div class="opti-ab-vs-card__baseline" style="color:#059669;">+' + absDiff + ' pp vs control</div>';
-							vsImprovementHtml = '<div class="opti-ab-vs-divider__improvement opti-ab-vs-divider__improvement--positive">&#9650; +' + absDiff + ' pp</div>';
+							cardHtml += '<div class="opti-ab-vs-card__baseline" style="color:#059669;">+' + absDiff + ( strings.pp_vs_control_suffix || ' pp vs control' ) + '</div>';
+							vsImprovementHtml = '<div class="opti-ab-vs-divider__improvement opti-ab-vs-divider__improvement--positive">&#9650; +' + absDiff + ( strings.pp_suffix || ' pp' ) + '</div>';
 						} else {
-							cardHtml += '<div class="opti-ab-vs-card__baseline">No difference</div>';
+							cardHtml += '<div class="opti-ab-vs-card__baseline">' + escHtml( strings.no_difference || 'No difference' ) + '</div>';
 							vsImprovementHtml = '<div class="opti-ab-vs-divider__improvement opti-ab-vs-divider__improvement--neutral">= 0%</div>';
 						}
 					} else {
@@ -3055,7 +4063,7 @@
 						var impSign  = improvement >= 0 ? '+' : '';
 						var impArrow = improvement > 0 ? '&#9650; ' : (improvement < 0 ? '&#9660; ' : '');
 						var impColor = improvement > 0 ? '#059669' : (improvement < 0 ? '#dc2626' : '#6b7280');
-						cardHtml += '<div class="opti-ab-vs-card__baseline" style="color:' + impColor + ';">' + impSign + improvement.toFixed(1) + '% vs control</div>';
+						cardHtml += '<div class="opti-ab-vs-card__baseline" style="color:' + impColor + ';">' + impSign + improvement.toFixed(1) + ( strings.vs_control_suffix || '% vs control' ) + '</div>';
 						vsImprovementHtml = '<div class="opti-ab-vs-divider__improvement opti-ab-vs-divider__improvement--' + impClass + '">' + impArrow + impSign + improvement.toFixed(1) + '%</div>';
 					}
 				}
@@ -3070,7 +4078,7 @@
 						cardHtml += '<div class="opti-ab-vs-card__url"><a href="' + escHtml(redirectUrl) + '" target="_blank" rel="noopener" title="' + escHtml(redirectUrl) + '">' + escHtml(shortUrl) + '</a></div>';
 					} else if ( isControl && test.target_url ) {
 						var ctrlUrl = test.target_url.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-						cardHtml += '<div class="opti-ab-vs-card__url"><a href="' + escHtml(test.target_url) + '" target="_blank" rel="noopener">' + escHtml(ctrlUrl) + ' <em>(original)</em></a></div>';
+						cardHtml += '<div class="opti-ab-vs-card__url"><a href="' + escHtml(test.target_url) + '" target="_blank" rel="noopener">' + escHtml(ctrlUrl) + ' <em>' + escHtml( strings.original_suffix || '(original)' ) + '</em></a></div>';
 					}
 				}
 
@@ -3080,15 +4088,16 @@
 					cardHtml += '<div class="opti-ab-vs-card__sig opti-ab-vs-card__sig--' + sigClass + '">' + escHtml(sigText) + '</div>';
 				}
 
-				var convLabel = goalConversionLabels[activeGoalType] || 'Conversions';
+				var convLabel = goalConversionLabels[activeGoalType] || ( strings.conversions || 'Conversions' );
 				cardHtml += '<div class="opti-ab-vs-card__stats">';
-				cardHtml += '<div><strong>' + formatNumber(visitors) + '</strong>Visitors</div>';
+				cardHtml += '<div><strong>' + formatNumber(visitors) + '</strong>' + escHtml( strings.visitors || 'Visitors' ) + '</div>';
 				cardHtml += '<div><strong>' + formatNumber(conv) + '</strong>' + escHtml(convLabel) + '</div>';
-				cardHtml += '<div><strong>' + ci_lower + '% – ' + ci_upper + '%</strong>95% CI</div>';
+				cardHtml += '<div><strong>' + ci_lower + '% – ' + ci_upper + '%</strong>' + escHtml( strings.ci_95 || '95% CI' ) + '</div>';
 				if ( v.p_value !== undefined && v.p_value !== null ) {
 					var pVal     = parseFloat(v.p_value);
-					var pDisplay = isControl ? '—' : pVal.toFixed(4);
-					cardHtml += '<div><strong>' + pDisplay + '</strong>p-value</div>';
+					// OPT-2978: no p-value while a variant is under the minimum sample size.
+					var pDisplay = ( isControl || sigNotEnough ) ? '—' : pVal.toFixed(4);
+					cardHtml += '<div><strong>' + pDisplay + '</strong>' + escHtml( strings.p_value || 'p-value' ) + '</div>';
 				}
 				cardHtml += '</div>'; // .opti-ab-vs-card__stats
 
@@ -3102,7 +4111,7 @@
 
 			var vsDivider = '<div class="opti-ab-vs-divider">';
 			vsDivider += '<div class="opti-ab-vs-divider__line"></div>';
-			vsDivider += '<div class="opti-ab-vs-divider__badge">VS</div>';
+			vsDivider += '<div class="opti-ab-vs-divider__badge">' + escHtml( strings.vs_badge || 'VS' ) + '</div>';
 			vsDivider += vsImprovementHtml;
 			vsDivider += '<div class="opti-ab-vs-divider__line"></div>';
 			vsDivider += '</div>';
@@ -3131,8 +4140,8 @@
 				cardsHtml += '<div class="opti-ab-variant-card__body">';
 				cardsHtml += '  <div class="opti-ab-variant-card__header">';
 				cardsHtml += '    <span class="opti-ab-variant-card__name">' + escHtml(v.variant_name) + '</span>';
-				if ( isControl ) cardsHtml += '    <span class="opti-ab-badge opti-ab-badge--completed">Control</span>';
-				if ( isWinner ) cardsHtml += '    <span class="opti-ab-badge opti-ab-badge--running">Winner</span>';
+				if ( isControl ) cardsHtml += '    <span class="opti-ab-badge opti-ab-badge--completed">' + escHtml( strings.variant_badge_control || 'Control' ) + '</span>';
+				if ( isWinner ) cardsHtml += '    <span class="opti-ab-badge opti-ab-badge--running">' + escHtml( strings.winner || 'Winner' ) + '</span>';
 				cardsHtml += '  </div>';
 
 				// Show redirect URL for page_split tests.
@@ -3145,7 +4154,7 @@
 						cardsHtml += '  <div class="opti-ab-variant-card__url"><a href="' + escHtml(redirectUrl) + '" target="_blank" rel="noopener" title="' + escHtml(redirectUrl) + '">' + escHtml(shortUrl) + '</a></div>';
 					} else if ( isControl && test.target_url ) {
 						var ctrlUrl = test.target_url.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-						cardsHtml += '  <div class="opti-ab-variant-card__url"><a href="' + escHtml(test.target_url) + '" target="_blank" rel="noopener" title="' + escHtml(test.target_url) + '">' + escHtml(ctrlUrl) + ' <em>(original)</em></a></div>';
+						cardsHtml += '  <div class="opti-ab-variant-card__url"><a href="' + escHtml(test.target_url) + '" target="_blank" rel="noopener" title="' + escHtml(test.target_url) + '">' + escHtml(ctrlUrl) + ' <em>' + escHtml( strings.original_suffix || '(original)' ) + '</em></a></div>';
 					}
 				}
 
@@ -3157,18 +4166,18 @@
 					if ( controlRate === 0 ) {
 						var absDiff = (rate * 100).toFixed(1);
 						if ( rate > 0 ) {
-							cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--positive">&#9650; +' + absDiff + ' pp vs control</div>';
+							cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--positive">&#9650; +' + absDiff + ( strings.pp_vs_control_suffix || ' pp vs control' ) + '</div>';
 						} else {
-							cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--neutral">No difference</div>';
+							cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--neutral">' + escHtml( strings.no_difference || 'No difference' ) + '</div>';
 						}
 					} else {
 						var impClass = improvement > 0 ? 'positive' : ( improvement < 0 ? 'negative' : 'neutral' );
 						var impSign  = improvement >= 0 ? '+' : '';
 						var impArrow = improvement > 0 ? '&#9650; ' : (improvement < 0 ? '&#9660; ' : '');
-						cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--' + impClass + '">' + impArrow + impSign + improvement.toFixed(1) + '% vs control</div>';
+						cardsHtml += '  <div class="opti-ab-variant-card__improvement opti-ab-variant-card__improvement--' + impClass + '">' + impArrow + impSign + improvement.toFixed(1) + ( strings.vs_control_suffix || '% vs control' ) + '</div>';
 					}
 				} else {
-					cardsHtml += '  <div class="opti-ab-variant-card__improvement">Baseline</div>';
+					cardsHtml += '  <div class="opti-ab-variant-card__improvement">' + escHtml( strings.baseline || 'Baseline' ) + '</div>';
 				}
 
 				// Significance status text.
@@ -3177,16 +4186,17 @@
 					cardsHtml += '  <div class="opti-ab-variant-card__significance opti-ab-variant-card__significance--' + sigClass + '">' + escHtml(sigText) + '</div>';
 				}
 
-				var convLabel = goalConversionLabels[activeGoalType] || 'Conversions';
+				var convLabel = goalConversionLabels[activeGoalType] || ( strings.conversions || 'Conversions' );
 
 				cardsHtml += '  <div class="opti-ab-variant-card__stats">';
-				cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + formatNumber(visitors) + '</strong>Visitors</div>';
+				cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + formatNumber(visitors) + '</strong>' + escHtml( strings.visitors || 'Visitors' ) + '</div>';
 				cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + formatNumber(conv) + '</strong>' + escHtml(convLabel) + '</div>';
-				cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + ci_lower + '% – ' + ci_upper + '%</strong>95% CI</div>';
+				cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + ci_lower + '% – ' + ci_upper + '%</strong>' + escHtml( strings.ci_95 || '95% CI' ) + '</div>';
 				if ( v.p_value !== undefined && v.p_value !== null ) {
 					var pVal = parseFloat(v.p_value);
-					var pDisplay = isControl ? '—' : pVal.toFixed(4);
-					cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + pDisplay + '</strong>p-value</div>';
+					// OPT-2978: no p-value while a variant is under the minimum sample size.
+					var pDisplay = ( isControl || sigNotEnough ) ? '—' : pVal.toFixed(4);
+					cardsHtml += '    <div class="opti-ab-variant-card__stat-item"><strong>' + pDisplay + '</strong>' + escHtml( strings.p_value || 'p-value' ) + '</div>';
 				}
 				cardsHtml += '  </div>';
 				cardsHtml += '</div>'; // /.opti-ab-variant-card__body
@@ -3199,6 +4209,12 @@
 		}
 
 		$('#opti-ab-variant-cards').html(cardsHtml);
+
+		// Size each results-preview iframe to the current viewport (dynamic
+		// desktop/mobile render), matching the builder-card preview behavior.
+		$('#opti-ab-variant-cards').find('.ob-res-vcard__iframe').each(function() {
+			applyDynamicPreviewSize( this, true );
+		});
 
 		// Equalize variant-card body heights per row so visual cards align.
 		equalizeCardBodyHeights();
@@ -3311,7 +4327,7 @@
 				grad.addColorStop(1, hexToRgba(color, 0));
 				datasets[key] = {
 					// variant_name is now JOINed from the variants table.
-					label:           row.variant_name || 'Variant ' + key,
+					label:           row.variant_name || ( strings.chart_variant_prefix || 'Variant ' ) + key,
 					data:            [],
 					borderColor:     color,
 					backgroundColor: grad,
@@ -3386,7 +4402,7 @@
 
 		showConfirmModal({
 			title:       strings.confirm_winner_title || 'Declare Best-Performing Variant',
-			message:     strings.confirm_winner || 'Opti Behavior will declare the variant with the highest conversion rate as the winner based on the current test results.',
+			message:     strings.confirm_winner || 'Opti-Behavior will declare the variant with the highest conversion rate as the winner based on the current test results.',
 			confirmText: strings.confirm_winner_button || 'Declare Best Performer',
 			buttonClass: 'opti-ab-confirm-modal__btn-primary'
 		}, function() {
@@ -3398,7 +4414,7 @@
 				auto_winner: 1
 			}, function(res) {
 				if ( res.success ) {
-					showToast('Winner declared!', 'success');
+					showToast(( strings.winner_declared || 'Winner declared!' ), 'success');
 					window.location.reload();
 				} else {
 					showToast(res.data && res.data.message ? res.data.message : strings.error, 'error');
@@ -3423,7 +4439,7 @@
 				test_id: testId
 			}, function(res) {
 				if ( res.success ) {
-					showToast('Applied winner disabled.', 'success');
+					showToast(( strings.applied_winner_disabled || 'Applied winner disabled.' ), 'success');
 					window.location.reload();
 				} else {
 					showToast(res.data && res.data.message ? res.data.message : strings.error, 'error');
@@ -3519,10 +4535,10 @@
 			var targetHtml = '';
 			if ( postTitle && postId ) {
 				var editLinkHtml = editUrl
-					? ' <a href="' + escAttr( editUrl ) + '" target="_blank" class="opti-ab-diff-edit-link">Edit \u2197</a>'
+					? ' <a href="' + escAttr( editUrl ) + '" target="_blank" class="opti-ab-diff-edit-link">' + escHtml( strings.diff_edit_link || 'Edit \u2197' ) + '</a>'
 					: '';
 				targetHtml = '<div class="opti-ab-diff-target">'
-					+ 'Changes will apply to <strong>' + escHtml( postTitle ) + '</strong> (#' + parseInt( postId, 10 ) + ').'
+					+ escHtml( strings.diff_changes_prefix || 'Changes will apply to ' ) + '<strong>' + escHtml( postTitle ) + '</strong> (#' + parseInt( postId, 10 ) + ').'
 					+ editLinkHtml
 					+ '</div>';
 			}
@@ -3543,7 +4559,7 @@
 			// ----- Table rows -----
 			var tableRowsHtml = '';
 			if ( fieldKeys.length === 0 ) {
-				tableRowsHtml = '<tr><td colspan="3" class="opti-ab-diff-no-changes">No field changes detected.</td></tr>';
+				tableRowsHtml = '<tr><td colspan="3" class="opti-ab-diff-no-changes">' + escHtml( strings.diff_no_field_changes || 'No field changes detected.' ) + '</td></tr>';
 			} else {
 				for ( var fi = 0; fi < fieldKeys.length; fi++ ) {
 					var field     = fieldKeys[ fi ];
@@ -3557,21 +4573,21 @@
 					var toHtml   = optiABDiff._renderValue( field, toVal,   entry );
 
 					var badgeHtml = noChange
-						? ' <span class="opti-ab-diff-badge" aria-label="no change">no change</span>'
+						? ' <span class="opti-ab-diff-badge" aria-label="' + escAttr( strings.diff_no_change_badge || 'no change' ) + '">' + escHtml( strings.diff_no_change_badge || 'no change' ) + '</span>'
 						: '';
 
 					tableRowsHtml += '<tr class="opti-ab-diff-row' + rowClass + '">'
-						+ '<td class="opti-ab-diff-field" data-label="Field">'
+						+ '<td class="opti-ab-diff-field" data-label="' + escAttr( strings.diff_th_field || 'Field' ) + '">'
 						+ escHtml( optiABDiff._fieldLabel( field ) ) + badgeHtml
 						+ '</td>'
-						+ '<td class="opti-ab-diff-from" data-label="Before">' + fromHtml + '</td>'
-						+ '<td class="opti-ab-diff-to"   data-label="After">'  + toHtml   + '</td>'
+						+ '<td class="opti-ab-diff-from" data-label="' + escAttr( strings.diff_th_before || 'Before' ) + '">' + fromHtml + '</td>'
+						+ '<td class="opti-ab-diff-to"   data-label="' + escAttr( strings.diff_th_after || 'After' ) + '">'  + toHtml   + '</td>'
 						+ '</tr>';
 				}
 			}
 
 			// ----- Full dialog HTML -----
-			var dialogHtml = '<div id="opti-ab-diff-dialog" class="opti-ab-diff-dialog-overlay"'
+			var dialogHtml = '<div id="opti-ab-diff-dialog" class="opti-ab-modal opti-ab-diff-dialog-overlay"'
 				+ ' role="dialog" aria-modal="true" aria-labelledby="opti-ab-diff-dlg-title">'
 				+ '<div class="opti-ab-diff-dialog">'
 
@@ -3579,9 +4595,9 @@
 				+ '<div class="opti-ab-diff-dialog-hdr">'
 				+ '<span class="opti-ab-diff-type-pill">' + escHtml( typeLabel ) + '</span>'
 				+ '<h2 id="opti-ab-diff-dlg-title" class="opti-ab-diff-dialog-title">'
-				+ 'Apply Winner Permanently \u2014 Review Changes'
+				+ escHtml( strings.diff_title || 'Apply Winner Permanently \u2014 Review Changes' )
 				+ '</h2>'
-				+ '<button class="opti-ab-diff-close" aria-label="Close" type="button">&times;</button>'
+				+ '<button class="opti-ab-diff-close" aria-label="' + escAttr( strings.close || 'Close' ) + '" type="button">&times;</button>'
 				+ '</div>'
 
 				// Body
@@ -3591,21 +4607,21 @@
 				+ warningsHtml
 				+ '<table class="opti-ab-diff-table" role="table">'
 				+ '<thead><tr>'
-				+ '<th scope="col">Field</th>'
-				+ '<th scope="col">Before</th>'
-				+ '<th scope="col">After</th>'
+				+ '<th scope="col">' + escHtml( strings.diff_th_field || 'Field' ) + '</th>'
+				+ '<th scope="col">' + escHtml( strings.diff_th_before || 'Before' ) + '</th>'
+				+ '<th scope="col">' + escHtml( strings.diff_th_after || 'After' ) + '</th>'
 				+ '</tr></thead>'
 				+ '<tbody>' + tableRowsHtml + '</tbody>'
 				+ '</table>'
 				+ '<p class="opti-ab-diff-note">'
-				+ 'A snapshot will be saved automatically \u2014 you\u2019ll be able to revert in the next update.'
+				+ escHtml( strings.diff_snapshot_note || 'A snapshot will be saved automatically \u2014 you\u2019ll be able to revert in the next update.' )
 				+ '</p>'
 				+ '</div>'
 
 				// Footer
 				+ '<div class="opti-ab-diff-dialog-footer">'
-				+ '<button class="opti-ab-diff-btn opti-ab-diff-btn--cancel" type="button">Cancel</button>'
-				+ '<button class="opti-ab-diff-btn opti-ab-diff-btn--commit" type="button">Review &amp; Commit</button>'
+				+ '<button class="opti-ab-diff-btn opti-ab-diff-btn--cancel" type="button">' + escHtml( strings.confirm_cancel || 'Cancel' ) + '</button>'
+				+ '<button id="opti-ab-apply-confirm" class="opti-ab-diff-btn opti-ab-diff-btn--commit" type="button">' + escHtml( strings.diff_commit || 'Review & Commit' ) + '</button>'
 				+ '</div>'
 
 				+ '</div>'
@@ -3682,8 +4698,8 @@
 				if ( res.success ) {
 					var changedCount = ( res.data && res.data.changed_count ) ? res.data.changed_count : 0;
 					var toastMsg = changedCount > 0
-						? 'Applied \u2014 ' + changedCount + ' field' + ( changedCount === 1 ? '' : 's' ) + ' updated.'
-						: 'Winner applied permanently.';
+						? ( changedCount === 1 ? ( strings.diff_applied_one || 'Applied \u2014 %s field updated.' ) : ( strings.diff_applied_many || 'Applied \u2014 %s fields updated.' ) ).replace( '%s', changedCount )
+						: ( strings.diff_winner_applied || 'Winner applied permanently.' );
 					showToast( toastMsg, 'success' );
 
 					if ( typeof onSuccess === 'function' ) {
@@ -3714,45 +4730,45 @@
 
 		_fieldLabel: function ( field ) {
 			var labels = {
-				title            : 'Title',
-				content          : 'Content',
-				excerpt          : 'Excerpt',
-				short_description: 'Short Description',
-				full_description : 'Full Description',
-				regular_price    : 'Regular Price',
-				sale_price       : 'Sale Price',
-				price            : 'Price',
-				image_id         : 'Featured Image',
-				gallery_image_ids: 'Gallery Images',
-				add_to_cart_text : 'Add to Cart Text',
-				element_changes  : 'Visual Changes',
-				redirect         : 'Redirect URL',
-				redirect_url     : 'Redirect URL',
+				title            : ( strings.diff_field_title || 'Title' ),
+				content          : ( strings.diff_field_content || 'Content' ),
+				excerpt          : ( strings.diff_field_excerpt || 'Excerpt' ),
+				short_description: ( strings.diff_field_short_description || 'Short Description' ),
+				full_description : ( strings.diff_field_full_description || 'Full Description' ),
+				regular_price    : ( strings.diff_field_regular_price || 'Regular Price' ),
+				sale_price       : ( strings.diff_field_sale_price || 'Sale Price' ),
+				price            : ( strings.diff_field_price || 'Price' ),
+				image_id         : ( strings.diff_field_image_id || 'Featured Image' ),
+				gallery_image_ids: ( strings.diff_field_gallery_image_ids || 'Gallery Images' ),
+				add_to_cart_text : ( strings.diff_field_add_to_cart_text || 'Add to Cart Text' ),
+				element_changes  : ( strings.diff_field_element_changes || 'Visual Changes' ),
+				redirect         : ( strings.diff_field_redirect || 'Redirect URL' ),
+				redirect_url     : ( strings.diff_field_redirect || 'Redirect URL' ),
 			};
 			return labels[ field ] || field.replace( /_/g, ' ' ).replace( /\b\w/g, function ( c ) { return c.toUpperCase(); } );
 		},
 
 		_typeLabel: function ( testType ) {
 			var labels = {
-				headline   : 'Headline Test',
-				element    : 'Element Test',
-				page_split : 'Page Split Test',
-				woocommerce: 'WooCommerce Product',
+				headline   : ( strings.diff_type_headline || 'Headline Test' ),
+				element    : ( strings.diff_type_element || 'Element Test' ),
+				page_split : ( strings.diff_type_page_split || 'Page Split Test' ),
+				woocommerce: ( strings.diff_type_woocommerce || 'WooCommerce Product' ),
 			};
-			return labels[ testType ] || ( testType ? testType.charAt( 0 ).toUpperCase() + testType.slice( 1 ) + ' Test' : 'A/B Test' );
+			return labels[ testType ] || ( testType ? testType.charAt( 0 ).toUpperCase() + testType.slice( 1 ) + ( strings.diff_type_generic_suffix || ' Test' ) : ( strings.diff_type_ab || 'A/B Test' ) );
 		},
 
 		_typeAwareSentence: function ( testType, postTitle ) {
-			var name = postTitle || 'the winning variant';
+			var name = postTitle || ( strings.diff_sentence_default_name || 'the winning variant' );
 			switch ( testType ) {
 				case 'woocommerce':
-					return 'This will update the product page content (title, price, image, CTA) for \u201c' + name + '\u201d permanently.';
+					return ( strings.diff_sentence_woocommerce || 'This will update the product page content (title, price, image, CTA) for \u201c%s\u201d permanently.' ).replace( '%s', name );
 				case 'page_split':
-					return 'This will register a permanent 301 redirect from the control URL to the winning page for \u201c' + name + '\u201d.';
+					return ( strings.diff_sentence_page_split || 'This will register a permanent 301 redirect from the control URL to the winning page for \u201c%s\u201d.' ).replace( '%s', name );
 				case 'element':
-					return 'This will permanently apply the winning variant\u2019s visual changes to \u201c' + name + '\u201d.';
+					return ( strings.diff_sentence_element || 'This will permanently apply the winning variant\u2019s visual changes to \u201c%s\u201d.' ).replace( '%s', name );
 				default:
-					return 'This will permanently apply the winning variant content to \u201c' + name + '\u201d.';
+					return ( strings.diff_sentence_default || 'This will permanently apply the winning variant content to \u201c%s\u201d.' ).replace( '%s', name );
 			}
 		},
 
@@ -3764,7 +4780,7 @@
 
 		_renderInner: function ( field, val, entry ) {
 			if ( val === null || val === undefined || val === '' ) {
-				return '<em class="opti-ab-diff-empty">(empty)</em>';
+				return '<em class="opti-ab-diff-empty">' + escHtml( strings.diff_empty || '(empty)' ) + '</em>';
 			}
 
 			// Image field: Pro will enhance this with thumbnail; fall back to ID/value
@@ -3778,7 +4794,7 @@
 			// Array values (gallery_image_ids)
 			if ( Array.isArray( val ) ) {
 				if ( val.length === 0 ) {
-					return '<em class="opti-ab-diff-empty">(none)</em>';
+					return '<em class="opti-ab-diff-empty">' + escHtml( strings.diff_none || '(none)' ) + '</em>';
 				}
 				return '<span class="opti-ab-diff-array">[' + val.map( function ( v ) { return escHtml( String( v ) ); } ).join( ', ' ) + ']</span>';
 			}
@@ -3807,11 +4823,11 @@
 			if ( longFields.indexOf( field ) !== -1 && strVal.length > 120 ) {
 				return '<span class="opti-ab-diff-truncated">'
 					+ escHtml( strVal.substring( 0, 120 ) ) + '\u2026'
-					+ '<button class="opti-ab-diff-show-full" type="button">Show full</button>'
+					+ '<button class="opti-ab-diff-show-full" type="button">' + escHtml( strings.diff_show_full || 'Show full' ) + '</button>'
 					+ '</span>'
 					+ '<span class="opti-ab-diff-full" style="display:none">'
 					+ escHtml( strVal )
-					+ '<button class="opti-ab-diff-hide-full" type="button">Show less</button>'
+					+ '<button class="opti-ab-diff-hide-full" type="button">' + escHtml( strings.diff_show_less || 'Show less' ) + '</button>'
 					+ '</span>';
 			}
 
@@ -3849,7 +4865,7 @@
 
 	function escHtml(str) {
 		if ( ! str ) return '';
-		return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+		return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 	}
 
 	function escAttr(str) {
@@ -3873,7 +4889,7 @@
 		if ( ! str ) return '—';
 		var d = new Date(str);
 		if ( isNaN(d.getTime()) ) return str;
-		return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+		return (typeof OptiBehaviorLocale === 'object' ? OptiBehaviorLocale.date(d, { month: 'short', day: 'numeric' }) : new Date(d).toDateString());
 	}
 
 	function debounce(fn, delay) {
@@ -3899,7 +4915,14 @@
 		suffix = suffix || '';
 		var startTime = null;
 		var isFloat   = (endVal % 1 !== 0);
+		var finished  = false;
+		function finalText() {
+			return isFloat
+				? endVal.toFixed(2) + suffix
+				: formatNumber(Math.round(endVal)) + suffix;
+		}
 		function step(timestamp) {
+			if ( finished ) { return; }
 			if ( ! startTime ) { startTime = timestamp; }
 			var progress = Math.min((timestamp - startTime) / duration, 1);
 			var eased    = 1 - Math.pow(1 - progress, 3); // Cubic ease-out.
@@ -3911,12 +4934,20 @@
 				requestAnimationFrame(step);
 			} else {
 				// Snap to precise final value.
-				el.textContent = isFloat
-					? endVal.toFixed(2) + suffix
-					: formatNumber(Math.round(endVal)) + suffix;
+				finished = true;
+				el.textContent = finalText();
 			}
 		}
 		requestAnimationFrame(step);
+		// Fallback: requestAnimationFrame is throttled or paused in hidden /
+		// background tabs, so the animation may never run. Always make sure
+		// the final value renders.
+		setTimeout(function() {
+			if ( ! finished ) {
+				finished = true;
+				el.textContent = finalText();
+			}
+		}, duration + 200);
 	}
 
 	/**
